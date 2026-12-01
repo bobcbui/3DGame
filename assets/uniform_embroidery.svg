@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="360" viewBox="225 215 165 135">
+  <!-- Coordinates follow the front panel of the original vest UV. -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M249 221 C248 255 258 282 300 310 C341 282 352 255 351 221" stroke="#8191aa" stroke-width="1.6" opacity=".85"/>
+    <path d="M246 222 C245 259 258 286 300 315 C342 286 355 259 354 222" stroke="#b9b4a5" stroke-width=".9" stroke-dasharray="2.2 2" opacity=".78"/>
+  </g>
+  <g transform="translate(355 318)" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M-11 -12 Q-5 -11 0 -15 Q5 -11 11 -12 L10 0 Q9 7 0 12 Q-9 7 -10 0 Z" fill="#394454" stroke="#d5bf88" stroke-width="1.5"/>
+    <path d="M-8 -9 Q-4 -9 0 -11 Q4 -9 8 -9 L7 0 Q6 5 0 8 Q-6 5 -7 0 Z" fill="none" stroke="#8fa3ac" stroke-width=".85"/>
+    <path d="M0 -8 L1.7 -2.5 6 0 1.5 1.5 0 6 -1.6 1.7 -6 0 -1.6 -2.3 Z" fill="#efdb9f"/>
+    <path d="M-15 -3 Q-16 10 -3 15 M15 -3 Q16 10 3 15" stroke="#c3ac78" stroke-width="1.1" fill="none"/>
+    <g fill="#d0b782">
+      <path d="M-15 3Q-20 0 -18 -4Q-14 -1 -15 3 M-14 7Q-20 6 -20 2Q-15 3 -14 7 M-11 11Q-17 12 -19 8Q-14 7 -11 11 M-7 14Q-12 17 -16 13Q-12 11 -7 14"/>
+      <path d="M15 3Q20 0 18 -4Q14 -1 15 3 M14 7Q20 6 20 2Q15 3 14 7 M11 11Q17 12 19 8Q14 7 11 11 M7 14Q12 17 16 13Q12 11 7 14"/>
+    </g>
+  </g>
+</svg>

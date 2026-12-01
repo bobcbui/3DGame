@@ -1,0 +1,564 @@
+extends RefCounted
+## Retargeted ground locomotion, jump poses and garment response for both -Z facing rigs.
+const WALK: Animation = preload("res://assets/characters/walk_cycle.tres")
+const RUN: Animation = preload("res://assets/characters/run_cycle.tres")
+const Outfit = preload("res://scripts/outfit_clearance.gd")
+enum GaitTrack { HIPS_OFFSET, HIPS_ANGLES, CHEST_ANGLES, HEAD_ANGLES, LEFT_ANKLE, LEFT_SOLE, LEFT_ARM, LEFT_FOREARM, RIGHT_ANKLE, RIGHT_SOLE, RIGHT_ARM, RIGHT_FOREARM }
+var ground_blend := 0.0
+var run_blend := 0.0
+var leg_scale := 1.0
+var skirt_panels: Array[SkirtPanel] = []
+var outfit := Outfit.new()
+var panel_by_joint := {}
+var rig: Skeleton3D
+var pelvis: int
+var spine: int
+var chest: int
+var head: int
+var rest_hips: Vector3
+var limbs: Array[Limb] = []
+var phase := 0.0
+var elapsed := 0.0
+var gait := 0.0
+var turn := 0.0
+var lean := 0.0
+var airborne := 0.0
+var air_time := 0.0
+var apex := 0.0
+var descent := 0.0
+var lead_side := 1.0
+var was_grounded := true
+var fall_speed := 0.0
+var landing_age := 1.0
+var impact := 0.0
+var anticipation := 0.0
+var ground_normal := Vector3.UP
+
+# Local knuckle rotations for the shared VRM hand layout, index through little finger.
+const FINGER_NAMES := ["Index", "Middle", "Ring", "Little"]
+const BASE_FLEX := [0.29, 0.34, 0.39, 0.44]
+const PALM_SPREAD := [0.105, 0.045, -0.015, -0.085]
+# Overlapping spheres follow the taper of the two VRM forearms from elbow to wrist.
+const FOREARM_SAMPLES := [0.0, 0.18, 0.36, 0.56, 0.76, 0.92]
+const WRIST_FOLLOW := 0.28
+var forearm_radii := PackedFloat32Array([0.038, 0.039, 0.038, 0.033, 0.029, 0.026])
+var forearm_gains := PackedFloat32Array()
+
+class FabricSpring:
+	var offset := Vector3.ZERO
+	var velocity := Vector3.ZERO
+	var target := Vector3.ZERO
+
+	func advance(delta: float) -> void:
+		# A critically damped step also settles cleanly after a long render frame.
+		var frequency := 27.0 if target.length_squared() > 0.00000001 else 14.0
+		var error := offset - target
+		var impulse := velocity + frequency * error
+		var damping := exp(-frequency * delta)
+		offset = target + (error + impulse * delta) * damping
+		velocity = (velocity - frequency * impulse * delta) * damping
+		target = Vector3.ZERO
+
+class Limb:
+	var side: float
+	var thigh: int
+	var shin: int
+	var foot: int
+	var toe: int
+	var arm: int
+	var elbow: int
+	var hand: int
+	var cuff: int
+	var cuff_spring := FabricSpring.new()
+	var touch := Outfit.Touch.new()
+	var previous_wrist := Vector3.ZERO
+	var wrist_sampled := false
+	var finger_joints := PackedInt32Array()
+	var thumb_joints := PackedInt32Array()
+	var grip := 0.0
+	var hand_probes := PackedInt32Array()
+	var probe_radii := PackedFloat32Array()
+	var contact_lift := 0.0
+	var outward_shift := 0.0
+	var elbow_shift := 0.0
+	var arm_rest: Vector3
+	var forearm_rest: Vector3
+	var gait_track: int
+	var rest_ankle: Vector3
+	var upper: Vector3
+	var lower: Vector3
+	var upper_length: float
+	var lower_length: float
+	var toe_length: float
+	var planted := false
+	var contact_world: Vector3
+
+	func _init(skeleton: Skeleton3D, prefix: String, side_sign: float) -> void:
+		side = side_sign
+		var limb_name := "J_Bip_" + prefix + "_"
+		thigh = skeleton.find_bone(limb_name + "UpperLeg")
+		shin = skeleton.find_bone(limb_name + "LowerLeg")
+		foot = skeleton.find_bone(limb_name + "Foot")
+		toe = skeleton.find_bone(limb_name + "ToeBase")
+		arm = skeleton.find_bone(limb_name + "UpperArm")
+		elbow = skeleton.find_bone(limb_name + "LowerArm")
+		hand = skeleton.find_bone(limb_name + "Hand")
+		cuff = skeleton.find_bone("J_Sec_%s_TipSleeve" % prefix)
+		hand_probes.append(hand)
+		probe_radii.append(0.024)
+		for probe in ["Middle1", "Index1", "Little1", "Middle3", "Middle3_end", "Thumb3", "Thumb3_end", "Little3_end", "Index3_end"]:
+			var joint := skeleton.find_bone(limb_name + probe)
+			if joint >= 0:
+				hand_probes.append(joint)
+				probe_radii.append(0.023 if probe.ends_with("1") else 0.012)
+		arm_rest = skeleton.get_bone_rest(elbow).origin.normalized()
+		forearm_rest = skeleton.get_bone_rest(hand).origin.normalized()
+		for digit in FINGER_NAMES:
+			for joint in 3:
+				finger_joints.append(skeleton.find_bone(limb_name + digit + str(joint + 1)))
+		for joint in 3:
+			thumb_joints.append(skeleton.find_bone(limb_name + "Thumb" + str(joint + 1)))
+		gait_track = GaitTrack.LEFT_ANKLE if prefix == "L" else GaitTrack.RIGHT_ANKLE
+		rest_ankle = skeleton.get_bone_global_rest(foot).origin
+		upper = skeleton.get_bone_rest(shin).origin
+		lower = skeleton.get_bone_rest(foot).origin
+		upper_length = upper.length()
+		lower_length = lower.length()
+		toe_length = absf(skeleton.get_bone_rest(toe).origin.z)
+
+class SkirtPanel:
+	var bone: int
+	var hem: int
+	var parent: int
+	var thigh: int
+	var section: String
+	var side: float
+	var waist_offset: Vector3
+	var angle := Vector2.ZERO
+	var velocity := Vector2.ZERO
+	var hem_angle := Vector2.ZERO
+	var pressure := FabricSpring.new()
+
+	func _init(skeleton: Skeleton3D, hips: int, limb: Limb, part: String) -> void:
+		section = part
+		side = limb.side
+		thigh = limb.thigh
+		var prefix := "J_Sec_%s_Skirt%s" % ["L" if side > 0.0 else "R", part]
+		bone = skeleton.find_bone(prefix + "0")
+		if bone < 0:
+			bone = skeleton.find_bone(prefix)
+		hem = skeleton.find_bone(prefix + "2")
+		parent = skeleton.get_bone_parent(bone)
+		waist_offset = skeleton.get_bone_global_rest(hips).affine_inverse() * skeleton.get_bone_global_rest(bone).origin
+
+func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
+	rig = skeleton
+	forearm_gains.clear()
+	for t: float in FOREARM_SAMPLES:
+		forearm_gains.append(1.0 / lerpf(1.0, WRIST_FOLLOW, t))
+	pelvis = rig.find_bone("J_Bip_C_Hips")
+	spine = rig.find_bone("J_Bip_C_Spine")
+	chest = rig.find_bone("J_Bip_C_Chest")
+	head = rig.find_bone("J_Bip_C_Head")
+	rest_hips = rig.get_bone_rest(pelvis).origin
+	limbs.assign([Limb.new(rig, "L", 1.0), Limb.new(rig, "R", -1.0)])
+	outfit.fit(rig, sources)
+	leg_scale = (limbs[0].upper_length + limbs[0].lower_length) / 0.90
+	skirt_panels.clear()
+	panel_by_joint.clear()
+	for limb in limbs:
+		for part in ["Front", "Side", "Back"]:
+			var panel := SkirtPanel.new(rig, pelvis, limb, part)
+			skirt_panels.append(panel)
+			var pending := PackedInt32Array([panel.bone])
+			while not pending.is_empty():
+				var joint := pending[pending.size() - 1]
+				pending.resize(pending.size() - 1)
+				panel_by_joint[joint] = panel
+				pending.append_array(rig.get_bone_children(joint))
+	advance(0.0, 0.0, true, 0.0, 0.0)
+
+func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, turn_rate: float, crouch := 0.0, floor_normal := Vector3.UP) -> void:
+	elapsed += delta
+	# The difference between actual and filtered speed anticipates accelerations and stops.
+	lean = lerpf(lean, clampf((speed - gait) * 0.12, -0.13, 0.15), 1.0 - exp(-12.0 * delta))
+	gait = lerpf(gait, speed, 1.0 - exp(-14.0 * delta))
+	turn = lerpf(turn, clampf(turn_rate * 0.034, -0.18, 0.18), 1.0 - exp(-9.0 * delta))
+	ground_normal = ground_normal.slerp((rig.global_basis.orthonormalized().inverse() * floor_normal).normalized(), 1.0 - exp(-18.0 * delta))
+	_update_air(delta, grounded, vertical_speed)
+	anticipation = move_toward(anticipation, crouch, 14.0 * delta)
+	var weight := smoothstep(0.025, 1.45, gait)
+	var run := smoothstep(2.0, 5.85, gait)
+	run_blend = run
+	ground_blend = weight * (1.0 - airborne)
+	var scale_y := rig.global_basis.get_scale().y
+	var stride := lerpf(1.39, 3.20, run) * leg_scale
+	var stance := lerpf(0.60, 0.31, run)
+	if grounded:
+		phase = fposmod(phase + speed * delta / (stride * scale_y), 1.0)
+	var landing := impact * smoothstep(0.0, 0.065, landing_age) * (1.0 - smoothstep(0.065, 0.26, landing_age))
+	var offset := _gait_sample(GaitTrack.HIPS_OFFSET) * leg_scale * ground_blend
+	offset.x *= lerpf(0.82, 1.0, run)
+	offset.y += 0.006 * leg_scale * ground_blend * (1.0 - run)
+	offset.y -= 0.105 * anticipation + 0.135 * landing
+	rig.set_bone_pose_position(pelvis, rest_hips + offset)
+	var hip_angles := _gait_sample(GaitTrack.HIPS_ANGLES) * ground_blend
+	var shoulders := _gait_sample(GaitTrack.CHEST_ANGLES) * ground_blend
+	var gaze := _gait_sample(GaitTrack.HEAD_ANGLES) * ground_blend
+	var forward_lean := lean + 0.16 * run * ground_blend + 0.22 * anticipation + 0.23 * landing + 0.10 * airborne * apex
+	rig.set_bone_pose_rotation(pelvis, Quaternion.from_euler(hip_angles))
+	rig.set_bone_pose_rotation(spine, Quaternion.from_euler(Vector3(-forward_lean, 0, turn * weight)))
+	var breath := sin(elapsed * 1.65) * 0.012 * (1.0 - ground_blend)
+	rig.set_bone_pose_rotation(chest, Quaternion.from_euler(shoulders - hip_angles + Vector3(breath, 0, 0)))
+	var idle_gaze := sin(elapsed * 0.55) * 0.022 * (1.0 - ground_blend)
+	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * turn * weight)))
+	for limb in limbs:
+		var cycle := fposmod(phase + (0.5 if limb.side < 0.0 else 0.0), 1.0)
+		_pose_leg(limb, cycle, stride, stance, weight, run, grounded)
+		_pose_arm(limb, cycle, weight, run, anticipation, landing)
+		_pose_hand(limb, cycle, weight, run, landing, delta)
+	for panel in skirt_panels:
+		_pose_skirt(panel, delta, run)
+	if not outfit.triangles.is_empty():
+		var hips := rig.get_bone_global_pose(pelvis)
+		var hip_inverse := hips.affine_inverse()
+		outfit.update(rig, hip_inverse)
+		_press_skirt(hip_inverse, delta)
+		for limb in limbs:
+			_clear_outfit(limb, hips, hip_inverse, delta)
+			_clear_forearm(limb, hips, hip_inverse, delta)
+		if not outfit.cuff_faces.is_empty():
+			_pose_cuffs(hip_inverse, delta)
+
+func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
+	# Measure both unconstrained hands against the same free-hanging skirt.
+	# Cloth takes part of the pressure; the arm IK resolves the remaining overlap.
+	for limb in limbs:
+		var points := _hand_points(limb, hip_inverse)
+		var outward := -limb.side
+		var faces := outfit.nearby(points, outward)
+		var hit := outfit.contact(points, limb.probe_radii, outward, faces, PackedFloat32Array(), limb.touch)
+		var wrist_speed := 0.0
+		if limb.wrist_sampled and delta > 0.0:
+			wrist_speed = (points[0].z - limb.previous_wrist.z) / delta
+		limb.previous_wrist = points[0]
+		limb.wrist_sampled = true
+		if limb.touch.face < 0:
+			continue
+		var weights := outfit.panel_weights(limb.touch, panel_by_joint)
+		var contact := limb.touch.position
+		var thigh := hip_inverse * rig.get_bone_global_pose(limb.thigh).origin
+		var knee := hip_inverse * rig.get_bone_global_pose(limb.shin).origin
+		var leg := Geometry3D.get_closest_point_to_segment(contact, thigh, knee)
+		# Leave room for the leg inside the compressed fold.
+		var room := maxf(0.0, (contact.x - leg.x) * outward - 0.078)
+		var indent := minf(hit.x * 0.58, minf(0.040, room * 0.58))
+		var drag := clampf(wrist_speed * 0.035, -0.026, 0.026) * smoothstep(0.0, 0.026, indent)
+		for panel: SkirtPanel in weights:
+			var lever := maxf(0.085, panel.waist_offset.y - contact.y)
+			var bend := Vector3(-drag, 0.0, -outward * indent) / lever
+			panel.pressure.target += bend.limit_length(0.24) * float(weights[panel])
+	var moved := false
+	for panel in skirt_panels:
+		panel.pressure.target = panel.pressure.target.limit_length(0.24)
+		panel.pressure.advance(delta)
+		if panel.pressure.offset.length_squared() > 0.00000004:
+			var base := rig.get_bone_pose_rotation(panel.bone)
+			rig.set_bone_pose_rotation(panel.bone, base * Quaternion.from_euler(panel.pressure.offset))
+			moved = true
+	if moved:
+		outfit.update(rig, hip_inverse)
+
+func _pose_cuffs(hip_inverse: Transform3D, delta: float) -> void:
+	# Query the free cuff against the *final* curled fingers, after the arm IK.
+	for limb in limbs:
+		if limb.cuff >= 0:
+			rig.set_bone_pose_position(limb.cuff, rig.get_bone_rest(limb.cuff).origin)
+	outfit.update(rig, hip_inverse)
+	var moved := false
+	for limb in limbs:
+		if limb.cuff < 0:
+			continue
+		var points := _hand_points(limb, hip_inverse)
+		var push := outfit.cuff_push(points, limb.probe_radii, int(-limb.side))
+		var parent := hip_inverse * rig.get_bone_global_pose(rig.get_bone_parent(limb.cuff))
+		limb.cuff_spring.target = parent.basis.inverse() * (push * 2.0).limit_length(0.024)
+		limb.cuff_spring.advance(delta)
+		if limb.cuff_spring.offset.length_squared() > 0.00000001:
+			rig.set_bone_pose_position(limb.cuff, rig.get_bone_rest(limb.cuff).origin + limb.cuff_spring.offset)
+			moved = true
+	if moved:
+		outfit.update(rig, hip_inverse)
+
+func _hand_points(limb: Limb, hip_inverse: Transform3D) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for bone in limb.hand_probes:
+		points.append(hip_inverse * rig.get_bone_global_pose(bone).origin)
+	return points
+
+func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delta: float) -> void:
+	var shoulder := rig.get_bone_global_pose(limb.arm)
+	var elbow := rig.get_bone_global_pose(limb.elbow)
+	var hand := rig.get_bone_global_pose(limb.hand)
+	var outward := -limb.side
+	var points := _hand_points(limb, hip_inverse)
+	var faces := outfit.nearby(points, outward)
+	var hit := outfit.contact(points, limb.probe_radii, outward, faces)
+	var release := 1.0 - exp(-16.0 * delta)
+	var rise := minf(0.075, hit.x * (0.18 + 0.68 * hit.y))
+	limb.contact_lift = maxf(rise, lerpf(limb.contact_lift, rise, release))
+	var lift := limb.contact_lift
+	var needed := hit.x
+	if lift > 0.0005:
+		for i in points.size():
+			points[i].y += lift
+		needed = outfit.contact(points, limb.probe_radii, outward, faces).x
+	# Move clear immediately. Ease back into the original swing after the skirt passes.
+	limb.outward_shift = maxf(needed, lerpf(limb.outward_shift, needed, release))
+	var offset := hips.basis * Vector3(outward * limb.outward_shift, lift, 0)
+	if offset.length_squared() < 0.000001:
+		return
+	var upper := elbow.origin - shoulder.origin
+	var forearm := hand.origin - elbow.origin
+	var target := hand.origin + offset - shoulder.origin
+	var axis := target.normalized()
+	var reach := clampf(target.length(), absf(upper.length() - forearm.length()) + 0.0001, upper.length() + forearm.length() - 0.0001)
+	var old_axis := (hand.origin - shoulder.origin).normalized()
+	var back := hips.basis.z.slide(old_axis).normalized()
+	var bend := Quaternion(old_axis, axis) * (upper.slide(old_axis) + back * 0.025).normalized()
+	var along := (upper.length_squared() - forearm.length_squared() + reach * reach) / (2.0 * reach)
+	var new_upper := axis * along + bend * sqrt(maxf(0.0, upper.length_squared() - along * along))
+	var upper_delta := Quaternion(upper.normalized(), new_upper.normalized())
+	var new_forearm := axis * reach - new_upper
+	var lower_delta := Quaternion((upper_delta * forearm).normalized(), new_forearm.normalized()) * upper_delta
+	var shoulder_rotation := upper_delta * shoulder.basis.get_rotation_quaternion()
+	var elbow_rotation := lower_delta * elbow.basis.get_rotation_quaternion()
+	var parent_rotation := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.get_rotation_quaternion()
+	rig.set_bone_pose_rotation(limb.arm, parent_rotation.inverse() * shoulder_rotation)
+	rig.set_bone_pose_rotation(limb.elbow, shoulder_rotation.inverse() * elbow_rotation)
+	var wrist := rig.get_bone_pose_rotation(limb.hand)
+	var stabilized := elbow_rotation.inverse() * hand.basis.get_rotation_quaternion()
+	var wrist_blend := minf(0.70, 0.28 / maxf(wrist.angle_to(stabilized), 0.001))
+	rig.set_bone_pose_rotation(limb.hand, wrist.slerp(stabilized, wrist_blend))
+	# A relaxed wrist can turn a fingertip back toward the hem. Clear the remaining gap at the shoulder.
+	_clear_fingertips(limb, hips, hip_inverse)
+
+func _clear_fingertips(limb: Limb, hips: Transform3D, hip_inverse: Transform3D) -> void:
+	# A small shoulder roll can bring another fingertip onto the neighbouring fold.
+	for attempt in 3:
+		var points := _hand_points(limb, hip_inverse)
+		var faces := outfit.nearby(points, -limb.side)
+		var remaining := outfit.contact(points, limb.probe_radii, -limb.side, faces).x
+		if remaining <= 0.001:
+			return
+		var shoulder := rig.get_bone_global_pose(limb.arm)
+		var lever := (hip_inverse * shoulder.origin).y - points[0].y
+		var roll := -limb.side * atan2(remaining + 0.002, maxf(0.15, lever))
+		var axis := shoulder.basis.inverse() * hips.basis.z
+		rig.set_bone_pose_rotation(limb.arm, rig.get_bone_pose_rotation(limb.arm) * Quaternion(axis.normalized(), roll))
+
+func _clear_forearm(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delta: float) -> void:
+	var elbow := rig.get_bone_global_pose(limb.elbow)
+	var hand := rig.get_bone_global_pose(limb.hand)
+	var start := hip_inverse * elbow.origin
+	var end := hip_inverse * hand.origin
+	var points := PackedVector3Array()
+	for t: float in FOREARM_SAMPLES:
+		points.append(start.lerp(end, t))
+	var outward := -limb.side
+	var faces := outfit.nearby(points, outward)
+	var needed := outfit.contact(points, forearm_radii, outward, faces, forearm_gains).x
+	limb.elbow_shift = maxf(needed, lerpf(limb.elbow_shift, needed, 1.0 - exp(-18.0 * delta)))
+	if limb.elbow_shift < 0.0008:
+		return
+	var shoulder := rig.get_bone_global_pose(limb.arm)
+	var lever := maxf(0.12, (hip_inverse * shoulder.origin).y - start.y)
+	var roll := Quaternion(hips.basis.z.normalized(), outward * atan2(limb.elbow_shift, lever))
+	var new_elbow := shoulder.origin + roll * (elbow.origin - shoulder.origin)
+	# Let the elbow clear the fabric while the wrist continues its forward/backward swing.
+	var target := hand.origin + hips.basis.x * outward * limb.elbow_shift * WRIST_FOLLOW
+	var redirect := Quaternion((hand.origin - elbow.origin).normalized(), (target - new_elbow).normalized())
+	var upper_rotation := roll * shoulder.basis.get_rotation_quaternion()
+	var lower_rotation := redirect * elbow.basis.get_rotation_quaternion()
+	var parent_rotation := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.get_rotation_quaternion()
+	rig.set_bone_pose_rotation(limb.arm, parent_rotation.inverse() * upper_rotation)
+	rig.set_bone_pose_rotation(limb.elbow, upper_rotation.inverse() * lower_rotation)
+	rig.set_bone_pose_rotation(limb.hand, lower_rotation.inverse() * hand.basis.get_rotation_quaternion())
+	_clear_fingertips(limb, hips, hip_inverse)
+
+func _gait_sample(track: int) -> Vector3:
+	if run_blend >= 1.0:
+		return RUN.position_track_interpolate(track, phase)
+	var walk := WALK.position_track_interpolate(track, phase)
+	if run_blend <= 0.0:
+		return walk
+	return walk.lerp(RUN.position_track_interpolate(track, phase), run_blend)
+
+func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
+	if not grounded:
+		if was_grounded:
+			# Keep whichever leg was already leading when the feet leave the ground.
+			lead_side = 1.0 if cos(TAU * phase) >= 0.0 else -1.0
+			air_time = 0.0
+			fall_speed = 0.0
+		air_time += delta
+		fall_speed = maxf(fall_speed, -vertical_speed)
+		apex = smoothstep(0.04, 0.19, air_time) * (1.0 - smoothstep(1.5, 7.0, -vertical_speed))
+		descent = smoothstep(0.0, 6.5, -vertical_speed)
+	elif not was_grounded:
+		impact = smoothstep(1.0, 8.0, fall_speed)
+		landing_age = 0.0
+	airborne = move_toward(airborne, 0.0 if grounded else 1.0, (14.0 if grounded else 11.0) * delta)
+	landing_age += delta
+	was_grounded = grounded
+
+func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: float, run: float, grounded: bool) -> void:
+	var offset := _gait_sample(limb.gait_track) * leg_scale
+	offset.z *= lerpf(0.84, 1.0, run)
+	offset.y *= lerpf(0.84, 1.0, run)
+	var foot_pitch := clampf(_gait_sample(limb.gait_track + 1).x, -1.12, 0.43) * weight
+	var strike_z := -0.33 * leg_scale
+	var pitch_down := minf(0.0, foot_pitch)
+	var toe_roll := limb.rest_ankle.y * sin(pitch_down) - limb.toe_length * (1.0 - cos(pitch_down))
+	# The runner travels farther per stride than the capture. Match travel during
+	# support, rolling the ankle forward around the stationary ball of the foot.
+	if run > 0.0:
+		var relative_phase := cycle - 1.0 if cycle > 0.65 else cycle
+		var align := smoothstep(-0.15, -0.01, relative_phase) * (1.0 - smoothstep(stance, stance + 0.16, relative_phase))
+		var support_phase := minf(relative_phase, stance) + 0.035 * (1.0 - exp(-maxf(0.0, relative_phase - stance) / 0.035))
+		offset.z = lerpf(offset.z, strike_z + stride * support_phase + toe_roll, run * align)
+	var target := limb.rest_ankle + offset * weight
+	if grounded and cycle < stance and weight > 0.08:
+		if not limb.planted:
+			# Include the fraction of the step already taken since heel strike.
+			# This puts both feet at the same strike distance at any physics rate.
+			var anchor := target
+			anchor.z = limb.rest_ankle.z + (cycle * stride + strike_z) * weight
+			limb.contact_world = rig.to_global(anchor)
+		limb.planted = true
+		var locked := rig.to_local(limb.contact_world)
+		locked.z += toe_roll * run * weight
+		var pin := smoothstep(0.08, 0.70, weight) * (1.0 - smoothstep(stance * 0.63, stance, cycle))
+		var correction := Vector2(locked.x - target.x, locked.z - target.z).limit_length(0.13 * leg_scale)
+		target.x += correction.x * pin
+		target.z += correction.y * pin
+	else:
+		limb.planted = false
+	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
+	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
+	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)
+	target.y -= (ground_normal.x * target.x + ground_normal.z * target.z) / maxf(0.5, ground_normal.y)
+	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
+	var span := parent.affine_inverse() * target - rig.get_bone_rest(limb.thigh).origin
+	var reach := clampf(span.length(), 0.08, (limb.upper_length + limb.lower_length) * 0.998)
+	var axis := span.normalized()
+	var knee_plane := Vector3.FORWARD.slide(axis).normalized()
+	var along := (limb.upper_length ** 2 - limb.lower_length ** 2 + reach ** 2) / (2.0 * reach)
+	var upper := axis * along + knee_plane * sqrt(maxf(0.0, limb.upper_length ** 2 - along ** 2))
+	var thigh_q := Quaternion(limb.upper.normalized(), upper.normalized())
+	var lower := (axis * reach - upper).normalized()
+	var shin_q := Quaternion(limb.lower.normalized(), thigh_q.inverse() * lower)
+	var sole := Quaternion(Vector3.UP, ground_normal) * Quaternion(Vector3.RIGHT, foot_pitch)
+	var ankle_q := (parent.basis.get_rotation_quaternion() * thigh_q * shin_q).inverse() * sole
+	var front := 0.5 + 0.5 * limb.side * lead_side
+	var asymmetry := lerpf(0.35, 1.0, weight)
+	var air_thigh := 0.15 + 0.62 * apex + (front - 0.5) * asymmetry * (0.65 + 0.32 * apex)
+	var air_knee := 0.35 + 0.83 * apex + (1.0 - front) * asymmetry * 0.52
+	air_thigh = lerpf(air_thigh, 0.20 + 0.20 * front, descent)
+	air_knee = lerpf(air_knee, 0.26 + 0.23 * (1.0 - front), descent)
+	rig.set_bone_pose_rotation(limb.thigh, thigh_q.slerp(Quaternion(Vector3.RIGHT, air_thigh), airborne))
+	rig.set_bone_pose_rotation(limb.shin, shin_q.slerp(Quaternion(Vector3.RIGHT, -air_knee), airborne))
+	var air_ankle := air_knee - air_thigh - lerpf(0.44, 0.03, descent)
+	rig.set_bone_pose_rotation(limb.foot, ankle_q.slerp(Quaternion(Vector3.RIGHT, air_ankle), airborne))
+	rig.set_bone_pose_rotation(limb.toe, Quaternion(Vector3.RIGHT, weight * toe_off * 0.27 * (1.0 - airborne)))
+
+func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: float, landing: float) -> void:
+	var swing := -cos(cycle * TAU - 0.22) * weight * lerpf(0.27, 0.73, run)
+	var ground_arm := swing + 0.045 * (1.0 - weight) - 0.62 * crouch + 0.32 * landing
+	var air_arm := 0.68 - limb.side * lead_side * 0.32 * weight - 0.70 * descent
+	var open := 1.49 - airborne * (0.13 + 0.22 * descent) - landing * 0.09
+	var drop := Quaternion(Vector3.FORWARD, -limb.side * open)
+	rig.set_bone_pose_rotation(limb.arm, Quaternion(Vector3.RIGHT, lerpf(ground_arm, air_arm, airborne)) * drop)
+	var bend := 0.32 + weight * (0.12 + 0.10 * sin(cycle * TAU)) + run * 0.55
+	bend = lerpf(bend, 0.42 + 0.52 * apex - 0.18 * descent, airborne)
+	rig.set_bone_pose_rotation(limb.elbow, Quaternion(Vector3.UP, -limb.side * bend))
+	if ground_blend > 0.001:
+		var shoulder_space := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.inverse()
+		var upper := (shoulder_space * _gait_sample(limb.gait_track + 2)).normalized()
+		var lower := (shoulder_space * _gait_sample(limb.gait_track + 3)).normalized()
+		# Preserve the captured forward swing while bringing the elbow closer to the ribs.
+		upper.x *= lerpf(0.54, 0.57, run)
+		lower.x *= lerpf(0.90, 0.58, run)
+		lower = lower.normalized()
+		upper = upper.normalized()
+		var neutral := Quaternion(Vector3.FORWARD, -limb.side * PI * 0.5)
+		var arm_pose := Quaternion((neutral * limb.arm_rest).normalized(), upper) * neutral
+		rig.set_bone_pose_rotation(limb.arm, rig.get_bone_pose_rotation(limb.arm).slerp(arm_pose, ground_blend))
+		var elbow_pose := Quaternion(limb.forearm_rest, arm_pose.inverse() * lower)
+		rig.set_bone_pose_rotation(limb.elbow, rig.get_bone_pose_rotation(limb.elbow).slerp(elbow_pose, ground_blend))
+	# Turn the palm gently toward the thigh by rolling the forearm around its own long axis.
+	var lower_basis := rig.get_bone_global_pose(limb.elbow).basis
+	var axis := (lower_basis * limb.forearm_rest).normalized()
+	var palm := (lower_basis * Vector3.DOWN).slide(axis)
+	var inward := (rig.get_bone_global_pose(pelvis).basis.x * limb.side).slide(axis)
+	if palm.length_squared() > 0.02 and inward.length_squared() > 0.02:
+		var twist := clampf(palm.signed_angle_to(inward, axis), -0.65, 0.65) * 0.72
+		var roll := Quaternion(limb.forearm_rest, twist)
+		rig.set_bone_pose_rotation(limb.elbow, rig.get_bone_pose_rotation(limb.elbow) * roll)
+
+func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: float, delta: float) -> void:
+	var swing := sin(TAU * cycle - 0.62) * weight * (1.0 - airborne)
+	var effort := lerpf(0.20 * weight + 0.58 * run + 0.17 * swing, 0.14 + 0.12 * apex, airborne) + 0.16 * landing
+	limb.grip = lerpf(limb.grip, effort, 1.0 - exp(-11.0 * delta))
+	var wrist := Vector3(-0.065, -0.035 + swing * 0.075, 0.065 + swing * 0.05)
+	rig.set_bone_pose_rotation(limb.hand, Quaternion.from_euler(wrist * limb.side))
+	for digit in FINGER_NAMES.size():
+		var flex: float = BASE_FLEX[digit] + limb.grip * 0.29
+		var base := Quaternion(Vector3.UP, limb.side * PALM_SPREAD[digit])
+		var first := digit * 3
+		rig.set_bone_pose_rotation(limb.finger_joints[first], base * Quaternion(Vector3.BACK, limb.side * flex))
+		rig.set_bone_pose_rotation(limb.finger_joints[first + 1], Quaternion(Vector3.BACK, limb.side * (flex * 1.38 + 0.06)))
+		rig.set_bone_pose_rotation(limb.finger_joints[first + 2], Quaternion(Vector3.BACK, limb.side * flex * 0.75))
+	# Opposition comes mostly from the thumb base; the tip stays soft alongside the index.
+	var thumb_base := Vector3(-0.19, limb.side * (0.65 + 0.08 * limb.grip), limb.side * 0.20)
+	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(thumb_base))
+	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-0.07, limb.side * 0.10, limb.side * (0.16 + 0.16 * limb.grip))))
+	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, limb.side * (0.19 + 0.13 * limb.grip)))
+
+func _pose_skirt(panel: SkirtPanel, delta: float, run: float) -> void:
+	var hips := rig.get_bone_global_pose(pelvis)
+	var parent := rig.get_bone_global_pose(panel.parent)
+	var parent_in_hips := hips.affine_inverse() * parent
+	# Most skirt roots inherit a thigh. Anchor the waistband and solve the drape in pelvis space.
+	var anchor := parent_in_hips.affine_inverse() * panel.waist_offset
+	var thigh_pitch := rig.get_bone_pose_rotation(panel.thigh).get_euler().x
+	var clearance := 0.0
+	if panel.section == "Front":
+		clearance = smoothstep(0.16, 0.84, thigh_pitch)
+		anchor += parent_in_hips.basis.inverse() * Vector3.FORWARD * (0.033 * clearance)
+	elif panel.section == "Side":
+		anchor += parent_in_hips.basis.inverse() * Vector3.LEFT * (panel.side * 0.014 * smoothstep(0.20, 0.85, absf(thigh_pitch)))
+	rig.set_bone_pose_position(panel.bone, rig.get_bone_rest(panel.bone).origin.lerp(anchor, 0.84))
+	var sweep := -0.032 * minf(gait, 3.0) - 0.10 * run
+	if panel.section == "Front":
+		sweep = maxf(sweep, clampf(thigh_pitch * 0.52 - 0.04, -0.08, 0.49))
+	elif panel.section == "Back":
+		sweep += clampf(thigh_pitch * 0.35, -0.22, 0.04)
+	var breeze := sin(elapsed * 2.7 + panel.side) * 0.013 + sin(elapsed * 1.39) * 0.012
+	var target := Vector2(sweep + breeze, turn * -0.47 + breeze + panel.side * airborne * 0.035)
+	# Exact critically damped spring for a constant target over one frame.
+	var frequency := 12.5
+	var error := panel.angle - target
+	var impulse := panel.velocity + frequency * error
+	var damping := exp(-frequency * delta)
+	panel.angle = target + (error + impulse * delta) * damping
+	panel.velocity = (panel.velocity - frequency * impulse * delta) * damping
+	# The front panel yields directly to the advancing thigh, then falls back on its spring.
+	var pitch := maxf(panel.angle.x, clearance * 0.46) if panel.section == "Front" else panel.angle.x
+	var drape := Quaternion.from_euler(Vector3(pitch, 0, panel.angle.y))
+	rig.set_bone_pose_rotation(panel.bone, parent_in_hips.basis.get_rotation_quaternion().inverse() * drape)
+	if panel.hem >= 0:
+		panel.hem_angle = panel.hem_angle.lerp(panel.angle, 1.0 - exp(-7.5 * delta))
+		var trail := (panel.hem_angle - panel.angle) * 0.9
+		rig.set_bone_pose_rotation(panel.hem, Quaternion.from_euler(Vector3(trail.x + breeze, 0, trail.y)))
+

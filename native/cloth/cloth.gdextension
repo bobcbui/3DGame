@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "morph_cloth_init"
+compatibility_minimum = "4.7"
+reloadable = false
+
+[libraries]
+
+windows.x86_64.single = "res://native/cloth/bin/morph_cloth.dll"

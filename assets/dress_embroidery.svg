@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="830" viewBox="0 145 600 415">
+  <!-- Paired sprays follow the peaks of the cream overskirt. -->
+  <defs>
+    <g id="spray">
+      <path d="M5 437 C24 443 29 464 45 465 C69 466 88 431 112 424 C127 419 139 424 144 429 M51 464 Q65 452 61 439 M79 447 Q96 442 103 444 M114 423 Q120 414 119 409" fill="none" stroke="#bc925b" stroke-width="1.5" stroke-linecap="round"/>
+      <g fill="#c59d65">
+        <path d="M21 446Q16 434 12 433Q12 441 21 446 M31 457Q30 448 35 443Q37 452 31 457 M48 465Q39 471 32 467Q38 463 48 465 M59 447Q51 444 51 438Q58 440 59 447 M69 457Q68 448 73 444Q76 450 69 457 M88 438Q86 431 93 425Q94 433 88 438 M97 443Q102 438 109 439Q107 444 97 443 M118 415Q112 411 113 405Q120 409 118 415 M126 423Q132 416 139 419Q135 424 126 423"/>
+      </g>
+      <path d="M144 423Q145 428 150 430Q146 431 144 436Q142 431 138 430Q142 428 144 423Z" fill="#ebce8e" stroke="#bd905b" stroke-width=".85"/>
+      <circle cx="151.5" cy="434" r="1.4" fill="#bb935f"/>
+    </g>
+  </defs>
+  <use xlink:href="#spray"/>
+  <use transform="translate(600 0) scale(-1 1)" xlink:href="#spray"/>
+  <g stroke-linejoin="round">
+    <!-- A faceted setting and fine chain stitch follow the cravat's painted folds. -->
+    <path d="M300 181 L310 191 L300 202 L290 191 Z" fill="#ba8856" stroke="#f4df98" stroke-width="1.15"/>
+    <path d="M300 184 L306 191 L300 198 L294 191 Z" fill="#d4997c" stroke="#fff0bd" stroke-width="1.05"/>
+    <path d="M300 184 L300 191 L294 191 Z" fill="#fff0cf"/>
+    <path d="M300 191 L306 191 L300 198 Z" fill="#b57b85"/>
+    <path d="M281 244 Q289 250 300 253 Q310 250 318 244" fill="none" stroke="#f5cbd3" stroke-width=".95" stroke-dasharray="2 1.6"/>
+    <path d="M300 223 Q301 229 305 232 Q301 233 300 239 Q299 233 295 232 Q299 229 300 223Z" fill="#f4d9b3" stroke="#ad7b87" stroke-width=".7"/>
+    <circle cx="300" cy="242" r="1.25" fill="#f8e1bd"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M200 514 Q220 445 248 395 Q276 352 300 335 Q324 352 352 395 Q380 445 400 514" stroke="#c69d65" stroke-width="1.3"/>
+    <path d="M205 505 Q225 439 253 393 Q278 354 300 339 Q322 354 347 393 Q375 439 395 505" stroke="#fff6db" stroke-width="1.1" stroke-dasharray="3 2.5"/>
+    <path d="M269 429 Q279 416 289 423 Q295 428 300 419 Q305 428 311 423 Q321 416 331 429" stroke="#c7919b" stroke-width="1.3"/>
+    <path d="M300 407 L303 414 L300 421 L297 414 Z" fill="#f4db99" stroke="#b78d58" stroke-width="1"/>
+    <circle cx="300" cy="425" r="1.7" fill="#fff0c8" stroke="#c6a16d" stroke-width=".6"/>
+  </g>
+</svg>

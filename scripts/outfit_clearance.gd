@@ -1,0 +1,454 @@
+extends RefCounted
+## Hand spheres collide with skinned garment triangles in the current pelvis frame.
+## A sleeve follows its own arm; only the other hand collides with that sleeve.
+
+class SkinPoint:
+	var joints := PackedInt32Array()
+	var offsets := PackedVector3Array()
+	var weights := PackedFloat32Array()
+
+class Touch:
+	var face := -1
+	var position := Vector3.ZERO
+
+class Patch:
+	var owner: int
+	var faces := PackedInt32Array()
+	var bind_bounds := {}
+	var joints := PackedInt32Array()
+	var boxes: Array[AABB] = []
+	var bounds: AABB
+
+var vertices: Array[SkinPoint] = []
+var posed := PackedVector3Array()
+var triangles := PackedInt32Array()
+var owners := PackedInt32Array()
+var cuff_faces: Dictionary[int, PackedInt32Array] = {}
+var used_joints := PackedInt32Array()
+var transforms: Array[Transform3D] = []
+var bounds_min := PackedVector3Array()
+var bounds_max := PackedVector3Array()
+var patches: Array[Patch] = []
+var vertex_frame := PackedInt64Array()
+var face_frame := PackedInt64Array()
+var frame := 0
+
+const KERNEL := &"MorphClothKernel"
+var native_enabled := _native_available()
+var influence_starts := PackedInt32Array()
+var influence_joints := PackedInt32Array()
+var influence_offsets := PackedVector4Array()
+var joint_palette := PackedVector3Array()
+var face_order := PackedInt32Array()
+var native_mesh := PackedVector3Array()
+var native_binding := false
+var use_native_binding := native_enabled and ClassDB.class_has_method(KERNEL, &"cloth_groups")
+var binding_sources: Array[Dictionary] = []
+
+static func _native_available() -> bool:
+	if ClassDB.class_exists(KERNEL):
+		return true
+	if OS.has_feature("windows") and OS.has_feature("x86_64") and OS.has_feature("single"):
+		# Also support starting the project before the editor has indexed extensions.
+		if FileAccess.file_exists("res://native/cloth/bin/morph_cloth.dll"):
+			GDExtensionManager.load_extension("res://native/cloth/cloth.gdextension")
+	return ClassDB.class_exists(KERNEL)
+
+func fit(rig: Skeleton3D, sources: Array[Dictionary]) -> void:
+	native_binding = native_enabled and use_native_binding
+	if native_binding:
+		binding_sources = sources
+	else:
+		binding_sources = []
+	influence_starts.clear()
+	influence_joints.clear()
+	influence_offsets.clear()
+	face_order.clear()
+	vertices.clear()
+	triangles.clear()
+	owners.clear()
+	patches.clear()
+	cuff_faces.clear()
+	var groups := {}
+	var face_cells := PackedInt32Array()
+	var active := {}
+	var left := rig.find_bone("J_Bip_L_UpperArm")
+	var right := rig.find_bone("J_Bip_R_UpperArm")
+	for source in sources:
+		var skin: Skin = source.node.skin
+		var garments := PackedInt32Array()
+		for i in source.roles.size():
+			if String(source.roles[i]).contains("CLOTH"):
+				garments.append(i)
+		if not skin or garments.is_empty():
+			continue
+		var joints := PackedInt32Array()
+		var sleeves := PackedInt32Array()
+		var cuff_binds := PackedByteArray()
+		for bind in skin.get_bind_count():
+			var bone := skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = rig.find_bone(skin.get_bind_name(bind))
+			joints.append(bone)
+			cuff_binds.append(int(bone >= 0 and String(rig.get_bone_name(bone)).ends_with("_TipSleeve")))
+			var parent := bone
+			while parent >= 0 and parent != left and parent != right:
+				parent = rig.get_bone_parent(parent)
+			sleeves.append(-1 if parent == left else (1 if parent == right else 0))
+		var metadata := PackedInt32Array()
+		var palette := PackedVector3Array()
+		if native_binding:
+			for i in joints.size():
+				metadata.append_array(PackedInt32Array([joints[i], sleeves[i], cuff_binds[i]]))
+				var pose := skin.get_bind_pose(i)
+				palette.append_array(PackedVector3Array([pose.basis.x, pose.basis.y, pose.basis.z, pose.origin]))
+		for surface in garments:
+			if native_binding:
+				if not _bind_surface(source.arrays[surface], metadata, palette, active, face_cells):
+					native_enabled = false
+					fit(rig, sources)
+					return
+			else:
+				_add_surface(source.arrays[surface], skin, joints, sleeves, cuff_binds, active, groups)
+	if native_binding:
+		var result: Array = ClassDB.class_call_static(KERNEL, &"cloth_groups", face_cells)
+		if result.size() != 4:
+			native_enabled = false
+			fit(rig, sources)
+			return
+		owners = result[0]
+		face_order = result[1]
+		for side: int in [-1, 1]:
+			var faces: PackedInt32Array = result[2 if side < 0 else 3]
+			if not faces.is_empty():
+				cuff_faces[side] = faces
+	for patch: Patch in groups.values():
+		for joint: int in patch.bind_bounds:
+			patch.joints.append(joint)
+			patch.boxes.append(patch.bind_bounds[joint])
+		patch.bind_bounds.clear()
+		patches.append(patch)
+	used_joints = PackedInt32Array(active.keys())
+	transforms.resize(rig.get_bone_count())
+	if native_binding:
+		influence_starts.append(influence_joints.size())
+		joint_palette.resize(rig.get_bone_count() * 4)
+	posed.resize(influence_starts.size() - 1 if native_binding else vertices.size())
+	bounds_min.resize(owners.size())
+	bounds_max.resize(owners.size())
+	vertex_frame.resize(vertices.size())
+	face_frame.resize(owners.size())
+	if native_enabled and not native_binding:
+		_pack_skin(rig.get_bone_count())
+
+func _bind_surface(arrays: Array, metadata: PackedInt32Array, palette: PackedVector3Array, active: Dictionary, face_cells: PackedInt32Array) -> bool:
+	if not arrays[Mesh.ARRAY_VERTEX] or not arrays[Mesh.ARRAY_BONES]:
+		return true
+	var data: Array = ClassDB.class_call_static(KERNEL, &"bind_cloth", arrays[Mesh.ARRAY_VERTEX],
+		arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array(),
+		arrays[Mesh.ARRAY_BONES], arrays[Mesh.ARRAY_WEIGHTS], metadata, palette, influence_starts.size(), influence_joints.size())
+	if data.size() != 6:
+		return false
+	influence_starts.append_array(data[0])
+	influence_joints.append_array(data[1])
+	influence_offsets.append_array(data[2])
+	triangles.append_array(data[3])
+	face_cells.append_array(data[4])
+	for joint in data[5]:
+		active[joint] = true
+	return true
+
+func _pack_skin(bone_count: int) -> void:
+	influence_starts.clear()
+	influence_joints.clear()
+	influence_offsets.clear()
+	face_order.clear()
+	for vertex in vertices:
+		influence_starts.append(influence_joints.size())
+		influence_joints.append_array(vertex.joints)
+		for i in vertex.weights.size():
+			var p := vertex.offsets[i]
+			influence_offsets.append(Vector4(p.x, p.y, p.z, vertex.weights[i]))
+	influence_starts.append(influence_joints.size())
+	joint_palette.resize(bone_count * 4)
+	# Keep the original visit order when two triangles give the same contact depth.
+	for patch in patches:
+		face_order.append_array(patch.faces)
+
+func _add_surface(arrays: Array, skin: Skin, joints: PackedInt32Array, sleeves: PackedInt32Array, cuff_binds: PackedByteArray, active: Dictionary, groups: Dictionary) -> void:
+	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var binds: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	if binds.is_empty() or positions.is_empty():
+		return
+	var influences := binds.size() / positions.size()
+	var remap := PackedInt32Array()
+	var owner_weight := PackedFloat32Array()
+	var cuff_weight := PackedFloat32Array()
+	remap.resize(positions.size())
+	remap.fill(-1)
+	owner_weight.resize(positions.size())
+	cuff_weight.resize(positions.size())
+	var corners := positions.size() if indices.is_empty() else indices.size()
+	for start in range(0, corners, 3):
+		var a := start if indices.is_empty() else indices[start]
+		var b := start + 1 if indices.is_empty() else indices[start + 1]
+		var c := start + 2 if indices.is_empty() else indices[start + 2]
+		for vertex: int in [a, b, c]:
+			if remap[vertex] < 0:
+				var point := SkinPoint.new()
+				for k in influences:
+					var slot := vertex * influences + k
+					var bind := binds[slot]
+					var weight := weights[slot]
+					if weight > 0.0 and joints[bind] >= 0:
+						point.joints.append(joints[bind])
+						point.offsets.append(skin.get_bind_pose(bind) * positions[vertex])
+						point.weights.append(weight)
+						owner_weight[vertex] += weight * sleeves[bind]
+						cuff_weight[vertex] += weight * cuff_binds[bind]
+						active[joints[bind]] = true
+				remap[vertex] = vertices.size()
+				vertices.append(point)
+			triangles.append(remap[vertex])
+		var sleeve := (owner_weight[a] + owner_weight[b] + owner_weight[c]) / 3.0
+		var owner := int(signf(sleeve)) if absf(sleeve) > 0.35 else 0
+		if owner != 0 and (cuff_weight[a] + cuff_weight[b] + cuff_weight[c]) > 0.55:
+			if not cuff_faces.has(owner):
+				cuff_faces[owner] = PackedInt32Array()
+			cuff_faces[owner].append(owners.size())
+		var cell := Vector3i(((positions[a] + positions[b] + positions[c]) / (3.0 * 0.14)).floor())
+		var key := Vector4i(cell.x, cell.y, cell.z, owner)
+		if not groups.has(key):
+			groups[key] = Patch.new()
+		var patch: Patch = groups[key]
+		patch.owner = owner
+		patch.faces.append(owners.size())
+		owners.append(owner)
+		for vertex: int in [remap[a], remap[b], remap[c]]:
+			var point := vertices[vertex]
+			for n in point.joints.size():
+				var joint := point.joints[n]
+				var v := point.offsets[n]
+				var box: AABB = patch.bind_bounds.get(joint, AABB(v, Vector3.ZERO))
+				patch.bind_bounds[joint] = box.expand(v)
+
+func update(rig: Skeleton3D, hip_inverse: Transform3D) -> void:
+	frame += 1
+	for joint in used_joints:
+		transforms[joint] = hip_inverse * rig.get_bone_global_pose(joint)
+	if native_enabled:
+		for joint in used_joints:
+			var pose := transforms[joint]
+			joint_palette[4 * joint] = pose.basis.x
+			joint_palette[4 * joint + 1] = pose.basis.y
+			joint_palette[4 * joint + 2] = pose.basis.z
+			joint_palette[4 * joint + 3] = pose.origin
+		native_mesh = ClassDB.class_call_static(KERNEL, &"pose", influence_starts, influence_joints, influence_offsets, joint_palette, triangles)
+		var count := influence_starts.size() - 1
+		if native_mesh.size() == count + 2 * owners.size():
+			posed = native_mesh.slice(0, count)
+			return
+		native_enabled = false
+		push_warning("Garment pose data could not be processed by Zig. Using the script solver.")
+		if native_binding:
+			fit(rig, binding_sources)
+			update(rig, hip_inverse)
+			return
+	# A skinned vertex lies inside the union's bounding box because its weights sum to one.
+	for patch in patches:
+		var box := transforms[patch.joints[0]] * patch.boxes[0]
+		for n in range(1, patch.joints.size()):
+			box = box.merge(transforms[patch.joints[n]] * patch.boxes[n])
+		patch.bounds = box
+
+func _pose_face(face: int) -> void:
+	if native_enabled:
+		var box := posed.size() + 2 * face
+		bounds_min[face] = native_mesh[box]
+		bounds_max[face] = native_mesh[box + 1]
+		return
+	if face_frame[face] == frame:
+		return
+	face_frame[face] = frame
+	for k in 3:
+		var i := triangles[face * 3 + k]
+		if vertex_frame[i] == frame:
+			continue
+		vertex_frame[i] = frame
+		var p := vertices[i]
+		var position := Vector3.ZERO
+		for n in p.joints.size():
+			position += (transforms[p.joints[n]] * p.offsets[n]) * p.weights[n]
+		posed[i] = position
+	var a := posed[triangles[3 * face]]
+	var b := posed[triangles[3 * face + 1]]
+	var c := posed[triangles[3 * face + 2]]
+	bounds_min[face] = a.min(b).min(c)
+	bounds_max[face] = a.max(b).max(c)
+
+func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
+	if native_enabled:
+		return ClassDB.class_call_static(KERNEL, &"nearby", native_mesh, owners, face_order, points, int(side))
+	# Keep a little vertical room for the contact response and the relaxed wrist.
+	var low := points[0]
+	var high := low
+	for p in points:
+		low = low.min(p)
+		high = high.max(p)
+	low -= Vector3(0.05, 0.05, 0.06)
+	high += Vector3(0.05, 0.12, 0.06)
+	var found := PackedInt32Array()
+	for patch in patches:
+		if patch.owner == side:
+			continue
+		var a := patch.bounds.position
+		var b := patch.bounds.end
+		if b.y < low.y or a.y > high.y or b.z < low.z or a.z > high.z:
+			continue
+		if (side > 0.0 and b.x < low.x) or (side < 0.0 and a.x > high.x):
+			continue
+		for face in patch.faces:
+			_pose_face(face)
+			a = bounds_min[face]
+			b = bounds_max[face]
+			if b.y >= low.y and a.y <= high.y and b.z >= low.z and a.z <= high.z:
+				if (side > 0.0 and b.x >= low.x) or (side < 0.0 and a.x <= high.x):
+					found.append(face)
+	return found
+
+## Returns the required lateral correction and the upward component of its contact normal.
+## Optional per-probe gains convert local penetration into displacement at the driving joint.
+func contact(points: PackedVector3Array, radii: PackedFloat32Array, side: float, faces: PackedInt32Array, gains := PackedFloat32Array(), touch: Touch = null) -> Vector2:
+	if native_enabled:
+		var result: PackedFloat64Array = ClassDB.class_call_static(KERNEL, &"contact", native_mesh, triangles, owners, points, radii, int(side), faces, gains)
+		if touch:
+			touch.face = int(result[2])
+			if touch.face >= 0:
+				touch.position = Vector3(result[3], result[4], result[5])
+		return Vector2(result[0], result[1])
+	var hit := Vector2.ZERO
+	if touch:
+		touch.face = -1
+	for face in faces:
+		var lo := bounds_min[face]
+		var hi := bounds_max[face]
+		var a := posed[triangles[3 * face]]
+		var b := posed[triangles[3 * face + 1]]
+		var c := posed[triangles[3 * face + 2]]
+		var normal := (b - a).cross(c - a)
+		if normal.length_squared() < 0.000000000001:
+			continue
+		normal = normal.normalized()
+		if normal.x * side < 0.0:
+			normal = -normal
+		for i in points.size():
+			var p := points[i]
+			var r := radii[i]
+			if p.y + r < lo.y or p.y - r > hi.y or p.z + r < lo.z or p.z - r > hi.z:
+				continue
+			var depth := 0.0
+			var surface_point := Vector3.ZERO
+			# Recover a hand that starts inside the garment, including a model swap.
+			if owners[face] == 0 and absf(normal.x) > 0.04:
+				var cross_x := a.x - (normal.y * (p.y - a.y) + normal.z * (p.z - a.z)) / normal.x
+				var inside := side * (cross_x - p.x)
+				if inside > 0.0 and _in_triangle(Vector3(cross_x, p.y, p.z), a, b, c):
+					depth = inside + r
+					surface_point = Vector3(cross_x, p.y, p.z)
+			if depth == 0.0:
+				if p.x + r < lo.x or p.x - r > hi.x:
+					continue
+				var plane_dist := normal.dot(p - a)
+				if absf(plane_dist) >= r:
+					continue
+				var closest := _closest_on_triangle(p, a, b, c, normal)
+				var d := p - closest
+				if d.length_squared() >= r * r:
+					continue
+				depth = sqrt(maxf(0.0, r * r - d.y * d.y - d.z * d.z)) - side * d.x
+				surface_point = closest
+			if not gains.is_empty():
+				depth *= gains[i]
+			if depth > hit.x:
+				hit = Vector2(depth, clampf(normal.y, 0.0, 1.0))
+				if touch:
+					touch.face = face
+					touch.position = surface_point
+	return hit
+
+## Interpolate the actual skin weights at the point pressed by the hand.
+func panel_weights(touch: Touch, panel_by_joint: Dictionary) -> Dictionary:
+	var weights := {}
+	var start := touch.face * 3
+	var a := posed[triangles[start]]
+	var b := posed[triangles[start + 1]]
+	var c := posed[triangles[start + 2]]
+	var bary := Geometry3D.get_triangle_barycentric_coords(touch.position, a, b, c)
+	for k in 3:
+		if native_binding:
+			var id := triangles[start + k]
+			for slot in range(influence_starts[id], influence_starts[id + 1]):
+				var panel = panel_by_joint.get(influence_joints[slot])
+				if panel != null:
+					weights[panel] = weights.get(panel, 0.0) + influence_offsets[slot].w * clampf(bary[k], 0.0, 1.0)
+			continue
+		var vertex := vertices[triangles[start + k]]
+		for n in vertex.joints.size():
+			var panel = panel_by_joint.get(vertex.joints[n])
+			if panel != null:
+				weights[panel] = weights.get(panel, 0.0) + vertex.weights[n] * clampf(bary[k], 0.0, 1.0)
+	return weights
+
+## Fingers may brush their own free cuff edge from either side of the fabric.
+## Probe zero is the wrist inside the sleeve opening; the knuckles and fingertips can press its rim.
+func cuff_push(points: PackedVector3Array, radii: PackedFloat32Array, side: int) -> Vector3:
+	if native_enabled:
+		return ClassDB.class_call_static(KERNEL, &"cuff_push", native_mesh, triangles, cuff_faces.get(side, PackedInt32Array()), points, radii)
+	var push := Vector3.ZERO
+	var deepest := 0.0
+	for face: int in cuff_faces.get(side, PackedInt32Array()):
+		_pose_face(face)
+		var a := posed[triangles[3 * face]]
+		var b := posed[triangles[3 * face + 1]]
+		var c := posed[triangles[3 * face + 2]]
+		var normal := (b - a).cross(c - a)
+		if normal.length_squared() < 0.000000000001:
+			continue
+		normal = normal.normalized()
+		for i in range(1, points.size()):
+			var p := points[i]
+			var r := radii[i]
+			if (p - p.clamp(bounds_min[face], bounds_max[face])).length_squared() >= r * r:
+				continue
+			var away := _closest_on_triangle(p, a, b, c, normal) - p
+			var distance := away.length()
+			var depth := r - distance
+			if depth > deepest:
+				deepest = depth
+				push = (away / distance if distance > 0.00001 else normal) * depth
+	return push
+
+static func _closest_on_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> Vector3:
+	var closest := p - normal * normal.dot(p - a)
+	if _in_triangle(closest, a, b, c):
+		return closest
+	closest = Geometry3D.get_closest_point_to_segment(p, a, b)
+	var bc := Geometry3D.get_closest_point_to_segment(p, b, c)
+	var ca := Geometry3D.get_closest_point_to_segment(p, c, a)
+	if p.distance_squared_to(bc) < p.distance_squared_to(closest):
+		closest = bc
+	if p.distance_squared_to(ca) < p.distance_squared_to(closest):
+		closest = ca
+	return closest
+
+static func _in_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> bool:
+	var ab := b - a
+	var ac := c - a
+	var ap := p - a
+	var n := ab.cross(ac)
+	var u := ap.cross(ac).dot(n)
+	var v := ab.cross(ap).dot(n)
+	return u >= 0.0 and v >= 0.0 and u + v <= n.length_squared()
+
