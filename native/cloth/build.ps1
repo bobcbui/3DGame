@@ -10,7 +10,7 @@ try {
     $process = Start-Process -FilePath $Godot -ArgumentList '--headless','--dump-gdextension-interface' -WorkingDirectory $headers -PassThru -Wait -WindowStyle Hidden
     if ($process.ExitCode -ne 0) { throw 'Godot could not generate its GDExtension header.' }
     $null = New-Item -ItemType Directory -Force -Path bin
-    & $Zig build-lib kernel.zig extension.c -I $headers -dynamic -target x86_64-windows-gnu -mcpu baseline -O ReleaseFast -fstrip -fno-emit-implib "-femit-bin=$headers/cloth.dll"
+    & $Zig build-lib kernel.zig extension.c -I $headers -lc -luser32 -lwtsapi32 -dynamic -target x86_64-windows-gnu -mcpu baseline -O ReleaseFast -fstrip -fno-emit-implib "-femit-bin=$headers/cloth.dll"
     if ($LASTEXITCODE -ne 0) { throw "Zig exited with code $LASTEXITCODE." }
     $destination = Join-Path $PSScriptRoot 'bin/morph_cloth.dll'
     $stage = "$destination.$([guid]::NewGuid()).tmp"

@@ -19,6 +19,7 @@ uniform float normal_depth = 0.0;
 uniform float blush_strength = 0.45;
 uniform float direct_light_gain = 1.0;
 uniform float alpha_cut = 0.35;
+uniform bool wardrobe_hidden = false;
 
 varying float gloss_mask;
 
@@ -36,6 +37,7 @@ float oval(vec2 uv, vec2 center, vec2 radius) {
 }
 
 void fragment() {
+    if (wardrobe_hidden) discard;
     vec4 tex = texture(albedo_tex, UV);
     if (tex.a < alpha_cut) discard;
     vec3 base = tex.rgb * tint.rgb;

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/harbor/assets/harbor.webp" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "潮汐港"
+genre = "第三人称 · 城市沙盒"
+description = "在海滨街区自由驾驶，下水沿海岸游泳，到码头广场切磋拳脚。"
+button_text = "进入潮汐港"
+button_name = &"PlayHarbor"
+accent = Color(0.51, 0.86, 0.83, 1)
+cover = ExtResource("2")
+scene_path = "res://games/harbor/game.tscn"

@@ -183,6 +183,6 @@ def export(named, path):
     path.write_bytes(struct.pack('<4sII',b'glTF',2,28+len(meta)+len(data))+struct.pack('<I4s',len(meta),b'JSON')+meta+struct.pack('<I4s',len(data),b'BIN\0')+data)
 
 if __name__=='__main__':
-    target=Path(__file__).resolve().parents[1]/'assets'/'meadow_plants.glb'
+    target=Path(__file__).resolve().parents[1]/'games'/'cultivation'/'assets'/'meadow_plants.glb'
     export([('Oak'+str(i),tree(6387+i)) for i in range(3)]+[('GrassTuft',grass(901))],target)
 

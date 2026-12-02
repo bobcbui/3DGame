@@ -17,6 +17,8 @@ const Buffer = @import("batch.zig").Buffer;
 comptime {
     _ = @import("avatar.zig");
     _ = @import("meadow.zig");
+    _ = @import("island.zig");
+    _ = @import("glyph.zig");
     _ = @import("portrait.zig");
 }
 fn scale(v: Vec, s: f32) Vec {

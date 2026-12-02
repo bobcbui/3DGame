@@ -4,13 +4,13 @@ const pi = std.math.pi;
 const tau = std.math.tau;
 const V3 = b.V3;
 const V4 = b.V4;
-fn real(x: usize) f64 {
+pub fn real(x: usize) f64 {
     return @floatFromInt(x);
 }
-fn height(x: f64, z: f64) f64 {
+pub fn height(x: f64, z: f64) f64 {
     return @sin(x * 0.075) * @cos(z * 0.06) * 1.4 + @sin(z * 0.14 + x * 0.05) * 0.4;
 }
-fn color(a: [3]u8, c: [3]u8, mix: f64, shade: f64) V4 {
+pub fn color(a: [3]u8, c: [3]u8, mix: f64, shade: f64) V4 {
     var rgb: [3]f32 = undefined;
     inline for (0..3) |k| {
         const from = @as(f32, @floatFromInt(a[k])) / 255;
@@ -19,7 +19,7 @@ fn color(a: [3]u8, c: [3]u8, mix: f64, shade: f64) V4 {
     }
     return .{ .x = rgb[0], .y = rgb[1], .z = rgb[2], .w = @floatCast(shade) };
 }
-fn normals(verts: []const V3, dest: []V3, indices: []const i32) void {
+pub fn normalSums(verts: []const V3, dest: []V3, indices: []const i32) void {
     @memset(dest, .{ .x = 0, .y = 0, .z = 0 });
     for (0..indices.len / 3) |face| {
         const i: usize = @intCast(indices[face * 3]);
@@ -29,6 +29,10 @@ fn normals(verts: []const V3, dest: []V3, indices: []const i32) void {
         const n = b.unit(b.cross(b.vec(verts[k]) - a, b.vec(verts[j]) - a));
         for ([_]usize{ i, j, k }) |v| dest[v] = b.xyz(b.vec(dest[v]) + n);
     }
+}
+
+pub fn normals(verts: []const V3, dest: []V3, indices: []const i32) void {
+    normalSums(verts, dest, indices);
     for (dest) |*n| n.* = b.xyz(b.unit(b.vec(n.*)));
 }
 export fn meadow_grid(args: [*]const b.Buffer, out: *b.Output) c_int {
@@ -54,19 +58,27 @@ export fn meadow_grid(args: [*]const b.Buffer, out: *b.Output) c_int {
             } else {
                 const x = (real(col) - 50) * 1.4;
                 const z = (real(row) - 50) * 1.4;
-                const dist = (x + @sin(z * 0.08) * 4) / 2.3;
                 verts[i] = .{ .x = @floatCast(x), .y = @floatCast(height(x, z)), .z = @floatCast(z) };
-                colors[i] = color(.{ 101, 152, 88 }, .{ 195, 182, 136 }, @exp(-dist * dist) * 0.72, 0.94 + @sin(x * 0.3 + z * 0.2) * 0.06);
+                colors[i] = groundColor(x, z);
             }
         }
     }
+    gridIndices(indices, cols, rows, 0);
+    normals(verts, norms, indices);
+    return 1;
+}
+
+pub fn groundColor(x: f64, z: f64) V4 {
+    const dist = (x + @sin(z * 0.08) * 4) / 2.3;
+    return color(.{ 101, 152, 88 }, .{ 195, 182, 136 }, @exp(-dist * dist) * 0.72, 0.94 + @sin(x * 0.3 + z * 0.2) * 0.06);
+}
+
+pub fn gridIndices(indices: []i32, cols: usize, rows: usize, vertex_offset: usize) void {
     for (0..rows) |row| for (0..cols) |col| {
-        const from = row * (cols + 1) + col;
+        const from = vertex_offset + row * (cols + 1) + col;
         const k = (row * cols + col) * 6;
         for ([_]usize{ 0, 1, cols + 1, 1, cols + 2, cols + 1 }, 0..) |off, n| indices[k + n] = @intCast(from + off);
     };
-    normals(verts, norms, indices);
-    return 1;
 }
 
 // Match Godot's randf mapping over the same PCG32 stream. Derive the stream

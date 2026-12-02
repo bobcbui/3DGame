@@ -44,6 +44,7 @@ var native_mesh := PackedVector3Array()
 var native_binding := false
 var use_native_binding := native_enabled and ClassDB.class_has_method(KERNEL, &"cloth_groups")
 var binding_sources: Array[Dictionary] = []
+static var _native_bindings: Dictionary[String, Dictionary] = {}
 
 static func _native_available() -> bool:
 	if ClassDB.class_exists(KERNEL):
@@ -54,21 +55,34 @@ static func _native_available() -> bool:
 			GDExtensionManager.load_extension("res://native/cloth/cloth.gdextension")
 	return ClassDB.class_exists(KERNEL)
 
-func fit(rig: Skeleton3D, sources: Array[Dictionary]) -> void:
+func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	native_binding = native_enabled and use_native_binding
 	if native_binding:
 		binding_sources = sources
 	else:
 		binding_sources = []
-	influence_starts.clear()
-	influence_joints.clear()
-	influence_offsets.clear()
-	face_order.clear()
+	# A previous fit may still be referenced by the shared binding cache.
+	influence_starts = PackedInt32Array()
+	influence_joints = PackedInt32Array()
+	influence_offsets = PackedVector4Array()
+	face_order = PackedInt32Array()
 	vertices.clear()
-	triangles.clear()
-	owners.clear()
+	triangles = PackedInt32Array()
+	owners = PackedInt32Array()
 	patches.clear()
 	cuff_faces.clear()
+	if native_binding and _native_bindings.has(bind_key):
+		var saved := _native_bindings[bind_key]
+		influence_starts = saved.starts
+		influence_joints = saved.joints
+		influence_offsets = saved.offsets
+		triangles = saved.triangles
+		owners = saved.owners
+		face_order = saved.order
+		used_joints = saved.used
+		cuff_faces = saved.cuffs.duplicate()
+		_resize_pose_buffers(rig.get_bone_count())
+		return
 	var groups := {}
 	var face_cells := PackedInt32Array()
 	var active := {}
@@ -129,17 +143,25 @@ func fit(rig: Skeleton3D, sources: Array[Dictionary]) -> void:
 		patch.bind_bounds.clear()
 		patches.append(patch)
 	used_joints = PackedInt32Array(active.keys())
-	transforms.resize(rig.get_bone_count())
 	if native_binding:
 		influence_starts.append(influence_joints.size())
-		joint_palette.resize(rig.get_bone_count() * 4)
+		if not bind_key.is_empty():
+			_native_bindings[bind_key] = {"starts": influence_starts, "joints": influence_joints,
+				"offsets": influence_offsets, "triangles": triangles, "owners": owners,
+				"order": face_order, "used": used_joints, "cuffs": cuff_faces.duplicate()}
+	_resize_pose_buffers(rig.get_bone_count())
+	if native_enabled and not native_binding:
+		_pack_skin(rig.get_bone_count())
+
+func _resize_pose_buffers(bone_count: int) -> void:
+	transforms.resize(bone_count)
+	if native_binding:
+		joint_palette.resize(bone_count * 4)
 	posed.resize(influence_starts.size() - 1 if native_binding else vertices.size())
 	bounds_min.resize(owners.size())
 	bounds_max.resize(owners.size())
 	vertex_frame.resize(vertices.size())
 	face_frame.resize(owners.size())
-	if native_enabled and not native_binding:
-		_pack_skin(rig.get_bone_count())
 
 func _bind_surface(arrays: Array, metadata: PackedInt32Array, palette: PackedVector3Array, active: Dictionary, face_cells: PackedInt32Array) -> bool:
 	if not arrays[Mesh.ARRAY_VERTEX] or not arrays[Mesh.ARRAY_BONES]:

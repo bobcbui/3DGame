@@ -3,14 +3,27 @@ extends RefCounted
 const WALK: Animation = preload("res://assets/characters/walk_cycle.tres")
 const RUN: Animation = preload("res://assets/characters/run_cycle.tres")
 const Outfit = preload("res://scripts/outfit_clearance.gd")
+const Combat = preload("res://scripts/character_combat_motion.gd")
+# The shared hand bones run from wrist to knuckles along +X, with the thumb at -Z.
+const RIGHT_WEAPON_GRIP := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.073, -0.022, 0.003))
+const UNARMED_TOOL_AXIS := Vector3(-0.12187, 0.20636, 0.97086)
+const WEAPON_FOREARM_ROLL := 1.05
+const WEAPON_WRIST_TURN := 1.50
+const WEAPON_FINGER_CURL := [
+	Vector3(0.42, 1.15, 0.84), Vector3(0.49, 1.18, 0.91),
+	Vector3(0.51, 1.14, 0.78), Vector3(0.46, 1.14, 0.82),
+]
 enum GaitTrack { HIPS_OFFSET, HIPS_ANGLES, CHEST_ANGLES, HEAD_ANGLES, LEFT_ANKLE, LEFT_SOLE, LEFT_ARM, LEFT_FOREARM, RIGHT_ANKLE, RIGHT_SOLE, RIGHT_ARM, RIGHT_FOREARM }
 var ground_blend := 0.0
 var run_blend := 0.0
 var leg_scale := 1.0
+var idle_foot_offset := Vector2.ZERO
 var skirt_panels: Array[SkirtPanel] = []
 var outfit := Outfit.new()
+var combat := Combat.new()
 var panel_by_joint := {}
 var rig: Skeleton3D
+var _right_weapon: BoneAttachment3D
 var pelvis: int
 var spine: int
 var chest: int
@@ -18,6 +31,7 @@ var head: int
 var rest_hips: Vector3
 var limbs: Array[Limb] = []
 var phase := 0.0
+var swim_phase := 0.0
 var elapsed := 0.0
 var gait := 0.0
 var turn := 0.0
@@ -83,6 +97,8 @@ class Limb:
 	var elbow_shift := 0.0
 	var arm_rest: Vector3
 	var forearm_rest: Vector3
+	var arm_length: float
+	var forearm_length: float
 	var gait_track: int
 	var rest_ankle: Vector3
 	var upper: Vector3
@@ -111,8 +127,12 @@ class Limb:
 			if joint >= 0:
 				hand_probes.append(joint)
 				probe_radii.append(0.023 if probe.ends_with("1") else 0.012)
-		arm_rest = skeleton.get_bone_rest(elbow).origin.normalized()
-		forearm_rest = skeleton.get_bone_rest(hand).origin.normalized()
+		var upper_arm := skeleton.get_bone_rest(elbow).origin
+		var lower_arm := skeleton.get_bone_rest(hand).origin
+		arm_length = upper_arm.length()
+		forearm_length = lower_arm.length()
+		arm_rest = upper_arm.normalized()
+		forearm_rest = lower_arm.normalized()
 		for digit in FINGER_NAMES:
 			for joint in 3:
 				finger_joints.append(skeleton.find_bone(limb_name + digit + str(joint + 1)))
@@ -151,8 +171,10 @@ class SkirtPanel:
 		parent = skeleton.get_bone_parent(bone)
 		waist_offset = skeleton.get_bone_global_rest(hips).affine_inverse() * skeleton.get_bone_global_rest(bone).origin
 
-func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
+func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	rig = skeleton
+	_right_weapon = null
+	combat.clear()
 	forearm_gains.clear()
 	for t: float in FOREARM_SAMPLES:
 		forearm_gains.append(1.0 / lerpf(1.0, WRIST_FOLLOW, t))
@@ -162,7 +184,7 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
 	head = rig.find_bone("J_Bip_C_Head")
 	rest_hips = rig.get_bone_rest(pelvis).origin
 	limbs.assign([Limb.new(rig, "L", 1.0), Limb.new(rig, "R", -1.0)])
-	outfit.fit(rig, sources)
+	outfit.fit(rig, sources, bind_key)
 	leg_scale = (limbs[0].upper_length + limbs[0].lower_length) / 0.90
 	skirt_panels.clear()
 	panel_by_joint.clear()
@@ -184,10 +206,12 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	lean = lerpf(lean, clampf((speed - gait) * 0.12, -0.13, 0.15), 1.0 - exp(-12.0 * delta))
 	gait = lerpf(gait, speed, 1.0 - exp(-14.0 * delta))
 	turn = lerpf(turn, clampf(turn_rate * 0.034, -0.18, 0.18), 1.0 - exp(-9.0 * delta))
-	ground_normal = ground_normal.slerp((rig.global_basis.orthonormalized().inverse() * floor_normal).normalized(), 1.0 - exp(-18.0 * delta))
+	var local_ground := (rig.global_basis.orthonormalized().inverse() * floor_normal).normalized()
+	ground_normal = ground_normal.lerp(local_ground, 1.0 - exp(-18.0 * delta)).normalized()
 	_update_air(delta, grounded, vertical_speed)
 	anticipation = move_toward(anticipation, crouch, 14.0 * delta)
 	var weight := smoothstep(0.025, 1.45, gait)
+	var idle_stance := idle_foot_offset * (1.0 - weight) * (1.0 - airborne)
 	var run := smoothstep(2.0, 5.85, gait)
 	run_blend = run
 	ground_blend = weight * (1.0 - airborne)
@@ -200,7 +224,7 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	var offset := _gait_sample(GaitTrack.HIPS_OFFSET) * leg_scale * ground_blend
 	offset.x *= lerpf(0.82, 1.0, run)
 	offset.y += 0.006 * leg_scale * ground_blend * (1.0 - run)
-	offset.y -= 0.105 * anticipation + 0.135 * landing
+	offset.y -= 0.105 * anticipation + 0.135 * landing + idle_stance.y * 0.24
 	rig.set_bone_pose_position(pelvis, rest_hips + offset)
 	var hip_angles := _gait_sample(GaitTrack.HIPS_ANGLES) * ground_blend
 	var shoulders := _gait_sample(GaitTrack.CHEST_ANGLES) * ground_blend
@@ -214,9 +238,11 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * turn * weight)))
 	for limb in limbs:
 		var cycle := fposmod(phase + (0.5 if limb.side < 0.0 else 0.0), 1.0)
-		_pose_leg(limb, cycle, stride, stance, weight, run, grounded)
+		_pose_leg(limb, cycle, stride, stance, weight, run, grounded, idle_stance)
 		_pose_arm(limb, cycle, weight, run, anticipation, landing)
 		_pose_hand(limb, cycle, weight, run, landing, delta)
+	if combat.advance(delta):
+		_pose_combat()
 	for panel in skirt_panels:
 		_pose_skirt(panel, delta, run)
 	if not outfit.triangles.is_empty():
@@ -394,6 +420,69 @@ func _gait_sample(track: int) -> Vector3:
 		return walk
 	return walk.lerp(RUN.position_track_interpolate(track, phase), run_blend)
 
+func swim(delta: float, speed: float, depth: float) -> void:
+	advance(delta, 0.0, true, 0.0, 0.0)
+	var effort := smoothstep(0.0, 2.8, speed)
+	var float_weight := smoothstep(0.65, 1.37, depth)
+	swim_phase = fposmod(swim_phase + delta * lerpf(3.1, 8.2, effort), TAU)
+	var pitch := -lerpf(0.27, 1.06, effort) * float_weight
+	var roll := 0.10 * sin(swim_phase) * effort * float_weight
+	rig.set_bone_pose_rotation(pelvis, Quaternion.from_euler(Vector3(pitch, 0, roll)))
+	rig.set_bone_pose_rotation(spine, Quaternion(Vector3.RIGHT, -pitch * 0.19))
+	rig.set_bone_pose_rotation(chest, Quaternion(Vector3.RIGHT, -pitch * 0.14))
+	rig.set_bone_pose_rotation(head, Quaternion(Vector3.RIGHT, -pitch * 0.55))
+	for limb in limbs:
+		var stroke := swim_phase + (PI if limb.side < 0.0 else 0.0)
+		var thrust := 0.5 + 0.5 * cos(stroke)
+		var reach := lerpf(-0.32, 0.94, thrust) * effort
+		var upper := Vector3(-limb.side * lerpf(0.35, 0.64, 1.0 - thrust), reach, -0.43 + sin(stroke) * 0.32 * effort)
+		var arm_rotation := Quaternion(limb.arm_rest, upper.normalized())
+		rig.set_bone_pose_rotation(limb.arm, arm_rotation)
+		rig.set_bone_pose_rotation(limb.elbow, Quaternion(Vector3.UP, -limb.side * lerpf(0.43, 0.91, 1.0 - thrust)))
+		var kick := cos(stroke - 0.33) * lerpf(0.11, 0.29, effort) * float_weight
+		rig.set_bone_pose_rotation(limb.thigh, Quaternion(Vector3.RIGHT, kick))
+		rig.set_bone_pose_rotation(limb.shin, Quaternion(Vector3.RIGHT, -0.30 * float_weight - maxf(0.0, kick) * 0.74))
+		rig.set_bone_pose_rotation(limb.foot, Quaternion(Vector3.RIGHT, 0.31 * float_weight))
+
+func slide(delta: float, amount: float) -> void:
+	advance(delta, 0.0, true, 0.0, 0.0)
+	var hip := rig.get_bone_pose_position(pelvis)
+	hip.y -= rest_hips.y * 0.60 * amount
+	rig.set_bone_pose_position(pelvis, hip)
+	_slide_rotation(pelvis, -0.48, amount)
+	_slide_rotation(spine, 0.40, amount)
+	_slide_rotation(chest, 0.18, amount)
+	_slide_rotation(head, 0.24, amount)
+	for limb in limbs:
+		var leading := limb.side > 0.0
+		_slide_rotation(limb.thigh, 1.49 if leading else 1.17, amount)
+		_slide_rotation(limb.shin, -0.07 if leading else -1.66, amount)
+		_slide_rotation(limb.foot, 0.12 if leading else 0.21, amount)
+		var arm := rig.get_bone_pose_rotation(limb.arm)
+		rig.set_bone_pose_rotation(limb.arm, Quaternion(Vector3.RIGHT, -0.59 * amount) * arm)
+
+func _slide_rotation(bone: int, angle: float, amount: float) -> void:
+	var standing := rig.get_bone_pose_rotation(bone)
+	rig.set_bone_pose_rotation(bone, standing.slerp(Quaternion(Vector3.RIGHT, angle), amount))
+
+func seat_driver(left_grip: Vector3, right_grip: Vector3, on_two_wheels := false) -> void:
+	advance(0.0, 0.0, true, 0.0, 0.0)
+	var hip := rig.get_bone_pose_position(pelvis)
+	hip.y *= 0.63
+	rig.set_bone_pose_position(pelvis, hip)
+	rig.set_bone_pose_rotation(pelvis, Quaternion(Vector3.RIGHT, 0.05 if on_two_wheels else -0.22))
+	rig.set_bone_pose_rotation(spine, Quaternion(Vector3.RIGHT, -0.81 if on_two_wheels else 0.38))
+	if on_two_wheels:
+		rig.set_bone_pose_rotation(head, Quaternion(Vector3.RIGHT, 0.60))
+	for limb in limbs:
+		rig.set_bone_pose_rotation(limb.thigh, Quaternion(Vector3.RIGHT, 1.29 if on_two_wheels else 1.51))
+		rig.set_bone_pose_rotation(limb.shin, Quaternion(Vector3.RIGHT, -1.34 if on_two_wheels else -0.67))
+		rig.set_bone_pose_rotation(limb.foot, Quaternion(Vector3.RIGHT, -0.10))
+		var grip := rig.to_local(left_grip if limb == limbs[0] else right_grip)
+		var shoulder := rig.get_bone_global_pose(limb.arm).origin
+		var reach := (grip - shoulder) / (limb.arm_length + limb.forearm_length)
+		_pose_combat_arm(limb, reach, Basis.IDENTITY, 1.0)
+
 func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	if not grounded:
 		if was_grounded:
@@ -412,7 +501,8 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	landing_age += delta
 	was_grounded = grounded
 
-func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: float, run: float, grounded: bool) -> void:
+func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: float, run: float, grounded: bool,
+		idle_stance: Vector2) -> void:
 	var offset := _gait_sample(limb.gait_track) * leg_scale
 	offset.z *= lerpf(0.84, 1.0, run)
 	offset.y *= lerpf(0.84, 1.0, run)
@@ -428,6 +518,8 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		var support_phase := minf(relative_phase, stance) + 0.035 * (1.0 - exp(-maxf(0.0, relative_phase - stance) / 0.035))
 		offset.z = lerpf(offset.z, strike_z + stride * support_phase + toe_roll, run * align)
 	var target := limb.rest_ankle + offset * weight
+	target.x -= limb.side * idle_stance.x
+	target.z -= (0.94 + 0.06 * limb.side) * idle_stance.y
 	if grounded and cycle < stance and weight > 0.08:
 		if not limb.planted:
 			# Include the fraction of the step already taken since heel strike.
@@ -512,6 +604,35 @@ func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: fl
 	limb.grip = lerpf(limb.grip, effort, 1.0 - exp(-11.0 * delta))
 	var wrist := Vector3(-0.065, -0.035 + swing * 0.075, 0.065 + swing * 0.05)
 	rig.set_bone_pose_rotation(limb.hand, Quaternion.from_euler(wrist * limb.side))
+	if limb.side > 0.0 or not _holds_right_weapon():
+		_pose_relaxed_fingers(limb)
+
+func set_right_weapon(holder: BoneAttachment3D) -> void:
+	_right_weapon = holder
+	if limbs.is_empty():
+		return
+	var hand := limbs[1]
+	if _holds_right_weapon():
+		_pose_weapon_fingers(hand)
+	else:
+		_pose_relaxed_fingers(hand)
+
+func _holds_right_weapon() -> bool:
+	return is_instance_valid(_right_weapon) and not _right_weapon.is_queued_for_deletion()
+
+func _pose_weapon_fingers(limb: Limb) -> void:
+	for digit in WEAPON_FINGER_CURL.size():
+		var curl: Vector3 = WEAPON_FINGER_CURL[digit]
+		var joint := digit * 3
+		rig.set_bone_pose_rotation(limb.finger_joints[joint], Quaternion(Vector3.BACK, -curl.x))
+		rig.set_bone_pose_rotation(limb.finger_joints[joint + 1], Quaternion(Vector3.BACK, -curl.y))
+		rig.set_bone_pose_rotation(limb.finger_joints[joint + 2], Quaternion(Vector3.BACK, -curl.z))
+	# The thumb braces the hilt on the palm side of the index finger.
+	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(Vector3(-0.21, -0.62, -0.27)))
+	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-0.09, -0.11, -0.24)))
+	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, -0.26))
+
+func _pose_relaxed_fingers(limb: Limb) -> void:
 	for digit in FINGER_NAMES.size():
 		var flex: float = BASE_FLEX[digit] + limb.grip * 0.29
 		var base := Quaternion(Vector3.UP, limb.side * PALM_SPREAD[digit])
@@ -524,6 +645,59 @@ func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: fl
 	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(thumb_base))
 	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-0.07, limb.side * 0.10, limb.side * (0.16 + 0.16 * limb.grip))))
 	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, limb.side * (0.19 + 0.13 * limb.grip)))
+
+func _pose_combat() -> void:
+	var blend := combat.weight * (1.0 - airborne * 0.24)
+	var torso := combat.sample("torso")
+	torso.y += combat.heading * 0.82
+	rig.set_bone_pose_rotation(spine, rig.get_bone_pose_rotation(spine) * Quaternion.from_euler(torso * blend * 0.30))
+	rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * Quaternion.from_euler(torso * blend * 0.70))
+	var facing := Basis(Vector3.UP, combat.heading * 0.82)
+	_pose_combat_arm(limbs[0], combat.sample("left"), facing, blend)
+	_pose_combat_arm(limbs[1], combat.sample("right"), facing, blend, facing * combat.sample("tool"))
+
+func _pose_combat_arm(limb: Limb, wrist: Vector3, facing: Basis, blend: float, tool := Vector3.ZERO) -> void:
+	# Solve a shoulder-to-wrist triangle with the elbow out from the ribs.
+	var axis := facing * wrist.normalized()
+	var reach := clampf(wrist.length(), 0.20, 0.984) * (limb.arm_length + limb.forearm_length)
+	var bend := (facing * Vector3(-limb.side * 0.72, -0.58, 0.17)).slide(axis)
+	if bend.length_squared() < 0.02:
+		bend = (facing * Vector3.BACK).slide(axis)
+	var along := (limb.arm_length * limb.arm_length + reach * reach - limb.forearm_length * limb.forearm_length) / (2.0 * reach)
+	var away := sqrt(maxf(0.0, limb.arm_length * limb.arm_length - along * along))
+	var upper := axis * along + bend.normalized() * away
+	var lower := axis * reach - upper
+	var shoulder := rig.get_bone_global_pose(limb.arm).basis.get_rotation_quaternion()
+	var elbow := rig.get_bone_global_pose(limb.elbow).basis.get_rotation_quaternion()
+	var shoulder_shift := Quaternion(shoulder * limb.arm_rest, upper.normalized())
+	var aimed_shoulder := shoulder_shift * shoulder
+	var linked_elbow := shoulder_shift * elbow
+	var forearm_axis := lower.normalized()
+	var aimed_elbow := Quaternion(linked_elbow * limb.forearm_rest, forearm_axis) * linked_elbow
+	var pointing_tool := not tool.is_zero_approx()
+	var hand := rig.get_bone_pose_rotation(limb.hand)
+	var aimed_hand := aimed_elbow * hand
+	var holding_weapon := pointing_tool and _holds_right_weapon()
+	if pointing_tool:
+		var grip_axis := RIGHT_WEAPON_GRIP.basis.y if holding_weapon else UNARMED_TOOL_AXIS
+		var aim_tool := Quaternion((aimed_hand * grip_axis).normalized(), tool.normalized())
+		aimed_hand = aim_tool * aimed_hand
+		if holding_weapon:
+			# Share axial twist with the forearm while keeping the same wrist target.
+			var twist := Vector3(aim_tool.x, aim_tool.y, aim_tool.z).dot(forearm_axis)
+			var roll := clampf(2.0 * atan2(twist, aim_tool.w), -WEAPON_FOREARM_ROLL, WEAPON_FOREARM_ROLL)
+			aimed_elbow = Quaternion(forearm_axis, roll) * aimed_elbow
+	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.get_rotation_quaternion()
+	var arm_local := parent.inverse() * aimed_shoulder
+	var elbow_local := aimed_shoulder.inverse() * aimed_elbow
+	rig.set_bone_pose_rotation(limb.arm, rig.get_bone_pose_rotation(limb.arm).slerp(arm_local, blend))
+	rig.set_bone_pose_rotation(limb.elbow, rig.get_bone_pose_rotation(limb.elbow).slerp(elbow_local, blend))
+	if pointing_tool:
+		var wrist_pose := aimed_elbow.inverse() * aimed_hand
+		var wrist_weight := blend * 0.94
+		if holding_weapon:
+			wrist_weight = minf(wrist_weight, WEAPON_WRIST_TURN / maxf(0.001, hand.angle_to(wrist_pose)))
+		rig.set_bone_pose_rotation(limb.hand, hand.slerp(wrist_pose, wrist_weight))
 
 func _pose_skirt(panel: SkirtPanel, delta: float, run: float) -> void:
 	var hips := rig.get_bone_global_pose(pelvis)

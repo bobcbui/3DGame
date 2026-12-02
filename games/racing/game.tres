@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/racing/assets/racing.webp" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "速度与萝莉"
+genre = "第三人称 · 漂移竞速"
+description = "驾驶赛车挑战极光环湾，漂移积攒氮气，与三位对手竞速三圈。"
+button_text = "进入速度与萝莉"
+button_name = &"PlayRacing"
+accent = Color(0.55, 0.90, 0.96, 1)
+cover = ExtResource("2")
+scene_path = "res://games/racing/game.tscn"

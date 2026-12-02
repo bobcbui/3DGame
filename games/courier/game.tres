@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/courier/assets/courier.webp" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "超级小妹"
+genre = "第三人称 · 街区配送"
+description = "骑车穿过三条街区，限时取餐和送达，赚取收入并推进家书与人生账本。"
+button_text = "进入超级小妹"
+button_name = &"PlayCourier"
+accent = Color(0.96, 0.75, 0.47, 1)
+cover = ExtResource("2")
+scene_path = "res://games/courier/game.tscn"

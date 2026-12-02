@@ -1,7 +1,11 @@
 extends SceneTree
 ## Run with the Compatibility renderer to compare actual MultiMesh transforms.
 const Avatar = preload("res://scripts/rigged_avatar.gd")
-const Field = preload("res://scripts/fantasy_world.gd")
+const Field = preload("res://games/cultivation/fantasy_world.gd")
+const Island := preload("res://games/cultivation/cultivation_world.gd")
+const NativeMesh := preload("res://games/cultivation/cultivation_native_mesh.gd")
+const Water := preload("res://games/cultivation/cultivation_water_view.gd")
+const Glyphs := preload("res://games/cultivation/cultivation_ui_glyphs.gd")
 const Outfit = preload("res://scripts/outfit_clearance.gd")
 const KERNEL := &"MorphClothKernel"
 var times := {}
@@ -31,6 +35,17 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		printerr("Run with the Compatibility renderer to verify GPU mesh and MultiMesh data.")
 		quit(1)
+		return
+	if ClassDB.class_has_method(KERNEL, &"island_grid"):
+		_compare_island()
+	if ClassDB.class_has_method(KERNEL, &"glyph_rgba"):
+		_compare_glyphs()
+	if "--island-only" in OS.get_cmdline_user_args():
+		check(ClassDB.class_has_method(KERNEL, &"island_grid") and ClassDB.class_has_method(KERNEL, &"island_grass"),
+			"The current Zig island extension is required")
+		field.free()
+		_print_times()
+		quit(1 if failed else 0)
 		return
 	var thumbnail: Texture2D = load("res://assets/characters/Victoria_Rubin-thumbnail.png")
 	var image := thumbnail.get_image()
@@ -110,12 +125,76 @@ func _run() -> void:
 					_compare_mesh(field._mountain_mesh(), mountain, "mountains")
 	_compare_grass(field, tuft)
 	field.free()
+	_print_times()
+	quit(1 if failed else 0)
+
+func _print_times() -> void:
 	for label in times:
 		var samples: Array = times[label]
 		samples.sort()
 		var median := (int(samples[(samples.size() - 1) / 2]) + int(samples[samples.size() / 2])) / 2
 		print(label, " median_us=", median, " n=", samples.size())
-	quit(1 if failed else 0)
+
+func _compare_island() -> void:
+	var island := Island.new()
+	var tests := {
+		"island_floor": [island._terrain_mesh.bind(80), NativeMesh.island_grid.bind(80, 1.4)],
+		"island_water": [Water._build_water_mesh.bind(island.ground_height),
+			NativeMesh.island_grid.bind(Water.GRID, Water.STEP, Water.HORIZON)],
+		"island_horizon": [Water._build_islands, NativeMesh.offshore.bind(PackedVector4Array(Water.ISLANDS))],
+	}
+	for label: String in tests:
+		var pair: Array = tests[label]
+		for trial in 3:
+			var meshes: Array[ArrayMesh] = []
+			for backend in pair.size():
+				var start := Time.get_ticks_usec()
+				var mesh: ArrayMesh = pair[backend].call()
+				record(label, backend == 1, start)
+				meshes.append(mesh)
+			check(meshes[0] != null and meshes[1] != null, label + " missing mesh")
+			if trial == 0 and meshes[0] != null and meshes[1] != null:
+				# The polar mesh welds the peak and seam, smoothing normals at those shared points.
+				_compare_mesh(meshes[0], meshes[1], label, 0.18 if label == "island_horizon" else 0.001)
+	if ClassDB.class_has_method(KERNEL, &"island_grass"):
+		_compare_island_grass(island)
+	island.free()
+
+func _compare_island_grass(island: Island) -> void:
+	island.native_geometry = true
+	island.random.seed = 231116
+	var cells := island._grass_cells()
+	var buffers: Array[PackedFloat32Array] = []
+	for cell in cells:
+		buffers.append(island._grass_buffer(cell.x, cell.y))
+	var reference: Array[PackedFloat32Array] = []
+	for backend in [false, true]:
+		island.native_geometry = backend
+		var outputs: Array[PackedFloat32Array] = []
+		var start := Time.get_ticks_usec()
+		for index in cells.size():
+			var cell := cells[index]
+			outputs.append(island._filter_grass(cell.x, cell.y, buffers[index]))
+		record("island_grass_filter", backend, start)
+		if backend:
+			check(outputs == reference, "Island grass transform or clearing differs")
+		else:
+			reference = outputs
+
+func _compare_glyphs() -> void:
+	var names := {"map": true, "help": true, "jump": true, "empty": true, "journal": true, "bag": true}
+	for art: Dictionary in Glyphs.Data.SKILLS.values():
+		names[art.effect] = true
+	for name: String in names:
+		var ink := Glyphs.Ink.new()
+		Glyphs._draw(ink, name)
+		var start := Time.get_ticks_usec()
+		var reference := ink.render(false)
+		record("glyph_raster", false, start)
+		start = Time.get_ticks_usec()
+		var native := ink.render(true)
+		record("glyph_raster", true, start)
+		check(native.get_data() == reference.get_data(), "HUD glyph changed: " + name)
 
 func _compare_avatar(a: Node3D, b: Node3D) -> void:
 	var max_error := 0.0
@@ -130,7 +209,7 @@ func _compare_avatar(a: Node3D, b: Node3D) -> void:
 				max_error = maxf(max_error, va[j].distance_to(vb[j]))
 	check(max_error < 0.00001, "avatar maximum vertex difference %.8f" % max_error)
 
-func _compare_mesh(a: Mesh, b: Mesh, label: String) -> void:
+func _compare_mesh(a: Mesh, b: Mesh, label: String, normal_tolerance := 0.001) -> void:
 	var ref := a.surface_get_arrays(0)
 	var actual := b.surface_get_arrays(0)
 	var vi: PackedInt32Array = ref[Mesh.ARRAY_INDEX] if ref[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
@@ -148,7 +227,7 @@ func _compare_mesh(a: Mesh, b: Mesh, label: String) -> void:
 			var cb: Color = actual[Mesh.ARRAY_COLOR][n]
 			errors.z = maxf(errors.z, maxf(maxf(absf(ca.r-cb.r),absf(ca.g-cb.g)),maxf(absf(ca.b-cb.b),absf(ca.a-cb.a))))
 	print(label, " position/normal/color errors ", errors)
-	check(errors.x < 0.0001 and errors.y < 0.001 and errors.z < 0.004, label + " mesh differs")
+	check(errors.x < 0.0001 and errors.y < normal_tolerance and errors.z < 0.004, label + " mesh differs")
 
 func _compare_grass(field: Node3D, tuft: Mesh) -> void:
 	var source := RandomNumberGenerator.new()

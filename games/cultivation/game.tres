@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/cultivation/assets/cultivation.webp" id="3"]
+
+[resource]
+script = ExtResource("1")
+title = "萝莉岛"
+genre = "第三人称 RPG"
+description = "访青岚山门，采灵草、习术法、闯秘境。"
+button_text = "进入萝莉岛"
+button_name = &"PlayCultivation"
+accent = Color(0.729412, 0.870588, 0.611765, 1)
+cover = ExtResource("3")
+scene_path = "res://games/cultivation/game.tscn"

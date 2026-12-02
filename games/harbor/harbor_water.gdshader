@@ -1,0 +1,28 @@
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+
+varying vec3 world_point;
+
+void vertex() {
+	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 p = world_point.xz;
+	float swell = sin(p.x * 0.26 - p.y * 0.45 + TIME * 1.44);
+	float chop = sin(p.x * 1.17 + p.y * 0.72 - TIME * 2.25);
+	float small = sin(p.x * 1.9 - p.y * 1.6 + TIME * 2.05);
+	float offshore = smoothstep(29.0, 55.0, p.y);
+	vec3 shallows = vec3(0.11, 0.51, 0.48);
+	vec3 ocean = vec3(0.035, 0.25, 0.34);
+	vec3 n = normalize(vec3(swell * 0.14 + small * 0.04, 1.0, chop * 0.10));
+	float glint = pow(max(dot(reflect(normalize(vec3(0.43, -0.68, -0.60)), n),
+		normalize(CAMERA_POSITION_WORLD - world_point)), 0.0), 25.0);
+	float line = sin((p.y - 29.0) * 2.2 - TIME * 1.55 + swell * 0.75);
+	float foam = smoothstep(0.82, 0.99, line) * (1.0 - smoothstep(28.8, 35.0, p.y));
+	foam *= 0.58 + 0.42 * sin(p.x * 0.41 + p.y * 0.80 + TIME * 0.48);
+	ALBEDO = mix(shallows, ocean, offshore) * (0.94 + swell * 0.045 + chop * 0.042)
+		+ vec3(0.90, 0.75, 0.51) * glint * 0.45 + vec3(0.64, 0.91, 0.88) * foam * 0.42;
+	ROUGHNESS = 0.27;
+	ALPHA = mix(0.73, 0.98, offshore);
+}

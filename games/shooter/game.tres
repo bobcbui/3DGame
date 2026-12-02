@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/shooter/assets/cargo_ship.webp" id="3"]
+
+[resource]
+script = ExtResource("1")
+title = "运输船"
+genre = "第一人称 FPS"
+description = "端起训练卡宾，在货轮甲板和集装箱通道中练习移动、瞄准和射击。"
+button_text = "登上运输船"
+button_name = &"PlayCargoShip"
+accent = Color(0.960784, 0.733333, 0.513725, 1)
+cover = ExtResource("3")
+scene_path = "res://games/shooter/game.tscn"

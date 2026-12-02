@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "street_kernels_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+windows.x86_64.single = "res://games/courier/native/bin/street_kernels.windows.x86_64.dll"

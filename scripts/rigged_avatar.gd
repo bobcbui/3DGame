@@ -1,12 +1,20 @@
-extends "res://scripts/avatar.gd"
+class_name MorphAvatar
+extends Node3D
 ## Textured, rigged CC0 character with continuous geometry deformation.
 ## The original meshes stay cached; slider changes never mutate source assets.
 
+const Profile = preload("res://scripts/character_profile.gd")
 const TOON = preload("res://assets/anime_toon.gdshader")
 const FACE_INK = preload("res://assets/anime_face_ink.gdshader")
 const DRESS_EMBROIDERY = preload("res://assets/dress_embroidery.svg")
 const VEST_EMBROIDERY = preload("res://assets/uniform_embroidery.svg")
 const OUTLINE = preload("res://assets/anime_outline.gdshader")
+const Wardrobe := preload("res://scripts/character_wardrobe.gd")
+const WardrobeAccessories := preload("res://scripts/wardrobe_accessories.gd")
+const WardrobeFitted := preload("res://scripts/wardrobe_fitted_mesh.gd")
+var model: Node3D
+var settings: Dictionary
+var render_layer := 1
 var skeleton: Skeleton3D
 var sources: Array[Dictionary] = []
 var current_style := -1
@@ -19,16 +27,27 @@ var motion = preload("res://scripts/character_motion.gd").new()
 var native_geometry := ClassDB.class_has_method(&"MorphClothKernel", &"morph_vertices") if ClassDB.class_exists(&"MorphClothKernel") else false
 var last_coefficients := PackedFloat64Array()
 var last_palette := []
+var wardrobe_nodes: Dictionary[String, Node3D] = {}
+var _wardrobe_signature := []
+var _wardrobe_overlays: Array[String] = []
 # Keep the two imported scenes available across creator and exploration instances.
 static var model_scenes: Dictionary[String, PackedScene] = {}
+static var _imported_surfaces: Dictionary[Mesh, Array] = {}
+static var _material_templates: Dictionary = {}
 
 static func defaults() -> Dictionary:
-	var values := MorphAvatar.defaults()
-	values.hair_color = "#e7d3a7"
-	values.eye_color = "#729dce"
-	values.outfit_color = "#596b91"
-	values.name = "晴岚"
-	return values
+	return Profile.defaults()
+
+static func spawn_in_world(parent: Node3D, data: Dictionary, facing := 0.0, layer_mask := 1) -> MorphAvatar:
+	var avatar := MorphAvatar.new()
+	# Leave room for sky fill on light skin and cloth in the sun's shadowed pass.
+	avatar.direct_light_gain = 0.36
+	avatar.scale = Vector3.ONE * 0.55
+	avatar.rotation.y = facing
+	avatar.render_layer = layer_mask
+	parent.add_child(avatar)
+	avatar.build(Profile.validate(data))
+	return avatar
 
 func build(data: Dictionary) -> void:
 	settings = data.duplicate(true)
@@ -79,12 +98,15 @@ func build(data: Dictionary) -> void:
 				source.live_mesh = deformed
 	last_coefficients = coefficients
 	last_palette = palette
+	_sync_shared_wardrobe()
 
 func _setup_model(style: int) -> void:
 	if is_instance_valid(model):
 		remove_child(model)
 		model.queue_free()
 	sources.clear()
+	wardrobe_nodes.clear()
+	_wardrobe_signature.clear()
 	current_style = style
 	var model_path := "res://assets/characters/" + ("Sendagaya_Shino" if style == 1 else "Victoria_Rubin")
 	if not model_scenes.has(model_path):
@@ -95,7 +117,6 @@ func _setup_model(style: int) -> void:
 	model.scale = Vector3.ONE * 2.35
 	add_child(model)
 	_collect(model, model_path, {})
-	head = null
 	var head_bone := skeleton.find_bone("J_Bip_C_Head")
 	var iris_vertices := PackedVector3Array()
 	var mouth_vertices := PackedVector3Array()
@@ -116,27 +137,104 @@ func _setup_model(style: int) -> void:
 		for v in mouth_vertices:
 			mouth_y += v.y / mouth_vertices.size()
 	head_y = skeleton.get_bone_global_rest(head_bone).origin.y
-	motion.bind_skeleton(skeleton, sources)
+	motion.bind_skeleton(skeleton, sources, model_path)
+
+func _sync_shared_wardrobe() -> void:
+	var equipped := Wardrobe.clean(settings.get("wardrobe"))
+	var signature := [equipped, settings.outfit_color if current_style != 1 and equipped.has("top") != equipped.has("pants") else ""]
+	if signature != _wardrobe_signature:
+		var body := {}
+		for source: Dictionary in sources:
+			if String(source.node.name).begins_with("Body"):
+				body = source
+				break
+		for old in wardrobe_nodes.values():
+			if is_instance_valid(old):
+				old.hide()
+				old.queue_free()
+		wardrobe_nodes.clear()
+		if not body.is_empty():
+			_update_base_clothes(body, equipped)
+			if current_style != 1 and equipped.has("top") != equipped.has("pants"):
+				var skirt := WardrobeFitted.original_dress(skeleton, body, equipped.has("top"), render_layer)
+				if skirt:
+					wardrobe_nodes["original"] = skirt
+		for slot: String in equipped:
+			var id: String = equipped[slot]
+			var piece: Node3D
+			if WardrobeAccessories.BONES.has(slot):
+				piece = WardrobeAccessories.mount(skeleton, slot, id, render_layer)
+			elif not body.is_empty():
+				piece = WardrobeFitted.fitted(skeleton, body, current_style, slot, id, render_layer)
+			if piece:
+				wardrobe_nodes[slot] = piece
+		_wardrobe_signature = signature
+		set_wardrobe_overlays(_wardrobe_overlays)
+	var glasses: Node3D = wardrobe_nodes.get("glasses")
+	if is_instance_valid(glasses):
+		var holder := glasses as BoneAttachment3D
+		var convert := skeleton.get_bone_global_rest(holder.bone_idx).basis.inverse()
+		var width := lerpf(0.91, 1.11, float(settings.face_width) / 100.0)
+		var eye_adjust := (float(settings.eye_height) - 50.0) * 0.00014
+		(glasses.get_child(0) as Node3D).transform = Transform3D(convert.scaled_local(Vector3(width, 1, 1)),
+			convert * Vector3(0, eye_y - head_y + eye_adjust, -0.005))
+
+func _update_base_clothes(body: Dictionary, equipped: Dictionary) -> void:
+	for i in body.roles.size():
+		var role: String = body.roles[i]
+		var hide := false
+		if role.contains("_Tops_"):
+			hide = equipped.has("top") or (current_style != 1 and equipped.has("pants"))
+		elif role.contains("_AccessoryNeck_"):
+			hide = equipped.has("top")
+		elif role.contains("_Bottoms_"):
+			hide = equipped.has("pants")
+		elif role.contains("_Shoes_"):
+			hide = equipped.has("shoes")
+		else:
+			continue
+		var surface: ShaderMaterial = body.materials[i]
+		surface.set_shader_parameter("wardrobe_hidden", hide)
+		if surface.next_pass:
+			(surface.next_pass as ShaderMaterial).set_shader_parameter("wardrobe_hidden", hide)
+
+func set_wardrobe_overlays(slots: Array[String]) -> void:
+	_wardrobe_overlays = slots.duplicate()
+	for slot: String in wardrobe_nodes:
+		wardrobe_nodes[slot].visible = slot not in _wardrobe_overlays
 
 func _collect(node: Node, model_path: String, material_cache: Dictionary) -> void:
 	if node is Skeleton3D:
 		skeleton = node
 	if node is MeshInstance3D:
+		node.layers = render_layer
 		var source := {"node": node, "arrays": [], "roles": [], "materials": []}
-		for i in node.mesh.get_surface_count():
-			var original: StandardMaterial3D = node.mesh.surface_get_material(i)
-			var role := original.resource_name if original else ""
+		for surface: Dictionary in _read_surfaces(node.mesh):
+			var original: StandardMaterial3D = surface.material
+			var role: String = surface.role
 			if not material_cache.has(original):
 				material_cache[original] = _make_material(original, role, model_path)
-			var arrays: Array = node.mesh.surface_get_arrays(i)
-			if role.contains("_HAIR_"):
-				_taper_hair_tips(arrays)
-			source.arrays.append(arrays)
+			source.arrays.append(surface.arrays)
 			source.roles.append(role)
 			source.materials.append(material_cache[original])
 		sources.append(source)
 	for child in node.get_children():
 		_collect(child, model_path, material_cache)
+
+func _read_surfaces(imported: Mesh) -> Array:
+	if _imported_surfaces.has(imported):
+		return _imported_surfaces[imported]
+	var surfaces: Array[Dictionary] = []
+	for i in imported.get_surface_count():
+		var original := imported.surface_get_material(i) as StandardMaterial3D
+		var role := original.resource_name if original else ""
+		var arrays := imported.surface_get_arrays(i)
+		if role.contains("_HAIR_"):
+			_taper_hair_tips(arrays)
+		arrays.make_read_only()
+		surfaces.append({"arrays": arrays, "material": original, "role": role})
+	_imported_surfaces[imported] = surfaces
+	return surfaces
 
 ## Each lock has a UV strip running from crown to tip. Round off its final
 ## cross-section in bind space so the end follows the same bones as the lock.
@@ -182,10 +280,19 @@ func _taper_hair_tips(arrays: Array) -> void:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 
 func _make_material(original: StandardMaterial3D, role: String, model_path: String) -> ShaderMaterial:
+	if not _material_templates.has(original):
+		_material_templates[original] = _make_material_template(original, role, model_path)
+	var material: ShaderMaterial = _material_templates[original].duplicate()
+	if role.contains("CLOTH") and material.next_pass:
+		# Garment visibility also controls the outline on this avatar only.
+		material.next_pass = material.next_pass.duplicate()
+	material.set_shader_parameter("direct_light_gain", direct_light_gain)
+	return material
+
+func _make_material_template(original: StandardMaterial3D, role: String, model_path: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	var is_ink := role.contains("FaceBrow") or role.contains("FaceEyeline") or role.contains("FaceEyelash") or role.contains("EyeHighlight") or role.contains("EyeExtra")
 	material.shader = FACE_INK if is_ink else TOON
-	material.set_shader_parameter("direct_light_gain", direct_light_gain)
 	if original and original.albedo_texture:
 		material.set_shader_parameter("albedo_tex", original.albedo_texture)
 	if is_ink:
@@ -299,3 +406,12 @@ func _deform(original: Vector3, role: String) -> Vector3:
 
 func animate(delta: float, speed: float = 0.0, grounded := true, vertical_speed := 0.0, turn_rate := 0.0, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	motion.advance(delta, speed, grounded, vertical_speed, turn_rate, crouch, floor_normal)
+
+func animate_swim(delta: float, speed: float, depth: float) -> void:
+	motion.swim(delta, speed, depth)
+
+func play_combat_pose(kind: String, remaining := -1.0, heading := 0.0) -> void:
+	motion.combat.play(kind, remaining, heading)
+
+func clear_combat_pose() -> void:
+	motion.combat.clear()

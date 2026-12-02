@@ -3,6 +3,9 @@
 #include "gdextension_interface.h"
 #include <stddef.h>
 #include <stdint.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <wtsapi32.h>
 
 typedef struct { const void *data; size_t len; } Buffer;
 typedef struct { float x, y, z; } XYZ;
@@ -27,8 +30,8 @@ typedef GDExtensionVariantType Type;
 #define AC GDEXTENSION_VARIANT_TYPE_PACKED_COLOR_ARRAY
 #define ARRAY GDEXTENSION_VARIANT_TYPE_ARRAY
 typedef int Batch(const Buffer *, void *);
-extern Batch morph_vertices, taper_locks, meadow_grid, grass_tile, bind_cloth, cloth_groups, portrait_png;
-enum { POSE, NEARBY, CONTACT, CUFF };
+extern Batch morph_vertices, taper_locks, meadow_grid, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba;
+enum { POSE, NEARBY, CONTACT, CUFF, REMOTE_SESSION };
 typedef struct {
     const char *name; int count; Type result; Type args[8]; const char *names[8];
     Batch *batch; Type outputs[6];
@@ -38,13 +41,18 @@ static const Method methods[] = {
     {"nearby",5,AI,{AV,AI,AI,AV,I},{"mesh","owners","order","probes","side"}},
     {"contact",8,AD,{AV,AI,AI,AV,AF,I,AI,AF},{"mesh","triangles","owners","probes","radii","side","faces","gains"}},
     {"cuff_push",5,V,{AV,AI,AI,AV,AF},{"mesh","triangles","faces","probes","radii"}},
+    {"windows_remote_session",0,I},
     {"morph_vertices",3,ARRAY,{AV,AD,I},{"vertices","settings","role"},morph_vertices,{AV}},
     {"taper_locks",2,ARRAY,{AV,UV},{"vertices","uv"},taper_locks,{AV}},
     {"meadow_grid",1,ARRAY,{I},{"mountain"},meadow_grid,{AV,AV,AC,AI}},
+    {"island_grid",6,ARRAY,{I,AD,UV,UV,AD,I},{"half_cells","shape","west_bends","east_bends","crossings","collision_faces"},island_grid,{AV,AV,AC,AI,AV}},
+    {"offshore_mesh",2,ARRAY,{AW,AD},{"islands","water_level"},offshore_mesh,{AV,AV,AC,AI}},
     {"grass_tile",4,ARRAY,{I,I,I,I},{"column","row","state","next_state"},grass_tile,{AF,AB}},
+    {"island_grass",7,ARRAY,{AF,I,AD,UV,UV,AW,AW},{"transforms","zones","shape","west_bends","east_bends","bridges","clearings"},island_grass,{AF}},
     {"bind_cloth",8,ARRAY,{AV,AI,AI,AF,AI,AV,I,I},{"vertices","indices","binds","weights","joints","bind_palette","vertex_base","influence_base"},bind_cloth,{AI,AI,AW,AI,AI,AI}},
     {"cloth_groups",1,ARRAY,{AI},{"face_cells"},cloth_groups,{AI,AI,AI,AI}},
-    {"portrait_png",3,ARRAY,{AB,I,I},{"rgba","width","height"},portrait_png,{AB}}
+    {"portrait_png",3,ARRAY,{AB,I,I},{"rgba","width","height"},portrait_png,{AB}},
+    {"glyph_rgba",4,ARRAY,{UV,AI,I,I},{"points","polygon_ends","size","grid_scale"},glyph_rgba,{AB}}
 };
 
 #define INTERFACES(X) \
@@ -121,6 +129,17 @@ typedef struct {
     int count;
 } Output;
 
+static int windows_remote_session(void) {
+    if (GetSystemMetrics(SM_REMOTESESSION)) return 1;
+    LPWSTR value = NULL;
+    DWORD length = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                                    WTSClientProtocolType, &value, &length)) return 0;
+    int remote = length >= sizeof(USHORT) && *(const USHORT *)value == 2;
+    WTSFreeMemory(value);
+    return remote;
+}
+
 void *morph_buffer(Output *out, int slot, size_t count) {
     if (slot != out->count || slot < 0 || slot >= 6 || !out->method->outputs[slot]) return NULL;
     Type t = out->method->outputs[slot];
@@ -149,6 +168,10 @@ static void ptrcall(void *userdata, GDExtensionClassInstancePtr instance,
                     const GDExtensionConstTypePtr *args, GDExtensionTypePtr result) {
     (void)instance;
     const Method *m = userdata;
+    if (m == &methods[REMOTE_SESSION]) {
+        *(int64_t *)result = windows_remote_session();
+        return;
+    }
     Buffer in[8];
     for (int i = 0; i < m->count; ++i) in[i] = input_view(m->args[i], args[i]);
     if (m->batch) {

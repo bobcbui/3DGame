@@ -11,9 +11,13 @@ config_version=5
 [application]
 
 config/name="MORPH · 二次元角色工坊"
-run/main_scene="res://main.tscn"
+run/main_scene="res://game.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://assets/icon.svg"
+
+[autoload]
+
+GameCursor="*res://scripts/game_cursor.gd"
 
 [display]
 

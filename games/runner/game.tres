@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/runner/assets/runner.webp" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "萝莉快跑"
+genre = "第三人称 · 无尽跑酷"
+description = "冲过云端遗迹，换道跃过断桥，滑过石门，收集金币刷新纪录。"
+button_text = "进入萝莉快跑"
+button_name = &"PlayRunner"
+accent = Color(0.96, 0.76, 0.45, 1)
+cover = ExtResource("2")
+scene_path = "res://games/runner/game.tscn"
