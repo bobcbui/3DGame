@@ -274,6 +274,10 @@ func _finish(hazard: int) -> void:
 	phase = Phase.FINISHED
 	_fall_time = 0.37
 	var new_record := _save_best()
+	if score() >= Profile.Collection.RUN_BRONZE:
+		cosmetic_earned.emit("jogger")
+	if score() >= Profile.Collection.RUN_GOLD:
+		cosmetic_earned.emit("amber_shoes")
 	var reason: String = {
 		Course.Hazard.HURDLE: "撞到了矮栏",
 		Course.Hazard.ARCH: "撞到了低门",
@@ -282,7 +286,7 @@ func _finish(hazard: int) -> void:
 	var summary := "%s\n%d 米 · %d 枚金币 · %d 分" % [reason, floori(meters), coins, score()]
 	_crash_cue.play()
 	readout.show_count("")
-	readout.show_card("刷新最高分" if new_record else "本轮结束", summary, "再跑一次")
+	readout.show_card("刷新最高分" if new_record else "本轮结束", summary, "再跑一次", false)
 	_update_pointer()
 	_refresh()
 
@@ -290,7 +294,21 @@ func score() -> int:
 	return floori(meters) + coins * COIN_SCORE
 
 func _refresh() -> void:
+	readout.show_intro_action(_upcoming_intro_hazard())
 	readout.report(meters, speed if phase == Phase.RUNNING else 0.0, coins, score(), maxi(score(), personal_best))
+
+func _upcoming_intro_hazard() -> int:
+	var row := floori(meters / Course.ROW_LENGTH + 0.5)
+	if phase != Phase.RUNNING or row < 1 or row > 3:
+		return Course.Hazard.CLEAR
+	var distance := Course.row_location(row) - meters
+	# Leave enough airtime or slide travel to clear the far edge if the cue is followed immediately.
+	if distance > speed * 0.65 or distance < 0.4:
+		return Course.Hazard.CLEAR
+	var hazard: int = Course.INTRO_LAYOUTS[row][lane]
+	if (hazard == Course.Hazard.ARCH and slide_left > 0.0) or (hazard != Course.Hazard.ARCH and altitude > 0.1):
+		return Course.Hazard.CLEAR
+	return hazard
 
 func _save_best() -> bool:
 	var result := score()

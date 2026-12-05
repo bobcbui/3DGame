@@ -151,13 +151,3 @@ func rule() -> HSeparator:
 	style.thickness = 1
 	line.add_theme_stylebox_override("separator", style)
 	return line
-
-func add_backdrop() -> void:
-	var background := ColorRect.new()
-	background.color = Color("12243d")
-	var background_mat := ShaderMaterial.new()
-	background_mat.shader = load("res://assets/celestial_background.gdshader")
-	background.material = background_mat
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)

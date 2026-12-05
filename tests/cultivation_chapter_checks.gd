@@ -100,8 +100,7 @@ func _check_unclaimed_manuals() -> void:
 	_press(KEY_K)
 	assert(game.journal.active_page == "skills")
 	for reward: Array in MANUAL_REWARDS.values():
-		var assign := _named_button("Slot_%s_0" % reward[1])
-		assert(assign != null and not assign.disabled, "Chapter reward blocked an open art")
+		assert(game.progress.learned(reward[1]), "Legacy profiles retain their previously accessible arts")
 	_press(KEY_ESCAPE)
 
 func _preclear_thunder() -> void:
@@ -131,7 +130,7 @@ func _check_chapter(id: String) -> bool:
 		assert(game.progress.chapter_book.current() == step, "%s step %d is out of order" % [id, index])
 		_travel_to_current(id)
 		match step.event:
-			"visit": assert(_check_visit(step))
+			"visit": assert(await _check_visit(step))
 			"seal": assert(_check_seal(id, index, step))
 			"hunt": assert(await _check_hunt(id, index, step))
 			"clear": assert(_check_realm_clear(id, index, step))
@@ -152,7 +151,9 @@ func _check_chapter(id: String) -> bool:
 		assert(_manual_reward_text().begins_with("另赠 ") and Data.ITEMS[manual][0] in _manual_reward_text())
 	var before_xp := game.progress.xp
 	var before_stones := game.progress.spirit_stones
+	var ore_before := game.progress.count(Data.Equipment.ORE)
 	_named_button("ChapterClaimButton").pressed.emit()
+	assert(game.progress.count(Data.Equipment.ORE) == ore_before + Data.CHAPTER_ORE)
 	assert(game.progress.chapter_book.is_claimed(id) and game.progress.chapter_book.tracked.is_empty())
 	assert(game.progress.xp == before_xp + int(chapter.xp) and game.progress.spirit_stones == before_stones + int(chapter.stones))
 	assert(_has_text(game.journal.page_content, chapter.ending))
@@ -209,10 +210,10 @@ func _read_chapter_manual(id: String) -> bool:
 	for frame in 8:
 		await process_frame
 		var focused := root.gui_get_focus_owner()
-		if is_instance_valid(focused) and card.is_ancestor_of(focused) and game.journal.scroll.get_global_rect().intersects(card.get_global_rect()):
+		if focused == game.journal.skill_select_buttons.get(art) and game.journal.scroll.get_global_rect().intersects(card.get_global_rect()):
 			break
 	var focus := root.gui_get_focus_owner()
-	assert(is_instance_valid(focus) and card.is_ancestor_of(focus))
+	assert(focus == game.journal.skill_select_buttons.get(art))
 	assert(game.journal.scroll.get_global_rect().intersects(card.get_global_rect()))
 	assert(game.progress.count(manual) == 1 and game.progress.xp == xp and game.progress.slots == slots)
 	assert(FileAccess.get_file_as_string(save_path) == saved, "Reading the chapter manual changed its save")
@@ -277,6 +278,17 @@ func _check_visit(step: Dictionary) -> bool:
 	var topic := _button_with_text(game.journal.page_content, step.label)
 	assert(topic != null, "No chapter topic at %s" % step.site)
 	topic.pressed.emit()
+	if game.quest_interactions.hearing():
+		assert(Progress.new(save_path).bell_witness)
+		_press(KEY_F)
+		game._ground_teleport(game._destination(),0)
+		_press(KEY_F)
+		for caption: String in ["听第一段","听第二段"]:
+			_button_with_text(game.journal.page_content,caption).pressed.emit()
+			await create_timer(2.7).timeout
+		_button_with_text(game.journal.page_content,"选第一段").pressed.emit()
+		assert(game.quest_interactions.hearing())
+		_button_with_text(game.journal.page_content,"选第二段").pressed.emit()
 	assert(_has_text(game.journal.page_content, step.reveal))
 	_press(KEY_F)
 	assert(game.journal.active_page.is_empty())
@@ -297,6 +309,20 @@ func _check_seal(id: String, index: int, step: Dictionary) -> bool:
 			assert(game.progress.chapter_book.step_count(id) == 0)
 			_press(KEY_ESCAPE)
 		_press(KEY_F)
+		if id=="echo_02":
+			match count:
+				0:
+					assert(game.chapter_view.has_node("SignalLens/RotatingLens") and Progress.new(save_path).lamp_turn==1)
+					_press(KEY_F)
+					assert(game.progress.lamp_turn==2)
+					_press(KEY_F)
+				1:
+					assert(game.journal.page_title.text=="对岸的水影")
+					_press(KEY_F)
+				2:
+					_button_with_text(game.journal.page_content,"石台上的暖火").pressed.emit()
+					assert(game.progress.chapter_book.step_count(id)==2)
+					_button_with_text(game.journal.page_content,"水面拉长的青光").pressed.emit()
 		if count + 1 < goal:
 			assert(game.progress.chapter_book.step_index(id) == index and game.progress.chapter_book.step_count(id) == count + 1)
 			_press(KEY_F)

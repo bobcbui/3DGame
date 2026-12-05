@@ -38,7 +38,7 @@ func interact(action: String, player: Vector3) -> bool:
 			_complete()
 	return true
 
-func tick(delta: float, player: Vector3) -> void:
+func tick(delta: float, player: Vector3, hero_level := 1) -> void:
 	if not _is_ready() or event.phase not in [RoadEvent.Phase.ESCORT, RoadEvent.Phase.TRACK]:
 		return
 	match event.tick(delta, Vector2(player.x, player.z), not _wolves.is_empty()):
@@ -58,6 +58,7 @@ func tick(delta: float, player: Vector3) -> void:
 		if foe.is_queued_for_deletion():
 			continue
 		foe.position.y = _ground(foe.position.x, foe.position.z)
+		foe.raise_level(hero_level)
 		foe.tick(delta, player)
 		if not foe.is_queued_for_deletion():
 			foe.position.y = _ground(foe.position.x, foe.position.z)
@@ -101,7 +102,7 @@ func snapshot() -> Dictionary:
 			if marker.visible:
 				warnings.append(marker.global_position - Vector3.UP * 0.13)
 		rows.append({"id": id, "point": foe.position, "center": foe.center, "facing": foe.body.rotation.y,
-			"health": foe.health, "max_health": foe._max_health, "windup": foe.windup, "warnings": warnings})
+			"health": foe.health, "max_health": foe._max_health, "level": foe.level, "windup": foe.windup, "warnings": warnings})
 	state["wolves"] = rows
 	return state
 

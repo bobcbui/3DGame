@@ -1,4 +1,6 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## Water, shore access, the west bridge, and the lantern skiff.
 
 const Journey := preload("res://games/cultivation/cultivation_journey_data.gd")
@@ -429,7 +431,7 @@ static func _lamp_post(parent: Node3D, base: Vector3, wood: Material, bronze: Ma
 static func _sign(parent: Node3D, caption: String, position: Vector3, wood: Material, bronze: Material) -> void:
 	var root := _part(parent, caption, position)
 	_box(root, Vector3.UP * 0.66, Vector3(0.105, 1.32, 0.13), wood)
-	var label := Label3D.new()
+	var label := CultivationNearbyCaption.new()
 	label.text = caption
 	label.font = FONT
 	label.font_size = 44
@@ -481,9 +483,7 @@ static func _beam(parent: Node3D, start: Vector3, end: Vector3, width: float, pa
 	beam.basis = Basis.looking_at(delta.normalized())
 
 static func _box(parent: Node3D, position: Vector3, extent: Vector3, paint: Material) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = extent
-	return _mesh(parent, shape, position, paint)
+	return _mesh(parent, Joinery.block(extent), position, paint)
 
 static func _mesh(parent: Node3D, shape: Mesh, position: Vector3, paint: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

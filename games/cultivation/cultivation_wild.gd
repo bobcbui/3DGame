@@ -293,6 +293,8 @@ func _loadout_fields(build: Dictionary, include_rank := true) -> Dictionary:
 		"slots": build.get("slots"), "levels": build.get("levels"),
 		"max_health": build.get("max_health"), "mastery": build.get("mastery"), "star_form": build.get("star_form", ""),
 		"tide_rune": build.get("tide_rune", "")}
+	if include_rank and build.has("weapon_upgrades"):
+		loadout["weapon_upgrades"] = build.weapon_upgrades
 	if include_rank and build.has("cultivation_rank"):
 		loadout["cultivation_rank"] = build.cultivation_rank
 	if build.has("passive_levels"):
@@ -373,7 +375,7 @@ func _validated_sender() -> int:
 @rpc("any_peer", "call_remote", "reliable")
 func _participate(tag: int, active: bool, build: Dictionary) -> void:
 	var id := _validated_sender()
-	var max_fields := 20 + int(build.has("passive_levels")) + int(build.has("skill_levels"))
+	var max_fields := 20 + int(build.has("weapon_upgrades")) + int(build.has("passive_levels")) + int(build.has("skill_levels"))
 	if id != 0 and build.size() <= max_fields:
 		_register(id, tag, active, build)
 
@@ -523,7 +525,7 @@ func _sync_dash_pose(actor: Arena.Hunter) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _change_loadout(tag: int, revision: int, build: Dictionary) -> void:
 	var id := _validated_sender()
-	var expected_size := 8 + int(build.has("cultivation_rank")) + int(build.has("passive_levels"))
+	var expected_size := 8 + int(build.has("weapon_upgrades")) + int(build.has("cultivation_rank")) + int(build.has("passive_levels"))
 	if id != 0 and build.size() == expected_size and revision > 0:
 		_update_build(id, tag, revision, build)
 
@@ -703,6 +705,8 @@ func _update_build(id: int, tag: int, revision: int, build: Dictionary) -> void:
 	_sync_actor(id, _party.ground_pose(id))
 	if _arena.update_loadout(id, build):
 		_members[id].build.merge(_arena.loadout_snapshot(id), true)
+		if build.has("weapon_upgrades"):
+			_members[id].build["weapon_upgrades"] = _arena.actors[id].weapon_upgrades.duplicate()
 		if build.has("cultivation_rank"):
 			_members[id].build["cultivation_rank"] = _arena.actors[id].cultivation_rank
 			_party.remember_proficiency_rank(id, _arena.actors[id].cultivation_rank)

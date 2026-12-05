@@ -316,7 +316,7 @@ func attack_selected(id: int, foe_id: Variant) -> bool:
 		var patrol := _targets.get(foe_id) as Patrol
 		if patrol != null:
 			foe = patrol.foe
-	return actor.basic_attack_selected(foe)
+	return not Data.Sect.contains(actor.position) and actor.basic_attack_selected(foe)
 
 func tick(delta: float) -> void:
 	if delta <= 0.0 or not is_finite(delta) or not is_instance_valid(landscape) or not _height_at.is_valid():
@@ -357,7 +357,7 @@ func _tick_step(delta: float) -> void:
 		if _living(actor.id) != actor:
 			continue
 		var completed := actor.road.rewarded
-		actor.road.tick(delta, actor.position)
+		actor.road.tick(delta, actor.position, actor.cultivation_rank + 1)
 		_finish_road_step(actor, completed)
 	for patrol: Patrol in _loaded.values():
 		if not is_instance_valid(patrol.foe) or patrol.foe.is_queued_for_deletion():
@@ -366,7 +366,10 @@ func _tick_step(delta: float) -> void:
 		var nearest := _nearest_target(foe, participants)
 		patrol.target = nearest.id if nearest != null else 0
 		if nearest != null:
+			foe.raise_level(nearest.cultivation_rank + 1)
 			foe.tick(delta, nearest.position)
+		elif foe.patrol_needs_tick():
+			foe.tick(delta, Vector3.INF)
 	for actor in participants:
 		if _living(actor.id) == actor:
 			actor.spells.tick_effects(actor, delta)
@@ -454,7 +457,7 @@ static func _nearest_target(foe: Enemy, participants: Array[Hunter]) -> Hunter:
 	var chosen: Hunter
 	var best := Patrols.SIMULATION_RADIUS * Patrols.SIMULATION_RADIUS
 	for actor in participants:
-		if not actor.in_world or actor.health <= 0.0:
+		if not actor.in_world or actor.health <= 0.0 or Data.Sect.contains(actor.position):
 			continue
 		var distance := _flat_distance_squared(actor.position, foe.position)
 		if distance > best:
@@ -466,6 +469,9 @@ static func _nearest_target(foe: Enemy, participants: Array[Hunter]) -> Hunter:
 
 func combat_enemies(peer_id := 0) -> Array[Enemy]:
 	var result: Array[Enemy] = []
+	var viewer := _living(peer_id)
+	if viewer != null and Data.Sect.contains(viewer.position):
+		return result
 	for patrol: Patrol in _loaded.values():
 		if is_instance_valid(patrol.foe) and not patrol.foe.is_queued_for_deletion():
 			result.append(patrol.foe)
@@ -476,7 +482,7 @@ func combat_enemies(peer_id := 0) -> Array[Enemy]:
 
 func hit_enemy(foe: Enemy, damage: int, peer_id: int) -> void:
 	var attacker := _living(peer_id)
-	if damage <= 0 or attacker == null or not is_instance_valid(foe):
+	if damage <= 0 or attacker == null or not is_instance_valid(foe) or Data.Sect.contains(attacker.position):
 		return
 	if foe.encounter == "road":
 		if foe.health <= 0 or not attacker.road.owns(foe):
@@ -531,11 +537,13 @@ func _enemy_hazards(zones: Array[Dictionary], damage: int, source: Enemy) -> voi
 		_damage(actor, damage, source)
 
 func _damage(actor: Hunter, amount: int, source: Enemy) -> void:
-	if not actor.in_world or actor.health <= 0.0 or amount <= 0:
+	if not actor.in_world or actor.health <= 0.0 or amount <= 0 or Data.Sect.contains(actor.position):
 		return
 	actor.defer_recovery()
 	if actor.dodged_this_step or actor.dash_left > 0.0:
 		return
+	if is_instance_valid(source):
+		amount = Data.Frontier.hit_damage(amount, source.level, actor.cultivation_rank + 1)
 	var blocked := actor.apply_incoming_damage(amount)
 	if actor.health <= 0.0:
 		_clear_actions(actor)
@@ -595,12 +603,12 @@ func _actor_row(actor: Hunter) -> Dictionary:
 	return row
 
 func spell_surface(point: Vector2) -> Vector3:
-	var x := clampf(point.x, -Data.MAP_LIMIT, Data.MAP_LIMIT)
-	var z := clampf(point.y, -Data.MAP_LIMIT, Data.MAP_LIMIT)
-	return Vector3(x, _ground(x, z), z)
+	var safe := Data.Yunling.clamp_ground(point, Data.MAP_LIMIT)
+	return Vector3(safe.x, _ground(safe.x, safe.y), safe.y)
 
 func spell_pull(foe: Enemy, toward: Vector3, distance: float) -> Vector3:
-	return Data.WeaponArts.pull_toward(foe.position, toward, distance, _pull_surface, _spell_sweep())
+	var result := Data.WeaponArts.pull_toward(foe.position, toward, distance, _pull_surface, _spell_sweep())
+	return foe.position if Data.Sect.contains(result) else result
 
 func spell_displace(from: Vector3, direction: Vector2, distance: float) -> Vector3:
 	var toward := from + Vector3(direction.x, 0.0, direction.y) * distance
@@ -617,7 +625,7 @@ func _pull_surface(point: Vector2) -> Vector3:
 	return Vector3.INF if Data.WeaponArts.is_submerged(surface) else surface
 
 func _jump_surface(point: Vector2) -> Vector3:
-	if maxf(absf(point.x), absf(point.y)) > Data.MAP_LIMIT - 0.05:
+	if not Data.Yunling.on_ground_chart(point, Data.MAP_LIMIT - 0.05):
 		return Vector3.INF
 	return _pull_surface(point)
 
@@ -628,7 +636,7 @@ func _enemy_row(patrol: Patrol) -> Dictionary:
 		if marker.visible:
 			warnings.append(marker.global_position - Vector3.UP * 0.13)
 	return {"id": patrol.id, "target_id": patrol.target_id, "camp": patrol.camp, "member": patrol.index,
-		"point": foe.position, "facing": foe.body.rotation.y, "health": foe.health, "max_health": foe._max_health,
+		"point": foe.position, "facing": foe.body.rotation.y, "health": foe.health, "max_health": foe._max_health, "level": foe.level,
 		"target": patrol.target, "windup": foe.windup, "patrol_engaged": foe.patrol_engaged,
 		"patrol_active": foe.patrol_needs_tick(),
 		"hazards": foe._active_hazards.duplicate(true), "warnings": warnings}
@@ -639,10 +647,13 @@ func record_impact(point: Vector3, radius: float, tint: Color) -> void:
 func record_sound(point: Vector3, cue: String, is_art := false) -> void:
 	_record_effect({"point": point, "sound": cue, "sound_is_art": is_art})
 
-func _record_trace(start: Vector3, finish: Vector3, width: float, tint: Color, style := "") -> void:
+func _record_trace(start: Vector3, finish: Vector3, width: float, tint: Color, style := "", weapon_id := "", caster := 0) -> void:
 	var effect := {"trace": true, "point": start, "finish": finish, "width": width, "tint": tint}
 	if not style.is_empty():
 		effect.projectile = style
+	if not weapon_id.is_empty():
+		effect.weapon_id = weapon_id
+		effect.caster = caster
 	_record_effect(effect)
 
 func _record_effect(effect: Dictionary) -> void:

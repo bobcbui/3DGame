@@ -200,7 +200,7 @@ static func _synthesize_howl() -> AudioStreamWAV:
 static func _caption(parent: Node3D, content: String, at: Vector3) -> void:
 	if content.is_empty():
 		return
-	var label := Label3D.new()
+	var label := CultivationNearbyCaption.new()
 	label.name = "ClueLabel"
 	label.font = FONT
 	label.text = content
@@ -221,6 +221,7 @@ static func _shard(parent: Node3D, start: Vector3, tip: Vector3, width: float, t
 static func _drum(parent: Node3D, at: Vector3, top: float, bottom: float, height: float,
 		tint: Color, sides: int) -> MeshInstance3D:
 	var drum := CylinderMesh.new()
+	drum.rings = 0
 	drum.top_radius = top
 	drum.bottom_radius = bottom
 	drum.height = height

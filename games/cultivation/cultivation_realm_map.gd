@@ -9,8 +9,13 @@ const CAMP_PALETTE := [Color("4b3b2c"), Color("7f6248"), Color("f3b773")]
 var realm_id := ""
 
 func _ready() -> void:
+	if realm_id==Data.Frontier.Waterworks.REALM:
+		_build_light(Color("426163"),Color("a7d8cc"),false)
+		return
 	var camp := realm_id in [Data.PINE_CAMP, Data.PINE_PRACTICE]
-	var palette: Array = Data.Realms.PALETTES.get(realm_id, CAMP_PALETTE if camp else BASE_PALETTE)
+	var region := Data.Frontier.by_id(realm_id)
+	var skin: String = region.get("skin", realm_id)
+	var palette: Array = Data.Realms.PALETTES.get(skin, CAMP_PALETTE if camp else BASE_PALETTE)
 	var floor_color: Color = palette[0]
 	var stone_color: Color = palette[1]
 	var accent: Color = palette[2]

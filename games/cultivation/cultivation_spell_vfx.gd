@@ -9,9 +9,10 @@ const PATH_STEPS := 12
 const SWORD_WAVE_STEPS := 24
 const SWORD_WAVE_TIME := 0.34
 
+static var _leaf_mesh: ImmediateMesh
 static var _sword_wave_mesh: ImmediateMesh
 
-static func flight(parent: Node3D, start: Vector3, finish: Vector3, width: float, tint: Color, style: String) -> Node3D:
+static func flight(parent: Node3D, start: Vector3, finish: Vector3, width: float, tint: Color, style: String, design := "") -> Node3D:
 	var distance := start.distance_to(finish)
 	if not start.is_finite() or not finish.is_finite() or distance < 0.02:
 		return null
@@ -51,7 +52,7 @@ static func flight(parent: Node3D, start: Vector3, finish: Vector3, width: float
 	ribbon.surface_end()
 	_piece(root, "Trail", ribbon, material)
 
-	var duration := clampf(distance / 19.0, 0.14, 0.43)
+	var duration := clampf(distance / 50.0, 0.09, 0.22) if style == "tracer" else clampf(distance / 19.0, 0.14, 0.43)
 	var fade := 0.34
 	var tween := root.create_tween()
 	tween.tween_method(func(value: float): material.set_shader_parameter("travel", value), 0.0, 1.0, duration)
@@ -66,6 +67,39 @@ static func flight(parent: Node3D, start: Vector3, finish: Vector3, width: float
 		var core := _paint(chroma.lightened(0.66), 1.0)
 		var head := _piece(root, "ProjectileHead", ember, core)
 		head.scale = Vector3.ONE * clampf(width * 1.48, 0.11, 0.34)
+		if style == "orb":
+			var halo := TorusMesh.new()
+			halo.inner_radius = 0.68
+			halo.outer_radius = 0.91
+			halo.rings = 20
+			halo.ring_segments = 6
+			var ring := _piece(head, "OrbHalo", halo, core)
+			ring.rotation.x = 0.8
+			root.create_tween().tween_property(ring, "rotation:z", TAU, duration)
+		elif style == "tracer":
+			var flash := _piece(root, "MuzzleLight", ember, core)
+			flash.scale = Vector3.ONE * 0.24
+			root.create_tween().tween_property(flash, "scale", Vector3.ZERO, 0.11)
+		if design == "firefly_lantern":
+			var swarm := Node3D.new()
+			swarm.name = "LanternFireflies"
+			head.add_child(swarm)
+			var glow := _paint(Color("ffe7a0"), 0.96)
+			for i in 3:
+				var mote := _piece(swarm, "Firefly", ember, glow)
+				mote.scale = Vector3.ONE * 0.48
+				mote.position = Vector3(cos(i * TAU / 3.0) * 1.4, (i - 1) * 0.42, sin(i * TAU / 3.0) * 1.4)
+			root.create_tween().tween_property(swarm, "rotation:y", TAU, duration)
+		elif design == "ember_finch":
+			var wings := Node3D.new()
+			wings.name = "FinchWings"
+			head.add_child(wings)
+			wings.basis = Basis.looking_at(direction, up)
+			for sign_x: float in [-1.0, 1.0]:
+				var wing := _piece(wings, "Wing", _fan_leaf(), _paint(Color("ffd27a"), 0.94))
+				wing.rotation.z = sign_x * -1.12
+				wing.scale = Vector3(0.65, 2.2, 1.0)
+				root.create_tween().tween_property(wing, "rotation:z", -sign_x * 1.83, duration)
 		var motion := root.create_tween()
 		motion.tween_method(_move_head.bind(head, path), 0.0, 1.0, duration)
 		motion.tween_property(head, "scale", head.scale * 2.25, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -94,6 +128,18 @@ static func sword_wave(parent: Node3D, origin: Vector3, facing: float, weapon: D
 	var spread := reach * 0.31
 	arc.scale = Vector3(spread * 0.72, 0.88, spread * 0.72)
 
+	if weapon.get("design", "") == "ginkgo_leaf":
+		var gold := _paint(Color("f7ce69"), 0.93)
+		for i in 5:
+			var leaf := _piece(root, "GinkgoLeaf", _fan_leaf(), gold)
+			var phase := -0.98 + i * 0.46
+			leaf.position = Vector3(sin(phase) * 0.68, -0.18 + i * 0.068, cos(phase) * 0.73)
+			leaf.scale = Vector3.ONE * (0.115 + i * 0.012)
+			leaf.rotation = Vector3(-0.22, phase, phase)
+			var tumble := root.create_tween().set_parallel()
+			tumble.tween_property(leaf, "position", leaf.position + Vector3(sin(phase)*0.55, 0.16, cos(phase)*0.70), SWORD_WAVE_TIME)
+			tumble.tween_property(leaf, "rotation:z", phase + 1.4, SWORD_WAVE_TIME)
+			tumble.tween_property(leaf, "scale", Vector3.ZERO, 0.13).set_delay(0.20)
 	var windup := CombatPose.duration(CombatPose.basic(family)) * 0.23
 	var tween := root.create_tween().set_parallel()
 	tween.tween_method(func(value: float): material.set_shader_parameter("progress", value),
@@ -205,6 +251,18 @@ static func _piece(parent: Node3D, label: String, mesh: Mesh, material: Material
 	item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(item)
 	return item
+
+static func _fan_leaf() -> ImmediateMesh:
+	if _leaf_mesh == null:
+		_leaf_mesh = ImmediateMesh.new()
+		_leaf_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rim := PackedVector3Array([Vector3(-0.74,0.52,0), Vector3(-0.68,0.84,0), Vector3(-0.31,1.0,0), Vector3(0,0.79,0), Vector3(0.31,1.0,0), Vector3(0.68,0.84,0), Vector3(0.74,0.52,0)])
+		for i in range(rim.size() - 1):
+			_leaf_mesh.surface_add_vertex(Vector3.ZERO)
+			_leaf_mesh.surface_add_vertex(rim[i])
+			_leaf_mesh.surface_add_vertex(rim[i+1])
+		_leaf_mesh.surface_end()
+	return _leaf_mesh
 
 static func _paint(color: Color, opacity: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

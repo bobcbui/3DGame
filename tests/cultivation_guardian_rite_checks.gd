@@ -118,7 +118,7 @@ func _check_lantern_guard_and_union() -> bool:
 	var starting_health := game.health
 	foe.tick(foe.windup + 0.01, game.player.position)
 	assert(ordinary.size() == 1 and rites.is_empty())
-	assert(ordinary[0] == Rites.basic("sand").damage and game.health == starting_health - ordinary[0] and game.oath_lit)
+	assert(ordinary[0] == Rites.basic("sand").damage and game.health == starting_health - Data.Frontier.hit_damage(ordinary[0], foe.level, game.progress.rank_index() + 1) and game.oath_lit)
 	foe.recovery = 0.0
 	foe.rite_left = 0.55
 	game._hit(foe, ceili(foe.health * 0.5))
@@ -133,7 +133,7 @@ func _check_lantern_guard_and_union() -> bool:
 	var shown := foe._active_hazards.duplicate(true)
 	foe.tick(foe.windup + 0.01, game.player.position)
 	assert(rites == [damage] and ordinary.size() == 1)
-	assert(game.health == health_before_rite and game.ward_health == 30.0 - damage and not game.oath_lit)
+	assert(game.health == health_before_rite and game.ward_health == 30.0 - Data.Frontier.hit_damage(damage, foe.level, game.progress.rank_index() + 1) and not game.oath_lit)
 	assert(foe.rite_afterglow > 0.0 and foe._active_hazards == shown)
 	foe.tick(0.30, game.player.position)
 	assert(rites == [damage] and foe.rite_phase == 0 and not foe._hazard_marker.visible)
@@ -170,6 +170,7 @@ func _check_dodge() -> bool:
 func _check_interrupt() -> bool:
 	_enter("sand")
 	var foe := _prepare_second_phase()
+	game.progress.learn("mountain_quake")
 	_press(KEY_K)
 	var search := game.journal.find_child("SkillSearch", true, false) as LineEdit
 	assert(search != null)
@@ -278,6 +279,9 @@ func _place_member(actor: Arena.Fighter, point: Vector3) -> void:
 func _enter(realm: String, mode := "normal") -> void:
 	_press(KEY_G)
 	assert(game.journal.active_page == "challenges")
+	_click("RealmSelect_" + realm)
+	if mode != "normal":
+		_click("RealmRule_" + mode)
 	_click("RealmMode_%s_%s" % [realm, mode])
 	assert(game.in_trial and game.active_realm == realm and game.oath_id == ("" if mode == "normal" else mode))
 

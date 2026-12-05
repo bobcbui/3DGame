@@ -66,7 +66,7 @@ class Search:
 		var player: CharacterBody3D = session.player
 		space = player.get_world_3d().direct_space_state
 		min_floor_normal = cos(player.floor_max_angle)
-		bounds = Rect2(Vector2.ONE * -Data.MAP_LIMIT, Vector2.ONE * Data.MAP_LIMIT * 2.0).grow(-0.05)
+		bounds = Rect2(Vector2.ONE * -Data.MAP_LIMIT, Vector2.ONE * Data.MAP_LIMIT * 2.0).merge(Rect2(Data.Yunling.ORIGIN, Data.Yunling.SPAN)).grow(-0.05)
 		if in_trial:
 			bounds = Enemy.PLATFORM_BOUNDS
 			bounds.position += _flat(Data.TRIAL)
@@ -82,7 +82,7 @@ class Search:
 		clearance.exclude = floor_ray.exclude
 
 	func ground(point: Vector2) -> Vector3:
-		if not bounds.has_point(point):
+		if not bounds.has_point(point) or (not in_trial and not Data.Yunling.on_ground_chart(point, Data.MAP_LIMIT)):
 			return Vector3.INF
 		# Limit support checks to the current terrain or arena deck.
 		var height: float = Data.TRIAL.y if in_trial else session.landscape.road_height_at(point.x, point.y)

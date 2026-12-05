@@ -3,6 +3,7 @@ extends "res://scripts/interface.gd"
 signal action_requested
 signal leave_requested
 
+const CourseMenu := preload("res://scripts/course_menu.gd")
 const PANEL := Color("#162439ee")
 const STROKE := Color("#3b566e")
 const ICE := Color("#a4f4ef")
@@ -31,11 +32,19 @@ class CourseMap extends Control:
 			line.append(_map(point))
 		draw_polyline(line, Color("#2a4560"), 8.0, true)
 		draw_polyline(line, Color("#7595ac"), 2.2, true)
-		for i in car_points.size():
-			draw_circle(_map(car_points[i]), 4.2 if i == 0 else 3.1, ICE if i == 0 else RECORD, true, -1, true)
+		# Draw rivals first so a pack at the start cannot cover the player's marker.
+		for i in range(1, car_points.size()):
+			draw_circle(_map(car_points[i]), 3.5, RECORD, true, -1, true)
+		if not car_points.is_empty():
+			var player := _map(car_points[0])
+			draw_circle(player, 6.6, PANEL, true, -1, true)
+			draw_circle(player, 5.0, ICE, true, -1, true)
+			draw_circle(player, 2.0, WHITE, true, -1, true)
 
 	func _map(point: Vector2) -> Vector2:
-		return (point - _bounds.position) / _bounds.size * (size - Vector2(15, 15)) + Vector2(7.5, 7.5)
+		var usable := size - Vector2(18, 18)
+		var scale_factor := minf(usable.x / _bounds.size.x, usable.y / _bounds.size.y)
+		return size * 0.5 + (point - _bounds.get_center()) * scale_factor
 
 var lap_text: Label
 var place_text: Label
@@ -45,15 +54,21 @@ var velocity_text: Label
 var boost_text: Label
 var boost_bar: ProgressBar
 var timer_text: Label
-var panel_title: Label
-var panel_detail: Label
-var modal: ColorRect
+var modal: CourseMenu
 var primary: Button
+var panel_title: Label:
+	get: return modal.heading
+var panel_detail: Label:
+	get: return modal.details
+var _instruments := Control.new()
 var _map: CourseMap
 
-func build(title: String, nickname: String, leave: String, outline: PackedVector2Array) -> void:
+func build(title: String, nickname: String, leave: String, outline: PackedVector2Array, boost_cost: float) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_instruments.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_instruments.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_instruments)
 	var place_block := VBoxContainer.new()
 	place_block.add_theme_constant_override("separation", 5)
 	place_block.add_child(label(title, 16, ICE))
@@ -72,25 +87,39 @@ func build(title: String, nickname: String, leave: String, outline: PackedVector
 	_place(_card(time_block), Control.PRESET_TOP_RIGHT, Vector2(-235, 24), 209)
 
 	var speed_block := VBoxContainer.new()
-	speed_block.add_theme_constant_override("separation", 4)
-	velocity_text = label("", 30, WHITE)
-	speed_block.add_child(velocity_text)
-	speed_block.add_child(label("W/S 油门和刹车  ·  A/D 转向", 13, PASTEL))
-	speed_block.add_child(label("Shift 漂移  ·  空格 氮气  ·  Esc 暂停", 13, PASTEL))
-	_place(_card(speed_block), Control.PRESET_BOTTOM_LEFT, Vector2(26, -133), 278)
-
-	var boost_block := VBoxContainer.new()
-	boost_block.add_theme_constant_override("separation", 7)
+	speed_block.add_theme_constant_override("separation", 5)
+	var speed_row := HBoxContainer.new()
+	speed_row.add_theme_constant_override("separation", 8)
+	velocity_text = label("", 44, WHITE)
+	speed_row.add_child(velocity_text)
+	var units := label("km/h", 17, PASTEL)
+	units.size_flags_vertical = Control.SIZE_SHRINK_END
+	speed_row.add_child(units)
+	speed_block.add_child(speed_row)
 	boost_text = label("", 16, ICE)
-	boost_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	boost_block.add_child(boost_text)
+	speed_block.add_child(boost_text)
 	boost_bar = ProgressBar.new()
 	boost_bar.show_percentage = false
-	boost_bar.custom_minimum_size.y = 9
-	boost_bar.add_theme_stylebox_override("background", box(Color("#314b63"), 4))
-	boost_bar.add_theme_stylebox_override("fill", box(ICE, 4))
-	boost_block.add_child(boost_bar)
-	_place(_card(boost_block), Control.PRESET_CENTER_BOTTOM, Vector2(-149, -94), 298)
+	boost_bar.custom_minimum_size.y = 11
+	var track_fill := box(Color("#385060"), 5)
+	var charge_fill := box(ICE, 5)
+	track_fill.set_content_margin_all(0)
+	charge_fill.set_content_margin_all(0)
+	boost_bar.add_theme_stylebox_override("background", track_fill)
+	boost_bar.add_theme_stylebox_override("fill", charge_fill)
+	speed_block.add_child(boost_bar)
+	var threshold := ColorRect.new()
+	threshold.color = WHITE
+	threshold.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boost_bar.add_child(threshold)
+	threshold.anchor_left = boost_cost / boost_bar.max_value
+	threshold.anchor_right = threshold.anchor_left
+	threshold.anchor_bottom = 1.0
+	threshold.offset_left = -1
+	threshold.offset_right = 1
+	threshold.offset_top = -2
+	threshold.offset_bottom = 2
+	_place(_card(speed_block), Control.PRESET_BOTTOM_LEFT, Vector2(26, -159), 235)
 
 	_map = CourseMap.new()
 	_map.setup(outline)
@@ -99,48 +128,24 @@ func build(title: String, nickname: String, leave: String, outline: PackedVector
 	timer_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	timer_text.add_theme_color_override("font_outline_color", PANEL)
 	timer_text.add_theme_constant_override("outline_size", 12)
-	_place(timer_text, Control.PRESET_CENTER_TOP, Vector2(-165, 121), 330)
+	_place(timer_text, Control.PRESET_CENTER_TOP, Vector2(-165, 17), 330)
 	timer_text.hide()
 
-	modal = ColorRect.new()
-	modal.color = Color("#102034b5")
-	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal = CourseMenu.new()
 	add_child(modal)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	modal.add_child(center)
-	var actions := VBoxContainer.new()
-	actions.custom_minimum_size.x = 372
-	actions.add_theme_constant_override("separation", 13)
-	actions.add_child(label(nickname, 14, ICE))
-	panel_title = label("", 31, WHITE)
-	actions.add_child(panel_title)
-	panel_detail = label("", 15, PASTEL)
-	panel_detail.add_theme_constant_override("line_spacing", 8)
-	panel_detail.custom_minimum_size.y = 57
-	panel_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	actions.add_child(panel_detail)
-	primary = button("", "chevron", action_requested.emit, true)
-	primary.name = "RacingPrimary"
-	primary.custom_minimum_size.y = 46
-	primary.add_theme_color_override("font_focus_color", Color("#18283b"))
-	actions.add_child(primary)
-	var back := button(leave, "", leave_requested.emit)
-	back.name = "RacingExit"
-	actions.add_child(back)
-	center.add_child(_card(actions, 23))
-	modal.hide()
+	modal.build(title, nickname, leave, "Racing", PANEL, ICE,
+		{"W / S": "油门 / 刹车", "A / D": "转向", "Shift": "漂移", "空格": "氮气", "Esc": "暂停"})
+	modal.confirmed.connect(action_requested.emit)
+	modal.leave_requested.connect(leave_requested.emit)
+	primary = modal.primary
 
-func show_menu(title: String, details: String, action_text: String) -> void:
-	panel_title.text = title
-	panel_detail.text = details
-	primary.text = action_text
-	modal.show()
-	primary.grab_focus()
+func show_menu(title: String, details: String, action_text: String, show_bindings := true) -> void:
+	_instruments.hide()
+	modal.present(title, details, action_text, show_bindings)
 
 func hide_menu() -> void:
-	primary.release_focus()
-	modal.hide()
+	modal.dismiss()
+	_instruments.show()
 
 func show_count(text: String) -> void:
 	timer_text.text = text
@@ -148,10 +153,10 @@ func show_count(text: String) -> void:
 
 func show_race(lap: int, laps: int, place: int, elapsed: float, record: float, speed: float, reserve: float, state: String) -> void:
 	lap_text.text = "第 %d / %d 圈" % [mini(lap, laps), laps]
-	place_text.text = "%d / 4" % place
+	place_text.text = "第 %d 名" % place
 	run_time.text = time_text(elapsed)
 	best_time.text = "最快总成绩  %s" % (time_text(record) if record > 0.0 else "—")
-	velocity_text.text = "%03d km/h" % roundi(speed * 3.6)
+	velocity_text.text = "%d" % roundi(speed * 3.6)
 	boost_text.text = state
 	boost_bar.value = reserve
 
@@ -164,7 +169,7 @@ static func time_text(seconds: float) -> String:
 	return "%02d:%02d.%02d" % [floori(centiseconds / 6000.0), floori(centiseconds / 100.0) % 60, centiseconds % 100]
 
 func _place(control: Control, preset: int, offset: Vector2, width: float) -> void:
-	add_child(control)
+	_instruments.add_child(control)
 	control.set_anchors_and_offsets_preset(preset)
 	control.offset_left = offset.x
 	control.offset_top = offset.y

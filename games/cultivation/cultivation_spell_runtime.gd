@@ -40,6 +40,20 @@ func _cast(session, art: Dictionary, scale: float, aim: Vector3, star_form_overr
 	# Keep each cast's damage independent of equipment changes between its hits.
 	var damage := float(art.get("damage", 0.0)) * scale * float(session._spell_damage_scale())
 	match effect:
+		"ranged_volley":
+			var axis := _cast_direction(session, center, aim, reach)
+			var axes: Array[Vector2] = [axis]
+			if art.has("spread"):
+				axes.assign([axis.rotated(-art.spread), axis, axis.rotated(art.spread)])
+			_cast_strips(session, center, axes, Vector2(0, reach), art.half_width, roundi(damage), art.color, art.style)
+			return true
+		"ranged_burst":
+			var point: Vector3 = session._spell_target(aim, reach)
+			if not point.is_finite():
+				return false
+			_projectile(session, center + Vector3.UP * 1.08, point + Vector3.UP * 0.18, 0.22, art.color, art.style)
+			_area(session, point, art.radius, roundi(damage), art.color, 0.0, false)
+			return true
 		"starfall", "tide_pool", "mountain_quake":
 			var requested := center if effect == "mountain_quake" else aim
 			var point: Vector3 = session._spell_target(requested, 0.0 if effect == "mountain_quake" else reach)
@@ -364,11 +378,14 @@ func _cast_fan(session, art: Dictionary, center: Vector3, aim: Vector3, damage: 
 	var axes: Array[Vector2] = [axis.rotated(-spread), axis, axis.rotated(spread)]
 	_cast_strips(session, center, axes, Vector2(0.0, reach), float(art.half_width), damage, art.color)
 
-func _cast_strips(session, point: Vector3, axes: Array[Vector2], bounds: Vector2, half_width: float, damage: int, tint: Color) -> void:
-	var origin := point + Vector3.UP * 0.22
+func _cast_strips(session, point: Vector3, axes: Array[Vector2], bounds: Vector2, half_width: float, damage: int, tint: Color, style := "line") -> void:
+	var origin := point + Vector3.UP * (0.22 if style == "line" else 1.08)
 	for axis in axes:
 		var edge := Vector3(axis.x, 0, axis.y)
-		_trace(session, origin + edge * bounds.x, origin + edge * bounds.y, half_width * 2.0, tint)
+		if style == "line":
+			_trace(session, origin + edge * bounds.x, origin + edge * bounds.y, half_width * 2.0, tint)
+		else:
+			_projectile(session, origin + edge * bounds.x, origin + edge * bounds.y, 0.11 if style == "tracer" else 0.22, tint, style)
 	var bound := Vector2(maxf(absf(bounds.x), absf(bounds.y)), half_width).length() + DISTANCE_SLOP
 	for foe in _ground_enemies(session, point, bound):
 		var offset := Vector2(foe.position.x - point.x, foe.position.z - point.z)
@@ -824,6 +841,7 @@ func _remove_field_marker(marker: MeshInstance3D) -> void:
 
 func _field_ring(session, center: Vector3, radius: float, tint: Color) -> MeshInstance3D:
 	var rim := TorusMesh.new()
+	rim.ring_segments = 8
 	rim.inner_radius = radius * 0.975
 	rim.outer_radius = radius
 	rim.rings = 48

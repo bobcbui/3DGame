@@ -29,7 +29,7 @@ func _check() -> void:
 	var guide: MorphAvatar = world.guide
 	assert(guide.settings == Profile.seeded_character("guide", Data.GUIDE_APPEARANCE))
 	assert(guide.skeleton.get_node("MountainHat") is BoneAttachment3D)
-	assert(guide.skeleton.get_node("WardrobeNightRobe") is BoneAttachment3D)
+	assert(guide.skeleton.get_node("NightRobe") is IslandFittedCostume)
 	assert(world.actors.ferry.skeleton.get_node("ReedHat") is BoneAttachment3D)
 	assert(world.actors.forge.skeleton.get_node("ForgeHammer") is BoneAttachment3D)
 	for index in world.herbs.size():

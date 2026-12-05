@@ -30,7 +30,7 @@ typedef GDExtensionVariantType Type;
 #define AC GDEXTENSION_VARIANT_TYPE_PACKED_COLOR_ARRAY
 #define ARRAY GDEXTENSION_VARIANT_TYPE_ARRAY
 typedef int Batch(const Buffer *, void *);
-extern Batch morph_vertices, taper_locks, meadow_grid, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba;
+extern Batch morph_vertices, taper_locks, meadow_grid, heightfield_tile, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba;
 enum { POSE, NEARBY, CONTACT, CUFF, REMOTE_SESSION };
 typedef struct {
     const char *name; int count; Type result; Type args[8]; const char *names[8];
@@ -44,6 +44,7 @@ static const Method methods[] = {
     {"windows_remote_session",0,I},
     {"morph_vertices",3,ARRAY,{AV,AD,I},{"vertices","settings","role"},morph_vertices,{AV}},
     {"taper_locks",2,ARRAY,{AV,UV},{"vertices","uv"},taper_locks,{AV}},
+    {"heightfield_tile",3,ARRAY,{AF,AI,AF},{"heights","grid_and_tile","origin_spacing_bed"},heightfield_tile,{AV,AV,AI}},
     {"meadow_grid",1,ARRAY,{I},{"mountain"},meadow_grid,{AV,AV,AC,AI}},
     {"island_grid",6,ARRAY,{I,AD,UV,UV,AD,I},{"half_cells","shape","west_bends","east_bends","crossings","collision_faces"},island_grid,{AV,AV,AC,AI,AV}},
     {"offshore_mesh",2,ARRAY,{AW,AD},{"islands","water_level"},offshore_mesh,{AV,AV,AC,AI}},

@@ -1,6 +1,7 @@
 extends "res://scripts/interface.gd"
 ## Shared avatar, camera, and movement for game sessions and the movement preview.
 
+signal cosmetic_earned(id: String)
 signal exit_requested
 signal jumped
 signal initial_content_ready
@@ -87,14 +88,13 @@ func _ready() -> void:
 	player.position = _spawn_position()
 	var collision := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.27
-	capsule.height = 1.95
+	capsule.radius = 0.27 * (1.0 + (float(character_data.get("body_build", 50.0)) - 50.0) * 0.002)
+	capsule.height = 1.95 * Profile.height_factor(character_data)
 	collision.shape = capsule
-	collision.position.y = 1.0
+	collision.position.y = 0.025 + capsule.height * 0.5
 	player.add_child(collision)
 	world.add_child(player)
-	var avatar_layer := (1 << (LOCAL_AVATAR_LAYER - 1)) if first_person else 1
-	character = RiggedAvatar.spawn_in_world(player, character_data, PI, avatar_layer)
+	character = RiggedAvatar.spawn_in_world(player, character_data, PI, _local_avatar_mask())
 	if not first_person:
 		_build_foot_contacts(world)
 	camera = Camera3D.new()
@@ -119,6 +119,9 @@ func _ready() -> void:
 
 func _prepare_session() -> void:
 	pass
+
+func _local_avatar_mask() -> int:
+	return (1 << (LOCAL_AVATAR_LAYER - 1)) if first_person else 1
 
 func _finish_session_setup() -> void:
 	pass
@@ -181,7 +184,7 @@ func _build_foot_contacts(world: Node3D) -> void:
 func _hud() -> void:
 	var title_box := VBoxContainer.new()
 	title_box.position = Vector2(40, 36)
-	title_box.add_child(display_label("MORPH", 12, Color("f9efd5")))
+	title_box.add_child(display_label("小妹宇宙", 12, Color("f9efd5")))
 	title_box.add_child(label(world_title, 29, Color.WHITE))
 	title_box.add_child(label(world_subtitle, 13, Color("e0eadc")))
 	for l in title_box.get_children():
@@ -276,9 +279,9 @@ func _first_person_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == _pointer_capture_mode():
 		_apply_mouse_look(_mouse_look.motion_from_event(event))
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not is_loading():
-		var motion := _mouse_look.sample_window_motion(get_window())
+		var motion := _mouse_look.sample_window_motion(get_window(), delta)
 		if not motion.is_zero_approx():
 			_apply_mouse_look(motion)
 
@@ -429,7 +432,7 @@ func _update_camera(delta: float) -> void:
 		camera.global_position = player.global_position + Vector3.UP * eye_height
 		camera.rotation = Vector3(pitch, yaw, 0)
 		return
-	var target := player.global_position + Vector3(0, 1.4, 0)
+	var target := player.global_position + Vector3.UP * 1.4 * Profile.height_factor(character_data)
 	var desired := target + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
 	var ray := PhysicsRayQueryParameters3D.create(target, desired)
 	ray.exclude = [player.get_rid()]

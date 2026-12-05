@@ -1,5 +1,14 @@
 extends "res://games/cultivation/fantasy_world.gd"
 
+const Landmark := preload("res://scripts/landmark.gd")
+const MAIN_HALL := preload("res://games/cultivation/assets/models/sect_main_hall.glb")
+const GALLERY := preload("res://games/cultivation/assets/models/sect_gallery.glb")
+const GARDEN_WALL := preload("res://games/cultivation/assets/models/sect_garden_wall.glb")
+const SILK_RACK := preload("res://games/cultivation/assets/models/sect_silk_rack.glb")
+const MOUNTAIN_GATE := preload("res://games/cultivation/assets/models/qinglan_gate.glb")
+const PATH_DAISIES := preload("res://games/cultivation/assets/models/path_daisies.glb")
+const MEADOW_ELM := preload("res://games/cultivation/assets/models/meadow_elm.glb")
+
 const Regions := preload("res://games/cultivation/cultivation_regions.gd")
 const Data := preload("res://games/cultivation/cultivation_data.gd")
 const Avatar := preload("res://scripts/rigged_avatar.gd")
@@ -15,9 +24,13 @@ const CityPracticeView := preload("res://games/cultivation/cultivation_city_prac
 const WolfView := preload("res://games/cultivation/cultivation_wolf_trail_view.gd")
 const Props := preload("res://games/cultivation/cultivation_prop_models.gd")
 const NpcAppearance := preload("res://games/cultivation/cultivation_npc_appearance.gd")
+const QuestGround := preload("res://games/cultivation/cultivation_site_ground.gd")
 const GroundTrails := preload("res://games/cultivation/cultivation_ground_trails.gd")
 const TRAIL_ATLAS := preload("res://games/cultivation/assets/ground_trails.png")
 const FOOT_CONTACT := preload("res://assets/foot_contact.gdshader")
+const EXPLORER_LIGHT_MASK := 1 << 5
+const SKY_FILL_OFFSET := Vector3(-0.55, 2.95, 0.80)
+const YunlingView := preload("res://games/cultivation/cultivation_yunling_view.gd")
 const Journey := Data.Journey
 const FONT := preload("res://assets/ui_font.ttc")
 const PINE_MASTER_TINT := Color("f5c990")
@@ -30,6 +43,8 @@ const PINE_SCOUT_APPEARANCE := {
 }
 
 var guide: Avatar
+var _explorer: CharacterBody3D
+var _sky_fill: OmniLight3D
 var wolf_hunter: Avatar
 var actors: Dictionary[String, MorphAvatar] = {}
 var waypoint_actors: Dictionary[String, MorphAvatar] = {}
@@ -45,15 +60,67 @@ var ferry_view: Node3D
 var road_view: Node3D
 var city_gates: Dictionary[String, Node3D] = {}
 var city_practice: Dictionary[String, Node3D] = {}
+var spring_herb: Node3D
+var forge_apprentice: Avatar
+var pharmacist: Avatar
+var sect_disciples: Array[Avatar] = []
 var _ungrounded_actors: Array[MorphAvatar] = []
 static var _landscape_ground: ArrayMesh
 static var _landscape_collision: ConcavePolygonShape3D
 static var _actor_contact_mesh: PlaneMesh
 static var _actor_contact_material: ShaderMaterial
 static var _trail_grass: ShaderMaterial
+var _canopy_clearings := PackedVector4Array()
+var _woodland_leaves: Array[Transform3D] = []
 static var _grass_clearings := _make_grass_clearings()
 
+const Houses := preload("res://games/cultivation/cultivation_houses.gd")
+const FrontierView := preload("res://games/cultivation/cultivation_frontier_view.gd")
+var frontier_view: FrontierView
+var yunling_terrain: YunlingView.Stream
+var _frontier_resident: Avatar
+var _resident_site := ""
+var _street_walls: Array[Rect2] = []
+
+func stream_frontier(point: Vector2, landing := false) -> void:
+	if yunling_terrain: yunling_terrain.follow(point,landing)
+	if frontier_view != null:
+		frontier_view.follow(point, landing)
+		_frontier_residents(point)
+
+func house_checkpoint(point: Vector2) -> Vector2:
+	if Data.Frontier.exterior(point):
+		return Houses.safe_checkpoint(point)
+	for house: Node3D in get_tree().get_nodes_in_group("cultivation_houses"):
+		if not is_ancestor_of(house):
+			continue
+		var local := house.to_local(Vector3(point.x,house.global_position.y,point.y))
+		var size: Vector2 = house.get_meta("floor_size")
+		if absf(local.x)<size.x*.5+.32 and absf(local.z)<size.y*.5+.32:
+			var door := house.to_global(Vector3(0,0,size.y*.5+3.25))
+			return Vector2(door.x,door.z)
+	return point
+
+func _frontier_residents(point: Vector2) -> void:
+	var site := Data.Frontier.site(Data.Frontier.cell_at(point)) if Data.Frontier.exterior(point) else {}
+	var near_hub := not site.is_empty() and int(site.kind) <= 1 and point.distance_squared_to(site.point) < 44*44
+	var id: String = site.id if near_hub else ""
+	if id == _resident_site:
+		return
+	if is_instance_valid(_frontier_resident):
+		_frontier_resident.get_parent().queue_free()
+		_frontier_resident = null
+	_resident_site = id
+	if near_hub:
+		var role := "驿娘" if int(site.kind) == 0 else "行商"
+		_frontier_resident = _spawn_actor(id, site.point + Vector2(1.65,-0.65), {"name": str(site.province) + role}, 0.25, Color("edd496"))
+
 func _terrain() -> void:
+	const Chart := preload("res://games/cultivation/cultivation_chart_survey.gd")
+	Chart.texture()
+	Houses.warm_models()
+	frontier_view = FrontierView.new()
+	add_child(frontier_view)
 	if _landscape_ground == null:
 		var grid := NativeMesh.island_data(80, 1.4, 0.0, true)
 		_landscape_ground = NativeMesh.from_batch(grid)
@@ -64,8 +131,7 @@ func _terrain() -> void:
 			_landscape_collision.set_faces(grid[4])
 		else:
 			_landscape_collision = _landscape_ground.create_trimesh_shape()
-	var grass := ShaderMaterial.new()
-	grass.shader = preload("res://games/cultivation/assets/meadow_floor.gdshader")
+	var grass := preload("res://games/cultivation/assets/meadow_ground.tres").duplicate() as ShaderMaterial
 	GroundTrails.apply(grass, TRAIL_ATLAS)
 	var ground := add_mesh(_landscape_ground, grass, Vector3.ZERO)
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -76,15 +142,47 @@ func _terrain() -> void:
 	body.add_child(shape)
 	ground.add_child(body)
 	WaterView.build_water(self, ground_height)
+	yunling_terrain = YunlingView.build(self)
+
+func _terrain_sample_height(x: float, z: float) -> float:
+	return Journey.carve_height(x, z, height_at(x, z))
 
 func ground_height(x: float, z: float) -> float:
-	return Journey.carve_height(x, z, height_at(x, z))
+	var point := Vector2(x,z)
+	if Data.Frontier.exterior(point):
+		return Data.Frontier.height(point)
+	var island := _terrain_sample_height(x, z)
+	return maxf(island, Data.Yunling.floor_at(Vector2(x, z))) if z < -64.0 else island
 
 func water_depth_at(point: Vector3) -> float:
 	return Journey.water_depth_at_height(point, ground_height(point.x, point.z))
 
-func road_height_at(x: float, z: float) -> float:
+func atlas_levels(point: Vector2) -> Vector2:
+	var ground := ground_height(point.x,point.y)
+	return Vector2(ground,road_height_at(point.x,point.y))
+
+var opening_bridge_open := false
+const OpeningBook := preload("res://games/cultivation/cultivation_opening_book.gd")
+
+func road_height_at(x: float, z: float, reference_y := INF) -> float:
 	var ground := ground_height(x, z)
+	if opening_bridge_open and absf(x-OpeningBook.BRIDGE_A.x)<8 and absf(z-OpeningBook.BRIDGE_A.y)<14:
+		var p:=Vector2(x,z)
+		var a:=OpeningBook.BRIDGE_A
+		var b:=OpeningBook.BRIDGE_B
+		var along:=(p-a).dot(a.direction_to(b))
+		if along>=0 and along<=a.distance_to(b) and absf((p-a).cross(a.direction_to(b)))<=1.0:
+			var top:=lerpf(ground_height(a.x,a.y)+.075,ground_height(b.x,b.y)+.57,along/a.distance_to(b))
+			if reference_y>=top-1.15: ground=maxf(ground,top)
+	if frontier_view != null and absf(x-Data.Frontier.Huawu.CROSSING.x)<=34:
+		ground = maxf(ground,Data.Frontier.Huawu.deck_height(Vector2(x,z),ground,reference_y,frontier_view.bridge_open))
+	var ridge:=Data.Frontier.Ridge
+	if x>=ridge.BRIDGE_B.x and x<=ridge.BRIDGE_A.x and absf(z-ridge.LOOKOUT.y)<=1.22:
+		var deck:=ridge.bridge_top(x,Data.Frontier.height(ridge.BRIDGE_A)+.09,Data.Frontier.height(ridge.BRIDGE_B)+.09)
+		if reference_y>=deck-1.2: ground=maxf(ground,deck)
+	var upper := Data.Yunling.bridge_floor(Vector2(x, z))
+	if upper > ground and reference_y >= upper - 1.6:
+		return upper
 	var bridge := Journey.bridge_at(Vector2(x, z))
 	if not bridge.is_empty():
 		return maxf(ground, Journey.bridge_floor(bridge, z, ground_height))
@@ -93,7 +191,11 @@ func road_height_at(x: float, z: float) -> float:
 func _ruins(cover: LoadingScreen = null) -> void:
 	if cover != null:
 		await cover.stage(46, "正在布置山门和渡口")
+	var site_scenery := preload("res://games/cultivation/cultivation_quest_scenery.gd")
+	site_scenery.snowmelt_pool(self)
+	QuestGround.dress_yards(self)
 	_build_mountain_gate()
+	_build_sect()
 	_build_guide()
 	_build_wolf_landmarks()
 	_build_herb_slope()
@@ -127,8 +229,26 @@ func _vegetation() -> void:
 		var point := _ground(site)
 		if point.y <= Journey.WATER_Y + 0.25:
 			continue
-		FieldModels.place(self, FieldModels.Model.STONES, point - Vector3.UP * 0.14,
-			Vector3.ONE * (0.62 + 0.09 * index), angle, index)
+		var stones := FieldModels.place(self, FieldModels.Model.STONES, point, Vector3.ONE, angle, index)
+		stones.transform = _ground_stone(site, 0.62 + 0.09 * index, angle)
+
+	QuestGround.canopy_floor(self,_canopy_clearings)
+	var leaf := SphereMesh.new()
+	leaf.radial_segments = 6
+	leaf.rings = 2
+	FieldModels.batch_mesh(self,"UnderstoryLeafLitter",leaf,_woodland_leaves,30.0,material("998957"))
+
+func _plant_tree(site: Vector2, model: FieldModels.Model, size: float, facing: float, variation: int) -> void:
+	super._plant_tree(site, model, size, facing, variation)
+	var radius := size * 1.47
+	_canopy_clearings.append(Vector4(site.x,site.y,radius*radius,radius))
+	for i in 17:
+		var point := site+Vector2.from_angle(i*2.40+facing)*sqrt((i+.5)/17.)*radius*1.2
+		if _on_footpath(point):
+			continue
+		var leaf_size := Vector3(.095,.012,.038)*(.74+.14*(i%4))
+		var basis := Basis(Vector3.UP,i*1.37+facing).scaled_local(leaf_size)
+		_woodland_leaves.append(Transform3D(basis,_ground(point)+Vector3.UP*.047))
 
 func _grass_material() -> Material:
 	if _trail_grass == null:
@@ -159,6 +279,18 @@ func _grass_cells() -> Array[Vector2i]:
 
 static func _make_grass_clearings() -> PackedVector4Array:
 	var clearings := PackedVector4Array()
+	var pool := QuestGround.BEACON_POOL
+	var yard := QuestGround.FORGE_YARD
+	for spot: Vector3 in [Vector3(pool.x,pool.y,2.38),Vector3(yard.x,yard.y,2.15),Vector3(yard.x+2.0,yard.y+1.15,1.22)]:
+		clearings.append(Vector4(spot.x,spot.y,spot.z*spot.z,spot.z))
+	var connections := {}
+	for edge: Array in Data.Waypoints.routes():
+		for id: String in edge:
+			connections[id] = int(connections.get(id,0))+1
+	for id: String in connections:
+		if connections[id] >= 3 and not Data.site(id).is_empty():
+			var junction: Vector2 = Data.site(id).point
+			clearings.append(Vector4(junction.x,junction.y,7.84,2.8))
 	for id: String in Data.Cities.SITES:
 		var gate := Data.city_gate_point(id)
 		clearings.append(Vector4(gate.x, gate.y, 2.35 * 2.35, 2.35))
@@ -175,6 +307,9 @@ func _filter_grass(col: int, row: int, buffer: PackedFloat32Array) -> PackedFloa
 	# Include the tile half-width, the banks, and the longest bridge approach.
 	var near_river := absf(center.y - Journey.river_center(center.x)) < 12.0
 	var clearings := PackedVector4Array()
+	for canopy in _canopy_clearings:
+		if plot.grow(canopy.w).has_point(Vector2(canopy.x,canopy.y)):
+			clearings.append(canopy)
 	for clearing in _grass_clearings:
 		if plot.grow(clearing.w).has_point(Vector2(clearing.x, clearing.y)):
 			clearings.append(clearing)
@@ -208,10 +343,22 @@ func _filter_grass(col: int, row: int, buffer: PackedFloat32Array) -> PackedFloa
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	if is_instance_valid(_explorer) and _explorer.get_viewport() == get_viewport():
+		stream_frontier(Vector2(_explorer.position.x, _explorer.position.z))
+		_sky_fill.global_position = _explorer.global_position + SKY_FILL_OFFSET
+	if is_instance_valid(_frontier_resident):
+		_animate_actor(_frontier_resident, delta)
 	var current_camera := get_viewport().get_camera_3d()
 	if current_camera == null:
 		return
 	var viewpoint := current_camera.global_position
+	for disciple: Avatar in sect_disciples:
+		if viewpoint.distance_squared_to(disciple.global_position) < 625.0:
+			_animate_actor(disciple, delta)
+	if is_instance_valid(forge_apprentice) and viewpoint.distance_squared_to(forge_apprentice.global_position) < 625.0:
+		_animate_actor(forge_apprentice, delta)
+	if is_instance_valid(pharmacist) and viewpoint.distance_squared_to(pharmacist.global_position) < 625.0:
+		_animate_actor(pharmacist,delta)
 	if is_instance_valid(guide) and viewpoint.distance_squared_to(guide.global_position) < 625.0:
 		_animate_actor(guide, delta)
 	if is_instance_valid(wolf_hunter) and viewpoint.distance_squared_to(wolf_hunter.global_position) < 625.0:
@@ -224,6 +371,43 @@ func _process(delta: float) -> void:
 		if viewpoint.distance_squared_to(actor.global_position) < 625.0:
 			_animate_actor(actor, delta)
 	_update_waypoint_actors(Vector2(viewpoint.x, viewpoint.z), delta)
+
+func bind_explorer(explorer: CharacterBody3D) -> void:
+	_explorer = explorer
+	get_viewport().set_meta(CultivationNearbyCaption.VIEWER, explorer)
+	_sky_fill = OmniLight3D.new()
+	_sky_fill.name = "ExplorerSkyFill"
+	_sky_fill.light_cull_mask = EXPLORER_LIGHT_MASK
+	_sky_fill.light_color = Color("bedcfa")
+	_sky_fill.light_energy = 0.54
+	_sky_fill.light_specular = 0.045
+	_sky_fill.omni_range = 4.0
+	_sky_fill.omni_attenuation = 1.35
+	add_child(_sky_fill)
+	_sky_fill.global_position = explorer.global_position + SKY_FILL_OFFSET
+
+func refresh_captions(explorer: Node3D, focus: String, has_action: bool, combat: bool) -> void:
+	var viewer := explorer.global_position + Vector3.UP * 1.4
+	var active := explorer.get_viewport()
+	var nearest: CultivationNearbyCaption
+	var distance := 3.5 * 3.5
+	for label: CultivationNearbyCaption in get_tree().get_nodes_in_group(CultivationNearbyCaption.GROUP):
+		if label.get_viewport() != active:
+			continue
+		if label.practice_target:
+			label.update_distance(viewer)
+		elif label.combat_only:
+			label.update_distance(viewer, combat)
+		elif not label.actor_id.is_empty():
+			label.update_distance(viewer, focus == label.actor_id)
+		else:
+			label.update_distance(viewer, false)
+			var separation := label.global_position.distance_squared_to(viewer)
+			if focus.is_empty() and has_action and separation < distance:
+				distance = separation
+				nearest = label
+	if nearest:
+		nearest.update_distance(viewer)
 
 func prepare_waypoint(id: String) -> void:
 	if not Data.Waypoints.SITES.has(id) or waypoint_actors.has(id):
@@ -275,8 +459,11 @@ func region_at(point: Vector2) -> String:
 	return "" if id.is_empty() else Data.GROUND_ACTORS[id].title
 
 func clear_for_landmark(location: Vector2) -> bool:
-	if Journey.lake_distance(location) < 1.12 or Journey.coast_distance(location) > -4.0:
+	if Data.Sect.GROUNDS.has_point(location) or Journey.lake_distance(location) < 1.12 or Journey.coast_distance(location) > -4.0:
 		return true
+	for walls: Rect2 in _street_walls:
+		if walls.grow(2).has_point(location):
+			return true
 	if not Data.nearest_city(location, 3.8).is_empty() or not Data.Cities.practice_city_at(location, 3.0).is_empty():
 		return true
 	var basin := Journey.basin_half_width(location.x)
@@ -306,13 +493,33 @@ func _build_city_landmarks() -> void:
 		city_gates[id] = gate_view
 		var entrance := Data.Cities.practice_point(id)
 		var approach: Vector2 = sites[id].point - entrance
-		var practice_view := CityPracticeView.build(self, _ground(entrance), approach, city.tint, ground_height)
+		var practice_view := CityPracticeView.build(self, _ground(entrance), approach, city.tint, ground_height, id != "home")
 		practice_view.name = "CityPractice_" + id
 		city_practice[id] = practice_view
 
 func _build_waypoints() -> void:
 	for site: Dictionary in Data.Waypoints.SITES.values():
 		WaypointView.build(self, site, _ground(site.point))
+
+func place_street_house(parent: Node3D, style: String, variant: int, center: Vector2, preferred: Vector2) -> Node3D:
+	var reserved: Array = []
+	for site: Dictionary in Data.atlas_sites().values():
+		var p: Vector2 = site.point
+		if p.distance_squared_to(center)<34*34:
+			reserved.append(Vector3(p.x,p.y,2.6))
+	for id: String in Data.Cities.SITES:
+		for p: Vector2 in [Data.city_gate_point(id),Data.Cities.practice_point(id)]:
+			if p.distance_squared_to(center)<34*34:
+				reserved.append(Vector3(p.x,p.y,3.2))
+	var sample := func(p: Vector2) -> float: return ground_height(p.x,p.y)
+	var plot := Houses.street_plot(style,variant,center,preferred,sample,reserved,_street_walls)
+	if plot.is_empty():
+		return null
+	var p: Vector2 = plot.point
+	var span := Houses.dimensions(style,variant)
+	if absf(sin(plot.yaw))>.5: span = Vector2(span.y,span.x)
+	_street_walls.append(Rect2(p-span*.5,span))
+	return Houses.place(parent,style,variant,parent.to_local(Vector3(p.x,plot.level,p.y)),plot.yaw)
 
 func _build_regions(cover: LoadingScreen = null) -> void:
 	for count in Regions.SITES.size():
@@ -432,6 +639,7 @@ func _build_pine_town(point: Vector2) -> void:
 		_block(step + Vector3.UP * 0.018, Vector3(0.60, 0.13, 0.86), stone).rotation.y = sin(i * 2.1) * 0.20
 	var court := _ground(Regions.PINE_MASTER_POINT + Vector2(2.35, -2.85))
 	var base := CylinderMesh.new()
+	base.rings = 0
 	base.height = 0.27
 	base.top_radius = 1.5
 	base.bottom_radius = 1.65
@@ -452,14 +660,7 @@ func _build_pine_town(point: Vector2) -> void:
 
 func _build_forest(point: Vector2) -> void:
 	var timber := material("655744")
-	var foliage := material("6a905a")
-	var reed := material("99aa65")
-	var hut := _ground(point + Vector2(0.5, -4.5))
-	_block(hut + Vector3.UP * 0.21, Vector3(4.3, 0.36, 2.75), timber)
-	for x in [-1.8, 1.8]:
-		for z in [-1.2, 1.2]:
-			_block(hut + Vector3(x, 1.43, z), Vector3(0.19, 2.48, 0.19), timber)
-	_roof(hut + Vector3.UP * 3.25, 5.0, 1.73, foliage, reed)
+	place_street_house(self,"bamboo",0,point,point+Vector2(-.5,-6.2))
 	for row in range(2):
 		var bed := _ground(point + Vector2(3.8 + row * 1.25, -1.2))
 		_block(bed + Vector3.UP * 0.14, Vector3(1.04, 0.31, 3.12), timber)
@@ -495,6 +696,7 @@ func _build_ferry(point: Vector2) -> void:
 	var timber := material("9b8563")
 	var dock := _ground(point + Vector2(0, -3.4))
 	var pool := CylinderMesh.new()
+	pool.rings = 0
 	pool.height = 0.09
 	pool.top_radius = 4.0
 	pool.bottom_radius = 4.0
@@ -509,6 +711,8 @@ func _build_ferry(point: Vector2) -> void:
 	for plank in 14:
 		_block(dock + Vector3(0, 0.43, plank * 0.24 - 2.05), Vector3(2.0, 0.12, 0.23), timber)
 	var boat := SphereMesh.new()
+	boat.radial_segments = 20
+	boat.rings = 10
 	boat.radius = 1.0
 	boat.height = 2.0
 	var hull := _mesh(self, boat, post, dock + Vector3(2.34, 0.21, -0.25))
@@ -594,6 +798,8 @@ func _build_archive(point: Vector2) -> void:
 	_block(desk + Vector3.UP * 0.78, Vector3(1.74, 0.12, 0.78), stone, true)
 	_block(desk + Vector3(-0.18, 0.85, 0.04), Vector3(0.78, 0.024, 0.51), paper)
 	var ink := CylinderMesh.new()
+	ink.rings = 0
+	ink.radial_segments = 24
 	ink.top_radius = 0.16
 	ink.bottom_radius = 0.18
 	ink.height = 0.09
@@ -621,6 +827,8 @@ func _build_tea_pavilion(point: Vector2) -> void:
 			_block(table + Vector3(0, 0.31, side * 0.70), Vector3(0.49, 0.08, 0.37), frame)
 			_block(table + Vector3(0, 0.16, side * 0.70), Vector3(0.24, 0.31, 0.26), boards)
 		var kettle := SphereMesh.new()
+		kettle.radial_segments = 20
+		kettle.rings = 10
 		kettle.radius = 0.18
 		kettle.height = 0.29
 		_mesh(self, kettle, glaze, table + Vector3(-0.14, 1.0, 0))
@@ -649,6 +857,7 @@ func _build_steppe(point: Vector2) -> void:
 		var target := _ground(point + Vector2((index - 1.0) * 1.85, -6.15 - absf(float(index - 1)) * 0.75))
 		_block(target + Vector3.UP * 0.67, Vector3(0.17, 1.34, 0.25), timber)
 		var board := CylinderMesh.new()
+		board.rings = 0
 		board.height = 0.12
 		board.top_radius = 0.62
 		board.bottom_radius = 0.62
@@ -657,27 +866,173 @@ func _build_steppe(point: Vector2) -> void:
 		_ring(self, target + Vector3(0, 1.44, 0.076), 0.40, 0.46, bronze).rotation.x = PI / 2.0
 		_ring(self, target + Vector3(0, 1.44, 0.082), 0.14, 0.20, stripe).rotation.x = PI / 2.0
 
+func _sect_ground(offset: Vector2) -> Vector3:
+	return _ground(Data.Sect.COURT + offset)
+
 func _build_mountain_gate() -> void:
-	var origin := _ground(Vector2(0, -7))
-	var jade := material("315650")
-	var vermilion := material("713b36")
+	var origin := _sect_ground(Vector2(0, -7))
 	var cream := material("cac6ac")
-	var bronze := material("b99958")
-	var roof := material("293e47")
 	for i in 3:
 		var step := origin + Vector3(0, 0.02 + i * 0.12, 1.15 - i * 0.42)
 		_block(step, Vector3(6.5, 0.22, 1.35), cream)
 	_block(origin + Vector3(0, 0.18, -0.12), Vector3(6.6, 0.42, 2.1), cream)
-	for x in [-2.3, 2.3]:
-		_block(origin + Vector3(x, 0.45, 0), Vector3(0.88, 0.45, 0.84), jade)
-		_block(origin + Vector3(x, 2.0, 0), Vector3(0.40, 3.1, 0.42), vermilion, true)
-		_block(origin + Vector3(x, 3.5, 0), Vector3(0.72, 0.21, 0.65), bronze)
-		_lantern(origin + Vector3(x * 0.62, 2.9, 0.28), bronze)
-	_block(origin + Vector3(0, 3.44, 0), Vector3(5.7, 0.35, 0.65), vermilion)
-	_block(origin + Vector3(0, 3.42, 0.43), Vector3(1.98, 0.62, 0.13), jade)
-	_label_at(self, "青岚山门", origin + Vector3(0, 3.42, 0.515), Color("f8dfa1"), 0.007, false)
-	_roof(origin + Vector3.UP * 4.2, 7.6, 1.62, roof, bronze)
-	_roof(origin + Vector3.UP * 4.84, 5.1, 0.97, roof, bronze)
+	Landmark.place(self, MOUNTAIN_GATE, origin)
+	_label_at(self, "萝莉宗", origin + Vector3(0, 3.45, 0.46), Color("f8dfa1"), 0.007, false)
+	_build_gate_verges()
+	for x: float in [-2.3, 2.3]:
+		_scenery_trunk(origin + Vector3(x, 1.98, 0), 0.26, 3.18)
+	for point: Vector2 in [Vector2(-5.4, -5.8), Vector2(9.4, -14.2)]:
+		var foot := _sect_ground(point)
+		Landmark.place(self, MEADOW_ELM, foot, point.x * 0.13, 1.18)
+		_scenery_trunk(foot + Vector3.UP * 1.45, 0.47, 2.85)
+	for point: Vector2 in [Vector2(-4.6, -5.9), Vector2(-4.0, 1.7), Vector2(-3.1, 4.3),
+			Vector2(-2.5, 7.0), Vector2(4.3, 1.1), Vector2(4.1, -2.2), Vector2(4.6, -5.2),
+			Vector2(5.4, -8.5), Vector2(-4.8, -9.2), Vector2(-3.0, -11.4), Vector2(2.7, -13.1)]:
+		var foot := _sect_ground(point)
+		var blossoms := Landmark.place(self, PATH_DAISIES, foot)
+		blossoms.basis = CityView.slope_basis(self, foot) * Basis(Vector3.UP, point.y)
+
+func _build_gate_verges() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 49731
+	var tufts: Array[Transform3D] = []
+	var pebbles: Array[Transform3D] = []
+	var path := GroundTrails.GATE_APPROACH
+	for i in range(1, path.size()):
+		var across := path[i - 1].direction_to(path[i]).orthogonal()
+		for j in 10:
+			var at := path[i - 1].lerp(path[i], (j + rng.randf()) / 10.0)
+			var side := -1.0 if j % 2 else 1.0
+			var point := at + across * side * rng.randf_range(0.94, 1.75)
+			if absf(point.y + 7.0) < 1.85 or Data.Yunling.trail_clearance(Data.Sect.COURT + point) < 1.6:
+				continue
+			var size := rng.randf_range(0.35, 0.66)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU)
+			tufts.append(Transform3D(basis.scaled(Vector3(size, size * 0.67, size)), _sect_ground(point)))
+	# Small deposits just below the first step and outside the bend into the village.
+	for bank: Vector2 in [Vector2(-1.85, -5.0), Vector2(1.62, -4.85), Vector2(-2.75, -11.65)]:
+		for j in 3:
+			var point := bank + Vector2(rng.randf_range(-0.39, 0.39), rng.randf_range(-0.29, 0.29))
+			var size := rng.randf_range(0.13, 0.25)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * 0.55, size))
+			pebbles.append(Transform3D(basis, _sect_ground(point) - Vector3.UP * 0.007))
+	var verge := Node3D.new()
+	verge.name = "GateVerge"
+	add_child(verge)
+	FieldModels.batch(verge, FieldModels.Model.GRASS, tufts, 2, 26.0)
+	FieldModels.batch(verge, FieldModels.Model.STONES, pebbles, 1, 28.0)
+
+func _scenery_trunk(center: Vector3, radius: float, height: float) -> void:
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	var body := StaticBody3D.new()
+	body.position = center
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	add_child(body)
+
+func _build_sect() -> void:
+	var campus := Node3D.new()
+	campus.name = "SectCourtyard"
+	add_child(campus)
+	# Seat the stone sill in the hillside at the end of the marked approach.
+	var hall := Landmark.place(campus, MAIN_HALL, _sect_ground(Vector2(2,14.7))-Vector3.UP*.15, PI, 1.48)
+	_build_hall_approach(hall)
+	var gallery := Landmark.place(campus, GALLERY, _sect_ground(Vector2(12.5,8.8)), -PI*.5, 1.19)
+	for landmark in [hall,gallery]:
+		for part: MeshInstance3D in landmark.find_children("*","MeshInstance3D",true,false):
+			part.create_trimesh_collision()
+	_label_at(hall,"传法堂",Vector3(0,3.61,2.07),Color("ffe5ad"),.0065,false)
+	_mesh(gallery,BoxMesh.new(),material("345b55"),Vector3(0,2.94,1)).scale = Vector3(1.72,.43,.12)
+	_label_at(gallery,"听风廊",Vector3(0,2.94,1.08),Color("ffe5ad"),.0065,false)
+	# The uphill doorway meets the court; the downhill wall sits on a stone terrace.
+	var terrace := _sect_ground(Vector2(-8.45,6.4))
+	var high := terrace.y
+	var low := terrace.y
+	for dx: float in [-2.55,0,2.55]:
+		for dz: float in [-4.15,0,4.15]:
+			var floor_y := ground_height(terrace.x+dx,terrace.z+dz)
+			high = maxf(high,floor_y)
+			low = minf(low,floor_y)
+	terrace.y = high-.07
+	_block(Vector3(terrace.x,(high+low)*.5-.2,terrace.z),Vector3(5.32,high-low+.3,8.53),material("97948d"),true)
+	# The cloth hall faces east. Continue its two built-in steps down to the actual hillside.
+	var stair_origin := terrace.x + Houses.dimensions("weaver",0).y*.5 + .62
+	var run := .38
+	var approach_y := ground_height(stair_origin+run*6.0,terrace.z)
+	for i in 6:
+		var x := stair_origin + run*(i+.5)
+		var bed := ground_height(x,terrace.z)-.13
+		var tread := lerpf(terrace.y,approach_y,float(i+1)/6.0)
+		if tread > bed:
+			_block(Vector3(x,(tread+bed)*.5,terrace.z),Vector3(run+.015,tread-bed,2.5),material("a49d8d"),true)
+	var weaver := Houses.place(campus,"weaver",0,terrace,PI*.5)
+	_label_at(weaver,"织衣阁",Vector3(0,3.53,2.72),Color("ffe5ad"),.0065,false)
+	var wall_shape := BoxShape3D.new()
+	wall_shape.size = Vector3(3.2, 1.85, 0.42)
+	for x: float in [-15.3, 15.6]:
+		for z: float in [4.4, 7.6, 10.8, 14.0]:
+			_place_sect_wall(campus, Vector2(x, z), PI / 2.0, wall_shape)
+	for x: float in [-12.8, -9.6, -6.4, 11.6, 14.8]:
+		_place_sect_wall(campus, Vector2(x, 16.5), 0.0, wall_shape)
+	Landmark.place(campus, SILK_RACK, _sect_ground(Vector2(-5.1, 8.5)), PI / 2.0)
+	_mark_building_ground(campus)
+	var welcome := _spawn_actor("sect_host", Data.Sect.RECEPTION, {"name":"接引弟子 · 桃枝",
+		"hair_color":"#a76a75", "eye_color":"#805c68", "outfit_color":"#ce9a96"}, PI + 0.35, Color("ffe4bf"))
+	var tailor := _spawn_actor("sect_tailor", Data.Sect.TAILOR, {"name":"织衣师 · 绮罗",
+		"hair_color":"#54465e", "eye_color":"#655276", "outfit_color":"#a58dbe"}, 0.6, Color("ffe0ed"))
+	sect_disciples.assign([welcome, tailor])
+	pharmacist = _spawn_actor("sect_pharmacist", Data.Sect.PHARMACIST, {"name":"药师 · 青蘅",
+		"hair_color":"#444a42","eye_color":"#678673","outfit_color":"#92aa85"},-1.96,Color("d4efb7"))
+	var bank := Data.Sect.SPRING_HERB
+	spring_herb = Landmark.place(self,preload("res://games/cultivation/assets/models/yunling_spring_herb.glb"),_ground(bank))
+	spring_herb.name = "SpringHerb"
+	spring_herb.visible = false
+
+func _build_hall_approach(hall: Node3D) -> void:
+	# A gently pitched stone apron meets the raised porch without a vertical lip.
+	var toe := _ground(Vector2(hall.position.x,hall.position.z-6.8))-Vector3.UP*.055
+	var sill := hall.position+Vector3(0,.215*hall.scale.y+.018,-4.10)
+	var along := toe.direction_to(sill)
+	var bed := Basis.looking_at(along,Vector3.UP)
+	var ramp := _block((toe+sill)*.5-bed.y*.09,Vector3(2.85,.18,toe.distance_to(sill)),material("b4ae9c"),true)
+	ramp.basis=bed
+	for i in range(1,5):
+		var seam:=_block(toe.lerp(sill,i/5.0),Vector3(2.84,.007,.021),material("969382"))
+		seam.basis=bed
+	_block(sill+Vector3(0,-.08,.35),Vector3(2.85,.16,.72),material("b4ae9c"),true)
+
+func _place_sect_wall(campus: Node3D, point: Vector2, angle: float, shape: BoxShape3D) -> void:
+	# The wall ends on either side of the marked trail to the chain bridge.
+	var center := Data.Sect.COURT+point
+	var half := Vector2.from_angle(-angle)*shape.size.x*.5
+	for line: PackedVector2Array in Data.Yunling.trails:
+		for i in range(1,line.size()):
+			var nearest:=Geometry2D.get_closest_points_between_segments(center-half,center+half,line[i-1],line[i])
+			if nearest[0].distance_squared_to(nearest[1]) < 1.25*1.25:
+				return
+	var panel := Landmark.place(campus, GARDEN_WALL, _sect_ground(point), angle)
+	var body := StaticBody3D.new()
+	panel.add_child(body)
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.position.y = 0.78
+	body.add_child(collider)
+
+func _mark_building_ground(campus: Node3D) -> void:
+	var plot := Data.Sect.BUILDING_GROUND
+	var stone := material("868b77")
+	var gold := material("d5ae68")
+	for x: float in [plot.position.x - 0.5, plot.end.x + 0.5]:
+		for z: float in [plot.position.y - 0.5, plot.end.y + 0.5]:
+			var foot := _ground(Vector2(x, z))
+			_block(foot + Vector3.UP * 0.23, Vector3(0.56, 0.46, 0.56), stone)
+			_block(foot + Vector3.UP * 0.48, Vector3(0.46, 0.08, 0.46), gold)
+	var sign_pos := _ground(Vector2(plot.end.x + 1.6, plot.get_center().y))
+	var signpost := Landmark.place(campus, YunlingView.STELE, sign_pos, PI / 2.0)
+	_label_at(signpost, "营建坪", Vector3(0, 1.02, 0.245), Color("fff0be"), 0.0032, false)
 
 func _build_guide() -> void:
 	guide = _spawn_actor("guide", Data.GUIDE, Data.GUIDE_APPEARANCE, -0.35, Color("fff0b8"))
@@ -692,6 +1047,7 @@ func _build_wolf_landmarks() -> void:
 
 func _build_wish_gate_markers() -> void:
 	var foundation := CylinderMesh.new()
+	foundation.rings = 0
 	foundation.height = 0.14
 	foundation.top_radius = 0.58
 	foundation.bottom_radius = 0.75
@@ -715,8 +1071,7 @@ func _build_wish_gate_markers() -> void:
 			_add_wish_gate_piece(gate, upright, Vector3(side * 0.48, 0.70, 0), stone)
 		var badge := _add_wish_gate_piece(gate, seal, Vector3.UP * 1.17, light)
 		badge.rotation.z = PI * 0.25
-		var label := _label_at(gate, info.title + "入口", Vector3.UP * 1.82, tint, 0.0051)
-		label.visibility_range_end = 25.0
+		_label_at(gate, info.title + "入口", Vector3.UP * 1.82, tint, 0.0051)
 
 func _add_wish_gate_piece(parent: Node3D, mesh: Mesh, point: Vector3, paint: Material) -> MeshInstance3D:
 	var piece := MeshInstance3D.new()
@@ -730,8 +1085,12 @@ func _spawn_actor(id: String, point: Vector2, overrides: Dictionary, facing: flo
 	var anchor := _anchor(Vector3(point.x, road_height_at(point.x, point.y), point.y))
 	var appearance := Profile.seeded_character(id, overrides)
 	var actor := Avatar.spawn_in_world(anchor, appearance, facing)
+	actor.enable_outdoor_fabric()
 	NpcAppearance.dress(actor, id, Data.Waypoints.SITES.get(id, {}))
-	_label_at(anchor, appearance.name, Vector3.UP * 2.43, tint, 0.0046).name = "Nameplate"
+	var plate := _label_at(anchor, appearance.name, Vector3.UP * 2.18 * Profile.height_factor(appearance), tint, 0.0034) as CultivationNearbyCaption
+	plate.name = "Nameplate"
+	plate.actor_id = id
+	plate.set_layer_mask_value(1,false)
 	_ungrounded_actors.append(actor)
 	set_physics_process(true)
 	return actor
@@ -799,6 +1158,7 @@ func _build_herb_slope() -> void:
 	for index in Data.HERBS.size():
 		var p := _ground(Data.HERBS[index])
 		var pedestal := CylinderMesh.new()
+		pedestal.rings = 0
 		pedestal.height = 0.11
 		pedestal.top_radius = 0.60
 		pedestal.bottom_radius = 0.76
@@ -816,6 +1176,7 @@ func _build_trial_gate() -> void:
 	var p := _ground(Data.GATE)
 	gate = _anchor(p)
 	var base := CylinderMesh.new()
+	base.rings = 0
 	base.top_radius = 1.65
 	base.bottom_radius = 1.83
 	base.height = 0.24
@@ -887,7 +1248,7 @@ func _ring(parent: Node3D, pos: Vector3, inner: float, outer: float, mat: Materi
 	return _mesh(parent, mesh, mat, pos)
 
 func _label_at(parent: Node3D, caption: String, pos: Vector3, tint: Color, pixel := 0.0055, floating := true) -> Label3D:
-	var text := Label3D.new()
+	var text := CultivationNearbyCaption.new() if floating else Label3D.new()
 	text.font = FONT
 	text.font_size = 42
 	text.pixel_size = pixel

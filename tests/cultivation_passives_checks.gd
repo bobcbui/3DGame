@@ -42,7 +42,8 @@ func _check() -> void:
 	quit()
 
 func _check_fresh_and_growth() -> bool:
-	assert(Data.SKILLS.size() == 73 and game.progress.learned("iron_body"))
+	assert(not game.progress.learned("iron_body") and game.progress.passive_bonus("health") == 0)
+	_learn_passives(game)
 	assert(game.health == 190.0 and game.progress.max_health() == 190 and game.progress.passive_bonus("health") == 90.0)
 	assert(game.progress.passive_bonus("mastery") == 0.0)
 	for weapon: String in [TALISMAN, FLYING, "red_spear", "ridge_saber", "falling_tide"]:
@@ -90,6 +91,12 @@ func _check_fresh_and_growth() -> bool:
 		func(label: Label) -> bool: return "术法精通与退点" in label.text))
 	_press(KEY_F1)
 	return game.journal.active_page.is_empty()
+
+func _learn_passives(member: Session) -> void:
+	for id in Data.PASSIVE_IDS:
+		member.progress.learn(id)
+	member.progress.learn(TEST_ART)
+	member.health = member.progress.max_health()
 
 func _check_live_weapon_switches() -> bool:
 	_prepare(game)
@@ -189,6 +196,8 @@ func _check_room() -> bool:
 	host.hide()
 	host.set_process_input(false)
 	host._ground_teleport(CHECKPOINT, 0.0)
+	_learn_passives(game)
+	_learn_passives(host)
 	_prepare(game)
 	for id: String in ["rooted_breath", "iron_body", "talisman_mastery"]:
 		assert(game.progress.change_skill_level(id, true))
@@ -281,7 +290,7 @@ func _check_room_proficiency(host: Session, member: int) -> bool:
 	assert(game._pending_proficiency > 0 and game.progress.skill_level("iron_body") == 2)
 	assert(Profile.read_record(save_path).skill_levels == saved_levels)
 	assert(await _wait(func(): return game.progress.skill_level("iron_body") == 1 and hunter.health_cap == 194))
-	assert(absf(hunter.health / 194.0 - ratio) < 0.008 and not Profile.read_record(save_path).skill_levels.has("iron_body"))
+	assert(absf(hunter.health / 194.0 - ratio) < 0.008 and int(Profile.read_record(save_path).skill_levels.get("iron_body", 0)) == 1)
 	game._change_skill_level("iron_body", true)
 	assert(await _wait(func(): return game.progress.skill_level("iron_body") == 2 and hunter.health_cap == 201))
 	assert(Profile.read_record(save_path).skill_levels == saved_levels and absf(hunter.health / 201.0 - ratio) < 0.015)

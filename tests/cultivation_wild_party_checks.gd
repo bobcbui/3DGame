@@ -96,6 +96,7 @@ func _check_host() -> bool:
 	_click("PartyLeaveButton")
 	assert(game.party.mode == "offline" and _check_credit(1, 1, 0))
 	_press(KEY_L)
+	_click("QuestCategory_行旅")
 	_click("StationContractTravelButton")
 	assert(await _wait(func(): return not game.wild.attached and game.station_patrols.shared_enemies.is_empty() \
 		and _solo_has_member(SPECTATOR_MEMBER), "personal remaining camp member did not return offline"))
@@ -186,6 +187,7 @@ func _start_personal_order() -> bool:
 func _travel_to_ordered_camp() -> bool:
 	_press(KEY_L)
 	assert(game.journal.active_page == "quest")
+	_click("QuestCategory_行旅")
 	_click("StationContractTravelButton")
 	assert(game.journal.active_page.is_empty())
 	return await _wait(func(): return game.wild.attached and _combat_health(camp, SHARED_MEMBER) > 0 \

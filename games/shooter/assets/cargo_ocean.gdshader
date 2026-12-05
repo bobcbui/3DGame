@@ -10,6 +10,6 @@ void fragment() {
     float ripple = sin(p.x * 1.7 + p.y * 1.9 + sin(p.x * 0.22 + TIME * 0.3) * 2.9 + TIME * 1.26);
     float smoothness = 1.0 / (1.0 + length(fwidth(p)) * 1.8);
     float shine = smoothstep(0.84, 0.99, ripple) * max(0.0, broad) * smoothness;
-    ALBEDO = mix(vec3(0.095, 0.255, 0.30), vec3(0.25, 0.42, 0.43), broad * 0.19 + 0.48) + shine * vec3(0.14,0.18,0.17);
+    ALBEDO = mix(vec3(0.045, 0.285, 0.43), vec3(0.16, 0.54, 0.63), broad * 0.19 + 0.48) + shine * vec3(0.14,0.18,0.17);
     ROUGHNESS = 0.60;
 }

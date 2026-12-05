@@ -4,8 +4,8 @@ extends RefCounted
 const Regions := preload("res://games/cultivation/cultivation_regions.gd")
 const Waypoints := preload("res://games/cultivation/cultivation_waypoints.gd")
 const PRACTICE_REACH := 82.0 * 0.018
-# Keep the mountain gate table beyond the nearby patrol's acquisition range.
-const _HOME_PRACTICE_POINT := Vector2(-7.5, -3.3)
+const Sect := preload("res://games/cultivation/cultivation_sect.gd")
+const _HOME_PRACTICE_POINT := Sect.COURT + Vector2(-7.5, -3.3)
 # Leave a separate approach from the city gate, town fixtures and patrol camp.
 const _PRACTICE_OFFSETS := {
 	"snow": Vector2(1.6, 6.3),
@@ -20,9 +20,9 @@ const _PRACTICE_OFFSETS := {
 
 const SITES := {
 	"home": {
-		"offset": Vector2(7.1, 3.8), "region": "青岚", "tint": Color("cbe1b0"),
-		"summary": "山门前的石阶常有新入山的旅人，往西沿溪可到回钟渡的两岸灯棚。",
-		"features": ["山门内找许照开启《青岚山记》", "回钟渡可乘灯船，也可走西桥调查药车"],
+		"offset": Vector2(7.1, 3.8), "region": "云岭", "tint": Color("cbe1b0"),
+		"summary": "萝莉宗坐落在云岭主峰。东侧的传法堂和织衣阁依坡而建，西侧营建坪临着映泉潭，隔水可望见雪峰。",
+		"features": ["找桃枝熟悉宗门，向许照请教术法，去织衣阁找绮罗试衣", "沿北脊去摘星峰，南脊通往松涛峰。山门外的盘山路可下至栖云台"],
 	},
 	"snow": {
 		"offset": Vector2(-6.5, 3.7), "region": "霜岭", "tint": Color("c2e3ed"),
@@ -37,7 +37,7 @@ const SITES := {
 	"pine_town": {
 		"offset": Vector2(-6.0, 4.2), "region": "松海", "tint": Color("cbd6a9"),
 		"summary": "松荫下面是一排药匣，店前的石板通往试法台，西面驿路沿缓坡下行。",
-		"features": ["向骆松庭买常备丹药，或演练寨主火印", "松岫劫营结算可送回顾燧，或为药铺补入新货"],
+		"features": ["向骆松庭买常备丹药，或演练狼王火印", "松岫劫营结算可送回顾燧，或为药铺补入新货"],
 	},
 	"way_gorge": {
 		"offset": Vector2(1.7, 7.2), "region": "青峡", "tint": Color("c6d7a1"),

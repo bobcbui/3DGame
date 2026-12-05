@@ -10,7 +10,12 @@ config_version=5
 
 [application]
 
-config/name="MORPH · 二次元角色工坊"
+config/name="小妹宇宙"
+; Keep the original user:// path for existing characters and game progress.
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/MORPH · 二次元角色工坊"
+config/custom_user_dir_name.windows="Godot/app_userdata/MORPH · 二次元角色工坊"
+config/custom_user_dir_name.macos="Godot/app_userdata/MORPH · 二次元角色工坊"
 run/main_scene="res://game.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://assets/icon.svg"
@@ -19,13 +24,19 @@ config/icon="res://assets/icon.svg"
 
 GameCursor="*res://scripts/game_cursor.gd"
 
+[cultivation]
+
+world_seed=108071
+
 [display]
 
 window/size/viewport_width=1440
 window/size/viewport_height=960
+window/size/mode=3
 window/size/window_width_override=1440
 window/size/window_height_override=960
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 window/size/min_width=1100
 window/size/min_height=740
 

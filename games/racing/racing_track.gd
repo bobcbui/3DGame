@@ -1,5 +1,10 @@
 extends Node3D
 
+const Landmark := preload("res://scripts/landmark.gd")
+const VILLAGE_CLIFF := preload("res://games/racing/assets/models/villages_cliff.glb")
+const BEACON_HEADLAND := preload("res://games/racing/assets/models/beacon_headland.glb")
+
+const START_GANTRY := preload("res://games/racing/assets/models/aurora_start_gantry.glb")
 const HALF_WIDTH := 6.3
 const BARRIER_MARGIN := 0.88
 const POINTS := [
@@ -14,6 +19,11 @@ const CORAL := Color("#f8a293")
 const DARK := Color("#222e48")
 
 var length := 0.0
+var _signal_lamps: Array[MeshInstance3D] = []
+var _signal_off := _surface(Color("#263743"))
+var _signal_red := _surface(Color("#ff4d3c"), 1.15)
+var _signal_green := _surface(Color("#51ffae"), 1.1)
+var _signal_phase := -1
 var _line := Curve3D.new()
 var _boxes: Dictionary[Color, Array] = {}
 
@@ -41,7 +51,7 @@ func prepare_route() -> void:
 
 func build_road() -> void:
 	_ribbon(-HALF_WIDTH - 1.28, HALF_WIDTH + 1.28, -0.12, Color("#6b7e95"))
-	_ribbon(-HALF_WIDTH, HALF_WIDTH, 0.006, Color("#354358"))
+	_ribbon(-HALF_WIDTH, HALF_WIDTH, 0.006, Color("#354358"), true)
 	for side: float in [-1.0, 1.0]:
 		var edge := side * (HALF_WIDTH - 0.62)
 		_ribbon(edge - 0.052, edge + 0.052, 0.019, PAINT)
@@ -51,7 +61,7 @@ func build_road() -> void:
 		var rotation := yaw_at(at)
 		for side: float in [-1.0, 1.0]:
 			_box(point(at, side * (HALF_WIDTH - 0.20), 0.055), Vector3(0.60, 0.11, 2.93),
-				CORAL if i % 2 == 0 else PAINT, rotation)
+				Color("#d75c59") if i % 2 == 0 else PAINT, rotation)
 			_box(point(at, side * (HALF_WIDTH + 0.39), 0.26), Vector3(0.35, 0.62, 2.92), DARK, rotation)
 			_box(point(at, side * (HALF_WIDTH + 0.39), 0.60), Vector3(0.28, 0.10, 2.94),
 				MINT if i % 4 < 3 else CORAL, rotation)
@@ -77,6 +87,7 @@ func decorate() -> void:
 	sea.material_override = water
 	add_child(sea)
 	var island := CylinderMesh.new()
+	island.rings = 0
 	island.top_radius = 1.0
 	island.bottom_radius = 1.02
 	island.height = 0.20
@@ -94,11 +105,12 @@ func decorate() -> void:
 			_lamp(at, side * (HALF_WIDTH + 0.85))
 		if i % 2 == 0:
 			_bank_sign(at + 3.0, signf(curvature(at + 9.0)))
-	for i in 13:
-		var x := -49.0 + 8.1 * i
-		var z := -19.0 + 6.3 * sin(i * 0.83)
-		var height := 5.0 + float((i * 17 + 3) % 14)
-		_tower(Vector3(x, 0, z), Vector3(4.7 + i % 3, height, 5.4), i)
+	# Place the beacon just outside the first bend so drivers can sight it from the grid.
+	Landmark.place(self, BEACON_HEADLAND, Vector3(83, -1.1, 72), 1.93, 1.42)
+	Landmark.place(self, VILLAGE_CLIFF, Vector3(-94, -2.0, -55), -1.19, 1.72)
+	for bluff: Vector3 in [Vector3(39, 0.36, 28), Vector3(24, -2.2, 20), Vector3(6, 0.91, 11),
+			Vector3(-19, 2.73, -8), Vector3(-38, 1.08, -16), Vector3(-51, -0.71, 0)]:
+		Landmark.place(self, VILLAGE_CLIFF, Vector3(bluff.x, -1.3, bluff.z), bluff.y, 1.0)
 	_grandstand(28.0)
 	_grandstand(length - 25.0)
 	_flush()
@@ -127,7 +139,7 @@ func map_outline() -> PackedVector2Array:
 	contour.append(contour[0])
 	return contour
 
-func _ribbon(left: float, right: float, height: float, tint: Color) -> void:
+func _ribbon(left: float, right: float, height: float, tint: Color, asphalt := false) -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var intervals := ceili(length / 1.70)
@@ -138,33 +150,61 @@ func _ribbon(left: float, right: float, height: float, tint: Color) -> void:
 		var b := point(at, right, height)
 		var c := point(next, left, height)
 		var d := point(next, right, height)
-		for vertex: Vector3 in [a, c, b, b, c, d]:
-			mesh.add_vertex(vertex)
+		var corners := [a, b, c, d]
+		var paint_uv := [Vector2(left, at), Vector2(right, at), Vector2(left, next), Vector2(right, next)]
+		for index: int in [0, 2, 1, 1, 2, 3]:
+			if asphalt:
+				mesh.set_uv(paint_uv[index])
+			mesh.add_vertex(corners[index])
 	mesh.generate_normals()
 	var shape := MeshInstance3D.new()
 	shape.mesh = mesh.commit()
-	shape.material_override = _surface(tint)
+	if asphalt:
+		var asphalt_paint := ShaderMaterial.new()
+		asphalt_paint.shader = preload("res://games/racing/worn_asphalt.gdshader")
+		shape.material_override = asphalt_paint
+	else:
+		shape.material_override = _surface(tint)
 	add_child(shape)
 
 func _start_arch() -> void:
-	var at := 2.30
-	var rotation := yaw_at(at)
-	for side: float in [-1.0, 1.0]:
-		_box(point(at, side * 6.91, 2.57), Vector3(0.62, 5.14, 1.22), SKYLINE, rotation)
-		_box(point(at - 0.70, side * 6.89, 2.85), Vector3(0.20, 3.35, 0.12), MINT, rotation)
-	_box(point(at, 0, 5.21), Vector3(14.8, 0.94, 1.18), DARK, rotation)
-	_box(point(at - 0.59, 0, 5.73), Vector3(14.2, 0.09, 0.16), MINT, rotation)
-	_box(point(at - 0.61, 0, 4.74), Vector3(14.3, 0.087, 0.17), CORAL, rotation)
+	const AT := 2.30
+	var arch := Landmark.place(self, START_GANTRY, center(AT), yaw_at(AT))
+	arch.name = "StartGantry"
 	var nameplate := Label3D.new()
 	nameplate.text = "极光环湾"
 	nameplate.font = preload("res://assets/ui_font.ttc")
-	nameplate.font_size = 92
+	nameplate.font_size = 86
 	nameplate.outline_size = 0
-	nameplate.pixel_size = 0.007
+	nameplate.pixel_size = 0.0066
 	nameplate.modulate = PAINT
-	nameplate.position = point(at - 0.64, 0, 5.23)
-	nameplate.rotation.y = rotation
-	add_child(nameplate)
+	nameplate.position = Vector3(0, 5.61, 0.59)
+	arch.add_child(nameplate)
+	var lens := SphereMesh.new()
+	lens.radius = 0.210
+	lens.height = 0.42
+	lens.radial_segments = 24
+	lens.rings = 6
+	for x: float in [-0.79, 0.0, 0.79]:
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = lens
+		lamp.position = Vector3(x, 4.67, 0.506)
+		lamp.scale.z = 0.32
+		lamp.material_override = _signal_off
+		arch.add_child(lamp)
+		_signal_lamps.append(lamp)
+
+func show_start_signal(seconds: int) -> void:
+	if _signal_phase == seconds:
+		return
+	_signal_phase = seconds
+	for i in _signal_lamps.size():
+		var paint := _signal_off
+		if seconds == 0:
+			paint = _signal_green
+		elif seconds > 0 and i < 4 - seconds:
+			paint = _signal_red
+		_signal_lamps[i].material_override = paint
 
 func _bank_sign(at: float, bend: float) -> void:
 	if is_zero_approx(bend):
@@ -184,15 +224,6 @@ func _lamp(at: float, lateral: float) -> void:
 	_box(point(at, lateral, 1.72), Vector3(0.072, 3.44, 0.077), SKYLINE, angle)
 	_box(point(at, lateral - signf(lateral) * 0.43, 3.38), Vector3(0.89, 0.095, 0.14), DARK, angle)
 	_box(point(at, lateral - signf(lateral) * 0.72, 3.32), Vector3(0.32, 0.08, 0.24), PAINT, angle)
-
-func _tower(base: Vector3, dimensions: Vector3, id: int) -> void:
-	_box(base + Vector3.UP * dimensions.y * 0.5, dimensions, SKYLINE.darkened(float(id % 4) * 0.088))
-	_box(base + Vector3.UP * (dimensions.y + 0.1), Vector3(dimensions.x + 0.12, 0.15, dimensions.z + 0.14), DARK)
-	var facing := dimensions.z * 0.5 + 0.043
-	for floor in range(1, floori(dimensions.y / 1.7)):
-		var height := floor * 1.65 + 0.5
-		_box(base + Vector3(0, height, facing), Vector3(dimensions.x * 0.74, 0.15, 0.14), MINT if floor % 4 == 2 else Color("#849eaf"))
-		_box(base + Vector3(dimensions.x * 0.51, height, 0.10), Vector3(0.09, 0.15, dimensions.z * 0.71), Color("#849eaf"))
 
 func _grandstand(at: float) -> void:
 	var angle := yaw_at(at)

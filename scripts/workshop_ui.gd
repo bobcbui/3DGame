@@ -36,12 +36,8 @@ func _build_theme() -> void:
 	serif.font_weight = 700
 	serif.fallbacks = [theme.default_font]
 	_terrace_display = serif
-	var latin := SystemFont.new()
-	latin.font_names = PackedStringArray(["Georgia", "Cambria"])
-	latin.font_weight = 700
-	latin.fallbacks = [serif]
 	var spaced := FontVariation.new()
-	spaced.base_font = latin
+	spaced.base_font = serif
 	spaced.spacing_glyph = 3
 	_brand_font = spaced
 	theme.default_font_size = 16
@@ -177,7 +173,7 @@ func workshop_brand() -> HBoxContainer:
 	mark.custom_minimum_size = Vector2(43, 43)
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(mark)
-	var word := label("MORPH", 30, CREAM)
+	var word := label("小妹宇宙", 28, CREAM)
 	word.add_theme_font_override("font", _brand_font)
 	word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(word)

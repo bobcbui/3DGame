@@ -316,6 +316,7 @@ func _check_ground_combat() -> bool:
 
 func _check_realm_trade_denial() -> bool:
 	_press(KEY_G)
+	_click("RealmSelect_sand")
 	_click("RealmMode_sand_normal")
 	assert(game.in_trial and game.active_realm == "sand")
 	_press(KEY_H)
@@ -379,6 +380,7 @@ func _check_supplies_and_clear() -> bool:
 	assert(game.progress.medicine_slots == ["pill", "", ""] and game.progress.count("herb") == 1)
 	assert(_unavailable("Clear_weapon_0"))
 	_assert_rejected(func(): _emit_clear("weapon", 0))
+	_click("BagItem_" + HELD)
 	_click("Use_" + HELD)
 	_click("Clear_weapon_0")
 	assert(game.progress.weapon_slots == ["", "", ""] and game.progress.held_weapon().is_empty())

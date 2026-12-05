@@ -16,6 +16,7 @@ const Influence = extern struct { x: f32, y: f32, z: f32, weight: f32 };
 const Buffer = @import("batch.zig").Buffer;
 comptime {
     _ = @import("avatar.zig");
+    _ = @import("heightfield.zig");
     _ = @import("meadow.zig");
     _ = @import("island.zig");
     _ = @import("glyph.zig");

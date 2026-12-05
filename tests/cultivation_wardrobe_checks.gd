@@ -40,7 +40,7 @@ func _check() -> void:
 	quit()
 
 func _check_legacy() -> bool:
-	assert(Wardrobe.ITEMS.size() == 28 and Wardrobe.STARTER.size() == 14 and Wardrobe.PRESET_SLOTS == 3)
+	assert(Wardrobe.ITEMS.has("huawu_robe") and Wardrobe.ITEMS.size() == 30 and Wardrobe.STARTER.size() == 14 and Wardrobe.PRESET_SLOTS == 3)
 	assert(Wardrobe.SLOTS == ["head", "hair", "face", "robe", "waist", "back"])
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 14, "items": {"pill": 1},
 		"wish_book": {"tokens": {"frost": 2}}, "wardrobe_presets": {}}, save_path) == OK)
@@ -204,6 +204,7 @@ func _preset_field(index: int) -> LineEdit:
 func _earn_drop(realm: String, id: String) -> void:
 	assert(game.progress.count(id) == 0)
 	_press(KEY_G)
+	_click("RealmSelect_" + realm)
 	_click("RealmWish_" + realm)
 	_click("WishTarget_" + id)
 	_click("RealmMode_%s_normal" % realm)
@@ -255,6 +256,8 @@ func _check_effects_and_mantle() -> bool:
 	_click("WardrobeEffect_star_bells")
 	_close_page()
 	_press(KEY_B)
+	_click("BagFilter_token")
+	_click("BagItem_" + Data.FROST_TROPHY)
 	_click("Mantle_" + Data.FROST_TROPHY)
 	assert(game.progress.equipped_mantle == Data.FROST_TROPHY)
 	assert(game.mantle_view == game.wardrobe_view.views.back and game.wardrobe_view.effect_views.has("back"))

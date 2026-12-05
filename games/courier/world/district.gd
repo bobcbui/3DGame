@@ -1,6 +1,13 @@
 extends Node3D
 
+const Landmark := preload("res://scripts/landmark.gd")
+const AWNING_CORAL := preload("res://games/courier/assets/models/awning_coral.glb")
+const AWNING_MINT := preload("res://games/courier/assets/models/awning_mint.glb")
+const CITRUS := preload("res://games/courier/assets/models/market_citrus.glb")
+const MARKET_CRATES := preload("res://games/courier/assets/models/market_crates.glb")
+
 const Kernels = preload("res://games/courier/native/kernels.gd")
+const RideCamera := preload("res://games/courier/world/ride_camera.gd")
 const StreetGrid = preload("res://games/courier/world/street_grid.gd")
 const LoadingScreen := preload("res://scripts/game_loading_screen.gd")
 
@@ -70,7 +77,7 @@ func _setup_geometry() -> void:
 	tube.bottom_radius = 0.5
 	tube.height = 1.0
 	tube.radial_segments = 12
-	tube.rings = 1
+	tube.rings = 0
 	_forms["tube"] = tube
 	var leaf := SphereMesh.new()
 	leaf.radius = 0.5
@@ -158,8 +165,11 @@ func _sign(words: String, at: Vector3, height: float, color: Color, facing := 0.
 	label.rotation.y = facing
 	add_child(label)
 
-func _collider(at: Vector3, size: Vector3) -> void:
+func _collider(at: Vector3, size: Vector3, layer := 1) -> void:
 	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	if layer == RideCamera.CANOPY_LAYER:
+		body.collision_mask = 0
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -172,12 +182,8 @@ func _daylight() -> void:
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
 	var sky := Sky.new()
-	var gradient := ProceduralSkyMaterial.new()
-	gradient.sky_top_color = Color("#79b7c2")
-	gradient.sky_horizon_color = Color("#f6e1b9")
-	gradient.ground_horizon_color = Color("#edcfac")
-	gradient.ground_bottom_color = Color("#cfc0a7")
-	gradient.sun_angle_max = 4.0
+	var gradient := ShaderMaterial.new()
+	gradient.shader = preload("res://assets/illustrated_clouds.gdshader")
 	sky.sky_material = gradient
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -314,25 +320,25 @@ func _building(x: float,w: float, floors: int, wall: Color, accent: Color, title
 	else:
 		_shop(x,facade,w,wall,accent,title,category)
 
-func _upstairs_window(x: float,y: float,z: float,w: float,style: int) -> void:
-	_box(Vector3(x,y,z+0.06),Vector3(w+0.18,1.60,0.14),STONE)
-	_box(Vector3(x,y,z+0.15),Vector3(w,1.45,0.065),INK)
-	_box(Vector3(x,y,z+0.19),Vector3(w-0.12,1.32,0.035),GLASS if style%3 != 1 else Color("#789695"))
+func _upstairs_window(x: float,y: float,z: float,w: float,style: int, facing := 1.0) -> void:
+	_box(Vector3(x,y,z+facing*0.06),Vector3(w+0.18,1.60,0.14),STONE)
+	_box(Vector3(x,y,z+facing*0.15),Vector3(w,1.45,0.065),INK)
+	_box(Vector3(x,y,z+facing*0.19),Vector3(w-0.12,1.32,0.035),GLASS if style%3 != 1 else Color("#789695"))
 	for k in [-1,1]:
-		_box(Vector3(x+k*w*0.39,y+0.13,z+0.217),Vector3(w*0.13,1.04,0.018),Color("#c7c2a5") if style%3 == 0 else TEAL)
-	_box(Vector3(x,y,z+0.23),Vector3(0.06,1.43,0.038),INK)
-	_box(Vector3(x,y+0.40,z+0.23),Vector3(w,0.055,0.038),INK)
-	_box(Vector3(x,y-0.78,z+0.13),Vector3(w+0.32,0.11,0.37),STONE)
+		_box(Vector3(x+k*w*0.39,y+0.13,z+facing*0.217),Vector3(w*0.13,1.04,0.018),Color("#c7c2a5") if style%3 == 0 else TEAL)
+	_box(Vector3(x,y,z+facing*0.23),Vector3(0.06,1.43,0.038),INK)
+	_box(Vector3(x,y+0.40,z+facing*0.23),Vector3(w,0.055,0.038),INK)
+	_box(Vector3(x,y-0.78,z+facing*0.13),Vector3(w+0.32,0.11,0.37),STONE)
 
-func _balcony(x: float,y: float,z: float,w: float) -> void:
-	_box(Vector3(x,y-0.47,z+0.38),Vector3(w+0.12,0.14,0.82),STONE)
-	_box(Vector3(x,y+0.20,z+0.74),Vector3(w+0.12,0.07,0.065),TEAL)
+func _balcony(x: float,y: float,z: float,w: float, facing := 1.0) -> void:
+	_box(Vector3(x,y-0.47,z+facing*0.38),Vector3(w+0.12,0.14,0.82),STONE)
+	_box(Vector3(x,y+0.20,z+facing*0.74),Vector3(w+0.12,0.07,0.065),TEAL)
 	for i in 7:
-		_box(Vector3(x-w*0.5+w*i/6.0,y-0.14,z+0.74),Vector3(0.047,0.65,0.044),TEAL)
+		_box(Vector3(x-w*0.5+w*i/6.0,y-0.14,z+facing*0.74),Vector3(0.047,0.65,0.044),TEAL)
 	for k in [-1,1]:
-		_box(Vector3(x+k*w*0.51,y+0.20,z+0.42),Vector3(0.06,0.065,0.62),TEAL)
-	_tube(Vector3(x+w*0.29,y-0.23,z+0.47),Vector3(0.35,0.25,0.35),RUST)
-	_place("leaf",Vector3(x+w*0.29,y-0.01,z+0.47),Vector3(0.43,0.41,0.39),Color("#6c8753"))
+		_box(Vector3(x+k*w*0.51,y+0.20,z+facing*0.42),Vector3(0.06,0.065,0.62),TEAL)
+	_tube(Vector3(x+w*0.29,y-0.23,z+facing*0.47),Vector3(0.35,0.25,0.35),RUST)
+	_place("leaf",Vector3(x+w*0.29,y-0.01,z+facing*0.47),Vector3(0.43,0.41,0.39),Color("#6c8753"))
 
 func _conditioner(x: float,y: float,z: float) -> void:
 	_box(Vector3(x,y,z),Vector3(0.69,0.42,0.36),Color("#e4dac3"))
@@ -370,13 +376,13 @@ func _shop(x: float,z: float,w: float,wall: Color,accent: Color,title: String,ca
 	for k in [-1,1]:
 		for h in [-0.1,0.0,0.1]:
 			_box(Vector3(x+k*w*0.35,2.94+h,z+0.39),Vector3(w*0.085,0.025,0.025),STONE)
-	var val_w := (w-0.78)/21.0
-	for i in 21:
-		var awning_color := accent.lightened(0.10) if i%2 == 0 else PAPER
-		var ax := x + (i-10)*val_w
-		_box(Vector3(ax,2.41,z+0.69),Vector3(val_w+0.006,0.065,1.00),awning_color,Vector3(0.18,0,0))
-		_box(Vector3(ax,2.22,z+1.17),Vector3(val_w+0.006,0.22,0.06),awning_color)
-		_box(Vector3(ax,2.10,z+1.17),Vector3(val_w*0.76,0.065,0.06),awning_color)
+	var canopy := AWNING_CORAL if accent.r > accent.g else AWNING_MINT
+	var awning := Landmark.place(self, canopy, Vector3(x, 0, z + 0.12))
+	awning.scale.x = (w - 0.78) / 6.0
+	# Cover the sloped fabric and scalloped lip without blocking the scooter below.
+	_collider(Vector3(x, 2.275, z + 0.73), Vector3(w - 0.78, 0.56, 1.11), RideCamera.CANOPY_LAYER)
+	if category in ["食堂", "茶饮", "面食"]:
+		Landmark.place(self, MARKET_CRATES, Vector3(x - w * 0.31, 0.06, z + 1.03), -0.045)
 	if category == "面食" or category == "生煎":
 		for k in [-1,1]:
 			_lantern(Vector3(x+k*w*0.35,1.90,z+1.04))
@@ -456,13 +462,7 @@ func _bread_crates(x: float,z: float) -> void:
 func _tree(p: Vector3,s: float) -> void:
 	_box(p+Vector3(0,0.095,0),Vector3(1.42,0.15,1.22),STONE)
 	_box(p+Vector3(0,0.181,0),Vector3(1.21,0.05,1.02),Color("#97846c"))
-	_branch(p,p+Vector3(0.03,2.33*s,0),0.20*s,BARK)
-	for k in [-1,1]:
-		_branch(p+Vector3(0,1.39*s,0), p+Vector3(k*0.70,2.61,0.12)*s, 0.13*s,BARK)
-	var canopy := [Vector3(-0.65,2.82,0.02),Vector3(0.66,3.0,0.10),Vector3(0.0,3.60,-0.18),Vector3(-0.10,3.14,0.50)]
-	var leaf_colors := [Color("#6c8e66"),Color("#839c6b"),Color("#93a875"),Color("#769664")]
-	for i in canopy.size():
-		_place("leaf",p+canopy[i]*s,Vector3(1.9,1.78,1.65)*s,leaf_colors[i],Vector3(0,0.52*i,0))
+	Landmark.place(self, CITRUS, p, fposmod(p.x, TAU), 0.82*s)
 
 func _streetlamp(x: float,z: float) -> void:
 	_tube(Vector3(x,0.24,z),Vector3(0.31,0.48,0.31),INK)
@@ -514,7 +514,7 @@ func _southern_courts() -> void:
 		for facing in [-1,1]:
 			_sign(info[1],Vector3(x-3.85,0.94,z+facing*0.17),0.35,PAPER,0.0 if facing == 1 else PI)
 		_box(Vector3(x,0.03,12.5),Vector3(3.25,0.08,10.5),STONE)
-		for offset in [-7.2,7.2]:
+		for offset: float in [-7.2,7.2]:
 			var h := 7.2
 			var block := Vector3(x+offset,h/2,15.75)
 			_box(block,Vector3(10.1,h,6.7),Color("#d6bc96"))
@@ -522,7 +522,12 @@ func _southern_courts() -> void:
 			_box(Vector3(x+offset,h,15.75),Vector3(10.4,0.18,7.0),STONE)
 			for j in 4:
 				for level in 2:
-					_upstairs_window(x+offset+(j-1.5)*2.27,2.02+level*2.9,12.39,1.16,j)
+					var wx := x + offset + (j-1.5)*2.27
+					var wy := 2.02 + level*2.9
+					_upstairs_window(wx, wy, 12.39, 1.16, j, -1.0)
+					if level == 1 and j % 2 == 0:
+						_balcony(wx, wy, 12.39, 1.42, -1.0)
+			_tree(Vector3(x+offset, 0.07, 9.30), 1.03)
 	for x in [-45,-37,-19,-13,16,23,40,47]:
 		_planter(Vector3(x,0.09,7.81))
 	for x in [-42,-22,19,43]:
@@ -640,6 +645,12 @@ func set_target(index: int,pickup: bool) -> void:
 	_beacon_text.modulate = _beacon_paint.albedo_color
 	_floating.position.y = 1.48
 	_beacon.show()
+
+func update_beacon_view(camera_position: Vector3, interactable: bool) -> void:
+	_floating.visible = not interactable
+	# Keep the street marker legible as the camera closes in along the pavement.
+	var factor := clampf(camera_position.distance_to(_floating.global_position) / 7.0, 0.18, 1.0)
+	_floating.scale = Vector3.ONE * factor
 
 func _process(delta: float) -> void:
 	if not _beacon.visible:

@@ -56,6 +56,7 @@ func _process(delta: float) -> void:
 
 func _disc(radius: float, depth: float, offset: float, tint: Color, sides := 32) -> void:
 	var disc := CylinderMesh.new()
+	disc.rings = 0
 	disc.top_radius = radius
 	disc.bottom_radius = radius
 	disc.height = depth

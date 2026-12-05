@@ -63,7 +63,7 @@ func setup(saved_star_form := "", saved_levels: Dictionary = {}) -> void:
 			level = maxi(level, 3)
 		elif id == family + "_mastery" or id in Data.Equipment.signature_arts(family):
 			level = maxi(level, 2)
-		if level > 1:
+		if level > 1 or id in Data.PASSIVE_IDS:
 			skill_levels[id] = level
 	reset_stats()
 
@@ -91,7 +91,7 @@ func select_weapon(slot: int) -> bool:
 	return true
 
 func assign_skill(slot: int, art_id: String) -> bool:
-	if slot not in range(slots.size()) or (not art_id.is_empty() and not is_active_skill(art_id)):
+	if slot not in range(slots.size()) or not is_active_skill(art_id):
 		return false
 	if slots[slot] == art_id:
 		return false

@@ -14,6 +14,7 @@ const CERAMIC := {
 }
 const THINGS := ["dew", "herb", "sage", "stone", "star_relic", "manual", "letter", "rubbing", "route_rubbing",
 	"lantern", "trial_chest", "reed_hat", "mountain_hat", "forge_hammer"]
+static var _library: MeshLibrary
 static var _meshes: Dictionary[String, ArrayMesh] = {}
 static var _paint: StandardMaterial3D
 static var _glaze: StandardMaterial3D
@@ -38,6 +39,14 @@ static func place(parent: Node3D, id: String, point := Vector3.ZERO, size := 1.0
 	return view
 
 static func mesh(id: String, variation := 0) -> ArrayMesh:
+	if not has_model(id):
+		return null
+	if _library == null:
+		_library = load("res://games/cultivation/assets/models/props.res")
+	var variant := posmod(variation, 3) if id in ["dew", "herb", "sage"] else 0
+	return _library.get_item_mesh(_library.find_item_by_name("%s_%d" % [id, variant]))
+
+static func source_mesh(id: String, variation := 0) -> ArrayMesh:
 	if not has_model(id):
 		return null
 	var variant := posmod(variation, 3) if id in ["dew", "herb", "sage"] else 0
@@ -109,16 +118,22 @@ static func _plant(g: Field.Builder, id: String, variant: int) -> void:
 
 static func _leaf(g: Field.Builder, base: Vector3, tip: Vector3, width: float, body: Color, edge: Color) -> void:
 	var side := (tip - base).cross(Vector3.UP).normalized()
-	var mid := base.lerp(tip, 0.54)
-	var ridge := mid + Vector3.UP * (0.018 + width * 0.28)
-	for direction: float in [-1.0, 1.0]:
-		var shoulder := mid + side * width * direction
-		var a := base if direction > 0 else tip
-		var b := tip if direction > 0 else base
-		g.face(a, shoulder, ridge, body.lerp(edge, 0.42))
-		g.face(ridge, shoulder, b, body.lerp(edge, 0.86))
-		var vein := side * direction * 0.0035
-		g.face(base + Vector3.UP * 0.004, ridge + vein + Vector3.UP * 0.004, tip.lerp(ridge, 0.27), edge)
+	var first := g.vertex_count
+	var normal := side.cross(tip-base).normalized()
+	for j in 7:
+		var t := j/6.0
+		var span := pow(sin(PI*t),.85) if j in range(1,6) else .015
+		var center := base.lerp(tip,t)+Vector3.UP*(width*.72*span)
+		var tone := body.lerp(edge,.20+.40*t)
+		g.vertex(center-side*width*span-Vector3.UP*width*.34*span,normal-side*.18,tone.darkened(.11))
+		g.vertex(center-side*width*.07*span,normal,tone)
+		g.vertex(center+Vector3.UP*.002,normal,edge)
+		g.vertex(center+side*width*.07*span,normal,tone)
+		g.vertex(center+side*width*span-Vector3.UP*width*.40*span,normal+side*.18,tone.lightened(.09))
+		if j>0:
+			var row := first+(j-1)*5
+			for k in 4:
+				g.quad(row+k,row+k+1,row+k+6,row+k+5)
 
 static func _bottle(g: Field.Builder, style: Array) -> void:
 	var glaze: Color = style[0]
@@ -130,11 +145,19 @@ static func _bottle(g: Field.Builder, style: Array) -> void:
 		Vector2(r, h * 0.25), Vector2(r * 0.98, h * 0.48), Vector2(r * 0.71, h * 0.65),
 		Vector2(r * 0.48, h * 0.74), Vector2(r * 0.47, h * 0.84), Vector2(r * 0.64, h * 0.85),
 		Vector2(r * 0.65, h * 0.92), Vector2(r * 0.53, h * 0.93), Vector2(r * 0.41, h * 0.90),
-	], glaze, 24)
+	], glaze, 36)
 	_lathe(g, Vector3.ZERO, [Vector2(0.47 * r, h * 0.90), Vector2(0.51 * r, h * 1.01),
 		Vector2(0.43 * r, h * 1.05), Vector2(0, h * 1.05)], Color("72533b"), 18)
 	for band: float in [0.80, 0.825]:
 		_lathe(g, Vector3.ZERO, [Vector2(r * 0.49, h * band), Vector2(r * 0.50, h * (band + 0.013))], BRASS, 18)
+	for i in 72:
+		var a := TAU*i/72.0
+		var b := TAU*(i+1)/72.0
+		var left := Vector3(cos(a)*r*.998,h*(.348+.034*cos(8*a)),sin(a)*r*.998)
+		var right := Vector3(cos(b)*r*.998,h*(.348+.034*cos(8*b)),sin(b)*r*.998)
+		var lip := Vector3.UP*h*.010
+		g.face(left,right,right+lip,emblem)
+		g.face(left,right+lip,left+lip,emblem)
 	var badge := Vector3(0, h * 0.37, r * 0.995)
 	var border := Vector3(r * 0.35, minf(h * 0.19, 0.096), 0)
 	_diamond(g, badge, border, Color("6f543b"))
@@ -186,10 +209,22 @@ static func _paper(g: Field.Builder, id: String) -> void:
 		Field._box(g, Vector3(0, 0.212, 0), Vector3(0.37, 0.391, 0.018), fiber)
 		for rise: float in [0.042, 0.390]:
 			Field._tube(g, [Vector3(-0.23, rise, 0), Vector3(0.23, rise, 0)], [0.035, 0.035], 12, Color("836a4c"))
-		for i in 7:
-			var x := ((i % 3) - 1) * 0.084
-			var y := 0.13 + i * 0.033
-			_diamond(g, Vector3(x, y, 0.013), Vector3(0.034, 0.022, 0), Color("837c71"))
+		if id == "route_rubbing":
+			var trail := [Vector3(-0.12,0.10,0.015), Vector3(-0.045,0.19,0.015), Vector3(0.027,0.16,0.015), Vector3(0.096,0.28,0.015)]
+			for j in range(1,trail.size()):
+				Field._tube(g, [trail[j-1],trail[j]], [0.004,0.004], 5, Color("526c63"))
+			for p: Vector3 in trail:
+				_diamond(g,p+Vector3.BACK*0.004,Vector3(0.015,0.019,0),Color("995c48"))
+			for j in 3:
+				var x := -0.12 + j*0.047
+				g.face(Vector3(x,0.26,0.013),Vector3(x+0.028,0.31+j*0.01,0.013),Vector3(x+0.054,0.26,0.013),Color("80947c"))
+		else:
+			for column in 3:
+				for line in (4 - column):
+					var p := Vector3(0.095-column*0.085,0.31-line*0.057,0.014)
+					Field._box(g,p,Vector3(0.034,0.006,0.004),Color("666556"))
+					Field._box(g,p+Vector3(-0.006,-0.008,0),Vector3(0.005,0.022,0.004),Color("666556"))
+			Field._box(g,Vector3(-0.096,0.105,0.014),Vector3(0.042,0.046,0.004),Color("a05243"))
 
 static func _diamond(g: Field.Builder, center: Vector3, radius: Vector3, color: Color) -> void:
 	var x := Vector3.RIGHT * radius.x

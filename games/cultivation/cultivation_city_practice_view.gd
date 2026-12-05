@@ -1,10 +1,12 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## A dry practice mat, wooden targets, and a signed entrance facing the town.
 
 const FONT := preload("res://assets/ui_font.ttc")
 const GRASS_CLEARANCE := 2.40
 
-static func build(parent: Node3D, center: Vector3, approach: Vector2, tint: Color, terrain: Callable) -> Node3D:
+static func build(parent: Node3D, center: Vector3, approach: Vector2, tint: Color, terrain: Callable, with_targets := true) -> Node3D:
 	var root := Node3D.new()
 	root.position = center
 	root.rotation.y = atan2(approach.x, approach.y)
@@ -21,6 +23,8 @@ static func build(parent: Node3D, center: Vector3, approach: Vector2, tint: Colo
 		_box(root, place + Vector3.UP * 0.025, Vector3(0.74, 0.10, 0.30), stone)
 
 	_sign(root, terrain, timber, stone, bronze)
+	if not with_targets:
+		return root
 	for side: float in [-1.0, 1.0]:
 		var foot := _foot(root, terrain, Vector2(side * 1.03, -0.87))
 		_target(root, foot, timber, wood, bronze, dye)
@@ -68,6 +72,7 @@ static func _target(root: Node3D, foot: Vector3, timber: Material, wood: Materia
 	_box(root, foot + Vector3.UP * 0.52, Vector3(0.105, 1.04, 0.12), timber)
 	_box(root, foot + Vector3.UP * 0.08, Vector3(0.50, 0.17, 0.37), timber)
 	var panel := CylinderMesh.new()
+	panel.rings = 0
 	panel.height = 0.14
 	panel.top_radius = 0.46
 	panel.bottom_radius = 0.46
@@ -96,9 +101,7 @@ static func _paint(tint: Color) -> StandardMaterial3D:
 	return surface
 
 static func _box(parent: Node3D, center: Vector3, dimensions: Vector3, surface: Material) -> MeshInstance3D:
-	var geometry := BoxMesh.new()
-	geometry.size = dimensions
-	return _mesh(parent, geometry, center, surface)
+	return _mesh(parent, Joinery.block(dimensions), center, surface)
 
 static func _mesh(parent: Node3D, geometry: Mesh, center: Vector3, surface: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

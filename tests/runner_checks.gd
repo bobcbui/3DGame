@@ -21,7 +21,8 @@ func _run() -> void:
 	hub.profile_path = _profile_path
 	root.add_child(hub)
 	var button := hub.screen.find_child("PlayRunner", true, false) as Button
-	assert(is_instance_valid(button) and button.text == "进入萝莉快跑")
+	assert(is_instance_valid(button) and button.find_children("*", "Label", true, false).any(
+		func(child: Node) -> bool: return child is Label and child.text == "萝莉快跑"))
 	button.pressed.emit()
 	var loader := hub.find_child("LoadingProgress", true, false) as ProgressBar
 	assert(hub.screen.name == "Lobby" and is_instance_valid(loader))
@@ -59,18 +60,22 @@ func _run() -> void:
 	runner.readout.primary.pressed.emit()
 
 	await _at(runner, 12.8)
+	assert(runner._upcoming_intro_hazard() == Course.Hazard.HURDLE and runner.readout._cue.is_visible_in_tree())
 	_tap(KEY_SPACE)
 	await _frames(12)
 	assert(runner.altitude > 0.8)
 	await _at(runner, 21.8)
 	assert(runner.phase == Runner.Phase.RUNNING and is_zero_approx(runner.altitude), "Jump did not clear the first barrier")
+	assert(runner._upcoming_intro_hazard() == Course.Hazard.ARCH)
 	_tap(KEY_DOWN)
 	await _frames(16)
+	assert(not runner.readout._cue.visible)
 	assert(runner.slide_left > 0.4 and runner._slide_pose > 0.9)
 	await _at(runner, 29.2)
 	assert(runner.phase == Runner.Phase.RUNNING and runner.slide_left == 0.0, "Slide did not clear the low gate")
 
 	await _at(runner, 31.6)
+	assert(runner._upcoming_intro_hazard() == Course.Hazard.GAP)
 	assert(runner.course.crossed_hazard(34.1, 34.3, 0.0, 0.0, false) == Course.Hazard.GAP)
 	assert(runner.course.crossed_hazard(34.1, 34.3, 0.0, 1.0, false) == Course.Hazard.CLEAR)
 	_tap(KEY_UP)
@@ -87,6 +92,7 @@ func _run() -> void:
 	assert(runner.readout.modal.visible and runner.readout.modal_title.text == "刷新最高分")
 	var record := runner.score()
 	assert(record == runner.personal_best and record > 100)
+	assert(Profile.Collection.owned(_profile_path, {}).has("jogger"))
 	runner.course.sync(495.0, 0.20)
 	assert(runner.course.chunks.size() == 6 and not runner.course.chunks.has(0))
 	for row in range(6, 720):
@@ -130,6 +136,7 @@ func _tap(key: Key) -> void:
 	root.push_input(event, true)
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(_profile_path)
 	for path in [_profile_path, _profile_path.get_basename() + ".runner.cfg"]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)

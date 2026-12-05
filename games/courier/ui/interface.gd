@@ -69,6 +69,7 @@ var hud_score: Label
 var hud_time: Label
 var hud_progress: ColorRect
 var hud_order: Label
+var phase_tab: Panel
 var hud_phase: Label
 var hud_distance: Label
 var hud_orders: Label
@@ -293,11 +294,18 @@ func _build_hud() -> void:
 	pause_btn.pressed.connect(func(): pause_pressed.emit())
 	inbox_button = _button(life_navigation, "消息", 24, 132, 116, 43, 16, PAPER, INK)
 	inbox_button.pressed.connect(func(): inbox_pressed.emit())
-	var dispatch := _panel(hud, 24, -133, 340, 109, PAPER, 7, true, 0.0, 1.0)
-	hud_phase = _label(dispatch, "", 17, 9, 192, 25, 14, RUST, sans_bold)
-	hud_distance = _label(dispatch, "", 196, 9, 127, 25, 15, INK, sans_bold, HORIZONTAL_ALIGNMENT_RIGHT)
-	hud_order = _label(dispatch, "", 16, 35, 309, 41, 23, INK, sans_bold)
-	hud_orders = _label(dispatch, "", 17, 78, 308, 22, 14, SUB)
+	var dispatch := _panel(hud, 24, -159, 346, 135, PAPER, 8, true, 0.0, 1.0)
+	phase_tab = _panel(dispatch, 13, 10, 92, 26, ORANGE, 5)
+	hud_phase = _label(phase_tab, "", 0, 0, 92, 26, 15, INK, sans_bold, HORIZONTAL_ALIGNMENT_CENTER)
+	hud_distance = _label(dispatch, "", 187, 9, 144, 27, 16, INK, sans_bold, HORIZONTAL_ALIGNMENT_RIGHT)
+	hud_order = _label(dispatch, "", 15, 41, 316, 40, 27, INK, sans_bold)
+	hud_order.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_rect(dispatch, 15, 87, 316, 1, RULE)
+	hud_orders = _label(dispatch, "", 15, 94, 316, 31, 15, SUB)
+	interact = _panel(dispatch, 14, 94, 318, 32, INK, 5)
+	var key := _panel(interact, 5, 4, 56, 24, LIGHT_PAPER, 4)
+	_label(key, "E / F", 0, 0, 56, 24, 14, INK, sans_bold, HORIZONTAL_ALIGNMENT_CENTER)
+	action_text = _label(interact, "", 72, 0, 227, 32, 17, PAPER, sans_bold)
 	var life_area := Control.new()
 	_place(life_area, life_navigation, -128, -67, 104, 43, 1.0, 1.0)
 	var life_button := _button(life_area, "人生", 0, 0, 104, 43, 17, ORANGE, INK)
@@ -306,10 +314,6 @@ func _build_hud() -> void:
 	controls_text = _label(controls, "", 8, 5, 368, 27, 14, PAPER, sans_bold, HORIZONTAL_ALIGNMENT_CENTER)
 	shortcuts_text = _label(controls, "", 8, 33, 368, 27, 13, PAPER, sans, HORIZONTAL_ALIGNMENT_CENTER)
 	set_cursor_released(false)
-	interact = _panel(hud, -92, -94, 184, 48, INK, 24, true, 0.5, 1.0)
-	var key := _panel(interact, 12, 9, 32, 30, ORANGE, 6)
-	_label(key, "E", 0, 0, 32, 30, 20, INK, digits, HORIZONTAL_ALIGNMENT_CENTER)
-	action_text = _label(interact, "", 54, 0, 120, 48, 18, PAPER, sans_bold)
 	feedback = _panel(hud, -206, 25, 412, 44, Color("#20372fee"), 6, false, 0.5, 0.0)
 	feedback_text = _label(feedback, "", 8, 0, 396, 43, 16, PAPER, sans_bold, HORIZONTAL_ALIGNMENT_CENTER)
 	var finish_area := Control.new()
@@ -349,11 +353,15 @@ func update_play(data: Dictionary) -> void:
 	if hud_time.get_theme_color("font_color") != clock_color:
 		hud_time.add_theme_color_override("font_color", clock_color)
 	hud_order.text = str(data.get("task", ""))
-	hud_distance.text = "%d 米" % int(data.get("distance", 0))
-	hud_phase.text = "送达 · 顾客处" if carrying else "取餐 · 商家处"
+	var near := bool(data.get("near", false))
+	hud_distance.text = ("已到达" if carrying else "已到店") if near else "%d 米" % int(data.get("distance", 0))
+	hud_phase.text = "送达顾客" if carrying else "商家取餐"
+	var tag := phase_tab.get_theme_stylebox("panel") as StyleBoxFlat
+	tag.bg_color = MINT if carrying else ORANGE
 	hud_orders.text = "已送 %d 单    /    达标可领 ¥%d" % [int(data.get("delivered", 0)), int(data.get("amount", 0))]
+	hud_orders.visible = not near
 	action_text.text = "交付外卖" if carrying else "领取餐品"
-	interact.visible = bool(data.get("near", false))
+	interact.visible = near
 	feedback_text.text = str(data.get("feedback", ""))
 	feedback.visible = not feedback_text.text.is_empty()
 	finish_button.visible = score >= 60

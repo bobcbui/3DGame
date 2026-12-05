@@ -35,6 +35,7 @@ func _ready() -> void:
 		courier.save_path = profile_path.get_basename() + ".courier.cfg"
 		if profile_path == Profile.SAVE_PATH:
 			courier.legacy_path = OS.get_data_dir().path_join("StreetCourier/daybook.cfg")
+	courier.cosmetic_earned.connect(cosmetic_earned.emit)
 	courier.exit_requested.connect(_exit)
 	viewport.add_child(courier)
 	if not courier.initialized:

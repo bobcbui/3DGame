@@ -9,6 +9,17 @@ signal exit_requested
 const UiStyle := preload("res://games/cultivation/cultivation_ui_style.gd")
 const Settings := preload("res://games/cultivation/cultivation_settings.gd")
 
+var _pages := VBoxContainer.new()
+var _navigation := VBoxContainer.new()
+var _sections: Dictionary = {}
+var _picks: Dictionary = {}
+var _saved: Dictionary = {}
+var _draft: Dictionary = {}
+var _apply: Button
+var _status: Label
+var _display_available := true
+var _look_speed: HSlider
+var _look_value: Label
 var _volume: HSlider
 var _volume_value: Label
 var _volume_dragging := false
@@ -17,31 +28,91 @@ var _options: Dictionary = {}
 func setup(values: Dictionary, display_available: bool) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 12)
-	_build_sound()
+	var split := HBoxContainer.new()
+	add_child(split)
+	_navigation.custom_minimum_size.x = 115
+	split.add_child(_navigation)
+	_label(_navigation, "设置分类", 13, UiStyle.GOLD)
+	_pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(_pages)
 	_build_display()
+	_build_sound()
+	var controls := _section("操作")
+	var row := _row(controls, "镜头灵敏度")
+	_look_speed = HSlider.new()
+	_look_speed.name = "LookSensitivity"
+	_look_speed.min_value = 25
+	_look_speed.max_value = 200
+	_look_speed.step = 1
+	_look_speed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_look_speed)
+	_look_value = _label(row, "", 14, UiStyle.JADE)
+	_look_speed.value_changed.connect(func(value: float):
+		_draft.sensitivity = roundi(value)
+		_render_values())
+	_add_options(controls, "垂直视角", "invert_y", [false, true], ["默认", "反转"], ["LookNormal", "LookInverted"])
+	var keys := _section("快捷键")
+	for line: String in ["WASD  移动       Shift  奔跑", "鼠标  转向        Alt  显示光标", "空格  跳跃        F  交互", "Q / E / R / 1–4  施放术法", "M  地图    L  任务    B  背包    K  术法", "H  商城    G  秘境    P  同游    F1  帮助"]:
+		_label(keys, line, 14, UiStyle.PAPER)
 	var actions := _flow(self)
 	_button(actions, "SettingsHelpButton", "游戏帮助  F1", help_requested.emit)
 	_button(actions, "SettingsPartyButton", "联机房间  P", party_requested.emit)
 	_button(actions, "CultivationExitButton", "返回大厅", exit_requested.emit)
+	var footer := HBoxContainer.new()
+	add_child(footer)
+	_status = _label(footer, "", 13, UiStyle.MUTED)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(footer, "SettingsDefaults", "恢复默认", func():
+		_draft = Settings.DEFAULTS.duplicate()
+		if not _display_available:
+			_draft.fullscreen = _saved.fullscreen
+		_render_values())
+	_apply = _button(footer, "SettingsApply", "应用设置", _apply_changes)
+	UiStyle.button_skin(_apply, true)
+	_select_section("音频")
 	sync(values, display_available)
 
+func _apply_changes() -> void:
+	var requested := _draft.duplicate()
+	for option: String in requested:
+		if requested[option] != _saved[option]:
+			option_requested.emit(option, requested[option])
+
+func _select_section(title: String) -> void:
+	for key: String in _sections:
+		_sections[key].visible = key == title
+		_picks[key].set_pressed_no_signal(key == title)
+
 func sync(values: Dictionary, display_available: bool) -> void:
+	_display_available = display_available
+	for option: String in Settings.DEFAULTS:
+		var stored: Variant = values.get(option, Settings.DEFAULTS[option])
+		if not _draft.has(option) or _draft[option] == _saved.get(option):
+			_draft[option] = stored
+		_saved[option] = stored
+	_render_values()
+
+func _render_values() -> void:
+	_look_speed.set_value_no_signal(_draft.sensitivity)
+	_look_value.text = "%d%%" % _draft.sensitivity
+	_apply.disabled = _draft == _saved
+	_status.text = "设置已保存" if _apply.disabled else "有未应用的更改"
 	if not _volume_dragging:
-		_volume.set_value_no_signal(clampi(int(values.get("volume", Settings.DEFAULTS.volume)), 0, 100))
+		_volume.set_value_no_signal(clampi(int(_draft.volume), 0, 100))
 	_volume_value.text = "%d%%" % roundi(_volume.value)
 	for option: String in _options:
-		var selected: Variant = values.get(option, Settings.DEFAULTS[option])
+		var selected: Variant = _draft[option]
 		for value: Variant in _options[option]:
 			var control: Button = _options[option][value]
 			control.set_pressed_no_signal(value == selected)
 			if option == "fullscreen":
-				control.disabled = not display_available
+				control.disabled = not _display_available
 				control.tooltip_text = "在独立游戏窗口中切换显示模式" if control.disabled else ""
 				var frame := UiStyle.JADE.darkened(0.3) if value == selected else Color("384239")
 				control.add_theme_stylebox_override("disabled", UiStyle.surface(Color("19221f"), frame, 4))
 
 func _build_sound() -> void:
-	var section := _section("声音")
+	var section := _section("音频")
 	var row := _row(section, "总音量")
 	_volume = HSlider.new()
 	_volume.name = "SettingsVolume"
@@ -68,10 +139,11 @@ func _build_sound() -> void:
 func _volume_changed(value: float) -> void:
 	var percent := roundi(value)
 	_volume_value.text = "%d%%" % percent
-	option_requested.emit("volume", percent)
+	_draft.volume = percent
+	_render_values()
 
 func _build_display() -> void:
-	var section := _section("显示")
+	var section := _section("画面")
 	_add_options(section, "显示模式", "fullscreen", [false, true], ["窗口", "全屏"], ["SettingsWindowed", "SettingsFullscreen"])
 	_add_options(section, "3D 渲染比例", "render_scale", Settings.SCALES, ["70%", "85%", "100%"],
 		["SettingsRenderScale_70", "SettingsRenderScale_85", "SettingsRenderScale_100"])
@@ -87,7 +159,9 @@ func _add_options(parent: Container, label_text: String, option: String, values:
 	var active_style := UiStyle.surface(Color("2d4438"), UiStyle.JADE, 4)
 	for index: int in values.size():
 		var value: Variant = values[index]
-		var choice := _button(controls, names[index], captions[index], option_requested.emit.bind(option, value))
+		var choice := _button(controls, names[index], captions[index], func():
+			_draft[option] = value
+			_render_values())
 		choice.custom_minimum_size.x = 76
 		choice.toggle_mode = true
 		choice.button_group = group
@@ -101,7 +175,11 @@ func _add_options(parent: Container, label_text: String, option: String, values:
 func _section(title: String) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiStyle.panel(UiStyle.SURFACE))
-	add_child(panel)
+	_pages.add_child(panel)
+	_sections[title] = panel
+	var pick := _button(_navigation, "SettingsTab" + title, title, _select_section.bind(title))
+	pick.toggle_mode = true
+	_picks[title] = pick
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 9)
 	panel.add_child(content)

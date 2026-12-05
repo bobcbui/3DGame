@@ -9,17 +9,39 @@ const WishBook := preload("res://games/cultivation/cultivation_wish_book.gd")
 const Recovery := preload("res://games/cultivation/cultivation_recovery.gd")
 const DirectionalJump := preload("res://games/cultivation/cultivation_directional_jump.gd")
 const FORMAT := "morph-cultivation"
-const SAVE_VERSION := 22
+const SAVE_VERSION := 30
+var world_seed: int = int(ProjectSettings.get_setting("cultivation/world_seed",Data.Frontier.Landform.DEFAULT_SEED))
+var opening := preload("res://games/cultivation/cultivation_opening_book.gd").new()
+var revival := preload("res://games/cultivation/cultivation_revival_book.gd").new()
+var huawu_stage := Data.Frontier.Huawu.Stage.OFFER
+var huawu_tracked := false
+const Waterworks := preload("res://games/cultivation/cultivation_waterworks.gd")
+var water_stage:=Waterworks.Stage.UNKNOWN
+var water_gate:=0
+var archive_open:=false
+var archive_solution:=""
+var ridge_flags := {}
+var pine_cart_offset := 0.0
+var timber_departure := 0.0
+var frontier_gathered := {}
+var danger_seen := {}
 const LEGACY_SLOT_COUNT := 3
 const STARTING_SKILL_POINTS := Data.STARTING_SKILL_POINTS
 const SKILL_POINTS_PER_RANK := Data.SKILL_POINTS_PER_RANK
 
 var path: String
 var stage := Data.Quest.ARRIVAL
+var guide_skipped := false
+var welcome := Data.Sect.Welcome.ARRIVAL
+var visited_map := false
+var visited_bag := false
+var tailoring := Data.Sect.Tailoring.OFFER
+var first_weapon_forged := false
+var weapon_upgrades: Dictionary[String, int] = {}
 var gathered: Array[int] = []
 var items := _starting_items()
 var _weapon_purchases: Dictionary[String, int] = {}
-var slots: Array[String] = ["dash", "barrier", "", "spark", "restore", "seal", ""]
+var slots: Array[String] = Data.STARTER_ARTS.duplicate()
 var skill_levels: Dictionary[String, int] = {}
 var star_form := ""
 var weapon_runes: Dictionary[String, String] = {}
@@ -42,7 +64,17 @@ var waypoint_claims: Array[String] = []
 var road_rewarded := false
 var ferry_story_heard := false
 var journey_checkpoint: Dictionary = {}
+var spring_herb := Data.Sect.Herb.OFFER
+var herb_paused := false
+var herb_tracked := false
+var bell_witness := false
+var lamp_turn := 0
+enum HearthLesson { OFFER, ACTIVE, SKIPPED, COMPLETE }
+var hearth_lesson := HearthLesson.OFFER
+var hearth_mask := 0
+var pouch_colors: Array[String] = []
 var travel_marker := ""
+var travel_marker_layer := ""
 var travel_marker_point := Vector2.INF
 var chapter_book := ChapterBook.new()
 var station_book := StationBook.new()
@@ -54,13 +86,20 @@ var deliveries := 0
 var defeated := 0
 var bounty_start := -1
 
+static func path_for_profile(profile_path: String) -> String:
+	return "" if profile_path.is_empty() else profile_path.get_basename() + ".cultivation.json"
+
 func _init(save_path: String = "") -> void:
 	path = save_path
-	if path.is_empty():
+	if path.is_empty() or not FileAccess.file_exists(path):
+		world_seed = Data.Frontier.Landform.creation_seed(OS.get_cmdline_user_args())
 		return
 	var record := Profile.read_record(path)
 	if record.get("format") != FORMAT:
 		return
+	var saved_seed: Variant = record.get("world_seed",Data.Frontier.Landform.DEFAULT_SEED)
+	if saved_seed is int or saved_seed is float:
+		world_seed = clampi(int(saved_seed),-2147483648,2147483647)
 	var version := int(record.get("version", 1))
 	var saved_stage := int(record.get("stage", 0))
 	if version < 3:
@@ -85,6 +124,52 @@ func _init(save_path: String = "") -> void:
 				items[id] = int(count)
 			else:
 				items.erase(id)
+	revival.restore(record.get("sect_revival"))
+	if revival.victories==3: opening.restore(record.get("sect_opening"))
+	water_stage=clampi(int(record.get("water_stage",0)),0,Waterworks.Stage.RESTORED)
+	water_gate=2 if water_stage==Waterworks.Stage.RESTORED else clampi(int(record.get("water_gate",0)),0,3)
+	archive_solution=str(record.get("archive_solution",""))
+	archive_open=record.get("archive_open")==true or water_stage>=Waterworks.Stage.PLAN
+	pine_cart_offset=clampf(float(record.get("pine_cart_offset",0)),0,8)
+	var ridge_record: Variant = record.get("ridge_flags",[])
+	if ridge_record is Array:
+		for id: String in Data.Frontier.Ridge.FLAGS:
+			if id in ridge_record: ridge_flags[id]=true
+	huawu_stage = clampi(int(record.get("huawu_stage",0)),0,Data.Frontier.Huawu.Stage.OPEN)
+	timber_departure = clampf(float(record.get("timber_departure",0)),0,Time.get_unix_time_from_system())
+	huawu_tracked = record.get("huawu_tracked") == true and huawu_stage in range(1,Data.Frontier.Huawu.Stage.OPEN)
+	var resources: Variant = record.get("frontier_gathered",{})
+	if resources is Dictionary:
+		for id in ["flower0","flower1","flower2","ore"]:
+			if resources.get(id) is float or resources.get(id) is int:
+				frontier_gathered[id] = clampi(int(resources[id]),0,int(Time.get_unix_time_from_system())+120)
+	var warnings: Variant = record.get("danger_seen",[])
+	if warnings is Array:
+		for id in warnings:
+			if id is String and not Data.Frontier.by_id(id).is_empty():
+				danger_seen[id] = true
+	guide_skipped = record.get("guide_skipped", false) == true
+	var previous := Data.Sect.Welcome.RETURNED if version < 25 and stage > Data.Quest.ARRIVAL and not guide_skipped else Data.Sect.Welcome.ARRIVAL
+	welcome = clampi(int(record.get("sect_welcome", previous)), Data.Sect.Welcome.ARRIVAL, Data.Sect.Welcome.RETURNED)
+	visited_map = record.get("sect_map") == true or guide_complete()
+	visited_bag = record.get("sect_bag") == true or guide_complete()
+	tailoring = clampi(int(record.get("sect_tailoring", 0)), Data.Sect.Tailoring.OFFER, Data.Sect.Tailoring.REWARDED)
+	spring_herb = clampi(int(record.get("spring_herb",0)),Data.Sect.Herb.OFFER,Data.Sect.Herb.COMPLETE)
+	herb_paused = record.get("herb_paused") == true and spring_herb != Data.Sect.Herb.COMPLETE
+	herb_tracked = record.get("herb_tracked") == true and spring_herb in [Data.Sect.Herb.SEARCH, Data.Sect.Herb.GATHERED]
+	bell_witness = record.get("bell_witness") == true
+	lamp_turn = clampi(int(record.get("lamp_turn", 0)), 0, 2)
+	hearth_lesson = clampi(int(record.get("hearth_lesson", 0)), HearthLesson.OFFER, HearthLesson.COMPLETE)
+	hearth_mask = clampi(int(record.get("hearth_mask", 0)),0,7)
+	var colors: Variant = record.get("pouch_colors", [])
+	if colors is Array:
+		for color: String in Data.Sect.POUCHES:
+			if color in colors:
+				pouch_colors.append(color)
+	first_weapon_forged = record.get("first_weapon_forged", false) == true
+	for id: String in Data.Equipment.valid_upgrades(record.get("weapon_upgrades")):
+		if count(id) > 0:
+			weapon_upgrades[id] = int(record.weapon_upgrades[id])
 	_restore_weapon_purchases(record.get("weapon_purchases"), version < 21)
 	if version < 4:
 		if bool(record.get("sword_equipped", false)) and count("blade") > 0:
@@ -140,6 +225,9 @@ func _init(save_path: String = "") -> void:
 		travel_marker = marker
 	else:
 		travel_marker_point = _bounded_world_point(record.get("travel_marker_point"))
+		var layer: Variant = record.get("travel_marker_layer","")
+		if travel_marker_point.is_finite() and layer in ["deck","valley"]:
+			travel_marker_layer = layer
 	chapter_book.restore(record.get("chapter_book"))
 	station_book.restore(record.get("station_book"))
 	if version < 22:
@@ -149,6 +237,10 @@ func _init(save_path: String = "") -> void:
 	# Named manuals follow their settlement records, including on older saves.
 	for manual: String in Data.READING_MANUALS:
 		var source: Dictionary = Data.READING_MANUALS[manual]
+		if source.has("site"):
+			if count(manual)>0:
+				items[manual] = 1
+			continue
 		var source_settled := chapter_book.is_claimed(source.chapter) if source.has("chapter") \
 			else commission_book.status(source.job, {}) == "claimed"
 		if source_settled:
@@ -175,6 +267,19 @@ func _init(save_path: String = "") -> void:
 	deliveries = maxi(0, int(record.get("deliveries", 0)))
 	defeated = maxi(0, int(record.get("defeated", 0)))
 	bounty_start = clampi(int(record.get("bounty_start", -1)), -1, defeated)
+	_restore_skill_levels(record.get("skill_levels"))
+	if version < 24:
+		if stage >= Data.Quest.TRIAL:
+			learn(Data.GUIDE_HERB_ART)
+			adjust(Data.Equipment.ORE, Data.GUIDE_HERB_ORE)
+		if stage == Data.Quest.COMPLETE:
+			learn(Data.GUIDE_REALM_ART)
+			adjust(Data.Equipment.ORE, Data.GUIDE_REALM_ORE)
+	if version < 23:
+		# Earlier releases made the entire original catalogue available from day one.
+		for id: String in Data.SKILLS:
+			if id != "vine_pull" and id not in Data.RANGED_ARTS and not learned(id):
+				skill_levels[id] = 1
 	var saved_slots: Variant = record.get("slots", [])
 	if saved_slots is Array and saved_slots.size() in [LEGACY_SLOT_COUNT, slots.size()]:
 		# Keep the same numbered bindings in saves that predate the Q/E/R slots.
@@ -184,7 +289,7 @@ func _init(save_path: String = "") -> void:
 			var id := str(saved_slots[i])
 			if is_active_skill(id) and id not in slots:
 				slots[offset + i] = id
-	_restore_skill_levels(record.get("skill_levels"))
+	Data.fill_skill_bar(slots)
 	star_form = Data.FieldArts.normalized_form(record.get("star_form"))
 	_restore_weapon_runes(record.get("weapon_runes"))
 	_restore_weapon_art_loadouts(record.get("weapon_art_loadouts"))
@@ -198,14 +303,23 @@ func _init(save_path: String = "") -> void:
 			saved_journey = saved_journey.duplicate()
 			saved_journey["health"] = previous_health * max_health() / previous_cap
 		journey_checkpoint = _normalize_journey_checkpoint(saved_journey)
+		if version < 26 and not journey_checkpoint.is_empty() and Data.Sect.OLD_GROUNDS.has_point(journey_checkpoint.point):
+			journey_checkpoint.point += Data.Sect.COURT
 
 func save() -> Error:
 	if path.is_empty():
 		return OK
 	var record := {
-		"format": FORMAT, "version": SAVE_VERSION, "stage": stage, "gathered": gathered,
+		"format": FORMAT, "version": SAVE_VERSION, "world_seed":world_seed, "stage": stage, "gathered": gathered,
 		"items": items, "slots": slots, "weapon_slots": weapon_slots, "medicine_slots": medicine_slots,
 		"weapon_purchases": _weapon_purchases.keys(),
+		"sect_revival":revival.record(), "sect_opening":opening.record(),
+		"water_stage":water_stage, "water_gate":water_gate, "archive_open":archive_open, "archive_solution":archive_solution,
+		"pine_cart_offset":pine_cart_offset, "ridge_flags":ridge_flags.keys(), "huawu_stage": huawu_stage, "huawu_tracked": huawu_tracked, "timber_departure":timber_departure, "frontier_gathered": frontier_gathered, "danger_seen": danger_seen.keys(),
+		"bell_witness": bell_witness, "lamp_turn": lamp_turn, "hearth_lesson": hearth_lesson, "hearth_mask": hearth_mask, "pouch_colors": pouch_colors,
+		"spring_herb": spring_herb, "herb_paused": herb_paused, "herb_tracked": herb_tracked,
+		"sect_welcome": welcome, "sect_map": visited_map, "sect_bag": visited_bag, "sect_tailoring": tailoring,
+		"guide_skipped": guide_skipped, "first_weapon_forged": first_weapon_forged, "weapon_upgrades": weapon_upgrades,
 		"skill_levels": skill_levels, "star_form": star_form, "weapon_runes": weapon_runes,
 		"weapon_art_loadouts": _stored_weapon_art_loadouts(),
 		"active_weapon_slot": active_weapon_slot, "practice_best_ms": practice_best_ms,
@@ -223,20 +337,24 @@ func save() -> Error:
 		"defeated": defeated, "bounty_start": bounty_start,
 	}
 	if travel_marker.is_empty() and _bounded_world_point(travel_marker_point).is_finite():
+		record["travel_marker_layer"] = travel_marker_layer
 		record["travel_marker_point"] = [travel_marker_point.x, travel_marker_point.y]
 	return Profile.write_record(record, path)
 
-func set_travel_marker(site_id: String, point := Vector2.INF) -> bool:
+func set_travel_marker(site_id: String, point := Vector2.INF, layer := "") -> bool:
 	if not site_id.is_empty():
 		if Data.site(site_id).is_empty():
 			return false
 		point = Vector2.INF
 	elif point != Vector2.INF and not _bounded_world_point(point).is_finite():
 		return false
-	if travel_marker == site_id and travel_marker_point == point:
+	if not point.is_finite() or layer not in ["deck","valley"]:
+		layer = ""
+	if travel_marker == site_id and travel_marker_point == point and travel_marker_layer == layer:
 		return false
 	travel_marker = site_id
 	travel_marker_point = point
+	travel_marker_layer = layer
 	return true
 
 func marker_position() -> Vector2:
@@ -267,6 +385,7 @@ func _normalize_journey_checkpoint(raw: Dictionary) -> Dictionary:
 				cooldowns[id] = left
 	return {
 		"point": point,
+		"bridge_deck": is_same(raw.get("bridge_deck"), true),
 		"facing": wrapf(float(facing), -PI, PI) if _finite_journey_number(facing) else 0.0,
 		"health": _journey_number(raw.get("health"), 1.0, health_cap, health_cap),
 		"qi": _journey_number(raw.get("qi"), 0.0, 100.0, 100.0),
@@ -291,9 +410,8 @@ static func _bounded_world_point(raw: Variant) -> Vector2:
 	elif raw is Array and raw.size() == 2 and _finite_journey_number(raw[0]) and _finite_journey_number(raw[1]):
 		var x := float(raw[0])
 		var z := float(raw[1])
-		if maxf(absf(x), absf(z)) <= Data.MAP_LIMIT:
-			point = Vector2(x, z)
-	if not point.is_finite() or maxf(absf(point.x), absf(point.y)) > Data.MAP_LIMIT:
+		point = Vector2(x, z)
+	if not Data.Yunling.on_ground_chart(point, Data.MAP_LIMIT):
 		return Vector2.INF
 	return point
 
@@ -325,6 +443,12 @@ func wear_outfit(outfit: Dictionary) -> bool:
 	var clean := _owned_outfit(outfit)
 	if clean.size() != outfit.size() or clean == wardrobe_outfit():
 		return false
+	if tailoring == Data.Sect.Tailoring.ACCEPTED:
+		var previous := wardrobe_outfit()
+		for slot: String in clean:
+			if clean[slot] != previous.get(slot, ""):
+				tailoring = Data.Sect.Tailoring.FITTED
+				break
 	_set_outfit(clean)
 	return true
 
@@ -378,7 +502,10 @@ func _set_outfit(outfit: Dictionary[String, String]) -> void:
 		wish_outfits.erase("back")
 
 func commission_facts() -> Dictionary:
-	return {"buy": _weapon_purchases, "learn": Data.SKILLS, "clear": realm_clears, "delivery": deliveries + station_book.deliveries,
+	var acquired := skill_levels.duplicate()
+	for id in Data.STARTER_ARTS:
+		acquired[id] = 1
+	return {"buy": _weapon_purchases, "learn": acquired, "clear": realm_clears, "delivery": deliveries + station_book.deliveries,
 		"defeat": defeated + station_book.foes_defeated,
 		"rubbing": field_rubbings.size(), "bounty": station_book.bounties}
 
@@ -404,6 +531,8 @@ func commission_destination(id: String) -> Vector2:
 
 func commission_site(target: Dictionary) -> String:
 	match target.get("event", ""):
+		"learn":
+			return Data.teacher_for(target.id)
 		"delivery":
 			if not station_book.delivery_target.is_empty():
 				return station_book.delivery_target
@@ -424,8 +553,80 @@ func adjust(id: String, amount: int) -> void:
 		items[id] = total
 	else:
 		items.erase(id)
+		weapon_upgrades.erase(id)
 		weapon_runes.erase(id)
 		weapon_art_loadouts.erase(id)
+
+func guide_complete() -> bool:
+	return welcome == Data.Sect.Welcome.RETURNED
+
+func guide_active() -> bool:
+	return not guide_skipped and not guide_complete()
+
+func skill_task_complete() -> bool:
+	return stage == Data.Quest.COMPLETE and first_weapon_forged
+
+func guide_objective() -> String:
+	if guide_skipped:
+		return "已跳过入门指引，可在任务页继续"
+	if guide_complete():
+		return "已向桃枝报到，可自行在宗内接任务"
+	if welcome == Data.Sect.Welcome.ARRIVAL:
+		return "WASD 走近接引弟子桃枝，按 F 报到"
+	if not visited_map:
+		return "按 M 查看舆图，找到萝莉宗，再按 Esc 返回"
+	if not visited_bag:
+		return "按 B 查看背包里的丹药和物品，再按 Esc 返回"
+	return "回到桃枝身边，按 F 完成入门"
+
+func tailoring_objective() -> String:
+	match tailoring:
+		Data.Sect.Tailoring.ACCEPTED: return "按 Y 打开衣橱，选一件已有装扮并应用"
+		Data.Sect.Tailoring.FITTED: return "回织衣阁找绮罗，领取绯樱门佩"
+		Data.Sect.Tailoring.REWARDED: return "已领取绯樱门佩，可在衣橱的腰饰栏穿戴"
+	return "到萝莉宗织衣阁找绮罗，领取试衣任务"
+
+func skill_objective() -> String:
+	if stage == Data.Quest.DEWDROPS:
+		return Data.OBJECTIVES[stage] % gathered.size()
+	if stage == Data.Quest.COMPLETE and not first_weapon_forged:
+		return "按 B 选择青纹法剑，消耗淬灵矿完成首次强化"
+	return Data.OBJECTIVES[stage]
+
+func tracked_herb_point() -> Vector2:
+	if herb_tracked and not herb_paused:
+		if spring_herb == Data.Sect.Herb.SEARCH:
+			return Data.Sect.SPRING_HERB
+		if spring_herb == Data.Sect.Herb.GATHERED:
+			return Data.Sect.PHARMACIST
+	return Vector2.INF
+
+func herb_reward_weapon() -> String:
+	var held := held_weapon()
+	if not held.is_empty() and count(held) > 0:
+		return held
+	for id: String in Data.Equipment.WEAPONS:
+		if count(id) > 0 and Data.Equipment.upgrade_cost(weapon_upgrades.get(id, 0)) > 0:
+			return id
+	for id: String in Data.Equipment.WEAPONS:
+		if count(id) > 0:
+			return id
+	return ""
+
+func forge_weapon(id: String, ore := Data.Equipment.ORE) -> bool:
+	if not Data.Equipment.WEAPONS.has(id) or count(id) == 0:
+		return false
+	var level := weapon_upgrades.get(id, 0) as int
+	var cost := Data.Equipment.upgrade_cost(level)
+	if ore not in [Data.Equipment.ORE, Data.Frontier.Huawu.METAL] or cost == 0 or count(ore) < cost:
+		return false
+	adjust(ore, -cost)
+	weapon_upgrades[id] = level + 1
+	first_weapon_forged = true
+	return true
+
+func weapon_multiplier(id: String) -> float:
+	return Data.Equipment.upgrade_multiplier(weapon_upgrades.get(id, 0))
 
 func weapon_rune(weapon_id: String) -> String:
 	return weapon_runes.get(weapon_id, "") if count(weapon_id) > 0 else ""
@@ -501,7 +702,13 @@ func rank_summary() -> Dictionary:
 		"health_bonus": int(entry.health) - int(Data.RANKS[0].health), "damage_bonus": int(entry.damage)}
 
 func learned(id: String) -> bool:
-	return Data.SKILLS.has(id)
+	return id in Data.STARTER_ARTS or skill_levels.has(id)
+
+func learn(id: String) -> bool:
+	if not Data.SKILLS.has(id) or learned(id):
+		return false
+	skill_levels[id] = 1
+	return true
 
 func choose_star_form(form: String) -> bool:
 	if not Data.FieldArts.FORMS.has(form) or star_form == form:
@@ -513,7 +720,7 @@ func is_active_skill(id: String) -> bool:
 	return learned(id) and Data.SKILLS[id].effect != "passive"
 
 func assign(id: String, slot: int) -> bool:
-	if slot not in range(slots.size()) or (not id.is_empty() and not is_active_skill(id)):
+	if slot not in range(slots.size()) or not is_active_skill(id):
 		return false
 	if slots[slot] == id:
 		return false
@@ -537,7 +744,7 @@ func skill_power(id: String) -> float:
 
 func spell_damage_scale() -> float:
 	var weapon := held_weapon()
-	return float(Data.Equipment.weapon(weapon).skill_scale) * Data.combat_damage_scale(rank_index(), passive_bonus("mastery", weapon))
+	return float(Data.Equipment.weapon(weapon).skill_scale) * Data.combat_damage_scale(rank_index(), passive_bonus("mastery", weapon)) * weapon_multiplier(weapon)
 
 func passive_bonus(stat: String, tested_weapon: Variant = null) -> float:
 	var weapon_id := held_weapon() if tested_weapon == null else str(tested_weapon)
@@ -589,6 +796,7 @@ func _restore_weapon_art_loadouts(raw: Variant) -> void:
 		var result: Array[String] = []
 		for value: Variant in source:
 			result.append(value if value is String and is_active_skill(value) and value not in result else "")
+		Data.fill_skill_bar(result)
 		weapon_art_loadouts[weapon_id] = result
 
 func assign_weapon(id: String, index: int) -> bool:

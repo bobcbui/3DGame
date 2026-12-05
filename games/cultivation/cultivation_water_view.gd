@@ -3,12 +3,13 @@ extends RefCounted
 
 const Journey := preload("res://games/cultivation/cultivation_journey_data.gd")
 const NativeMesh := preload("res://games/cultivation/cultivation_native_mesh.gd")
+const Yunling := preload("res://games/cultivation/cultivation_yunling.gd")
 const WATER := preload("res://games/cultivation/assets/island_water.gdshader")
 const GRID := 40
 const STEP := 2.8
-const HORIZON := 365.0
-const ISLANDS := [Vector4(184, 22, 24, 14), Vector4(147, -109, 24, 16), Vector4(58, -169, 33, 22),
-	Vector4(-121, -140, 26, 17), Vector4(-166, -22, 30, 19), Vector4(-155, 131, 21, 13),
+const HORIZON := 760.0
+const ISLANDS := [Vector4(184, 22, 24, 14), Vector4(225, -138, 24, 16), Vector4(58, -397, 33, 22),
+	Vector4(-220, -248, 26, 17), Vector4(-166, -22, 30, 19), Vector4(-155, 131, 21, 13),
 	Vector4(-33, 162, 30, 21), Vector4(131, 139, 28, 18), Vector4(220, 74, 22, 11)]
 const CORNERS := [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]
 
@@ -23,6 +24,10 @@ static func build_water(parent: Node3D, ground_height: Callable) -> void:
 			_water_mesh = _build_water_mesh(ground_height)
 	var material := ShaderMaterial.new()
 	material.shader = WATER
+	material.set_shader_parameter("horizon_paint", preload("res://games/cultivation/assets/yunling_horizon.png"))
+	material.set_shader_parameter("northern_survey", Yunling.survey_texture())
+	material.set_shader_parameter("survey_origin", Yunling.ORIGIN - Vector2.ONE)
+	material.set_shader_parameter("survey_span", Yunling.SPAN + Vector2.ONE * Yunling.GRID)
 	_add_mesh(parent, "IslandWater", _water_mesh, material)
 
 static func build_horizon(parent: Node3D) -> void:
@@ -30,10 +35,9 @@ static func build_horizon(parent: Node3D) -> void:
 		_island_mesh = NativeMesh.offshore(PackedVector4Array(ISLANDS))
 		if _island_mesh == null:
 			_island_mesh = _build_islands()
-	var surface := StandardMaterial3D.new()
-	surface.vertex_color_use_as_albedo = true
-	surface.roughness = 1.0
-	surface.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("res://games/cultivation/assets/offshore_ridge.gdshader")
+	surface.set_shader_parameter("strata", preload("res://games/cultivation/assets/yunling_limestone.webp"))
 	_add_mesh(parent, "OffshoreIslands", _island_mesh, surface)
 
 static func pulse(parent: Node3D, point: Vector3, facing: Vector3, swimming: bool) -> void:
@@ -48,7 +52,7 @@ static func pulse(parent: Node3D, point: Vector3, facing: Vector3, swimming: boo
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.albedo_color = Color(0.70, 0.94, 0.90, 0.60 if swimming else 0.53)
 	var ring := _add_mesh(parent, "SwimWake" if swimming else "WaterStep", _wake_ring, material)
-	ring.position = Vector3(point.x, Journey.WATER_Y + 0.017, point.z) - facing * (0.22 if swimming else 0.05)
+	ring.position = Vector3(point.x, Journey.water_level(Vector2(point.x, point.z)) + 0.017, point.z) - facing * (0.22 if swimming else 0.05)
 	ring.rotation.y = atan2(facing.x, facing.z)
 	var tween := ring.create_tween().set_parallel()
 	tween.tween_property(ring, "scale", Vector3(2.6, 0.76, 4.1) if swimming else Vector3(1.9, 0.65, 1.9), 0.52)

@@ -1,5 +1,9 @@
 extends VBoxContainer
 
+var elevation_caption: Callable
+var layer := ""
+var marked_layer := ""
+signal layer_requested(layer: String)
 signal site_requested(site_id: String)
 signal travel_requested(site_id: String)
 signal site_marker_requested(site_id: String)
@@ -27,7 +31,7 @@ func present(site_id: String, point: Vector2, viewer: Vector2, overlaps: Array[S
 	if _sites.has(site_id):
 		_present_site(site_id, viewer, overlaps, marked_site, marked_point)
 	elif point.is_finite():
-		_present_point(point, viewer, marked_site.is_empty() and marked_point.is_equal_approx(point))
+		_present_point(point, viewer, marked_site.is_empty() and marked_point.is_equal_approx(point) and (marked_layer.is_empty() or marked_layer == layer))
 	else:
 		_text("地点详情", "AtlasDetailTitle", 22, UiStyle.PAPER)
 		_text("点击地点查看入口、距离和相连驿路。也可选择空地设置路标。", "", 14, UiStyle.MUTED)
@@ -72,6 +76,12 @@ func _present_point(point: Vector2, viewer: Vector2, marked: bool) -> void:
 	if not region.is_empty():
 		_text("%s · %s" % [region, Data.WORLD_REGIONS[region]], "AtlasPointRegion", 14, UiStyle.MUTED)
 	_add_distance(viewer, point)
+	if not layer.is_empty():
+		var levels := _new_row(self)
+		for id: String in ["deck","valley"]:
+			var switch := _button("AtlasLayer_"+id,"桥面" if id == "deck" else "谷底",layer_requested.emit.bind(id),layer == id)
+			switch.disabled = layer == id
+			levels.add_child(switch)
 	var actions := _new_row(self)
 	var action := marker_clear_requested.emit if marked else point_marker_requested.emit.bind(point)
 	actions.add_child(_button("AtlasDetailMarker", "取消路标" if marked else "设为路标", action, not marked))
@@ -102,6 +112,8 @@ func _add_related(title: String, prefix: String, ids: Array[String], center: Vec
 		row.add_child(choice)
 
 func _add_distance(viewer: Vector2, point: Vector2) -> void:
+	if elevation_caption.is_valid():
+		_text(elevation_caption.call(point),"AtlasElevation",14,UiStyle.JADE)
 	if viewer.is_finite():
 		_text("直线距离  %d 米" % roundi(viewer.distance_to(point)), "AtlasDetailDistance", 14, UiStyle.PAPER)
 
@@ -112,6 +124,8 @@ static func _navigation_point(id: String, point: Vector2) -> Vector2:
 	return point
 
 static func _entrance_text(id: String) -> String:
+	if Data.Yunling.SITES.has(id):
+		return "山碑 · 靠近按 F 拓印，题记会记入山河志"
 	match id:
 		"trial": return "照脉门 · 靠近后按 F"
 		"pine_camp": return "林雁回在营地外 · 靠近后按 F"

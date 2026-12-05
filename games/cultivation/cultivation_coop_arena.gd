@@ -49,6 +49,7 @@ class Fighter extends RefCounted:
 	var prepared: Array[String] = ["", "", ""]
 	var slots: Array[String] = []
 	var star_form := ""
+	var weapon_upgrades: Dictionary[String, int] = {}
 	var tide_rune := ""
 	var levels: Dictionary[String, int] = {}
 	var passive_levels: Dictionary = {}
@@ -153,7 +154,7 @@ class Fighter extends RefCounted:
 		return float(weapon.skill_scale) * _cultivation_damage_scale()
 
 	func _cultivation_damage_scale() -> float:
-		return Data.combat_damage_scale(cultivation_rank, mastery)
+		return Data.combat_damage_scale(cultivation_rank, mastery) * Data.Equipment.upgrade_multiplier(weapon_upgrades.get(weapon_id, 0))
 
 	func _spell_target(aim: Vector3, reach: float) -> Vector3:
 		return _spell_surface(Data.FieldArts.aimed_point(position, facing, aim, reach))
@@ -246,7 +247,12 @@ class Fighter extends RefCounted:
 		var family: String = weapon.family
 		var aim := CombatPose.facing(position, target, facing)
 		_set_combat_pose(CombatPose.basic(family), aim)
-		if CombatPose.has_sword_wave(family):
+		if family in Data.Equipment.LESSON_WEAPONS:
+			var shot := Data.Equipment.ranged_shot(weapon, position, target, aim)
+			arena._record_trace(shot.start, shot.finish, shot.width, shot.tint, shot.style, weapon_id, id)
+			if audible:
+				arena.record_sound(position, shot.cue)
+		elif CombatPose.has_sword_wave(family):
 			# Keep the swing visual on the sound event so both use the same effect ID.
 			arena._record_effect({"point": position, "sound": "slash" if audible else "",
 				"sword_wave_weapon": weapon_id, "sword_wave_facing": CombatPose.swing_facing(facing, aim)})
@@ -481,6 +487,8 @@ class Fighter extends RefCounted:
 		return true
 
 	func _configure_loadout(build: Dictionary) -> void:
+		if build.has("weapon_upgrades"):
+			weapon_upgrades = Data.Equipment.valid_upgrades(build.weapon_upgrades)
 		weapon = Data.Equipment.weapon(weapon_id)
 		star_form = Data.FieldArts.normalized_form(build.get("star_form", star_form))
 		tide_rune = Data.FieldArts.normalized_tide_rune(build.get("tide_rune")) if weapon.family == "tide" else ""
@@ -492,8 +500,10 @@ class Fighter extends RefCounted:
 		if raw_slots is Array:
 			for index in mini(raw_slots.size(), slots.size()):
 				var art_id: Variant = raw_slots[index]
-				if art_id is String and Data.SKILLS.has(art_id) and Data.SKILLS[art_id].effect != "passive" and art_id not in slots:
+				if art_id is String and Data.SKILLS.has(art_id) and Data.SKILLS[art_id].effect != "passive" and art_id not in slots \
+						and (not _room_proficiency or art_id in Data.STARTER_ARTS or _proficiency_levels.has(art_id)):
 					slots[index] = art_id
+		Data.fill_skill_bar(slots)
 		levels.clear()
 		var raw_levels: Variant = _proficiency_levels if _room_proficiency else build.get("levels")
 		if raw_levels is Dictionary:
@@ -931,6 +941,7 @@ func _tick_step(delta: float) -> void:
 			continue
 		var target := _nearest(live, foe.position)
 		if target != null:
+			foe.raise_level(target.cultivation_rank + 1)
 			foe.tick(delta, target.position)
 	var has_survivor := false
 	for actor in live:
@@ -1043,7 +1054,7 @@ func snapshot() -> Dictionary:
 			if marker.visible:
 				warnings.append(marker.global_position - Vector3.UP * 0.13)
 		enemy_rows.append({"id": id, "entry": _definitions[id].duplicate(true), "point": foe.position,
-			"facing": foe.body.rotation.y, "health": foe.health, "max_health": foe._max_health,
+			"facing": foe.body.rotation.y, "health": foe.health, "max_health": foe._max_health, "level": foe.level,
 			"animation": foe.body.position.y, "windup": foe.windup, "hazards": foe._active_hazards.duplicate(true), "warnings": warnings,
 			"rite_phase": foe.rite_phase, "rite_name": foe.rite_name, "rite_afterglow": foe.rite_afterglow})
 	var participants: Array[Dictionary] = []
@@ -1088,10 +1099,13 @@ func record_impact(point: Vector3, radius: float, tint: Color) -> void:
 func record_sound(point: Vector3, cue: String, is_art := false) -> void:
 	_record_effect({"point": point, "sound": cue, "sound_is_art": is_art})
 
-func _record_trace(start: Vector3, finish: Vector3, width: float, tint: Color, style := "") -> void:
+func _record_trace(start: Vector3, finish: Vector3, width: float, tint: Color, style := "", weapon_id := "", caster := 0) -> void:
 	var effect := {"trace": true, "point": start, "finish": finish, "width": width, "tint": tint}
 	if not style.is_empty():
 		effect.projectile = style
+	if not weapon_id.is_empty():
+		effect.weapon_id = weapon_id
+		effect.caster = caster
 	_record_effect(effect)
 
 func _record_effect(effect: Dictionary) -> void:
@@ -1199,6 +1213,8 @@ func _damage(actor: Fighter, damage: int, source: Enemy, boss_rite := false) -> 
 	if boss_rite and actor.lantern:
 		actor.lantern = false
 		actor._combat_feedback("lantern_out", actor.position)
+	if is_instance_valid(source):
+		damage = Data.Frontier.hit_damage(damage, source.level, actor.cultivation_rank + 1)
 	var blocked := actor.apply_incoming_damage(damage)
 	if actor.health <= 0.0:
 		actor.spells.clear()

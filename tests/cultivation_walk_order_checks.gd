@@ -28,6 +28,7 @@ func _check() -> void:
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
 	Engine.time_scale = 2.0
 	assert(_check_natural_trails())
+	_check_gate_captions()
 	assert(await _check_third_person_controls())
 	assert(await _check_crossing_support())
 	assert(await _check_water())
@@ -50,7 +51,24 @@ func _check_natural_trails() -> bool:
 		var points := Journey.road_path(sites[route[0]].point, sites[route[1]].point, str(route[0]))
 		assert(Trails.is_bare(points[floori(points.size() * 0.5)], mask), "A marked route has no bare terrain")
 	assert(not Trails.is_bare(Vector2(105, 105), mask))
+	for point in Trails.GATE_APPROACH:
+		assert(Trails.is_bare(point, mask), "Missing dirt on the approach to the gate")
+	var gravel := landscape.get_node("GateVerge/StoneCluster") as MultiMeshInstance3D
+	assert(gravel.multimesh.instance_count > 0)
 	return true
+
+func _check_gate_captions() -> void:
+	var plate := game.landscape.guide.get_parent().get_node("Nameplate") as CultivationNearbyCaption
+	var eye := plate.global_position
+	plate.update_distance(eye + Vector3.BACK * 12.0)
+	assert(not plate.get_layer_mask_value(1))
+	plate.update_distance(eye + Vector3.BACK * 4.75)
+	assert(plate.get_layer_mask_value(1) and is_equal_approx(plate.modulate.a, 0.5))
+	plate.update_distance(eye)
+	assert(plate.modulate.a == 1.0 and plate.outline_modulate.a == 1.0)
+	var fill := game.landscape.get_node("ExplorerSkyFill") as Light3D
+	assert(fill.light_cull_mask & game.character.render_layer)
+	assert(not (fill.light_cull_mask & 1))
 
 func _check_third_person_controls() -> bool:
 	assert(await _place(OPEN_GROUND))

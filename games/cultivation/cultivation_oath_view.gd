@@ -1,4 +1,6 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## Carried trial lantern, mantle rewards, and the trial chest.
 
 const MANTLE_COLORS := {
@@ -221,9 +223,7 @@ static func _spindle(parent: Node3D, center: Vector3, top: float, bottom: float,
 	return _mesh(parent, shape, center, skin)
 
 static func _block(parent: Node3D, center: Vector3, size: Vector3, skin: Material) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = size
-	return _mesh(parent, shape, center, skin)
+	return _mesh(parent, Joinery.block(size), center, skin)
 
 static func _mesh(parent: Node3D, shape: Mesh, center: Vector3, skin: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

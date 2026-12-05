@@ -1,6 +1,12 @@
 extends "res://scripts/interface.gd"
 
 signal item_requested(item: String)
+signal forge_requested(id: String)
+signal section_opened(page: String)
+signal sect_visit_requested(id: String)
+signal opening_requested(id: String)
+signal revival_tracking_requested
+signal guide_toggle_requested
 signal study_requested
 signal slot_requested(skill: String, slot: int)
 signal proficiency_requested(skill: String, invest: bool)
@@ -10,9 +16,13 @@ signal jump_requested
 signal interaction_requested
 signal weapon_requested(slot: int)
 signal medicine_requested(slot: int)
+signal huawu_tracking_requested
 signal travel_requested(site_id: String)
 signal city_travel_requested(origin_id: String, destination_id: String)
 signal city_marker_requested(site_id: String)
+signal hearth_visit_requested
+signal herb_tracking_requested
+signal herb_pause_requested
 signal point_marker_requested(point: Vector2)
 signal marker_clear_requested
 signal city_recall_requested
@@ -35,6 +45,7 @@ signal party_join_requested(address: String)
 signal party_leave_requested
 signal loadout_requested(category: String, item: String, slot: int)
 signal purchase_requested(site: String, item: String)
+signal bulk_purchase_requested(site: String, item: String, quantity: int)
 signal sale_requested(site: String, id: String)
 signal tide_rune_requested(weapon_id: String, rune: String)
 signal practice_borrow_requested
@@ -79,10 +90,21 @@ const GOLD := UiStyle.GOLD
 const SIDE_MENU_WIDTH := 240.0
 const SIDE_MENU_GAP := 6
 const SIDE_BUTTON_HEIGHT := 36
-const PAGES := { "map": "地图 M", "quest": "任务 L", "bag": "背包 B", "skills": "术法 K" }
+const JOURNAL_PAGES := {
+	"quest": ["任务", "查看委托、目标与奖励", "quest", Vector2(438, 476)],
+	"shop": ["商城", "行旅商会", "bag", Vector2(690, 492)],
+	"skills": ["术法", "研习术法与配置快捷栏", "skills", Vector2(908, 548)],
+	"bag": ["背包", "管理随身物品与装备", "bag", Vector2(916, 658)],
+	"map": ["地图", "青岚山海 · 行旅舆图", "map", Vector2(1020, 624)],
+	"challenges": ["秘境", "选择秘境与挑战规则", "burst", Vector2(860, 474)],
+	"help": ["游戏帮助", "查阅玩法与操作指南", "help", Vector2(676, 456)],
+	"settings": ["游戏设置", "调整你的游玩偏好", "settings", Vector2(724, 355)],
+	"party": ["同游", "联机房间与队伍", "party", Vector2(574, 406)],
+}
+const ItemArt := preload("res://games/cultivation/cultivation_item_art.gd")
 const WAYPOINT_ARROWS := ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
-const BAG_FILTERS := {"all": "全部", "weapon": "法器", "manual": "秘笈", "supply": "补给", "token": "信物"}
-const BAG_MARK_PREFIX := "RealmMark_"
+const BAG_FILTERS := {"all": "全部", "weapon": "法器", "manual": "秘笈", "supply": "补给", "material": "材料", "outfit": "装扮", "token": "信物"}
+const BAG_MARK_PREFIX := ItemArt.BAG_MARK_PREFIX
 const SHOP_TABS := {
 	Services.ALL_STOCK: "全部货品", "forge": "赤砂坊 · 法器", "marsh": "芦灯驿 · 丹药", "pine_town": "松岫镇 · 药铺",
 }
@@ -94,6 +116,9 @@ const COMMISSION_STATES := {"available": "可接取", "active": "进行中", "re
 
 var progress: Progress
 var active_page := ""
+var surface_reader: Callable
+var player_elevation := 0.0
+var _selected_layer := ""
 var player_map := Vector2.ZERO
 var _realm_map_state: Dictionary = {}
 var _realm_chart: RealmChart
@@ -105,6 +130,11 @@ var _atlas_point := Vector2.INF
 var _atlas_detail_mode := false
 var _atlas_detail_site := ""
 var _atlas_detail_choices: Array[String] = []
+var _atlas_hidden_layers: Array[String] = []
+var _atlas_zoom := 1.0
+const FrontierChart := preload("res://games/cultivation/cultivation_frontier_chart.gd")
+var _frontier_atlas := false
+var _frontier_selection := Vector2i.ZERO
 var _atlas_chart: Map
 var _atlas_details: AtlasDetails
 var city_origin := ""
@@ -190,6 +220,7 @@ var boss_hud: BossHud
 var _tracker_stack: VBoxContainer
 var combat_card: PanelContainer
 var field_menu: VBoxContainer
+var movement_controls: Label
 var controls_hint: PanelContainer
 var quick_menu: VBoxContainer
 var _quest_quick: Button
@@ -206,7 +237,18 @@ var _interaction_keycap: Control
 var dimmer: ColorRect
 var page_panel: PanelContainer
 var page_title: Label
-var page_tabs: HFlowContainer
+var page_icon: TextureRect
+var page_subtitle: Label
+var page_context: Label
+var realm_selection := Data.PINE_CAMP
+var realm_rule := ""
+var help_category := "全部指南"
+var help_article := ""
+const QuestRewards := preload("res://games/cultivation/cultivation_quest_rewards.gd")
+var reward_filter := ""
+var reward_shortage := 0
+var quest_section := "主线"
+var shop_search: LineEdit
 var modal_extent := Vector2(868, 592)
 var page_content: VBoxContainer
 var scroll: ScrollContainer
@@ -303,7 +345,7 @@ func _build_left(nickname: String) -> void:
 	var heading := HBoxContainer.new()
 	heading.add_theme_constant_override("separation", 8)
 	heading.add_child(_glyph("map", GOLD, 23))
-	title_label = label("青岚山门", 25, UiStyle.HUD_LIGHT)
+	title_label = label("萝莉宗", 25, UiStyle.HUD_LIGHT)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_child(title_label)
@@ -470,9 +512,10 @@ func _build_field_menu() -> void:
 	tips.alignment = BoxContainer.ALIGNMENT_CENTER
 	tips.add_theme_constant_override("separation", 2)
 	tips.add_child(label("游戏提示", 15, UiStyle.HUD_LIGHT))
-	var controls := label("按住 Alt 显示鼠标\nWASD 移动 · 空格跳跃\n左键普攻 · Shift 疾跑", 12, PAPER)
-	controls.add_theme_constant_override("line_spacing", 1)
-	tips.add_child(controls)
+	movement_controls = label("", 12, PAPER)
+	show_combat_movement(false)
+	movement_controls.add_theme_constant_override("line_spacing", 1)
+	tips.add_child(movement_controls)
 	controls_hint = _hud_card(tips, Vector2(14, 5))
 	controls_hint.name = "GameplayTips"
 	controls_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -481,7 +524,7 @@ func _build_field_menu() -> void:
 	var actions := HBoxContainer.new()
 	actions.name = "IslandFieldActions"
 	actions.add_theme_constant_override("separation", SIDE_MENU_GAP)
-	var shop := _shortcut("商店", "H", "bag", open_page.bind("shop"))
+	var shop := _shortcut("商城", "H", "bag", open_page.bind("shop"))
 	shop.name = "ShopQuickButton"
 	shop.custom_minimum_size.y = SIDE_BUTTON_HEIGHT
 	shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -681,7 +724,8 @@ func _meter(tint: Color, height: int) -> ProgressBar:
 
 func update_readings(nickname: String, area: String, objective: String, prompt: String, hp: float, qi: float, cooldowns: Dictionary, activity := "青岚山记") -> void:
 	inventory_health = hp
-	title_label.text = area
+	title_label.text = str(Data.Frontier.site(Data.Frontier.cell_at(player_map)).title) if Data.Frontier.exterior(player_map) and _realm_map_state.is_empty() else area
+	title_label.tooltip_text = area
 	activity_title.text = activity
 	nickname_label.text = nickname
 	nickname_label.tooltip_text = nickname
@@ -777,7 +821,7 @@ func _build_quick_menu() -> void:
 	var help_button := _shortcut("游戏帮助", "F1", "help", open_page.bind("help"), true)
 	help_button.name = "HelpButton"
 	help_button.custom_minimum_size.y = SIDE_BUTTON_HEIGHT
-	help_button.tooltip_text = "搜索萝莉岛操作与玩法 · F1"
+	help_button.tooltip_text = "搜索萝莉修仙传操作与玩法 · F1"
 	quick_menu.add_child(help_button)
 
 func _shortcut(caption: String, key: String, glyph: String, action: Callable, filled := false, quest_badge := false) -> Button:
@@ -966,55 +1010,57 @@ func show_chest_reward(realm: String, receipt: Dictionary, held_weapon: String) 
 func _build_overlay() -> void:
 	dimmer = ColorRect.new()
 	dimmer.name = "ModalBackdrop"
+	dimmer.gui_input.connect(_backdrop_input)
 	dimmer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dimmer)
 	var frame := VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 12)
+	frame.add_theme_constant_override("separation", 7)
 	page_panel = PanelContainer.new()
 	page_panel.name = "ModalFrame"
-	var panel_style := box(Color("111a1b"), 16, Color("324640"))
+	var panel_style := box(Color("213a35fc"), 14, Color("c4aa75"))
 	panel_style.set_content_margin_all(0.0)
 	panel_style.shadow_color = Color("0309089c")
 	panel_style.shadow_size = 14
 	panel_style.shadow_offset = Vector2(0, 7)
 	page_panel.add_theme_stylebox_override("panel", panel_style)
-	page_panel.add_child(margin(frame, 24, 18, 24, 20))
+	page_panel.add_child(margin(frame, 13, 11, 13, 12))
 	dimmer.add_child(page_panel)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
-	page_title = label("", 29, Color("f3ead6"))
+	var crest := PanelContainer.new()
+	crest.add_theme_stylebox_override("panel", UiStyle.surface(Color("416a61"), Color("d4b576"), 7, Vector2(8, 8)))
+	page_icon = _glyph("quest", UiStyle.HUD_LIGHT, 23)
+	crest.add_child(page_icon)
+	header.add_child(crest)
+	var heading := VBoxContainer.new()
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_theme_constant_override("separation", 0)
+	header.add_child(heading)
+	page_title = display_label("", 25, PAPER)
 	page_title.name = "ModalTitle"
-	page_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	page_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	page_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(page_title)
-	var close := button("关闭  Esc", "", close_page)
+	heading.add_child(page_title)
+	page_subtitle = label("", 11, SAGE)
+	heading.add_child(page_subtitle)
+	page_context = label("", 12, GOLD)
+	header.add_child(page_context)
+	var close := button("×", "", close_page)
 	close.name = "ModalCloseButton"
-	close.custom_minimum_size = Vector2(88, 36)
+	close.tooltip_text = "关闭面板  Esc"
+	close.custom_minimum_size = Vector2(32, 32)
+	close.add_theme_font_size_override("font_size", 20)
 	header.add_child(close)
-	frame.add_child(header)
-	page_tabs = HFlowContainer.new()
-	page_tabs.name = "ModalTabs"
-	page_tabs.add_theme_constant_override("h_separation", 6)
-	page_tabs.add_theme_constant_override("v_separation", 6)
-	for page: String in PAGES:
-		var tab := button(PAGES[page], "", open_page.bind(page))
-		tab.name = "JournalTab_" + page
-		tab.set_meta("page", page)
-		tab.toggle_mode = true
-		tab.custom_minimum_size = Vector2(82, 36)
-		var active_style := box(Color("233831"), 8, Color("49695a"))
-		active_style.content_margin_top = 5
-		active_style.content_margin_bottom = 5
-		tab.add_theme_stylebox_override("pressed", active_style)
-		tab.add_theme_stylebox_override("hover_pressed", active_style)
-		tab.add_theme_color_override("font_pressed_color", Color("9fd7bd"))
-		tab.add_theme_color_override("font_hover_pressed_color", Color("9fd7bd"))
-		page_tabs.add_child(tab)
-	frame.add_child(page_tabs)
+	var binding := PanelContainer.new()
+	binding.name = "JournalBinding"
+	binding.add_theme_stylebox_override("panel", UiStyle.surface(Color("f1dfb9"), Color("bb9b66"), 8, Vector2(9, 4)))
+	page_title.add_theme_color_override("font_color", Color("28463e"))
+	page_subtitle.add_theme_color_override("font_color", Color("555948"))
+	page_context.add_theme_color_override("font_color", Color("69532f"))
+	binding.add_child(header)
+	frame.add_child(binding)
 	var divider := HSeparator.new()
 	var divider_style := StyleBoxLine.new()
-	divider_style.color = Color("31443e")
+	divider_style.color = Color("a89567")
 	divider_style.thickness = 1
 	divider.add_theme_stylebox_override("separator", divider_style)
 	frame.add_child(divider)
@@ -1026,10 +1072,22 @@ func _build_overlay() -> void:
 	help_search.custom_minimum_size.y = 43
 	help_search.text_changed.connect(_show_help_results)
 	help_search.hide()
-	frame.add_child(help_search)
+	header.add_child(help_search)
+	header.move_child(help_search, close.get_index())
+	help_search.custom_minimum_size = Vector2(174, 32)
+	shop_search = LineEdit.new()
+	shop_search.name = "ShopSearch"
+	shop_search.placeholder_text = "搜索货品名称"
+	shop_search.clear_button_enabled = true
+	shop_search.max_length = 48
+	shop_search.text_changed.connect(func(_query: String): refresh_page(false))
+	shop_search.hide()
+	header.add_child(shop_search)
+	header.move_child(shop_search, close.get_index())
+	shop_search.custom_minimum_size = Vector2(151, 32)
 	_build_atlas_tools(frame)
 	_build_skill_tools(frame)
-	for field: LineEdit in [help_search, atlas_search, skill_search]:
+	for field: LineEdit in [help_search, atlas_search, skill_search, shop_search]:
 		_style_modal_search(field)
 	scroll = ScrollContainer.new()
 	scroll.name = "ModalScroll"
@@ -1044,6 +1102,40 @@ func _build_overlay() -> void:
 	dimmer.resized.connect(_refresh_modal_layout)
 	page_panel.minimum_size_changed.connect(_refresh_modal_layout, CONNECT_DEFERRED)
 	dimmer.hide()
+
+func _backdrop_input(event: InputEvent) -> void:
+	if not JOURNAL_PAGES.has(active_page) or not event is InputEventMouseButton:
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT or event.pressed:
+		return
+	var point: Vector2 = dimmer.get_global_transform() * event.position
+	if page_panel.get_global_rect().has_point(point):
+		return
+	for section_ui: Control in [location_card, field_menu, quick_menu]:
+		for shortcut: Button in section_ui.find_children("*", "Button", true, false):
+			if shortcut.is_visible_in_tree() and not shortcut.disabled and shortcut.get_global_rect().has_point(point):
+				dimmer.accept_event()
+				shortcut.pressed.emit()
+				return
+	if minimap.get_global_rect().has_point(point):
+		dimmer.accept_event()
+		open_page("map")
+
+func _set_page_icon(id: String) -> void:
+	page_icon.texture = preload("res://assets/terrace/icons/settings.svg") if id == "settings" else Glyphs.get_icon(id)
+
+func _sync_page_context() -> void:
+	match active_page:
+		"map": page_context.text = title_label.text
+		"challenges": page_context.text = "当前境界  ·  " + progress.rank()
+		"shop": page_context.text = "灵石 %d" % progress.spirit_stones
+		"skills": page_context.text = "精通点  %d" % progress.remaining_skill_points()
+		"bag": page_context.text = "随身物品  ·  %d 类" % progress.items.values().filter(func(n): return int(n) > 0).size()
+		"quest": page_context.text = "主线结卷  %d / %d" % [_settled_chapters, Data.Chapters.CHAPTERS.size()]
+		"party": page_context.text = "队伍  ·  %d 人" % party_state.get("members", []).size()
+		_: page_context.text = ""
+	page_context.name = {"shop": "ShopBalance", "skills": "SkillPoints"}.get(active_page, "JournalContext")
+	page_context.visible = not page_context.text.is_empty()
 
 func _style_modal_search(field: LineEdit) -> void:
 	for state: String in ["normal", "focus"]:
@@ -1062,7 +1154,7 @@ func _refresh_modal_layout() -> void:
 	var gutter := Vector2(18, 16) if dimmer.size.x <= 960.0 else Vector2(28, 24)
 	var available := (dimmer.size - gutter * 2.0).max(Vector2.ZERO)
 	var extent := modal_extent.min(available)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if extent.x < modal_extent.x else ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	page_panel.size = extent
 	var remaining := (dimmer.size - page_panel.size).max(Vector2.ZERO)
 	page_panel.position = Vector2(remaining.x * 0.5, remaining.y * (0.72 if active_page == "dialogue" else 0.5)).floor()
@@ -1082,56 +1174,62 @@ func open_page(page: String, shop_entry := Services.ALL_STOCK) -> void:
 	active_page = page
 	if page == "map":
 		_map_show_overworld = false
+		_frontier_atlas = Data.Frontier.exterior(player_map)
+		_frontier_selection = Data.Frontier.cell_at(player_map)
 	if page == "shop":
 		_set_shop_catalog(shop_entry)
 		if shop_entry == Services.ALL_STOCK:
 			shop_item = progress.held_weapon()
 			shop_catalog_scroll = null
 	var is_help := page == "help"
-	page_tabs.visible = not is_help and page != "settings"
+	shop_search.visible = page == "shop"
+	if page == "shop":
+		shop_search.text = ""
 	help_search.visible = is_help
 	atlas_tools.visible = page == "map" and not _show_realm_map()
 	skill_tools.visible = page == "skills"
-	dimmer.color = Color(0.026, 0.044, 0.043, 0.79)
+	dimmer.color = Color(0.035, 0.078, 0.053, 0.36 if page == "settings" else (0.14 if page in ["map", "challenges"] else 0.06))
+	if page == "bag":
+		dimmer.color.a = 0.34
 	dimmer.show()
-	modal_extent = Vector2(1096, 700) if page in ["map", "city_travel", "chapters", "commissions"] else Vector2(868, 592)
-	if page == "map":
-		modal_extent = Vector2(760, 560) if _show_realm_map() else Vector2(1096, 756)
-	elif page == "wardrobe":
+	modal_extent = Vector2(1096, 700) if page in ["city_travel", "chapters", "commissions"] else Vector2(868, 592)
+	if page == "wardrobe":
 		modal_extent = Vector2(1200, 780)
 	elif page == "practice":
 		modal_extent = _practice_panel_size()
-	elif page == "settings":
-		modal_extent = Vector2(740, 470)
-	var active_tab := page
-	match page:
-		"city_travel", "challenges", "realm_wishes":
-			active_tab = "map"
-		"chapters", "commissions":
-			active_tab = "quest"
-		"shop", "wardrobe":
-			active_tab = "bag"
-	for tab: Button in page_tabs.get_children():
-		tab.set_pressed_no_signal(tab.get_meta("page") == active_tab)
-	var titles := {"map": "青岚舆图", "quest": "任务 · 青岚山记", "bag": "背包", "skills": "术法", "help": "游戏帮助", "shop": "行旅商店", "challenges": "秘境挑战", "city_travel": "九城传送", "chapters": Data.Chapters.TITLE, "commissions": "独立委托", "realm_wishes": "宝匣祈愿", "wardrobe": "衣橱", "party": "联机房间", "practice": _practice_title(), "settings": "萝莉岛设置"}
-	page_title.text = titles[page]
+	var secondary := {"city_travel": "九城传送", "chapters": Data.Chapters.TITLE, "commissions": "独立委托", "realm_wishes": "宝匣祈愿", "wardrobe": "衣橱", "practice": _practice_title()}
+	if JOURNAL_PAGES.has(page):
+		var spec: Array = JOURNAL_PAGES[page]
+		page_title.text = spec[0]
+		page_subtitle.text = spec[1]
+		modal_extent = spec[3]
+		_set_page_icon(spec[2])
+	else:
+		page_title.text = secondary[page]
+		page_subtitle.text = "萝莉修仙传"
+		_set_page_icon("journal")
+	_sync_page_context()
 	if page == "map" and _show_realm_map():
+		modal_extent = Vector2(760, 560)
 		page_title.text = str(_realm_map_state.title) + " · 地图"
 	page_content.size_flags_vertical = Control.SIZE_FILL
 	scroll.scroll_horizontal = 0
 	if is_help:
+		help_category = "全部指南"
+		help_article = ""
 		help_search.text = ""
 		_show_help_results("")
 		help_search.grab_focus()
 	else:
 		if page == "map":
 			show_atlas_list = false
-			_atlas_detail_mode = false
-			_atlas_detail_site = ""
+			_atlas_detail_mode = true
+			_atlas_detail_site = city_origin if Data.Cities.SITES.has(city_origin) else Data.nearest_city(player_map)
 			_atlas_detail_choices.clear()
 			atlas_search.text = ""
 		refresh_page(false)
 	_refresh_modal_layout()
+	section_opened.emit(page)
 
 func open_skill_slot(index: int) -> void:
 	if index < 0 or index >= Data.SKILL_KEYS.size():
@@ -1159,7 +1257,7 @@ func open_skill_art(id: String) -> void:
 		refresh_page(false)
 	else:
 		open_page("skills")
-	var card := page_content.get_node_or_null("Skill_" + id) as Control
+	var card := page_content.find_child("Skill_" + id, true, false) as Control
 	await get_tree().process_frame
 	if active_page != "skills" or not is_instance_valid(card) or not card.is_visible_in_tree():
 		return
@@ -1176,7 +1274,7 @@ func open_skill_art(id: String) -> void:
 func prepare_skill_shortcut(index: int) -> bool:
 	if active_page != "skills" or is_editing_skill_search() or skill_filter.get_popup().visible:
 		return false
-	var selected := progress.is_active_skill(skill_selected) if _show_skill_schools else skill_selected in skill_select_buttons
+	var selected := _can_prepare_art(skill_selected) if _show_skill_schools else skill_selected in skill_select_buttons
 	if index < 0 or index >= Data.SKILL_KEYS.size() or not selected:
 		return false
 	_request_skill_assignment(skill_selected, index)
@@ -1239,7 +1337,10 @@ func show_dialogue(speaker: String, message: String, actions: Array[Dictionary] 
 		_clear_skill_selection()
 	_discard_wardrobe()
 	active_page = "dialogue"
-	page_tabs.hide()
+	shop_search.hide()
+	page_subtitle.text = "交互对话"
+	page_context.hide()
+	_set_page_icon("party")
 	help_search.hide()
 	atlas_tools.hide()
 	skill_tools.hide()
@@ -1279,6 +1380,8 @@ func close_page(return_to_settings := true) -> void:
 	if active_page == "skills":
 		_clear_skill_selection()
 	_discard_wardrobe()
+	if active_page == "settings":
+		_clear_content()
 	_atlas_point = Vector2.INF
 	active_page = ""
 	party_from_settings = false
@@ -1313,6 +1416,8 @@ func set_party_state(info: Dictionary) -> void:
 		elif mode in ["host", "guest"]:
 			var members: Array = party_state.get("members", [])
 			party_count_label.text = "联机 · %d 人" % members.size()
+	if active_page == "party":
+		_sync_page_context()
 	if is_instance_valid(party_panel):
 		party_panel.set_state(party_state)
 
@@ -1414,6 +1519,7 @@ func _build_practice_page() -> void:
 func refresh_page(keep_scroll := true) -> void:
 	if active_page.is_empty() or active_page in ["dialogue", "help"]:
 		return
+	_sync_page_context()
 	if active_page == "wardrobe" and is_instance_valid(wardrobe_panel):
 		wardrobe_panel.sync()
 		return
@@ -1510,6 +1616,16 @@ func _toggle_atlas_list() -> void:
 	refresh_page(false)
 
 func _submit_atlas_search(query: String) -> void:
+	if _frontier_atlas:
+		for y in 10:
+			for x in 10:
+				var cell := Vector2i(x,y)
+				var region := Data.Frontier.site(cell)
+				if query.strip_edges() in [region.title, str(region.province) + str(region.title)]:
+					_frontier_selection = cell
+					refresh_page(false)
+					return
+		return
 	var matches := Help.find_sites(query)
 	if matches.size() == 1:
 		if _atlas_detail_mode:
@@ -1537,8 +1653,8 @@ func _show_realm_map() -> bool:
 func _select_atlas_scope(overworld: bool) -> void:
 	_map_show_overworld = overworld
 	atlas_tools.visible = not _show_realm_map()
-	page_title.text = str(_realm_map_state.title) + " · 地图" if _show_realm_map() else "青岚舆图"
-	modal_extent = Vector2(760, 560) if _show_realm_map() else Vector2(1096, 756)
+	page_title.text = str(_realm_map_state.title) + " · 地图" if _show_realm_map() else "地图"
+	modal_extent = Vector2(760, 560) if _show_realm_map() else JOURNAL_PAGES.map[3]
 	refresh_page(false)
 	_refresh_modal_layout()
 
@@ -1553,15 +1669,78 @@ func _build_realm_map_page() -> void:
 	overworld.name = "RealmOverworldButton"
 	page_content.add_child(overworld)
 
+func _switch_frontier_atlas() -> void:
+	_frontier_atlas = not _frontier_atlas
+	atlas_search.text = ""
+	refresh_page(false)
+
+func _build_world_chart() -> void:
+	_atlas_chart = null
+	_atlas_details = null
+	var chart := FrontierChart.new()
+	chart.name = "FrontierChart"
+	chart.player_cell = Data.Frontier.cell_at(player_map)
+	chart.focus_cell = _frontier_selection
+	chart.query = atlas_search.text.strip_edges()
+	chart.discovered=progress.ridge_flags
+	page_content.add_child(chart)
+	var block := HBoxContainer.new()
+	page_content.add_child(block)
+	var summary := label("", 16, GOLD)
+	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	block.add_child(summary)
+	var depart := button("前往此地", "", func(): travel_requested.emit(Data.Frontier.site(_frontier_selection).id), true)
+	depart.name = "FrontierTravel"
+	block.add_child(depart)
+	var select := func(cell: Vector2i):
+		_frontier_selection = cell
+		chart.focus_cell = cell
+		chart.queue_redraw()
+		var region := Data.Frontier.site(cell)
+		var tier: int = region.level
+		var hero := progress.rank_index() + 1
+		if cell == Vector2i.ZERO:
+			summary.text = "青岚 · 萝莉宗　山门安全区　|　你的境界 Lv.%d" % hero
+			return
+		var service: String = ["村驿可恢复气血与灵力", "城镇集市可交易", "在入口按 F 挑战秘境", "在裂隙按 F 深入魔域"][region.kind]
+		service = {Data.Frontier.Huawu.VILLAGE:"采绯蓼、染绯霞袍 · 村东花溪桥",Data.Frontier.Huawu.CITY:"星渡木行核对货签",Data.Frontier.Huawu.WATER_TOWN:"湖畔雨亭 · 雨歇后可乘夜船",Data.Frontier.Huawu.MOUNTAIN_CITY:"青纹铁脉 · 山城炉师可淬炼武器"}.get(region.id,service)
+		var risk := "　越级凶险" if tier > hero else ""
+		summary.text = "%s · %s　%s　|　地区 Lv.%d　你的境界 Lv.%d%s\n%s　·　附近妖兽 Lv.%d / %s" % [region.province, region.title, Data.Frontier.KINDS[region.kind], tier, hero, risk, service, maxi(tier, hero), Data.Frontier.ART_NAMES[tier]]
+	var ridge_chart:=preload("res://games/cultivation/cultivation_ridge_map.gd").new()
+	ridge_chart.name="PineRidgeChart"
+	ridge_chart.discovered=progress.ridge_flags
+	ridge_chart.here=player_map
+	page_content.add_child(ridge_chart)
+	ridge_chart.visible=_frontier_selection==Vector2i(3,0) and ridge_chart.has_marks()
+	chart.selected.connect(func(cell: Vector2i): ridge_chart.visible=cell==Vector2i(3,0) and ridge_chart.has_marks())
+	chart.selected.connect(select)
+	select.call(_frontier_selection)
+
 func _build_atlas_page() -> void:
 	_realm_chart = null
+	atlas_list_button.visible = not _frontier_atlas
+	atlas_inspect_button.visible = not _frontier_atlas
+	page_title.text = "天下舆图" if _frontier_atlas else "地图"
+	page_subtitle.text = "十州百境 · 山川行录" if _frontier_atlas else JOURNAL_PAGES.map[1]
+	var scope := button("返回青岚详图" if _frontier_atlas else "展开天下舆图　·　十州百境", "", _switch_frontier_atlas)
+	scope.name = "FrontierAtlasScope"
+	page_content.add_child(scope)
+	if _frontier_atlas:
+		_build_world_chart()
+		return
 	var query := atlas_search.text.strip_edges()
 	var is_listing := show_atlas_list or not query.is_empty()
 	atlas_list_button.text = "返回舆图" if is_listing else "地点列表"
 	atlas_inspect_button.set_pressed_no_signal(_atlas_detail_mode)
 	var chart := Map.new()
 	chart.name = "AtlasChart"
+	chart.repaired.assign(progress.revival.repaired)
+	chart.opening_active = progress.opening.active
+	chart.trestle_raised = progress.opening.lifted
 	chart.player = player_map
+	chart.zoom = _atlas_zoom
+	chart.hidden_layers.assign(_atlas_hidden_layers)
 	chart.destination = target_map
 	chart.station_target = station_target_map
 	chart.tracked_site = tracked_site
@@ -1574,7 +1753,7 @@ func _build_atlas_page() -> void:
 	chart.site_marked.connect(_mark_atlas_site)
 	chart.point_marked.connect(_mark_atlas_point)
 	chart.marker_cleared.connect(_clear_atlas_marker)
-	chart.custom_minimum_size.y = 455
+	chart.custom_minimum_size.y = 348
 	chart.visible = not is_listing
 	_atlas_chart = chart
 	_atlas_details = null
@@ -1589,6 +1768,10 @@ func _build_atlas_page() -> void:
 		columns.add_child(content)
 		_atlas_details = AtlasDetails.new()
 		_atlas_details.name = "AtlasDetails"
+		_atlas_details.elevation_caption = _elevation_caption
+		_atlas_details.layer_requested.connect(func(layer: String):
+			_selected_layer = layer
+			_sync_atlas_detail())
 		_atlas_details.site_requested.connect(_inspect_related_atlas_site)
 		_atlas_details.travel_requested.connect(travel_requested.emit)
 		_atlas_details.site_marker_requested.connect(_mark_atlas_site)
@@ -1610,6 +1793,11 @@ func _build_atlas_page() -> void:
 	selection.name = "AtlasPointSelection"
 	selection.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	marker_tools.add_child(selection)
+	var layers := OptionButton.new()
+	layers.name = "AtlasSurface"
+	layers.add_item("桥面")
+	layers.add_item("谷底")
+	marker_tools.add_child(layers)
 	var set_marker := button("设为路标", "", func(): _mark_atlas_point(_atlas_point), true)
 	set_marker.name = "AtlasMarkPoint"
 	marker_tools.add_child(set_marker)
@@ -1617,8 +1805,11 @@ func _build_atlas_page() -> void:
 	clear_marker.name = "ClearTravelMarker"
 	clear_marker.disabled = not tracked_site.is_finite()
 	marker_tools.add_child(clear_marker)
+	layers.item_selected.connect(func(index: int):
+		_selected_layer = "deck" if index == 0 else "valley"
+		_update_atlas_point_controls(selection,set_marker))
 	chart.point_selected.connect(func(point: Vector2):
-		_atlas_point = point
+		_select_point(point)
 		_update_atlas_point_controls(selection, set_marker)
 	)
 	_update_atlas_point_controls(selection, set_marker)
@@ -1626,19 +1817,31 @@ func _build_atlas_page() -> void:
 	_add_atlas_legend()
 
 func _add_atlas_legend() -> void:
-	var legend := HBoxContainer.new()
-	legend.add_theme_constant_override("separation", 14)
-	legend.add_child(label("● 地面地点", 14, Map.GROUND_COLOR))
-	legend.add_child(label("◉ 主城", 14, Map.CITY_COLOR))
-	legend.add_child(label("◆ 秘境", 14, Map.REALM_COLOR))
-	legend.add_child(label("■ 练功场", 14, Map.PRACTICE_COLOR))
-	legend.add_child(label("⊙ 路标", 14, Map.TRACKED_COLOR))
-	if station_target_map != Vector2.INF:
-		legend.add_child(label("◇ 驿站委托", 14, Map.STATION_ORDER_COLOR))
-	spacer(legend)
-	var action := "左键看详情 · 右键设标" if _atlas_detail_mode else "左键点地点可直达"
-	legend.add_child(label("青点当前位置 · 金环任务目标 · " + action, 14, SAGE))
+	var legend := HFlowContainer.new()
+	legend.add_theme_constant_override("h_separation", 5)
 	page_content.add_child(legend)
+	for layer: String in ["地面", "主城", "秘境", "练功场"]:
+		var toggle := button(layer, "", Callable())
+		toggle.toggle_mode = true
+		toggle.set_pressed_no_signal(layer not in _atlas_hidden_layers)
+		toggle.toggled.connect(func(on: bool):
+			if on:
+				_atlas_hidden_layers.erase(layer)
+			elif layer not in _atlas_hidden_layers:
+				_atlas_hidden_layers.append(layer)
+			_atlas_chart.hidden_layers.assign(_atlas_hidden_layers)
+			_atlas_chart.refresh_layers())
+		legend.add_child(toggle)
+	var meter := label("%d%%" % roundi(_atlas_chart.zoom * 100), 13, GOLD)
+	for caption: String in ["−", "+", "复位"]:
+		var tool := button(caption, "", func():
+			var factor := 1.0 if caption == "复位" else _atlas_chart.zoom + (0.25 if caption == "+" else -0.25)
+			_atlas_chart.set_map_zoom(factor))
+		legend.add_child(tool)
+	legend.add_child(meter)
+	_atlas_chart.zoom_changed.connect(func(value: float):
+		_atlas_zoom = value
+		meter.text = "%d%%" % roundi(value * 100))
 
 func _inspect_atlas_site(id: String, choices: Array[String] = []) -> void:
 	_atlas_detail_site = id
@@ -1652,10 +1855,36 @@ func _inspect_related_atlas_site(id: String) -> void:
 	else:
 		_inspect_atlas_site(id)
 
+func _select_point(point: Vector2) -> void:
+	if _atlas_point != point:
+		_selected_layer = ""
+	_atlas_point = point
+
+func point_layer(point: Vector2) -> String:
+	if not point.is_finite() or not surface_reader.is_valid():
+		return ""
+	var levels: Vector2 = surface_reader.call(point)
+	if levels.y-levels.x < 1.6:
+		return ""
+	if _atlas_point == point and not _selected_layer.is_empty():
+		return _selected_layer
+	if progress.travel_marker_point == point and not progress.travel_marker_layer.is_empty():
+		return progress.travel_marker_layer
+	return "deck" if absf(player_elevation-levels.y) <= absf(player_elevation-levels.x) else "valley"
+
+func _elevation_caption(point: Vector2) -> String:
+	if not surface_reader.is_valid():
+		return ""
+	var levels: Vector2 = surface_reader.call(point)
+	var height := levels.x if point_layer(point) == "valley" else levels.y
+	var difference := height-player_elevation
+	var relative := "近乎齐平" if absf(difference)<.5 else "比你%s %.1f 米" % ["高" if difference>0 else "低",absf(difference)]
+	return "海拔 %.1f 米 · %s" % [height,relative]
+
 func _inspect_atlas_point(point: Vector2) -> void:
 	_atlas_detail_site = ""
 	_atlas_detail_choices.clear()
-	_atlas_point = point
+	_select_point(point)
 	_sync_atlas_detail()
 
 func _sync_atlas_detail() -> void:
@@ -1664,13 +1893,19 @@ func _sync_atlas_detail() -> void:
 	_atlas_chart.detail_site = _atlas_detail_site
 	_atlas_chart.preview_point = _atlas_point
 	_atlas_chart.queue_redraw()
+	_atlas_details.layer = point_layer(_atlas_point)
+	_atlas_details.marked_layer = progress.travel_marker_layer
 	_atlas_details.present(_atlas_detail_site, _atlas_point, player_map, _atlas_detail_choices,
 		progress.travel_marker, progress.travel_marker_point)
 
 func _update_atlas_point_controls(selection: Label, set_marker: Button) -> void:
 	set_marker.disabled = not _atlas_point.is_finite()
+	var layers := selection.get_parent().get_node("AtlasSurface") as OptionButton
+	var layer := point_layer(_atlas_point)
+	layers.visible = not layer.is_empty()
+	layers.select(0 if layer == "deck" else 1)
 	selection.text = "左键选空地，右键直接设标" if set_marker.disabled else \
-		"已选位置  %d，%d" % [roundi(_atlas_point.x), roundi(_atlas_point.y)]
+		"已选位置  %d，%d  %s" % [roundi(_atlas_point.x), roundi(_atlas_point.y),_elevation_caption(_atlas_point)]
 
 func _mark_atlas_site(id: String) -> void:
 	if not _atlas_detail_mode:
@@ -1680,8 +1915,7 @@ func _mark_atlas_site(id: String) -> void:
 func _mark_atlas_point(point: Vector2) -> void:
 	if not point.is_finite():
 		return
-	if not _atlas_detail_mode:
-		_atlas_point = Vector2.INF
+	_select_point(point)
 	point_marker_requested.emit(point)
 
 func _clear_atlas_marker() -> void:
@@ -1813,60 +2047,90 @@ func _add_city_places(info: VBoxContainer, heading: String, places: Array[String
 		row.add_child(mark)
 
 func _build_challenge_page() -> void:
-	var rules := HBoxContainer.new()
-	rules.add_theme_constant_override("separation", 10)
-	page_content.add_child(rules)
-	for rule: Dictionary in Data.OATHS.values():
-		var details := VBoxContainer.new()
-		details.add_theme_constant_override("separation", 5)
-		details.add_child(label(rule.title, 17, GOLD))
-		details.add_child(_paragraph(rule.description, 14, PAPER))
-		var reward: String = rule.reward_description
-		if progress.count(rule.reward) > 0:
-			reward = "已获得 · %s" % Data.ITEMS[rule.reward][0]
-		details.add_child(_paragraph(reward, 13))
-		var card := _card(details, Color("233838"))
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rules.add_child(card)
-	page_content.add_child(_paragraph("三种模式开局开放。秘境总通关包含各模式的结算。", 14))
-
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 12)
+	page_content.add_child(split)
+	var directory := VBoxContainer.new()
+	directory.custom_minimum_size.x = 150
+	var list_scroll := ScrollContainer.new()
+	list_scroll.custom_minimum_size = Vector2(192, 324)
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_scroll.follow_focus = true
+	split.add_child(list_scroll)
+	directory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_scroll.add_child(directory)
+	var details := VBoxContainer.new()
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 6)
+	split.add_child(details)
 	var sites := Data.atlas_sites()
 	var realms: Array = Data.REALM_REWARD_ORDER.duplicate()
 	realms.erase(Data.PINE_CAMP)
 	realms.push_front(Data.PINE_CAMP)
 	for realm_id: String in realms:
+		var choice := button(sites[realm_id].title, "", func():
+			realm_selection = realm_id
+			realm_rule = ""
+			refresh_page(false), realm_id == realm_selection)
+		choice.name = "RealmSelect_" + realm_id
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.icon = Glyphs.get_icon("burst")
+		choice.add_theme_constant_override("icon_max_width", 17)
+		directory.add_child(choice)
+		if realm_id == realm_selection:
+			list_scroll.call_deferred("ensure_control_visible", choice)
+	var hero := TextureRect.new()
+	hero.texture = preload("res://games/cultivation/assets/journal/realm.webp")
+	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	hero.custom_minimum_size.y = 108
+	hero.clip_contents = true
+	details.add_child(hero)
+	var heading := display_label(sites[realm_selection].title, 26, PAPER)
+	heading.add_theme_constant_override("outline_size", 6)
+	heading.add_theme_color_override("font_outline_color", UiStyle.INK)
+	hero.add_child(heading)
+	heading.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	heading.position += Vector2(12, -8)
+	var brief: String = sites[realm_selection].get("summary", "从入口进入独立秘境，完成本轮试炼。")
+	if realm_selection == Data.PINE_CAMP:
+		brief = "进入松岫劫营后可营救顾燧或追截劫货，每次选择一路。"
+	var introduction := _paragraph(brief, 14)
+	introduction.name = "RealmTip_" + realm_selection
+	details.add_child(introduction)
+	var modes := HFlowContainer.new()
+	details.add_child(modes)
+	for mode: String in [""] + Data.OATHS.keys():
+		var caption := "常规" if mode.is_empty() else str(Data.OATHS[mode].title)
+		var option := button(caption, "", func():
+			realm_rule = mode
+			refresh_page(false), realm_rule == mode)
+		option.name = "RealmRule_" + ("normal" if mode.is_empty() else mode)
+		modes.add_child(option)
+	if not realm_rule.is_empty():
+		var rule: Dictionary = Data.OATHS[realm_rule]
+		details.add_child(_paragraph(rule.description + "  ·  " + rule.reward_description, 13, GOLD))
+	for realm_id: String in realms:
 		var realm := VBoxContainer.new()
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 7)
-		realm.add_child(row)
-		var is_camp := realm_id == Data.PINE_CAMP
-		var title := label(sites[realm_id].title, 16, GOLD if is_camp else PAPER)
-		title.custom_minimum_size.x = 135
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(title)
+		realm.visible = realm_selection == realm_id
+		details.add_child(realm)
 		var total := int(progress.realm_clears.get(realm_id, 0))
-		var normal_caption := "常规 · 未通关" if total == 0 else "常规 · 总通关 %d" % total
-		_add_realm_mode(row, realm_id, "", normal_caption, "进入常规试炼。")
-		for rule_id: String in Data.OATHS:
-			var rule: Dictionary = Data.OATHS[rule_id]
-			var wins := progress.oath_wins(realm_id, rule_id)
-			var caption := "%s · 未完成" % rule.title if wins == 0 else "%s · %d 次" % [rule.title, wins]
-			_add_realm_mode(row, realm_id, rule_id, caption, rule.description)
+		realm.add_child(label("总通关  %d 次" % total, 13, SAGE))
+		if Data.Wishes.TOKEN_NAMES.has(realm_id):
+			_add_realm_room_status(realm, realm_id)
+			var payout := _paragraph(_realm_clear_reward_text(realm_id), 13, GOLD)
+			payout.name = "RealmClearReward_" + realm_id
+			realm.add_child(payout)
+		var row := HBoxContainer.new()
+		realm.add_child(row)
 		if Data.Wishes.TOKEN_NAMES.has(realm_id):
 			var wish := button("宝匣祈愿", "", open_realm_wishes.bind(realm_id))
 			wish.name = "RealmWish_" + realm_id
 			row.add_child(wish)
-			_add_realm_room_status(realm, realm_id)
-			var payout := label(_realm_clear_reward_text(realm_id), 13, GOLD)
-			payout.name = "RealmClearReward_" + realm_id
-			realm.add_child(payout)
-		if is_camp:
-			realm.add_child(_paragraph("入营后可营救顾燧或追截劫货，每次选择一路。两条路线开局开放。", 14))
-		elif realm_id in ["frost", "bell"]:
-			var tip := _paragraph(sites[realm_id].summary, 14)
-			tip.name = "RealmTip_" + realm_id
-			realm.add_child(tip)
-		page_content.add_child(_card(realm, Color("2e3b36") if is_camp else Color("233838")))
+		for mode: String in [""] + Data.OATHS.keys():
+			var hint := "进入常规试炼。" if mode.is_empty() else str(Data.OATHS[mode].description)
+			_add_realm_mode(row, realm_id, mode, "挑战秘境", hint)
+			row.get_child(-1).visible = mode == realm_rule
 
 func set_realm_room_runs(runs: Dictionary, current_run: int) -> void:
 	if _realm_room_runs == runs and _realm_room_run == current_run:
@@ -2012,45 +2276,336 @@ func _focus_realm_wishes(previous: String) -> void:
 
 func _show_help_results(query: String) -> void:
 	_clear_content()
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 10)
+	page_content.add_child(split)
+	var topics := VBoxContainer.new()
+	topics.add_child(label("帮助主题", 13, GOLD))
+	split.add_child(_card(topics))
+	for category: String in ["全部指南", "快速上手", "战斗与术法", "探索与秘境", "同游与社交"]:
+		var choose := button(category, "", func(): _select_help_category(category), category == help_category)
+		choose.custom_minimum_size.x = 103
+		topics.add_child(choose)
+	var guides := VBoxContainer.new()
+	guides.add_theme_constant_override("separation", 5)
+	var articles_scroll := ScrollContainer.new()
+	articles_scroll.custom_minimum_size.y = minf(328, maxf(175, dimmer.size.y - 180))
+	articles_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	articles_scroll.follow_focus = true
+	guides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	articles_scroll.add_child(guides)
+	var card := _card(articles_scroll)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(card)
 	var results := Help.search(query)
+	if help_category != "全部指南":
+		results = results.filter(func(topic: Dictionary): return _help_group(topic) == help_category)
+	guides.add_child(label("%s   ·   %d 篇" % [help_category, results.size()], 13, GOLD))
 	if results.is_empty():
-		page_content.add_child(_paragraph("没有找到相关条目，试试「地图」「交互」或「技能」。", 16))
+		guides.add_child(_paragraph("没有找到相关条目，试试地图、交互或技能。", 14))
 		return
-	scroll.remove_child(page_content)
-	for topic in results:
-		_entry("%s  ·  %s" % [topic.title, topic.keys], topic.description)
-	scroll.add_child(page_content)
+	var articles := ButtonGroup.new()
+	articles.allow_unpress = true
+	for index in results.size():
+		var topic: Dictionary = results[index]
+		var title := str(topic.title)
+		var toggle := button("", "", Callable())
+		toggle.toggle_mode = true
+		toggle.button_group = articles
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var title_label_ui := label(title, 14, PAPER)
+		title_label_ui.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label_ui.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(title_label_ui)
+		var arrow := label("", 13, GOLD)
+		row.add_child(arrow)
+		var inset := margin(row, 9, 3, 9, 3)
+		inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		toggle.add_child(inset)
+		inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		guides.add_child(toggle)
+		var body := _paragraph(str(topic.description) + "\n" + str(topic.keys), 13)
+		guides.add_child(body)
+		var expanded := help_article == title or (help_article.is_empty() and index == 0)
+		toggle.set_pressed_no_signal(expanded)
+		body.visible = expanded
+		arrow.text = "⌃" if expanded else "⌄"
+		toggle.toggled.connect(func(on: bool):
+			if on or help_article == title:
+				help_article = title if on else " "
+			body.visible = on
+			arrow.text = "⌃" if on else "⌄"
+		)
+
+func _select_help_category(category: String) -> void:
+	help_category = category
+	help_article = ""
+	_show_help_results(help_search.text)
+
+func _help_group(topic: Dictionary) -> String:
+	var heading := str(topic.title)
+	for word: String in ["联机", "房间", "同游", "队友", "组队"]:
+		if heading.contains(word):
+			return "同游与社交"
+	for word: String in ["移动", "奔跑", "视角", "交互", "跳跃", "背包", "设置", "游泳"]:
+		if heading.contains(word):
+			return "快速上手"
+	for word: String in ["诀", "法器", "术", "战斗", "伤害", "普攻", "首领", "练功", "护印"]:
+		if heading.contains(word):
+			return "战斗与术法"
+	return "探索与秘境"
+
+func show_combat_movement(engaged: bool) -> void:
+	movement_controls.text = "按住 Alt 显示鼠标\nWASD 移动 · 空格跳跃\n" + ("战斗中 · 疾跑暂停" if engaged else "左键普攻 · Shift 疾跑")
+
+func _guide_card() -> void:
+	var card := VBoxContainer.new()
+	card.add_theme_constant_override("separation", 5)
+	page_content.add_child(_card(card))
+	var row := HBoxContainer.new()
+	card.add_child(row)
+	var finished := progress.guide_complete()
+	var steps := 4 if finished else int(progress.welcome > 0) + int(progress.visited_map) + int(progress.visited_bag)
+	row.add_child(label("宗门入门　%d / 4" % steps, 18, GOLD))
+	spacer(row)
+	if not finished:
+		var toggle := button("继续指引" if progress.guide_skipped else "跳过指引", "", guide_toggle_requested.emit)
+		toggle.name = "GuideToggle"
+		row.add_child(toggle)
+	if finished or progress.guide_skipped:
+		card.add_child(_paragraph("已完成 · 可继续探索萝莉修仙传" if finished else "已跳过 · 原有进度保留", 14, SAGE))
+		return
+	card.add_child(_paragraph(progress.guide_objective(), 16))
+	card.add_child(button("去找桃枝", "", sect_visit_requested.emit.bind("welcome")))
+
+func _sect_quest_card(skill: bool) -> void:
+	var card := VBoxContainer.new()
+	page_content.add_child(_card(card))
+	card.add_child(label("青岚山记 · 许照" if skill else "初试霓裳 · 绮罗", 18, GOLD))
+	if not skill:
+		card.add_child(_paragraph(progress.tailoring_objective(), 16))
+		card.add_child(_paragraph("装扮奖励　绯樱门佩 · 腰饰", 14, SAGE))
+		card.add_child(button("采药腰囊 · 找绮罗试色","",sect_visit_requested.emit.bind("outfit")))
+		if progress.tailoring in [Data.Sect.Tailoring.ACCEPTED, Data.Sect.Tailoring.REWARDED]:
+			card.add_child(button("打开衣橱", "", open_page.bind("wardrobe")))
+		if progress.tailoring != Data.Sect.Tailoring.REWARDED:
+			card.add_child(button("去找绮罗", "", sect_visit_requested.emit.bind("outfit")))
+		return
+	card.add_child(_paragraph(progress.skill_objective(), 16))
+	card.add_child(button("去找许照", "", sect_visit_requested.emit.bind("skill")))
+	if progress.stage <= Data.Quest.REPORT:
+		card.add_child(_paragraph("交付青露草可学%s，领取淬灵矿 ×%d" % [Data.SKILLS[Data.GUIDE_HERB_ART].name, Data.GUIDE_HERB_ORE], 14, SAGE))
+	elif progress.stage < Data.Quest.COMPLETE:
+		card.add_child(_paragraph("复命可学%s，领取青纹法剑与淬灵矿 ×%d" % [Data.SKILLS[Data.GUIDE_REALM_ART].name, Data.GUIDE_REALM_ORE], 14, SAGE))
+	else:
+		var bag := button("前往背包强化", "", open_weapon_forge.bind(Data.Equipment.STARTER_WEAPON))
+		bag.name = "GuideOpenForge"
+		card.add_child(bag)
+
+func open_reward_tasks(category: String, shortage := 0) -> void:
+	reward_filter = category
+	reward_shortage = shortage
+	if active_page=="quest":
+		refresh_page(false)
+	else:
+		open_page("quest")
+
+func _build_reward_results() -> void:
+	var rows := QuestRewards.matches(progress,reward_filter,player_map,reward_shortage)
+	if reward_shortage>0:
+		page_content.add_child(_paragraph("本次强化还差 %d 块淬灵矿。下列任务按能否补足、交付状态和距离排列。" % reward_shortage,15,PAPER))
+	if rows.is_empty():
+		page_content.add_child(_paragraph("此类任务奖励均已取得。",16,SAGE))
+	for row in rows:
+		var parts := PackedStringArray()
+		if row.ready: parts.append("可交付" if row.kind!="outfit" or row.title=="初试霓裳" else "可领取")
+		if row.ore>0: parts.append("淬灵矿 ×%d"%row.ore)
+		if not row.detail.is_empty(): parts.append(row.detail)
+		if is_finite(row.distance) and row.distance>1: parts.append("%d 米"%roundi(row.distance))
+		var pick := button(row.title+"　"+" · ".join(parts),"",_open_reward_result.bind(row))
+		pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		page_content.add_child(pick)
+
+func _open_reward_result(row: Dictionary) -> void:
+	match row.kind:
+		"chapter":
+			selected_chapter = row.id
+			open_page("chapters")
+		"commission":
+			selected_commission = row.id
+			open_page("commissions")
+		"forge":
+			travel_requested.emit("forge")
+		"pharmacist":
+			quest_section = "支线"
+			open_reward_tasks("")
+		"station":
+			station_travel_requested.emit(row.id)
+		_:
+			sect_visit_requested.emit(row.kind)
+
+func _opening_card() -> void:
+	var book:=progress.opening
+	var card:=VBoxContainer.new()
+	card.name="SectOpeningQuest"
+	page_content.add_child(_card(card))
+	card.add_child(label("首届开山礼 · 重开山门",19,GOLD))
+	card.add_child(_paragraph(book.next_step().text,16,PAPER))
+	if not book.active:
+		card.add_child(button("标出宗谱碑","",point_marker_requested.emit.bind(book.BOARD)))
+		return
+	var day_label:="傍晚" if book.evening() else "白日"
+	card.add_child(_paragraph("山历第%d日 · %s　栈道%s　意向名册 %s"%[book.day,day_label,"已验收" if book.inspected else "待修",book.roster() if not book.invited.is_empty() else "待定"],14))
+	var row:=HFlowContainer.new()
+	card.add_child(row)
+	row.add_child(button("标出下一步","",opening_requested.emit.bind("next")))
+	row.add_child(button("暂停追踪" if book.tracked else "追踪开山礼","",opening_requested.emit.bind("track")))
+	for id: String in book.JOBS:
+		var name: String=progress.revival.DISCIPLES[id].title
+		row.add_child(button("定位"+name,"",opening_requested.emit.bind(id)))
+		var duty: String=book.JOBS[id]
+		if id=="ning" and not book.evening(): duty="同门舍 · 整理巡记"
+		if id==book.follower: duty="与你同行"
+		card.add_child(_paragraph(name+"　"+duty+"　"+book.FINDS[id].place+" · "+book.FINDS[id].name+("（已记入）" if id in book.finds else ""),14))
+		if book.follower==id: row.add_child(button("标出同行发现","",point_marker_requested.emit.bind(book.FINDS[id].point)))
+	if book.follower!="": row.add_child(button("结束同行","",opening_requested.emit.bind("dismiss")))
+	if book.rite==book.Rite.COMPLETE:
+		card.add_child(_paragraph("首届宗谱　"+book.roster()+"　亲传："+str(book.NOVICES[book.pupil].name)+" · "+str(book.LESSONS[book.lesson]),15,PAPER))
+		for id: String in book.invited: row.add_child(button("定位"+str(book.NOVICES[id].name),"",opening_requested.emit.bind(id)))
+		if "he" in book.invited: card.add_child(_paragraph("禾音每旬首日回镜汀渡义诊。同门舍可歇到下旬。",14))
+		var file:=book.photo_path(progress.path)
+		if file!="" and FileAccess.file_exists(file): row.add_child(button("查看开山合影","",_opening_photo.bind(file)))
+
+func _opening_photo(file: String) -> void:
+	var image:=Image.load_from_file(file)
+	if image==null or image.is_empty(): return
+	var dialog:=AcceptDialog.new()
+	dialog.title="萝莉宗 · 首届开山合影"
+	add_child(dialog)
+	var picture:=TextureRect.new()
+	picture.name="OpeningPortrait"
+	picture.texture=ImageTexture.create_from_image(image)
+	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dialog.add_child(picture)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(920,590).min(get_window().size-Vector2i(32,32)))
+
+func _revival_card() -> void:
+	var book := progress.revival
+	var card := VBoxContainer.new()
+	card.name = "SectRevivalQuest"
+	page_content.add_child(_card(card))
+	card.add_child(label("长期主线 · 中兴萝莉宗",19,GOLD))
+	card.add_child(_paragraph("萝莉宗第108代弟子　"+("守峰功成" if book.victories==3 else ("重建中" if book.sworn else "待立愿")),15,PAPER))
+	card.add_child(_paragraph(book.summary_text(),14,SAGE))
+	if book.sworn:
+		var roster := PackedStringArray()
+		for id: String in book.disciples: roster.append(book.DISCIPLES[id].title+"（"+book.DISCIPLES[id].role+"）")
+		if not roster.is_empty(): card.add_child(_paragraph("同门　"+"、".join(roster),14))
+	if book.victories==3:
+		card.add_child(_paragraph("北界巡防%s　已退兽潮 %d 次"%["中" if book.on_watch else "待命",book.repelled],14,SAGE))
+	var step := book.next_step()
+	card.add_child(_paragraph(step.text,16,PAPER))
+	var tools := HFlowContainer.new()
+	card.add_child(tools)
+	tools.add_child(button("在舆图标出目的地","",point_marker_requested.emit.bind(step.point)))
+	if book.sworn: tools.add_child(button("暂停主线追踪" if book.tracked else "追踪中兴宗门","",revival_tracking_requested.emit))
 
 func _build_quest_page() -> void:
+	modal_extent.x = 762 if quest_section == "行旅" else JOURNAL_PAGES.quest[3].x
+	_refresh_modal_layout()
+	var reward_bar := HFlowContainer.new()
+	reward_bar.add_theme_constant_override("h_separation",8)
+	page_content.add_child(reward_bar)
+	reward_bar.add_child(label("想获得",15,GOLD))
+	for category: String in QuestRewards.CATEGORIES:
+		reward_bar.add_child(button(category,"",open_reward_tasks.bind(category),reward_filter==category))
+	if not reward_filter.is_empty():
+		reward_bar.add_child(button("全部任务","",open_reward_tasks.bind("")))
+		_build_reward_results()
+		return
+	if progress.commission_book.tracked=="wolf_trail" and progress.commission_book.last_wolf_clue().has("point"):
+		_add_wolf_recap(page_content)
+	if quest_section == "主线":
+		if progress.revival.victories==3: _opening_card()
+		_revival_card()
+	_guide_card()
+	var way := Data.Frontier.Huawu
+	if quest_section in ["行旅","支线"] or progress.huawu_tracked:
+		if progress.water_stage>0 or progress.ridge_flags.has("terrace") or progress.ridge_flags.has("walkway"):
+			Data.Frontier.Waterworks.add_notes(page_content,progress.water_stage,progress.path)
+		page_content.add_child(label("断松岭 · 守林人的木车",19,GOLD))
+		page_content.add_child(_paragraph(Data.Frontier.Ridge.report(progress.ridge_flags,progress.learned("vine_pull")),14))
+		page_content.add_child(label("花溪修桥",19,GOLD))
+		page_content.add_child(_paragraph(way.DIRECTIONS[progress.huawu_stage],14))
+		if progress.huawu_stage==way.Stage.OFFER:
+			page_content.add_child(button("前往鹤栖花坞","",travel_requested.emit.bind(way.VILLAGE)))
+		elif progress.huawu_stage<way.Stage.OPEN:
+			page_content.add_child(button("隐藏修桥路标" if progress.huawu_tracked else "追踪修桥路线","",huawu_tracking_requested.emit))
 	_add_ready_quest_rewards()
-	var chapter_summary := HBoxContainer.new()
-	chapter_summary.add_theme_constant_override("separation", 10)
-	var chapters := button("《%s》" % Data.Chapters.TITLE, "", open_chapters, true)
+	var filters := HFlowContainer.new()
+	page_content.add_child(filters)
+	for category: String in ["技能任务", "装扮任务", "主线", "支线", "行旅"]:
+		var tab := button(category, "", func():
+			quest_section = category
+			refresh_page(false), quest_section == category)
+		tab.name = "QuestCategory_" + category
+		filters.add_child(tab)
+	var chapters := button("九章主线", "", open_chapters)
 	chapters.name = "ChaptersButton"
-	chapters.tooltip_text = "查看九章主线"
-	chapter_summary.add_child(chapters)
-	chapter_summary.add_child(label("已结卷 %d / %d" % [_settled_chapters, Data.Chapters.CHAPTERS.size()], 15, SAGE))
-	spacer(chapter_summary)
-	var commissions := button("独立委托", "", open_commissions, true)
+	filters.add_child(chapters)
+	var commissions := button("独立委托", "", open_commissions)
 	commissions.name = "CommissionsButton"
-	chapter_summary.add_child(commissions)
-	chapter_summary.add_child(label("已领取 %d / %d" % [_settled_commissions, Data.Commissions.JOBS.size()], 15, SAGE))
-	page_content.add_child(_card(chapter_summary, Color("233838")))
+	filters.add_child(commissions)
+	if quest_section in ["技能任务", "装扮任务"]:
+		_sect_quest_card(quest_section == "技能任务")
+		return
+	if quest_section == "支线":
+		var herb_card := VBoxContainer.new()
+		page_content.add_child(_card(herb_card))
+		herb_card.add_child(label("药师委托 · 溪畔凝露",18,GOLD))
+		herb_card.add_child(_paragraph(("已暂缓 · " if progress.herb_paused else "")+Data.Sect.HERB_HINTS[progress.spring_herb],15,PAPER))
+		var tools := HFlowContainer.new()
+		herb_card.add_child(tools)
+		if progress.spring_herb != Data.Sect.Herb.COMPLETE:
+			if not progress.herb_paused and progress.spring_herb != Data.Sect.Herb.OFFER:
+				tools.add_child(button("取消追踪" if progress.herb_tracked else "追踪此任务","",herb_tracking_requested.emit))
+			tools.add_child(button("继续任务" if progress.herb_paused else "暂缓任务","",herb_pause_requested.emit))
+			tools.add_child(button("去找青蘅","",sect_visit_requested.emit.bind("pharmacist")))
+	var main_story := quest_section == "主线"
+	if quest_section != "行旅":
+		var picker := OptionButton.new()
+		picker.name = "QuestPicker"
+		var book: Dictionary = Data.Chapters.CHAPTERS if main_story else Data.Commissions.JOBS
+		var selected := selected_chapter if main_story else selected_commission
+		if not book.has(selected):
+			selected = book.keys()[0]
+		for id: String in book:
+			picker.add_item(book[id].title)
+			picker.set_item_metadata(picker.item_count - 1, id)
+			if id == selected:
+				picker.select(picker.item_count - 1)
+		page_content.add_child(picker)
+		picker.item_selected.connect(func(i: int):
+			if main_story:
+				_select_chapter(picker.get_item_metadata(i))
+			else:
+				_select_commission(picker.get_item_metadata(i)))
+		var detail := VBoxContainer.new()
+		detail.add_theme_constant_override("separation", 7)
+		page_content.add_child(_card(detail))
+		if main_story:
+			selected_chapter = selected
+			_show_chapter_details(detail, book[selected], picker.selected + 1)
+		else:
+			selected_commission = selected
+			_show_commission_details(detail, book[selected], progress.commission_facts())
 	_add_station_journal()
 	_add_field_rubbings_journal()
-	page_content.add_child(_paragraph("青岚山脚的山泉连日失色。许照守着山门，请入山旅人循着水声找到地脉异常的源头。", 17))
-	var entries := ["问山门", "采青露", "交灵草", "平石灵", "归山复命"]
-	var objective: String = Data.OBJECTIVES[progress.stage]
-	if progress.stage == Data.Quest.DEWDROPS:
-		objective = objective % progress.gathered.size()
-	for i in entries.size():
-		var done := i < progress.stage
-		var text: String = entries[i]
-		if i == progress.stage:
-			text = "%s · %s" % [text, objective]
-		elif done:
-			text += " · 已完成"
-		page_content.add_child(_card(_paragraph(text, 15, GOLD if i == progress.stage else SAGE)))
+	var journal_start := page_content.get_child_count() - 2
 	if progress.bounty_start >= 0:
 		var count := clampi(progress.defeated - progress.bounty_start, 0, 3)
 		page_content.add_child(_card(_paragraph("霜阶关剿敌悬赏 · %d / 3 · 回霜阶关结算" % count, 15, GOLD)))
@@ -2069,6 +2624,9 @@ func _build_quest_page() -> void:
 	if not herbs.is_empty():
 		var journey := _entry("行旅见闻", "、".join(herbs))
 		journey.get_parent().name = "WaypointJournal"
+
+	for i in range(journal_start, page_content.get_child_count()):
+		page_content.get_child(i).visible = quest_section == "行旅"
 
 func _add_ready_quest_rewards() -> void:
 	var ready := _ready_chapters.size() + _ready_commissions.size()
@@ -2115,7 +2673,7 @@ func _add_station_journal() -> void:
 	if not delivering and not hunting:
 		var directory := button("查看驿站", "", _show_stations)
 		directory.name = "StationDirectoryButton"
-		_add_station_objective(entry, "与任一驿站的当地人物交谈，可接取驿路传书或揭下巡猎悬赏。", directory)
+		_add_station_objective(entry, "与当地人物交谈可接取传书或巡猎。每单结算可得淬灵矿 ×%d。" % Data.STATION_ORE, directory)
 	if delivering:
 		var origin: String = Data.site(book.delivery_origin).title
 		var target: String = Data.site(book.delivery_target).title
@@ -2282,10 +2840,10 @@ func _show_chapter_details(details: VBoxContainer, chapter: Dictionary, chapter_
 	heading.add_child(label("%s · %d / %d" % [chapter.region, index, chapter.steps.size()], 14, SAGE))
 	details.add_child(_paragraph(chapter.summary, 16, PAPER))
 	var reward_caption := "已领取" if claimed else "结卷奖励"
-	details.add_child(label("%s · %d 灵石 · %d 修为" % [reward_caption, chapter.stones, chapter.xp], 15, GOLD))
+	details.add_child(label("%s · %d 灵石 · %d 修为 · 淬灵矿 ×%d" % [reward_caption, chapter.stones, chapter.xp, Data.CHAPTER_ORE], 15, GOLD))
 	var manual := Data.Chapters.manual_for_chapter(selected_chapter)
 	if not manual.is_empty():
-		var reward_text := "秘笈已入背包 · %s" if claimed else "另赠 %s · 可从背包查看对应术法"
+		var reward_text := "秘笈已入背包 · %s" if claimed else "另赠 %s · 在背包研读可习得术法"
 		var reward := _paragraph(reward_text % Data.ITEMS[manual][0], 14, UiStyle.JADE)
 		reward.name = "ChapterManualReward"
 		details.add_child(reward)
@@ -2376,14 +2934,16 @@ func _show_commission_details(details: VBoxContainer, job: Dictionary, facts: Di
 	spacer(heading)
 	heading.add_child(label("%s · %s" % [job.category, COMMISSION_STATES[status]], 14, SAGE))
 	details.add_child(_paragraph(job.description, 16, PAPER))
-	details.add_child(label("委托奖励 · %d 灵石 · %d 修为" % [job.stones, job.xp], 15, GOLD))
+	details.add_child(label("委托奖励 · %d 灵石 · %d 修为 · 淬灵矿 ×%d" % [job.stones, job.xp, Data.COMMISSION_ORE], 15, GOLD))
 	var manual := Data.Commissions.manual_for_job(selected_commission)
 	if not manual.is_empty():
-		var reward_text := "秘笈已入背包 · %s" if status == "claimed" else "另赠 %s · 可从背包查看对应术法"
+		var reward_text := "秘笈已入背包 · %s" if status == "claimed" else "另赠 %s · 在背包研读可习得术法"
 		var reward := _paragraph(reward_text % Data.ITEMS[manual][0], 14, UiStyle.JADE)
 		reward.name = "CommissionManualReward"
 		details.add_child(reward)
 	_add_commission_actions(details, status)
+	if selected_commission == "wolf_trail":
+		_add_wolf_recap(details)
 	var current := progress.commission_book.current(selected_commission, facts)
 	for index in job.targets.size():
 		var target: Dictionary = job.targets[index]
@@ -2401,8 +2961,12 @@ func _show_commission_details(details: VBoxContainer, job: Dictionary, facts: Di
 		elif next:
 			state = "当前目标"
 			tint = GOLD
+		if selected_commission=="wolf_trail" and not complete and not next:
+			row.add_child(_paragraph("尚待发现的线索",15,SAGE))
+			details.add_child(row)
+			continue
 		var objective: String = target.label
-		var place: String = Data.site(target.get("site", "")).get("title", "")
+		var place: String = Data.site(progress.commission_site(target)).get("title", "")
 		if not place.is_empty() and not objective.contains(place):
 			objective = "%s · %s" % [place, objective]
 		row.add_child(_paragraph("%s · %s · %d / %d" % [state, objective, count, target.goal], 15, tint))
@@ -2412,6 +2976,24 @@ func _show_commission_details(details: VBoxContainer, job: Dictionary, facts: Di
 		details.add_child(row)
 	if status == "claimed" and not str(job.ending).is_empty():
 		details.add_child(_paragraph(job.ending, 16, PAPER))
+
+func _add_wolf_recap(parent: VBoxContainer) -> void:
+	var clue := progress.commission_book.last_wolf_clue()
+	if not clue.has("point"):
+		return
+	var recap := "上次在断轮下找到了湿药纸，狼印向西。" if clue.id=="wheel" else str(clue.reveal)
+	parent.add_child(_paragraph("上次发现　"+recap,15,SAGE))
+	parent.add_child(button("在地图上看最后一处线索","",_show_clue_map.bind(clue.point)))
+
+func _show_clue_map(point: Vector2) -> void:
+	_atlas_detail_mode = true
+	show_atlas_list = false
+	atlas_search.text = ""
+	_atlas_zoom = 1.0
+	open_page("map")
+	if _show_realm_map():
+		_select_atlas_scope(true)
+	_inspect_atlas_point(point)
 
 func _add_commission_actions(details: VBoxContainer, status: String) -> void:
 	var actions := HFlowContainer.new()
@@ -2483,7 +3065,6 @@ func _build_bag_page() -> void:
 	ready_slots.name = "BagLoadout"
 	ready_slots.add_theme_stylebox_override("panel", UiStyle.surface(UiStyle.SURFACE, Color("424f43"), 5, Vector2(9, 7)))
 	ready_slots.add_child(loadout)
-	toolbar.add_child(ready_slots)
 	_build_bag_filters(toolbar)
 	if in_rune_practice:
 		_build_rune_practice()
@@ -2493,9 +3074,11 @@ func _build_bag_page() -> void:
 		for realm: String in Data.Wishes.TOKEN_NAMES:
 			items.append(BAG_MARK_PREFIX + realm)
 	for id: String in Data.ITEMS:
-		if progress.count(id) > 0 and (bag_filter == "all" or _bag_category(id) == bag_filter):
+		var matches_outfit := bag_filter == "outfit" and Data.Wardrobe.ITEMS.has(id)
+		if progress.count(id) > 0 and (bag_filter == "all" or matches_outfit or _bag_category(id) == bag_filter):
 			items.append(id)
 	if items.is_empty():
+		page_content.add_child(ready_slots)
 		selected_bag_item = ""
 		bag_items_scroll = null
 		bag_detail_content = null
@@ -2513,15 +3096,17 @@ func _build_bag_page() -> void:
 	var previous_scroll := bag_items_scroll.scroll_vertical if is_instance_valid(bag_items_scroll) else 0
 	bag_items_scroll = ScrollContainer.new()
 	bag_items_scroll.name = "BagItemsScroll"
-	bag_items_scroll.custom_minimum_size.y = 248
+	bag_items_scroll.custom_minimum_size.y = 358
 	bag_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	bag_items_scroll.follow_focus = true
 	bag_items_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bag_items_scroll.size_flags_stretch_ratio = 1.2
 	body.add_child(bag_items_scroll)
-	var listing := VBoxContainer.new()
+	var listing := GridContainer.new()
+	listing.columns = 3
 	listing.name = "BagInventoryList"
-	listing.add_theme_constant_override("separation", 8)
+	listing.add_theme_constant_override("h_separation", 7)
+	listing.add_theme_constant_override("v_separation", 7)
 	listing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bag_items_scroll.add_child(listing)
 	bag_detail_content = VBoxContainer.new()
@@ -2529,15 +3114,21 @@ func _build_bag_page() -> void:
 	bag_detail_content.add_theme_constant_override("separation", 8)
 	var detail := PanelContainer.new()
 	detail.name = "BagDetails"
-	detail.custom_minimum_size.x = 260
+	detail.custom_minimum_size.x = 290
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	detail.add_theme_stylebox_override("panel", UiStyle.surface(Color("202e2a"), Color("657763"), 5, Vector2(12, 10)))
-	detail.add_child(bag_detail_content)
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.custom_minimum_size.y = 236
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_scroll.follow_focus = true
+	bag_detail_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.add_child(bag_detail_content)
+	detail.add_child(detail_scroll)
 	body.add_child(detail)
 	var group := ButtonGroup.new()
 	for id: String in items:
 		_add_bag_item(listing, group, id)
+	page_content.add_child(ready_slots)
 	_render_bag_details()
 	if previous_scroll > 0:
 		bag_items_scroll.set_deferred("scroll_vertical", previous_scroll)
@@ -2569,6 +3160,8 @@ func _select_bag_filter(category: String) -> void:
 	selected.grab_focus()
 
 func _bag_category(id: String) -> String:
+	if id in Data.Wardrobe.STARTER or id == Data.Sect.SASH:
+		return "outfit"
 	if Data.Equipment.WEAPONS.has(id):
 		return "weapon"
 	var kind: String = Data.ITEMS[id][1]
@@ -2576,7 +3169,7 @@ func _bag_category(id: String) -> String:
 		return "manual"
 	if Data.Equipment.CONSUMABLES.has(id) or kind == "药材" or id == "dew":
 		return "supply"
-	return "token"
+	return "material" if kind == "材料" else "token"
 
 func _bag_item_glyph(id: String) -> String:
 	if id.begins_with(BAG_MARK_PREFIX):
@@ -2588,14 +3181,15 @@ func _bag_item_glyph(id: String) -> String:
 	return "skills" if _bag_category(id) == "manual" else "bag"
 
 func _bag_item_title(id: String, realm: String) -> String:
-	return str(Data.ITEMS[id][0]) if realm.is_empty() else str(Data.Wishes.TOKEN_NAMES[realm])
+	if not realm.is_empty():
+		return str(Data.Wishes.TOKEN_NAMES[realm])
+	var level := int(progress.weapon_upgrades.get(id, 0))
+	return "%s +%d" % [Data.ITEMS[id][0], level] if level > 0 else str(Data.ITEMS[id][0])
 
 func _bag_item_count(id: String, realm: String) -> int:
 	return progress.count(id) if realm.is_empty() else progress.wish_book.balance(realm)
 
-func _add_bag_item(listing: VBoxContainer, group: ButtonGroup, id: String) -> void:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 5)
+func _add_bag_item(listing: GridContainer, group: ButtonGroup, id: String) -> void:
 	var realm := id.trim_prefix(BAG_MARK_PREFIX) if id.begins_with(BAG_MARK_PREFIX) else ""
 	var title := _bag_item_title(id, realm)
 	var choice := button("%s  ×%d" % [title, _bag_item_count(id, realm)], "", _select_bag_item.bind(id))
@@ -2603,21 +3197,26 @@ func _add_bag_item(listing: VBoxContainer, group: ButtonGroup, id: String) -> vo
 	choice.toggle_mode = true
 	choice.button_group = group
 	choice.set_pressed_no_signal(id == selected_bag_item)
-	choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	choice.tooltip_text = title
+	choice.icon = ItemArt.for_item(id)
+	choice.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	choice.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	choice.add_theme_constant_override("icon_max_width", 55)
+	choice.add_theme_constant_override("h_separation", 2)
+	choice.add_theme_font_size_override("font_size", 15)
+	var pad := Vector2(5, 5)
+	choice.add_theme_stylebox_override("normal", UiStyle.surface(Color("2a443e"), Color("638077"), 8, pad))
+	choice.add_theme_stylebox_override("hover", UiStyle.surface(Color("37554b"), Color("b5cdb3"), 8, pad))
+	var selected := UiStyle.surface(Color("475e49"), GOLD, 8, pad)
+	selected.set_border_width_all(2)
+	choice.add_theme_stylebox_override("pressed", selected)
+	choice.add_theme_stylebox_override("hover_pressed", selected)
 	choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	choice.custom_minimum_size.y = 30
-	choice.icon = Glyphs.get_icon(_bag_item_glyph(id))
-	choice.add_theme_constant_override("icon_max_width", 18)
-	choice.add_theme_color_override("icon_normal_color", UiStyle.JADE if not realm.is_empty() or Data.Equipment.CONSUMABLES.has(id) else GOLD)
-	choice.tooltip_text = title + " · 查看详情"
-	column.add_child(choice)
-	var tile := PanelContainer.new()
-	tile.add_theme_stylebox_override("panel", UiStyle.surface(UiStyle.SURFACE, Color("394942"), 4, Vector2(7, 6)))
-	tile.add_child(column)
-	listing.add_child(tile)
-	if not realm.is_empty():
-		return
+	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choice.custom_minimum_size = Vector2(68, 92)
+	listing.add_child(choice)
 
+func _add_bag_actions(column: VBoxContainer, id: String) -> void:
 	var weapon: bool = Data.Equipment.WEAPONS.has(id)
 	var medicine: bool = Data.Equipment.CONSUMABLES.has(id)
 	var mantle: bool = Data.MANTLES.has(id)
@@ -2670,18 +3269,31 @@ func _render_bag_details() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	header.add_child(_glyph(_bag_item_glyph(id), GOLD, 19))
-	header.add_child(label(_bag_item_title(id, realm), 18, PAPER))
+	header.add_child(label(_bag_item_title(id, realm), 22, PAPER))
 	spacer(header)
 	header.add_child(label("×%d" % _bag_item_count(id, realm), 14, SAGE))
 	bag_detail_content.add_child(header)
 	if not realm.is_empty():
 		_render_bag_mark(realm)
 		return
-	_add_item_model(bag_detail_content, "manual" if Data.READING_MANUALS.has(id) else id)
+	if Data.Equipment.WEAPONS.has(id):
+		_add_weapon_forge(id)
+	if Data.Wardrobe.ITEMS.has(id):
+		var portrait := TextureRect.new()
+		portrait.texture = ItemArt.for_item(id)
+		portrait.custom_minimum_size.y = 126
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bag_detail_content.add_child(portrait)
+		bag_detail_content.add_child(label(Data.Wardrobe.SLOT_NAMES[Data.Wardrobe.ITEMS[id].slot], 15, GOLD))
+	else:
+		_add_item_model(bag_detail_content, "manual" if Data.READING_MANUALS.has(id) else id)
 	if Data.READING_MANUALS.has(id):
 		_render_bag_manual(id)
 		return
 	bag_detail_content.add_child(_paragraph(str(Data.ITEMS[id][2]), 14))
+	_add_bag_actions(bag_detail_content, id)
 	if Data.Equipment.WEAPONS.has(id):
 		bag_detail_content.add_child(_weapon_comparison(id))
 	elif Data.Equipment.CONSUMABLES.has(id):
@@ -2690,13 +3302,42 @@ func _render_bag_details() -> void:
 		bag_detail_content.add_child(bag_medicine_preview)
 		_sync_bag_medicine_preview()
 
+func open_weapon_forge(id: String) -> void:
+	bag_filter = "weapon"
+	selected_bag_item = id
+	if active_page == "bag":
+		refresh_page(false)
+	else:
+		open_page("bag")
+	if not is_instance_valid(bag_detail_content):
+		return
+	var forge := bag_detail_content.get_node_or_null("ForgeWeapon") as Button
+	if is_instance_valid(forge) and not forge.disabled:
+		forge.grab_focus()
+
+func _add_weapon_forge(id: String) -> void:
+	var level := int(progress.weapon_upgrades.get(id, 0))
+	var cost := Data.Equipment.upgrade_cost(level)
+	var owned := progress.count(Data.Equipment.ORE)
+	if cost == 0:
+		bag_detail_content.add_child(_paragraph("强化 +%d 已满级 · 普攻与伤害术法 +%d%%" % [level, Data.Equipment.UPGRADE_PERCENT * level], 15, GOLD))
+		return
+	bag_detail_content.add_child(_paragraph("强化 +%d → +%d　普通攻击与伤害术法 +%d%% → +%d%%" % [level, level + 1, Data.Equipment.UPGRADE_PERCENT * level, Data.Equipment.UPGRADE_PERCENT * (level + 1)], 14, SAGE))
+	var forge := button("强化武器　淬灵矿 %d / %d" % [owned, cost], "", forge_requested.emit.bind(id), true)
+	forge.name = "ForgeWeapon"
+	forge.disabled = owned < cost or practice_weapon_borrowed
+	forge.tooltip_text = "试法结束后可强化自己的武器" if practice_weapon_borrowed else "完成山门指引、章节、委托和驿站订单可获得淬灵矿"
+	bag_detail_content.add_child(forge)
+	if owned < cost:
+		bag_detail_content.add_child(button("还差 %d 块 · 找强化材料" % (cost-owned),"",open_reward_tasks.bind("找强化材料",cost-owned)))
+
 func _add_item_model(parent: Control, id: String) -> void:
 	var preview_id := "manual" if Data.READING_MANUALS.has(id) else id
-	var model := PropModels.mesh(preview_id)
+	var model := PropModels.mesh("stone" if id == Data.Equipment.ORE else preview_id)
 	var angle := 0.0
 	if Data.Equipment.WEAPONS.has(id):
 		var weapon := Data.Equipment.weapon(id)
-		model = WeaponView.model(weapon.family, weapon.get("palette", []))
+		model = WeaponView.model_for(weapon)
 		angle = -1.04
 	if model == null:
 		return
@@ -2711,7 +3352,7 @@ func _render_bag_manual(id: String) -> void:
 	var kind := "主动术法"
 	if art.has("trigger"):
 		kind = "自动术法"
-	elif not progress.is_active_skill(skill_id):
+	elif art.effect == "passive":
 		kind = "被动术法"
 	var association := _paragraph("%s · %s" % [art.name, kind], 14, GOLD)
 	association.name = "BagManualArt"
@@ -2720,7 +3361,7 @@ func _render_bag_manual(id: String) -> void:
 	if manual.has("chapter"):
 		origin = "章末赠礼 · %s" % Data.Chapters.CHAPTERS[manual.chapter].title
 	else:
-		origin = "委托赠礼 · %s" % Data.Commissions.JOBS[manual.job].title
+		origin = "炉坊借卷 · 炎知衡" if manual.has("site") else "委托赠礼 · %s" % Data.Commissions.JOBS[manual.job].title
 	var source := _paragraph(origin, 13, UiStyle.JADE)
 	source.name = "BagManualSource"
 	bag_detail_content.add_child(source)
@@ -2728,7 +3369,7 @@ func _render_bag_manual(id: String) -> void:
 	reading.name = "BagManualReading"
 	reading.add_theme_constant_override("line_spacing", 4)
 	bag_detail_content.add_child(reading)
-	var read := button("翻阅秘笈 · 查看术法", "", open_skill_art.bind(skill_id), true)
+	var read := button("查看术法" if progress.learned(skill_id) else "研读并习得", "", item_requested.emit.bind(id), true)
 	read.name = "ReadManual_" + id
 	read.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bag_detail_content.add_child(read)
@@ -2925,6 +3566,17 @@ func _add_loadout_buttons(row: Container, id: String, category: String, loadout:
 		row.add_child(assign)
 
 func _build_shop_page() -> void:
+	var hero := HBoxContainer.new()
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_child(label("行旅商会", 12, UiStyle.JADE))
+	words.add_child(display_label("行前备物", 25, PAPER))
+	hero.add_child(words)
+	for art_id: String in ["pill", "herb"]:
+		var illustration := _glyph("bag", Color.WHITE, 53)
+		illustration.texture = ItemArt.ITEM_ART[art_id]
+		hero.add_child(illustration)
+	page_content.add_child(_card(hero, Color("244235")))
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 8)
 	row.add_theme_constant_override("v_separation", 6)
@@ -2936,10 +3588,6 @@ func _build_shop_page() -> void:
 	var owned_tab := button("持有法器 · 出售", "", open_shop.bind("owned"), shop_owned)
 	owned_tab.name = "ShopTab_owned"
 	row.add_child(owned_tab)
-	var balance := label("灵石 %d" % progress.spirit_stones, 16, GOLD)
-	balance.name = "ShopBalance"
-	balance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(balance)
 	if not shop_ground_access:
 		page_content.add_child(_paragraph("返回大地图后可交易。", 14, GOLD))
 	elif shop_sale_pending:
@@ -2947,27 +3595,34 @@ func _build_shop_page() -> void:
 	if not shop_owned and shop_site == "pine_town" and (progress.pine_results & Data.PINE_CARGO) != 0:
 		page_content.add_child(_paragraph("截回的货物已送达，松露散和燧心露已上架。", 14, GOLD))
 	var catalog := _shop_catalog()
+	var query := shop_search.text.strip_edges()
+	if not query.is_empty():
+		catalog = catalog.filter(func(id: String): return str(Data.ITEMS[id][0]).contains(query))
+	if catalog.is_empty() and not query.is_empty():
+		page_content.add_child(_paragraph("没有找到匹配的货品", 14))
+		return
 	if catalog.is_empty():
 		page_content.add_child(_paragraph("暂无持有法器。" if shop_owned else "暂无货品。", 16))
 		return
 	var select_default := shop_item not in catalog
 	if select_default:
 		shop_item = catalog[0]
-	var layout := HFlowContainer.new()
-	layout.add_theme_constant_override("h_separation", 12)
-	layout.add_theme_constant_override("v_separation", 12)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 8)
 	page_content.add_child(layout)
 	var has_previous := is_instance_valid(shop_catalog_scroll)
 	var offset := shop_catalog_scroll.scroll_vertical if has_previous else 0
 	shop_catalog_scroll = ScrollContainer.new()
 	shop_catalog_scroll.name = "ShopCatalog"
-	shop_catalog_scroll.custom_minimum_size = Vector2(306, minf(catalog.size() * 59.0, 354.0))
+	shop_catalog_scroll.custom_minimum_size = Vector2(200, minf(ceilf(catalog.size() / 3.0) * 63.0, 190.0))
 	shop_catalog_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	shop_catalog_scroll.follow_focus = true
 	layout.add_child(shop_catalog_scroll)
-	var shelf := VBoxContainer.new()
-	shelf.add_theme_constant_override("separation", 6)
+	var shelf := GridContainer.new()
+	shelf.columns = 3
+	shelf.add_theme_constant_override("h_separation", 6)
+	shelf.add_theme_constant_override("v_separation", 6)
 	var shelf_inset := margin(shelf, 0, 0, 4, 0)
 	shelf_inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_catalog_scroll.add_child(shelf_inset)
@@ -2994,7 +3649,7 @@ func _shop_vendor(id: String) -> String:
 		return ""
 	return Services.vendor_for(id, progress, shop_near_pine) if shop_site == Services.ALL_STOCK else shop_site
 
-func _add_shop_listing(shelf: VBoxContainer, id: String, vendor: String) -> void:
+func _add_shop_listing(shelf: GridContainer, id: String, vendor: String) -> void:
 	var is_weapon := Data.Equipment.WEAPONS.has(id)
 	var status := "持有 %d 份" % progress.count(id)
 	if is_weapon:
@@ -3005,16 +3660,19 @@ func _add_shop_listing(shelf: VBoxContainer, id: String, vendor: String) -> void
 		elif progress.count(id) > 0 and not shop_owned:
 			status += " · 已拥有"
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 2)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shelf.add_child(row)
 	var pick := button("%s\n%s" % [Data.ITEMS[id][0], status], "", _select_shop_item.bind(id), id == shop_item)
 	pick.name = "ShopSelect_" + id
 	pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pick.custom_minimum_size.y = 48
-	pick.icon = Glyphs.get_icon("weapon" if is_weapon else "medicine")
-	pick.add_theme_constant_override("icon_max_width", 18)
-	var icon_color := UiStyle.INK if id == shop_item else (GOLD if is_weapon else UiStyle.JADE)
+	pick.custom_minimum_size.y = 56
+	pick.add_theme_font_size_override("font_size", 12)
+	pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	pick.icon = ItemArt.for_item(id)
+	pick.add_theme_constant_override("icon_max_width", 32)
+	var icon_color := Color.WHITE
 	for state: String in ["normal", "hover", "focus", "pressed"]:
 		pick.add_theme_color_override("icon_%s_color" % state, icon_color)
 	row.add_child(pick)
@@ -3051,7 +3709,7 @@ func _reveal_stacked_shop_detail() -> void:
 func _shop_buy_button(id: String, vendor: String, compact := false) -> Button:
 	var owned := Data.Equipment.WEAPONS.has(id) and progress.count(id) > 0
 	var price := Data.Equipment.price(id)
-	var caption := ("购买 %d" if compact else "购买 · %d 灵石") % price
+	var caption := ("%d" if compact else "确认购买 · %d 灵石") % price
 	var buy := button("已拥有" if owned else caption, "", purchase_requested.emit.bind(vendor, id), not compact)
 	buy.name = "Buy_" + id
 	buy.disabled = owned or not shop_ground_access or progress.spirit_stones < price
@@ -3090,7 +3748,21 @@ func _shop_details(id: String, vendor: String) -> Control:
 			var remainder := progress.spirit_stones - Data.Equipment.price(id)
 			var note := "购买后剩余 %d 灵石" % remainder if remainder >= 0 else "还差 %d 灵石" % -remainder
 			content.add_child(_paragraph(note, 14, UiStyle.JADE if remainder >= 0 else Color("e9aa8f")))
-		actions.add_child(_shop_buy_button(id, vendor))
+		var buy := _shop_buy_button(id, vendor)
+		if Data.Equipment.CONSUMABLES.has(id) and not buy.disabled:
+			var quantity := SpinBox.new()
+			quantity.name = "ShopQuantity"
+			quantity.prefix = "数量"
+			quantity.min_value = 1
+			var price := Data.Equipment.price(id)
+			quantity.max_value = maxi(1, floori(float(progress.spirit_stones) / price))
+			quantity.get_line_edit().editable = false
+			quantity.custom_minimum_size.x = 88
+			actions.add_child(quantity)
+			buy.pressed.disconnect(purchase_requested.emit.bind(vendor, id))
+			buy.pressed.connect(func(): bulk_purchase_requested.emit(vendor, id, roundi(quantity.value)))
+			quantity.value_changed.connect(func(value: float): buy.text = "确认购买 · %d 灵石" % (roundi(value) * price))
+		actions.add_child(buy)
 	if owned:
 		var held := progress.held_weapon() == id
 		var equip := button("已手持" if held else "装备", "", item_requested.emit.bind(id))
@@ -3112,7 +3784,7 @@ func _shop_details(id: String, vendor: String) -> Control:
 	content.add_child(actions)
 	var panel := _card(content, UiStyle.SURFACE)
 	panel.name = "ShopSelectedDetails"
-	panel.custom_minimum_size.x = 365
+	panel.custom_minimum_size.x = 320
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	return panel
@@ -3157,6 +3829,9 @@ func _weapon_comparison(id: String) -> Control:
 		var format: String = spec[2]
 		var held_value := float(current[stat])
 		var selected_value := float(selected[stat])
+		if stat in ["damage", "skill_scale"]:
+			held_value *= progress.weapon_multiplier(held)
+			selected_value *= progress.weapon_multiplier(id)
 		var delta := selected_value - held_value
 		var unchanged := is_zero_approx(delta)
 		var favorable := delta < 0.0 if stat == "interval" else delta > 0.0
@@ -3178,15 +3853,6 @@ func _weapon_comparison(id: String) -> Control:
 	if not names.is_empty():
 		section.add_child(_paragraph("同系术法 · " + "、".join(names), 14, UiStyle.JADE))
 	return section
-
-func _equipment_description(id: String, entry: Array) -> String:
-	if not Data.Equipment.WEAPONS.has(id):
-		return "%s · %s" % [entry[1], entry[2]]
-	var stats := Data.Equipment.weapon(id)
-	var family: String = Data.Equipment.FAMILY_NAMES[stats.family]
-	return "%s · 普攻 %d · 距离 %.2f 米 · 间隔 %.2f 秒 · 术法 ×%.2f\n%s" % [
-		family, stats.damage, stats.reach, stats.interval, stats.skill_scale, entry[2]
-	]
 
 func _build_skill_tools(frame: VBoxContainer) -> void:
 	skill_tools = VBoxContainer.new()
@@ -3221,14 +3887,10 @@ func _build_skill_tools(frame: VBoxContainer) -> void:
 		skill_filter.set_item_metadata(skill_filter.item_count - 1, category)
 	skill_filter.item_selected.connect(_show_skill_results)
 	toolbar.add_child(skill_filter)
-	skill_school_button = button("五系术法谱", "", _toggle_skill_schools)
+	skill_school_button = button("法器术法谱", "", _toggle_skill_schools)
 	skill_school_button.name = "SkillSchoolsButton"
 	toolbar.add_child(skill_school_button)
-	skill_points = label("", 15, GOLD)
-	skill_points.name = "SkillPoints"
-	skill_points.custom_minimum_size.x = 112
-	skill_points.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toolbar.add_child(skill_points)
+	skill_points = page_context
 	skill_loadout = _paragraph("", 14, GOLD)
 	skill_loadout.name = "SkillLoadout"
 	skill_tools.add_child(skill_loadout)
@@ -3243,7 +3905,6 @@ func _build_skill_tools(frame: VBoxContainer) -> void:
 		shortcut.name = "SkillShortcut_%d" % index
 		shortcut.custom_minimum_size.x = 58
 		shortcut.toggle_mode = true
-		shortcut.gui_input.connect(_skill_shortcut_input.bind(index, shortcut))
 		shortcuts.add_child(shortcut)
 		skill_shortcuts.append(shortcut)
 	skill_selection_status = _paragraph("", 14)
@@ -3263,15 +3924,12 @@ func _choose_skill_slot(index: int) -> void:
 	skill_slot_destination = index
 	refresh_page()
 
-func _skill_shortcut_input(event: InputEvent, index: int, shortcut: Button) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-		shortcut.accept_event()
-		if not str(_display_skill_slots()[index]).is_empty():
-			slot_requested.emit("", index)
+func _can_prepare_art(id: String) -> bool:
+	return Data.SKILLS.has(id) and Data.SKILLS[id].effect != "passive" and (_in_practice_sandbox() or progress.learned(id))
 
 func _select_skill(id: String) -> void:
 	skill_selected = id
-	_sync_skill_preparation(_display_skill_slots())
+	refresh_page(false)
 
 func _request_preselected_skill(id: String) -> void:
 	if skill_slot_destination >= 0:
@@ -3289,23 +3947,26 @@ func _sync_skill_preparation(shown_slots: Array) -> void:
 	for index in skill_shortcuts.size():
 		var shortcut := skill_shortcuts[index]
 		var id: String = shown_slots[index]
+		shortcut.icon = null if id.is_empty() else Glyphs.get_icon(id)
+		shortcut.add_theme_constant_override("icon_max_width", 18)
 		shortcut.text = Data.slot_label(index) + (" · 空" if id.is_empty() else "")
 		var caption := "空槽" if id.is_empty() else str(Data.SKILLS[id].name)
-		shortcut.tooltip_text = "%s · %s\n左键选槽、装入或互换\n右键卸下" % [Data.slot_label(index), caption]
+		shortcut.tooltip_text = "%s · %s\n左键选槽、装入或互换" % [Data.slot_label(index), caption]
 		shortcut.set_pressed_no_signal(index == skill_slot_destination)
 	for id: String in skill_select_buttons:
 		var select := skill_select_buttons[id]
 		var chosen := id == skill_selected
-		select.text = "已选中" if chosen else "选中"
 		select.set_pressed_no_signal(chosen)
 	if skill_slot_destination >= 0:
-		var selected_note := "已选" + str(Data.SKILLS[skill_selected].name) if progress.is_active_skill(skill_selected) else "从术法卡装入"
+		var selected_note := "已选" + str(Data.SKILLS[skill_selected].name) if _can_prepare_art(skill_selected) else "从术法卡装入"
 		skill_selection_status.text = "预选 %s · %s" % [Data.slot_label(skill_slot_destination), selected_note]
 	elif not skill_selected.is_empty():
-		var advice := "按快捷键装入或互换" if progress.is_active_skill(skill_selected) else "符合条件时自动生效"
+		var advice := "按快捷键装入或互换" if _can_prepare_art(skill_selected) else "符合条件时自动生效"
+		if not _in_practice_sandbox() and not progress.learned(skill_selected):
+			advice = "向%s请教" % Data.TEACHERS[Data.teacher_for(skill_selected)]
 		skill_selection_status.text = "已选%s · %s" % [Data.SKILLS[skill_selected].name, advice]
 	else:
-		skill_selection_status.text = "选中术法后按快捷键装入 · 已装术法可互换 · 右键卸下"
+		skill_selection_status.text = "选中术法后按快捷键装入 · 已装术法可互换"
 
 func _show_skill_results(_value: Variant) -> void:
 	if active_page == "skills":
@@ -3329,9 +3990,9 @@ func _show_school_art(id: String) -> void:
 func _build_skills_page() -> void:
 	skill_search.visible = not _show_skill_schools
 	skill_filter.visible = not _show_skill_schools
-	skill_school_button.text = "返回术法列表" if _show_skill_schools else "五系术法谱"
-	modal_extent = Vector2(1072, 666) if _show_skill_schools else Vector2(868, 592)
-	page_title.text = "五系术法谱" if _show_skill_schools else "术法"
+	skill_school_button.text = "返回术法列表" if _show_skill_schools else "法器术法谱"
+	modal_extent = Vector2(1072, 666) if _show_skill_schools else JOURNAL_PAGES.skills[3]
+	page_title.text = "法器术法谱" if _show_skill_schools else "术法"
 	_refresh_modal_layout()
 	skill_select_buttons.clear()
 	var sandbox := _in_practice_sandbox()
@@ -3360,22 +4021,58 @@ func _build_skills_page() -> void:
 		_build_skill_school(points, shown_slots, preview_context)
 	else:
 		_build_skill_list(points, shown_slots, preview_context)
+	skill_loadout.visible = false
+	skill_passive_summary.tooltip_text = skill_loadout.text
 	_sync_skill_preparation(shown_slots)
 
 func _build_skill_list(points: int, shown_slots: Array, preview_context: Dictionary) -> void:
 	var category: String = skill_filter.get_selected_metadata()
 	var results := Help.find_arts(skill_search.text, category)
 	if skill_slot_destination >= 0:
-		results = results.filter(progress.is_active_skill)
+		results = results.filter(_can_prepare_art)
 	if skill_selected not in results:
 		skill_selected = ""
 	if results.is_empty():
 		page_content.add_child(_paragraph("没有符合条件的术法。", 16))
 		return
-	scroll.remove_child(page_content)
-	for id in results:
-		_add_art_card(id, points, shown_slots, preview_context)
-	scroll.add_child(page_content)
+	var split := HBoxContainer.new()
+	page_content.add_child(split)
+	var scroll_list := ScrollContainer.new()
+	scroll_list.custom_minimum_size = Vector2(330, 240)
+	scroll_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll_list.follow_focus = true
+	split.add_child(scroll_list)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_list.add_child(grid)
+	var displayed: String = skill_selected if skill_selected in results else results[0]
+	for id: String in results:
+		var art: Dictionary = Data.SKILLS[id]
+		var select := button(art.name, "", _select_skill.bind(id), id == displayed)
+		if not _in_practice_sandbox() and not progress.learned(id):
+			select.text += "\n未习得"
+		select.name = "SkillSelect_" + id
+		select.tooltip_text = art.name + " · " + art.type
+		select.icon = Glyphs.get_icon(id)
+		select.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		select.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		select.add_theme_constant_override("icon_max_width", 22)
+		select.add_theme_color_override("icon_normal_color", art.get("color", GOLD) if id != displayed else UiStyle.INK)
+		select.add_theme_font_size_override("font_size", 13)
+		select.custom_minimum_size = Vector2(88, 57)
+		select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(select)
+		if id == displayed:
+			scroll_list.call_deferred("ensure_control_visible", select)
+		if _can_prepare_art(id):
+			skill_select_buttons[id] = select
+	var detail := VBoxContainer.new()
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(detail)
+	var art_preview := _glyph(displayed, Data.SKILLS[displayed].get("color", GOLD), 43)
+	detail.add_child(_card(art_preview, Color("1c392f")))
+	_add_art_card(displayed, points, shown_slots, preview_context, detail)
 
 func _build_skill_school(points: int, shown_slots: Array, preview_context: Dictionary) -> void:
 	var held_family: String = Data.Equipment.weapon(preview_context.weapon).family
@@ -3395,7 +4092,7 @@ func _build_skill_school(points: int, shown_slots: Array, preview_context: Dicti
 	row.add_child(school)
 	school.family_selected.connect(_select_skill_school)
 	school.art_selected.connect(_show_school_art)
-	school.show_school(_skill_school_family, held_family, arts, skill_selected, levels)
+	school.show_school(_skill_school_family, held_family, arts, skill_selected, levels, _in_practice_sandbox())
 	var detail := VBoxContainer.new()
 	detail.custom_minimum_size.x = 365.0
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3449,10 +4146,19 @@ func _add_art_card(id: String, points: int, shown_slots: Array, preview_context:
 	var level := int(practice_state.get("skill_levels", {}).get(id, 1)) if sandbox else progress.skill_level(id)
 	var column := _entry(art.name, Help.art_summary(art, false), id, art.get("color", UiStyle.JADE), parent)
 	column.get_parent().name = "Skill_" + id
+	if not sandbox and not progress.learned(id):
+		column.add_child(_paragraph("尚未习得 · 前往%s，按 F 请教。" % Data.TEACHERS[Data.teacher_for(id)], 15, GOLD))
+		for manual: String in Data.READING_MANUALS:
+			if Data.READING_MANUALS[manual].skill == id:
+				column.add_child(_paragraph("也可在背包研读%s。" % Data.ITEMS[manual][0], 14))
+				break
+		return
+	if id in ["hearth","hearth_draw"] and not sandbox and progress.hearth_lesson!=Progress.HearthLesson.COMPLETE:
+		column.add_child(button("赤砂坊学徒的邀约 · 试炉","",hearth_visit_requested.emit))
 	column.add_child(_skill_growth(id, level, sandbox, preview_context))
 	if id == "starfall" and not sandbox:
 		_add_star_forms(column)
-	var can_slot := progress.is_active_skill(id)
+	var can_slot := _can_prepare_art(id)
 	if sandbox and not can_slot:
 		return
 	var actions := HFlowContainer.new()
@@ -3462,13 +4168,6 @@ func _add_art_card(id: String, points: int, shown_slots: Array, preview_context:
 		actions.add_child(button("试演形态 U", "", open_page.bind("practice")))
 	if can_slot:
 		var source_slot := shown_slots.find(id)
-		if not _show_skill_schools:
-			var selector := button("选中", "", _select_skill.bind(id))
-			selector.name = "SkillSelect_" + id
-			selector.toggle_mode = true
-			selector.tooltip_text = "选中%s后，按对应快捷键装入或互换" % art.name
-			actions.add_child(selector)
-			skill_select_buttons[id] = selector
 		if skill_slot_destination >= 0:
 			var occupied := not str(shown_slots[skill_slot_destination]).is_empty()
 			var exchanging := source_slot >= 0 and source_slot != skill_slot_destination and occupied

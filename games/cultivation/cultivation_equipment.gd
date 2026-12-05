@@ -3,10 +3,15 @@ extends RefCounted
 
 const WishDrops := preload("res://games/cultivation/cultivation_wish_data.gd")
 const Realms := preload("res://games/cultivation/cultivation_realms.gd")
+const MAX_UPGRADE := 5
+const UPGRADE_PERCENT := 8
+const ORE := "spirit_ore"
+
 const STARTER_WEAPON := "blade"
 const STEP_METERS := preload("res://games/cultivation/cultivation_field_arts.gd").STEP_METERS
 
 const FAMILY_NAMES := {
+	"firearm": "火铳", "staff": "法杖",
 	"talisman": "符剑",
 	"flying": "飞剑",
 	"saber": "玄刀",
@@ -22,6 +27,8 @@ const QUALITIES := {
 	"epic": {"name": "史诗", "color": Color("ffbb79")},
 }
 const SIGNATURE_ARTS := {
+	"firearm": ["ember_shot", "scatter_shot", "flare_burst"],
+	"staff": ["wisp_orb", "staff_bloom", "astral_burst"],
 	"talisman": ["conductive_sigil", "starfall", "storm_canon"],
 	"flying": ["willow_flurry", "willow_retreat", "bamboo_gale"],
 	"saber": ["mountain_cleave", "mountain_quake", "earth_verdict"],
@@ -38,11 +45,14 @@ const UNARMED := {
 	"reach": 3.0, "skill_scale": 1.0, "price": 0,
 }
 
+const LESSON_WEAPONS := {"firearm": "ember_pistol", "staff": "willow_staff"}
 const BASE_WEAPONS := {
+	"ember_pistol": {"name": "赤砂火铳", "design": "ember_finch", "family": "firearm", "damage": 24, "interval": 0.65, "reach": 12.0, "skill_scale": 1.10, "price": 24, "description": "「焰雀式」以青瓷作雀、铜羽拢火。托起灵雀，喙间的火种便化作带翼曳光。首次向炎知衡学习铳术时获赠。"},
+	"willow_staff": {"name": "青篁星杖", "design": "firefly_lantern", "family": "staff", "damage": 30, "interval": 0.92, "reach": 10.0, "skill_scale": 1.22, "price": 26, "description": "「引萤式」以青篁枝环抱暖纸灯，提灯引出的灵珠有流萤相伴。首次向唐栖学习杖术时获赠。"},
 	"blade": {
-		"name": "青纹法剑", "family": "talisman", "damage": 18, "interval": 0.52,
+		"name": "青纹法剑", "design": "ginkgo_leaf", "family": "talisman", "damage": 18, "interval": 0.52,
 		"reach": 3.0, "skill_scale": 1.25, "price": 0,
-		"description": "青岚山门以泉脉灵砂温养的法剑。符纹随灵力流动，能增幅攻击术法。",
+		"description": "「金杏式」取形于宗门古银杏。双叶护手与青玉剑脊相映，挥剑时金叶随剑气掠出，增幅攻击术法。",
 	},
 	"sigil_sword": {
 		"name": "素纹符剑", "family": "talisman", "damage": 22, "interval": 0.62,
@@ -152,7 +162,7 @@ const CONSUMABLES := {
 	"pine_balm": {"name": "松脂回元散", "heal": 58, "cooldown": MEDICINE_COOLDOWN, "price": 18, "description": "以松脂和茯苓细研成散，服后回复 58 点气血。"},
 }
 
-const SHOP_WEAPONS: Array[String] = ["sigil_sword", "bamboo_flight", "ridge_saber", "red_spear", "falling_tide", "ink_abacus", "reed_rapier"]
+const SHOP_WEAPONS: Array[String] = ["ember_pistol", "willow_staff", "sigil_sword", "bamboo_flight", "ridge_saber", "red_spear", "falling_tide", "ink_abacus", "reed_rapier"]
 const REWARD_WEAPONS: Array[String] = [
 	"bronze_oracle", "frost_quill", "thunder_spike", "deep_moon", "shifting_leaf",
 	"sun_dial", "silent_bell", "mirror_tide", "kiln_pike", "north_star", "pine_ember", "cliff_guard",
@@ -160,6 +170,22 @@ const REWARD_WEAPONS: Array[String] = [
 
 static var WEAPONS := BASE_WEAPONS.merged(WishDrops.WEAPONS)
 static var ITEM_ROWS := _item_rows()
+
+static func upgrade_cost(level: int) -> int:
+	return 2 * (level + 1) if level >= 0 and level < MAX_UPGRADE else 0
+
+static func upgrade_multiplier(level: int) -> float:
+	return 1.0 + (UPGRADE_PERCENT / 100.0) * clampi(level, 0, MAX_UPGRADE)
+
+static func valid_upgrades(raw: Variant) -> Dictionary[String, int]:
+	var result: Dictionary[String, int] = {}
+	if not raw is Dictionary or raw.size() > WEAPONS.size():
+		return result
+	for id: Variant in raw:
+		var value: Variant = raw[id]
+		if WEAPONS.has(id) and (value is int or value is float) and is_finite(float(value)) and value == floorf(value) and value >= 1 and value <= MAX_UPGRADE:
+			result[id] = int(value)
+	return result
 
 static func _item_rows() -> Dictionary:
 	var rows := {}
@@ -171,6 +197,14 @@ static func _item_rows() -> Dictionary:
 		rows[id] = [item.name, "丹药", item.description]
 	return rows
 
+static func ranged_shot(weapon_data: Dictionary, origin: Vector3, target: Vector3, facing: float) -> Dictionary:
+	var gun: bool = weapon_data.family == "firearm"
+	var axis := Vector3(sin(facing), 0, cos(facing))
+	var start := origin + Vector3.UP * 1.10 + axis * 0.32
+	var finish := target + Vector3.UP * 1.02 if target.is_finite() else start + axis * float(weapon_data.reach)
+	return {"start": start, "finish": finish, "style": "tracer" if gun else "orb",
+		"tint": Color("ffb462") if gun else Color("8fe9ef"), "width": 0.10 if gun else 0.18, "cue": "ember_shot" if gun else "staff_orb"}
+
 static func weapon(id: String) -> Dictionary:
 	return WEAPONS.get(id, UNARMED)
 
@@ -179,7 +213,7 @@ static func quality(id: String) -> Dictionary:
 
 static func weapon_source(id: String) -> String:
 	if id == STARTER_WEAPON:
-		return "青岚山门"
+		return "萝莉宗"
 	if id in SHOP_WEAPONS:
 		return "赤砂坊炼器坊"
 	if id == WishDrops.RELIC:

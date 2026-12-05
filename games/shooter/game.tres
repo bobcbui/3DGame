@@ -1,15 +1,15 @@
 [gd_resource type="Resource" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
-[ext_resource type="Texture2D" path="res://games/shooter/assets/cargo_ship.webp" id="3"]
+[ext_resource type="Texture2D" path="res://games/shooter/assets/ruin_cover.webp" id="3"]
 
 [resource]
 script = ExtResource("1")
-title = "运输船"
-genre = "第一人称 FPS"
-description = "端起训练卡宾，在货轮甲板和集装箱通道中练习移动、瞄准和射击。"
-button_text = "登上运输船"
+title = "巨人废墟"
+genre = "第一人称 · PVE"
+description = "穿过折线坡道和三层废墟，闯过 20 关，迎战两只巨人首领。"
+button_text = "进入废墟战场"
 button_name = &"PlayCargoShip"
 accent = Color(0.960784, 0.733333, 0.513725, 1)
 cover = ExtResource("3")
-scene_path = "res://games/shooter/game.tscn"
+scene_path = "res://games/shooter/ruin_game.tscn"

@@ -64,6 +64,7 @@ func _check_fresh_and_legacy() -> bool:
 	assert(legacy.qi == 100 and legacy.recovery_left == 0.0)
 	assert(legacy.cooldowns.is_empty() and legacy.basic_cooldown == 0.0 and legacy.medicine_cooldown == 0.0)
 	assert(legacy.progress.stage == Data.Quest.REPORT and legacy.progress.xp == 86 and legacy.progress.spirit_stones == 123)
+	assert(legacy.progress.guide_complete() and not legacy.progress.skill_task_complete())
 	assert(legacy.progress.held_weapon() == "deep_moon" and legacy.progress.weapon_rune("deep_moon") == "returning")
 	assert(legacy.progress.count("pill") == 3 and legacy.progress.practice_best_ms == 1375)
 	assert(legacy._save_journey() == OK)
@@ -166,6 +167,7 @@ func _check_private_modes() -> bool:
 
 	_set_state(origin, -0.66, 74.0, 4.0)
 	_press(KEY_G)
+	_click(game.journal, "RealmSelect_sand")
 	_click(game.journal, "RealmMode_sand_normal")
 	assert(game.active_realm == "sand" and game.practice == null)
 	_set_vitals(57.0, 3.1)

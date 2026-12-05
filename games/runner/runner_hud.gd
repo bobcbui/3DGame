@@ -3,6 +3,8 @@ extends "res://scripts/interface.gd"
 signal action_requested
 signal leave_requested
 
+const CourseMenu := preload("res://scripts/course_menu.gd")
+const Course := preload("res://games/runner/runner_course.gd")
 const PANEL := Color("#221d32eb")
 const STROKE := Color("#5b4969")
 const PAPER := Color("#fff0df")
@@ -15,16 +17,24 @@ var score_text: Label
 var record_text: Label
 var coin_text: Label
 var timer_text: Label
-var modal: ColorRect
-var modal_title: Label
-var modal_detail: Label
+var modal: CourseMenu
 var primary: Button
+var modal_title: Label:
+	get: return modal.heading
+var modal_detail: Label:
+	get: return modal.details
+var _instruments := Control.new()
+var _cue: PanelContainer
+var _cue_label: Label
 var _ping: Label
 var _ping_left := 0.0
 
 func build(title: String, nickname: String, leave: String) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_instruments.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_instruments.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_instruments)
 
 	var distance_info := VBoxContainer.new()
 	distance_info.add_theme_constant_override("separation", 3)
@@ -53,6 +63,13 @@ func build(title: String, nickname: String, leave: String) -> void:
 		controls.add_child(label(entry, 14, PAPER))
 	_place(_card(controls), Control.PRESET_BOTTOM_LEFT, Vector2(27, -65), 0.0)
 
+	_cue_label = label("", 19, PAPER)
+	_cue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cue = _card(_cue_label, 9)
+	_cue.name = "IntroAction"
+	_place(_cue, Control.PRESET_CENTER_BOTTOM, Vector2(-88, -85), 176)
+	_cue.hide()
+
 	timer_text = label("", 62, GOLD)
 	timer_text.add_theme_color_override("font_outline_color", PANEL)
 	timer_text.add_theme_constant_override("outline_size", 10)
@@ -60,45 +77,28 @@ func build(title: String, nickname: String, leave: String) -> void:
 	_place(timer_text, Control.PRESET_CENTER_TOP, Vector2(-160, 139), 320)
 	timer_text.hide()
 
-	modal = ColorRect.new()
-	modal.color = Color("#171322ad")
-	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal = CourseMenu.new()
 	add_child(modal)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	modal.add_child(center)
-	var actions := VBoxContainer.new()
-	actions.custom_minimum_size.x = 375
-	actions.add_theme_constant_override("separation", 13)
-	actions.add_child(label(nickname, 14, GOLD))
-	modal_title = label("", 30, PAPER)
-	actions.add_child(modal_title)
-	modal_detail = label("", 15, LILAC)
-	modal_detail.custom_minimum_size.y = 54
-	modal_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	modal_detail.add_theme_constant_override("line_spacing", 6)
-	actions.add_child(modal_detail)
-	primary = button("", "chevron", action_requested.emit, true)
-	primary.name = "RunnerPrimary"
-	primary.add_theme_color_override("font_focus_color", Color("#272034"))
-	primary.custom_minimum_size.y = 47
-	actions.add_child(primary)
-	var exit_button := button(leave, "", leave_requested.emit)
-	exit_button.name = "RunnerExit"
-	actions.add_child(exit_button)
-	center.add_child(_card(actions, 24))
-	modal.hide()
+	modal.build(title, nickname, leave, "Runner", PANEL, GOLD,
+		{"A / D": "换道", "空格": "跳跃", "S": "滑铲", "Esc": "暂停"})
+	modal.confirmed.connect(action_requested.emit)
+	modal.leave_requested.connect(leave_requested.emit)
+	primary = modal.primary
 
-func show_card(title: String, details: String, button_text: String) -> void:
-	modal_title.text = title
-	modal_detail.text = details
-	primary.text = button_text
-	modal.show()
-	primary.grab_focus()
+func show_card(title: String, details: String, button_text: String, show_bindings := true) -> void:
+	_instruments.hide()
+	modal.present(title, details, button_text, show_bindings)
 
 func close_card() -> void:
-	primary.release_focus()
-	modal.hide()
+	modal.dismiss()
+	_instruments.show()
+
+func show_intro_action(hazard: int) -> void:
+	match hazard:
+		Course.Hazard.HURDLE: _cue_label.text = "空格　跳过矮栏"
+		Course.Hazard.ARCH: _cue_label.text = "S　滑过低门"
+		Course.Hazard.GAP: _cue_label.text = "空格　跃过断桥"
+	_cue.visible = hazard != Course.Hazard.CLEAR
 
 func report(meters: float, speed: float, coins: int, score: int, best: int) -> void:
 	range_text.text = "%d 米" % floori(meters)
@@ -124,7 +124,7 @@ func step(delta: float) -> void:
 		_ping.visible = _ping_left > 0.0
 
 func _place(control: Control, preset: int, offset: Vector2, width: float) -> void:
-	add_child(control)
+	_instruments.add_child(control)
 	control.set_anchors_and_offsets_preset(preset)
 	control.offset_left = offset.x
 	control.offset_top = offset.y

@@ -52,6 +52,7 @@ var _total_refresh := 0
 var _covered_phase := Phase.PREPARING
 var _spawned := 0
 var _spawn_left := 0.0
+var _map_refresh_left := 0.0
 var _note_time := 0.0
 var _random := RandomNumberGenerator.new()
 
@@ -225,7 +226,7 @@ func _aimed_pad() -> int:
 	var direction := -camera.global_basis.z
 	if direction.y >= -0.015:
 		return -1
-	var distance_to_pad := (0.173 - origin.y) / direction.y
+	var distance_to_pad := (Board.SOCKET_TOP - origin.y) / direction.y
 	if distance_to_pad < 0.0 or distance_to_pad > BUILD_REACH:
 		return -1
 	var hit := origin + direction * distance_to_pad
@@ -245,7 +246,7 @@ func _update_aim_hint() -> void:
 	var index := _aimed_pad()
 	defense_hud.aim_hint.visible = index >= 0
 	if index >= 0:
-		defense_hud.aim_hint.text = "建造位 %02d · 左键选中" % (index + 1)
+		defense_hud.aim_hint.text = ("已选 %02d 号位" if index == selected else "左键选中 %02d 号位") % (index + 1)
 
 func _toggle_tactical() -> void:
 	if not _can_build():
@@ -275,8 +276,20 @@ func _physics_process(delta: float) -> void:
 	pulse_left = maxf(0.0, pulse_left - delta)
 	if phase == Phase.FIGHTING:
 		_fight(delta)
+	if tactical_open and phase == Phase.FIGHTING:
+		_map_refresh_left -= delta
+		if _map_refresh_left <= 0.0:
+			_track_map_enemies()
 	if pulse_changed != ceili(pulse_left):
 		_update_ui()
+
+func _track_map_enemies() -> void:
+	var positions := PackedVector2Array()
+	for enemy in enemies:
+		if enemy.health > 0:
+			positions.append(Vector2(enemy.model.position.x, enemy.model.position.z))
+	defense_hud.tactical_map.track_enemies(positions)
+	_map_refresh_left = 0.10
 
 func _select(index: int) -> void:
 	selected = index
@@ -557,6 +570,7 @@ func _breach(enemy: Enemy) -> void:
 
 func _finish_wave() -> void:
 	cleared += 1
+	cosmetic_earned.emit("berry_beanie")
 	if wave == Rule.WAVES.size():
 		_finish(true)
 		return
@@ -571,6 +585,8 @@ func _finish_wave() -> void:
 
 func _finish(won: bool) -> void:
 	phase = Phase.VICTORY if won else Phase.DEFEAT
+	if won:
+		cosmetic_earned.emit("violet_pack")
 	_shop_open = false
 	tactical_open = false
 	defense_hud.show_modal("星灯堡守住了" if won else "星灯堡失守",
@@ -626,7 +642,7 @@ func _reset() -> void:
 	player.velocity = Vector3.ZERO
 	var forward: Vector2 = Board.PADS[selected] - Vector2(Board.START.x, Board.START.z)
 	yaw = atan2(-forward.x, -forward.y)
-	pitch = -0.30
+	pitch = -0.15
 	_update_camera(1.0)
 	character.clear_combat_pose()
 	board.select(selected)
@@ -659,14 +675,16 @@ func _update_ui() -> void:
 	else:
 		defense_hud.empty_pad(selected, _can_build() and gold >= Rule.DRAW_PRICE, Rule.DRAW_PRICE,
 			energy >= Rule.ENERGY_LIMIT)
-	defense_hud.next_button.text = "开始第%d波" % wave if phase == Phase.PREPARING else ("防守进行中" if phase == Phase.FIGHTING else "本局已暂停")
+	defense_hud.next_button.text = "空格  开始第 %d 波" % wave if phase == Phase.PREPARING else ("防守进行中" if phase == Phase.FIGHTING else "本局已暂停")
 	defense_hud.next_button.disabled = phase != Phase.PREPARING
 	defense_hud.shop_button.disabled = wave < 2 or phase != Phase.PREPARING
 	defense_hud.shop_button.tooltip_text = "守住第一波后开放" if wave < 2 else "先选择空闲地块，再购买机关"
 	defense_hud.shop_panel.visible = _shop_open and phase == Phase.PREPARING
+	defense_hud.readouts.visible = not tactical_open
 	defense_hud.map_modal.visible = tactical_open
 	if tactical_open:
 		defense_hud.tactical_map.show_board(selected, traps, player.position, yaw, active_relay)
+		_track_map_enemies()
 	_sync_pointer()
 	if defense_hud.shop_panel.visible:
 		for i in _stock.size():

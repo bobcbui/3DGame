@@ -28,7 +28,7 @@ var _fire_status: Label
 var _weapons: Array[OptionButton] = []
 var _skills: Array[OptionButton] = []
 var _weapon_ids: Array[String] = []
-var _skill_ids: Array[String] = [""]
+var _skill_ids: Array[String] = []
 var _held_label: Label
 var _forms: Dictionary[String, Button] = {}
 var _form_status: Label
@@ -163,9 +163,9 @@ func _build_sandbox() -> void:
 	for index: int in Data.SKILL_KEYS.size():
 		var row := _slot_row(skills_grid, Data.slot_label(index))
 		var option := _option(row, "PracticeSkill_%d" % index)
-		option.tooltip_text = "选择另一栏的术法可互换。选择空栏可卸下。"
+		option.tooltip_text = "选择术法装入；已装入的术法与所选栏互换。"
 		for id: String in _skill_ids:
-			_add_choice(option, "空栏" if id.is_empty() else str(Data.SKILLS[id].name), id)
+			_add_choice(option, str(Data.SKILLS[id].name), id)
 		option.item_selected.connect(_choose_skill.bind(index))
 		_skills.append(option)
 	var review := VBoxContainer.new()

@@ -81,7 +81,7 @@ func _build_foot_contacts(_world: Node3D) -> void:
 func _hud() -> void:
 	racing_hud = Dash.new()
 	add_child(racing_hud)
-	racing_hud.build(world_title, str(character_data.get("name", "车手")), exit_text, track.map_outline())
+	racing_hud.build(world_title, str(character_data.get("name", "车手")), exit_text, track.map_outline(), BOOST_COST)
 	racing_hud.action_requested.connect(_menu_action)
 	racing_hud.leave_requested.connect(_exit)
 	_motor = _motor_audio()
@@ -90,12 +90,12 @@ func _finish_session_setup() -> void:
 	kart = Kart.new()
 	kart.name = "PlayerKart"
 	player.add_child(kart)
-	kart.build(Color("#ff946c"))
+	kart.build(Color("#33c9d3"))
 	kart.place_driver(character)
 	_reset_grid()
 	_update_camera(1.0)
 	_update_hud()
-	racing_hud.show_menu("极光环湾", "与三位电脑车手竞速三圈。入弯时按住 Shift 转向，漂移充能后按空格冲刺。", "开始比赛")
+	racing_hud.show_menu("极光环湾", "与三位车手竞速三圈。弯道漂移积攒氮气，出弯时加速。", "开始比赛")
 
 func _build_rivals() -> void:
 	var profiles := [
@@ -177,6 +177,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if phase == Phase.COUNTDOWN:
 		_count_left = maxf(0.0, _count_left - delta)
+		track.show_start_signal(ceili(_count_left))
 		if _count_left == 0.0:
 			phase = Phase.RUNNING
 			_start_flash = 0.58
@@ -346,6 +347,7 @@ func _menu_action() -> void:
 		_reset_grid()
 		phase = Phase.COUNTDOWN
 		_count_left = 3.0
+		track.show_start_signal(3)
 		racing_hud.hide_menu()
 		racing_hud.show_count("3")
 		_update_pointer()
@@ -374,9 +376,12 @@ func _finish() -> void:
 	earned_place = _standing()
 	_motor.stream_paused = true
 	var new_record := _save_result()
+	cosmetic_earned.emit("mint_jacket")
+	if earned_place == 1:
+		cosmetic_earned.emit("round_gold")
 	racing_hud.show_count("")
 	racing_hud.show_menu("刷新最快纪录" if new_record else "比赛结束",
-		"第 %d / 4 名  ·  总成绩 %s\n最快单圈 %s" % [earned_place, Dash.time_text(elapsed), Dash.time_text(quickest_lap)], "再跑一场")
+		"第 %d / 4 名  ·  总成绩 %s\n最快单圈 %s" % [earned_place, Dash.time_text(elapsed), Dash.time_text(quickest_lap)], "再跑一场", false)
 	_update_pointer()
 
 func _standing() -> int:

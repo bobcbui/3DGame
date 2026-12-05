@@ -1,6 +1,10 @@
 extends Node
 
 const BUS := &"Cultivation"
+const Ridge := preload("res://games/cultivation/cultivation_yunling.gd")
+const PLANK := preload("res://games/cultivation/assets/audio/bridge_plank.wav")
+const STONE := preload("res://games/cultivation/assets/audio/bridge_stone.wav")
+const CHAIN := preload("res://games/cultivation/assets/audio/bridge_chain.wav")
 const RATE := 22050
 const VOICE_COUNT := 4
 const CAVE_LEVEL := -22.0
@@ -11,7 +15,11 @@ enum Timbre { STRING, METAL, CRYSTAL, AIR, DRUM, WATER, CRACKLE }
 
 # Each phrase sets its note pitches, timbre, note length, onset interval and pitch glide.
 const PHRASES := {
+	"old_bell_long": [[328.0], Timbre.METAL, 0.66, 0.0, -0.009],
+	"old_bell_short": [[328.0], Timbre.METAL, 0.21, 0.0, -0.009],
 	"jump": [[293.66, 554.37], Timbre.AIR, 0.16, 0.033, 0.23],
+	"ember_shot": [[180.0, 78.0], Timbre.METAL, 0.11, 0.0, -0.76],
+	"staff_orb": [[548.0, 822.0], Timbre.METAL, 0.23, 0.0, 0.18],
 	"slash": [[540.0], Timbre.METAL, 0.14, 0.0, -0.62],
 	"hit": [[169.0], Timbre.DRUM, 0.17, 0.0, -0.28],
 	"foe": [[245.0, 122.5], Timbre.DRUM, 0.29, 0.096, -0.19],
@@ -46,6 +54,9 @@ const REPEAT_DELAY_MS := {"hit": 110, "slash": 115, "hurt": 190, "mark": 180, "w
 static var _streams: Dictionary[String, AudioStreamWAV] = {}
 static var _cave_stream: AudioStreamWAV
 var _voices: Array[AudioStreamPlayer] = []
+var _step: AudioStreamPlayer
+var _chain: AudioStreamPlayer
+var _chain_latched := false
 var _accent: AudioStreamPlayer
 var _ambient: AudioStreamPlayer
 var _voice_cursor := 0
@@ -59,6 +70,8 @@ static func bus_name() -> StringName:
 func _ready() -> void:
 	for index in VOICE_COUNT:
 		_voices.append(_make_player("CueVoice%d" % (index + 1), -10.0))
+	_step = _make_player("Footstep", -15.0)
+	_chain = _make_player("BridgeChain", -23.0)
 	_accent = _make_player("CueAccent", -8.0)
 	_ambient = _make_player("CaveWind", CAVE_SILENT)
 	set_cave(_cave_wanted)
@@ -83,6 +96,29 @@ func play_cue(id: String) -> void:
 	player.bus = bus_name()
 	player.stream = _streams[id]
 	player.play()
+
+func bridge_footfall(position: Vector3, left: bool) -> void:
+	var point := Vector2(position.x,position.z)
+	var height := Ridge.bridge_floor(point)
+	var on_deck := absf(position.y-height) < .52
+	var approach := minf(point.distance_squared_to(Ridge.bridge_start),point.distance_squared_to(Ridge.bridge_end)) < 32.0
+	if not on_deck:
+		_chain_latched = false
+		if not approach or absf(position.y-Ridge.floor_at(point)) > .60:
+			return
+	_step.stream = PLANK if on_deck else STONE
+	_step.bus = bus_name()
+	_step.pitch_scale = 1.035 if left else .965
+	_step.play()
+	if on_deck:
+		var t := (point-Ridge.bridge_start).dot(Ridge.bridge_direction)/Ridge.bridge_span
+		if t < .27 or t > .73:
+			_chain_latched = false
+		elif not _chain_latched and absf(t-.5) < .09:
+			_chain_latched = true
+			_chain.stream = CHAIN
+			_chain.bus = bus_name()
+			_chain.play()
 
 func play_art(art: Dictionary) -> void:
 	play_cue(_art_cue(art))
@@ -135,6 +171,10 @@ func _next_voice() -> AudioStreamPlayer:
 	return oldest
 
 static func _art_cue(art: Dictionary) -> String:
+	if art.get("family", "") == "firearm":
+		return "ember_shot"
+	if art.get("family", "") == "staff":
+		return "staff_orb"
 	var family: String = art.get("family", "")
 	match art.get("effect", ""):
 		"dash":

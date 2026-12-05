@@ -2,16 +2,21 @@ extends RefCounted
 
 const SLOTS := ["backpack", "hat", "glasses", "top", "pants", "shoes"]
 const LABELS := ["背包", "帽子", "眼镜", "上衣", "裤子", "鞋子"]
+const SHINO_JACKET := ["mint_jacket", "薄荷奶油运动夹克", Color("#45a987"), Color("#f1e3c6")]
 const ITEMS := {
 	"backpack": [
 		["forest_pack", "松绿旅行包", Color("#537e6a"), Color("#e0b58a")],
 		["sand_pack", "沙色邮差包", Color("#b98963"), Color("#574848")],
 		["violet_pack", "雾紫双肩包", Color("#85769d"), Color("#d7bbcf")],
+		["herb_lilac", "雪青采药腰囊", Color("#dacba5"), Color("#997bb0")],
+		["herb_mugwort", "艾绿采药腰囊", Color("#dacba5"), Color("#648c71")],
 	],
 	"hat": [
 		["field_hat", "远山宽檐帽", Color("#9b705b"), Color("#544659")],
 		["navy_cap", "海蓝鸭舌帽", Color("#466684"), Color("#b8d0c1")],
 		["berry_beanie", "莓红针织帽", Color("#975769"), Color("#dfad9b")],
+		["pine_water_hat", "水纹松枝斗笠", Color("#669ca4"), Color("#426e74")],
+		["pine_bamboo_hat", "松枝纹斗笠", Color("#bc995e"), Color("#476b5a")],
 	],
 	"glasses": [
 		["round_gold", "浅金圆框", Color("#c59f6d"), Color("#e8d4a4")],
@@ -19,8 +24,8 @@ const ITEMS := {
 		["oval_teal", "薄荷椭圆框", Color("#77aaa1"), Color("#d5eee5")],
 	],
 	"top": [
-		["mint_jacket", "薄荷拼色夹克", Color("#6b9d87"), Color("#e1c7a4")],
-		["cream_knit", "米白针织上衣", Color("#d4bcae"), Color("#8c655e")],
+		["mint_jacket", "薄荷拼色夹克", Color("#83b8a0"), Color("#e1c7a4")],
+		["cream_knit", "米白针织上衣", Color("#e8d8c8"), Color("#8c655e")],
 		["night_jacket", "夜蓝机能上衣", Color("#516784"), Color("#d7ac78")],
 	],
 	"pants": [
@@ -44,8 +49,15 @@ static func clean(raw: Variant) -> Dictionary:
 				outfit[slot] = id
 	return outfit
 
-static func item(slot: String, id: String) -> Array:
+static func for_style(definition: Array, style: int) -> Array:
+	return SHINO_JACKET if style == 1 and definition[0] == SHINO_JACKET[0] else definition
+
+static func thumbnail_path(id: String, style: int) -> String:
+	var image := id + "_shino" if style == 1 and id == SHINO_JACKET[0] else id
+	return "res://assets/terrace/wardrobe/%s.webp" % image
+
+static func item(slot: String, id: String, style := 0) -> Array:
 	for definition: Array in ITEMS.get(slot, []):
 		if definition[0] == id:
-			return definition
+			return for_style(definition, style)
 	return []

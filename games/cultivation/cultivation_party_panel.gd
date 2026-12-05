@@ -1,5 +1,7 @@
 extends "res://scripts/interface.gd"
 
+const UiStyle := preload("res://games/cultivation/cultivation_ui_style.gd")
+
 signal host_requested(port: int)
 signal join_requested(address: String)
 signal leave_requested
@@ -10,8 +12,8 @@ const DEFAULT_PORT := Address.DEFAULT_PORT
 const GOLD := Color("e7c68d")
 const PAPER := Color("f1e6cd")
 const SAGE := Color("b2cdc2")
-const SURFACE := Color("233838")
-const EDGE := Color("526b64")
+const SURFACE := Color("172f26")
+const EDGE := Color("756c50")
 const CAPTIONS := {
 	"offline": "未连接",
 	"connecting": "正在连接",
@@ -21,6 +23,9 @@ const CAPTIONS := {
 const LEAVE_CAPTIONS := {"connecting": "取消连接", "host": "关闭房间", "guest": "离开房间"}
 
 var _mode := "offline"
+var _tab := "队伍"
+var _tab_buttons: Dictionary = {}
+var _guidance: Label
 var _last_port := DEFAULT_PORT
 var _last_address := ""
 var _shown_endpoints: Array[String] = []
@@ -50,8 +55,18 @@ func setup(info: Dictionary) -> void:
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	add_child(body)
+	var tabs := HBoxContainer.new()
+	body.add_child(tabs)
+	for title: String in ["队伍", "邀请"]:
+		var pick := button(title, "", func():
+			_tab = title
+			_show_tab())
+		pick.toggle_mode = true
+		tabs.add_child(pick)
+		_tab_buttons[title] = pick
 	_build_status(body)
-	body.add_child(_paragraph("同房可一起清理巡猎营地，悬赏各自结算。西桥急铃各自选择护送或调查，房主判定各自的战斗和奖励。回钟渡两岸灯下按 F 可分别登船，也能看到队友的灯船。十处可祈愿秘境可同房共战，选择同一秘境和规则便共用首领气血与宝匣。清场后停止接纳，一人靠近宝匣按 F，同轮存活队员分别领奖并返回各自的出发处。打开地图或面板时，共战继续进行。照脉秘境和练功各自进行。", 14))
+	_guidance = _paragraph("", 13)
+	body.add_child(_guidance)
 	_build_forms(body)
 	_build_room(body)
 	body.minimum_size_changed.connect(_resize_body.bind(body))
@@ -88,6 +103,19 @@ func set_state(info: Dictionary) -> void:
 	_update_endpoints(info.get("endpoints", []))
 	_update_members(info.get("members", []))
 	_update_forms()
+	_show_tab()
+
+func _show_tab() -> void:
+	for title: String in _tab_buttons:
+		_tab_buttons[title].set_pressed_no_signal(title == _tab)
+	var invites := _tab == "邀请"
+	_guidance.text = "创建房间后可复制邀请地址发送给队友；收到地址后点击加入房间。" if invites else "同房可探索野外、共战秘境。房主开启房间后，队友可通过邀请地址加入。"
+	_forms.visible = _mode == "offline"
+	_room.visible = _mode in ["host", "guest"]
+	_roster_card.visible = _room.visible and not invites
+	_address_card.visible = _mode == "host" and invites and not _shown_endpoints.is_empty()
+	if invites and _mode == "guest":
+		_guidance.text = "请房主从邀请页复制房间地址。"
 
 func is_typing() -> bool:
 	return _forms.visible and (_port.has_focus() or _address.has_focus())
@@ -288,6 +316,12 @@ func _request_join() -> void:
 func _request_leave() -> void:
 	if not _leave.disabled:
 		leave_requested.emit()
+
+func button(text: String, kind: String = "", action: Callable = Callable(), filled := false) -> Button:
+	var control := super.button(text, kind, action, filled)
+	UiStyle.button_skin(control, filled)
+	control.custom_minimum_size.y = 32
+	return control
 
 func _form() -> VBoxContainer:
 	var content := VBoxContainer.new()

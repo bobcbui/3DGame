@@ -1,12 +1,16 @@
 extends Node3D
 
+const Landmark := preload("res://scripts/landmark.gd")
+const PROCESSIONAL_ARCH := preload("res://games/runner/assets/models/processional_arch.glb")
+
+const SUNSTONE_HURDLE := preload("res://games/runner/assets/models/sunstone_hurdle.glb")
+const JADE_SLIDE_GATE := preload("res://games/runner/assets/models/jade_slide_gate.glb")
 const Course := preload("res://games/runner/runner_course.gd")
 const FIELD := [Color("#806985"), Color("#5c777d"), Color("#9a7775")]
 const DECK := [Color("#ab8b8a"), Color("#7b9b9b"), Color("#b49385")]
 const EDGE := [Color("#e1b79e"), Color("#a6d0bd"), Color("#e9b59b")]
 const QUILT := Color("#594d6a")
 const GOLD := Color("#ffb64e")
-const ARCH := Color("#bc5263")
 const JADE := Color("#83d9c5")
 
 var start := 0.0
@@ -18,16 +22,12 @@ var _origin_x := 0.0
 var _body_tint: Color
 var _deck_tint: Color
 var _edge_tint: Color
-var _coin_gold: Material
-var _coin_core: Material
 
-func build(index: int, disc: Mesh, gold: Material, core: Material) -> void:
+func build(index: int, disc: Mesh) -> void:
 	name = "Bridge_%d" % index
 	start = index * Course.CHUNK_LENGTH
 	_origin_x = Course.curve(start)
 	coin_mesh = disc
-	_coin_gold = gold
-	_coin_core = core
 	var region := posmod(floori(index / 5.0), FIELD.size())
 	_body_tint = FIELD[region]
 	_deck_tint = DECK[region]
@@ -47,9 +47,9 @@ func build(index: int, disc: Mesh, gold: Material, core: Material) -> void:
 				_:
 					_walkway(center, position_on_track - 5.0, position_on_track + 5.0, lane)
 					if hazards[lane] == Course.Hazard.HURDLE:
-						_hurdle(center, position_on_track)
+						Landmark.place(self, SUNSTONE_HURDLE, _point(center, 0, position_on_track), -Course.facing(position_on_track))
 					elif hazards[lane] == Course.Hazard.ARCH:
-						_arch(center, position_on_track)
+						Landmark.place(self, JADE_SLIDE_GATE, _point(center, 0, position_on_track), -Course.facing(position_on_track))
 		if row >= 0:
 			_coin_trail(row, position_on_track, hazards)
 		_border(position_on_track)
@@ -105,31 +105,6 @@ func _walkway(center: float, begin: float, finish: float, lane: int) -> void:
 		for side in [-1.0, 1.0]:
 			_piece(center + side * 1.22, 0.006, at, Vector3(0.033, 0.012, maxf(0.22, step - 0.17)), _edge_tint)
 
-func _hurdle(center: float, at: float) -> void:
-	_piece(center, 0.29, at, Vector3(2.08, 0.55, 0.55), QUILT)
-	_piece(center, 0.54, at, Vector3(2.15, 0.086, 0.62), GOLD)
-	for side in [-1.0, 1.0]:
-		_piece(center + side * 0.92, 0.23, at, Vector3(0.16, 0.49, 0.67), GOLD)
-	for i in 3:
-		var dx := (float(i) - 1.0) * 0.48
-		_piece(center + dx - 0.08, 0.31, at - 0.295, Vector3(0.09, 0.25, 0.052), GOLD, -0.61)
-		_piece(center + dx + 0.08, 0.31, at - 0.295, Vector3(0.09, 0.25, 0.052), GOLD, 0.61)
-
-func _arch(center: float, at: float) -> void:
-	for side: float in [-1.0, 1.0]:
-		var post := center + side * 1.09
-		_piece(post, 0.53, at, Vector3(0.29, 1.07, 0.72), QUILT)
-		_piece(post, 0.19, at, Vector3(0.34, 0.12, 0.80), _edge_tint)
-		_piece(post, 1.91, at, Vector3(0.32, 0.65, 0.77), QUILT)
-	_piece(center, 1.39, at, Vector3(2.49, 0.68, 0.81), ARCH)
-	_piece(center, 2.12, at + 0.03, Vector3(2.63, 0.18, 1.03), QUILT)
-	_piece(center, 2.28, at + 0.06, Vector3(2.31, 0.16, 0.79), _edge_tint)
-	_piece(center, Course.ARCH_CLEARANCE + 0.03, at, Vector3(2.53, 0.07, 0.83), _edge_tint)
-	for i in 3:
-		var dx := (float(i) - 1.0) * 0.51
-		_piece(center + dx - 0.073, 1.45, at - 0.434, Vector3(0.09, 0.26, 0.043), Color("#ffe0c6"), 0.59)
-		_piece(center + dx + 0.073, 1.45, at - 0.434, Vector3(0.09, 0.26, 0.043), Color("#ffe0c6"), -0.59)
-
 func _gap(center: float, at: float) -> void:
 	for side: float in [-1.0, 1.0]:
 		var edge_at := at + side * Course.GAP_HALF
@@ -151,17 +126,9 @@ func _coin_trail(row: int, at: float, hazards: PackedInt32Array) -> void:
 		add_child(coin)
 		var metal := MeshInstance3D.new()
 		metal.mesh = coin_mesh
-		metal.material_override = _coin_gold
 		metal.rotation.x = PI * 0.5
 		metal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		coin.add_child(metal)
-		var face := MeshInstance3D.new()
-		face.mesh = coin_mesh
-		face.material_override = _coin_core
-		face.rotation.x = PI * 0.5
-		face.scale = Vector3(0.67, 1.15, 0.67)
-		face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		coin.add_child(face)
 		coins.append({"node": coin, "at": distance, "lateral": center, "y": altitude, "taken": false})
 
 func _border(at: float) -> void:
@@ -177,6 +144,9 @@ func _border(at: float) -> void:
 
 func _landmarks(index: int) -> void:
 	var at := start + 2.2
+	if posmod(index, 3) == 0:
+		var gateway := Landmark.place(self, PROCESSIONAL_ARCH, _point(0, -0.47, at + 29.0))
+		gateway.scale = Vector3(1.33, 1.43, 1.40)
 	for side: float in [-1.0, 1.0]:
 		var side_x := side * 5.18
 		_piece(side_x, -1.1, at, Vector3(1.53, 2.2, 1.70), _body_tint)

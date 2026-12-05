@@ -50,6 +50,13 @@ func current(id: String, facts: Dictionary) -> Dictionary:
 			return target
 	return {}
 
+func last_wolf_clue() -> Dictionary:
+	var steps: Array = Catalog.JOBS[WOLF_ID].targets
+	if _wolf_step == 0:
+		return {}
+	var clue: Dictionary = steps[mini(_wolf_step - 1, steps.size() - 1)]
+	return clue if clue.has("point") else clue.merged({"point":Catalog.DEN_POINT})
+
 func wolf_target() -> Dictionary:
 	var steps: Array = Catalog.JOBS[WOLF_ID].targets
 	return steps[_wolf_step] if _wolf_step < steps.size() else {}

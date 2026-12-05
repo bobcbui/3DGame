@@ -54,11 +54,14 @@ func _mount(label: String, visible: bool) -> Session:
 	session.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(session)
 	assert(session.progress.path.is_empty() and session.settings.settings_path.is_empty())
+	session.progress.adjust(Data.Equipment.ORE, 2)
 	for weapon: String in PREPARED:
 		session.progress.items[weapon] = 1
+		session.progress.learn(Q_ARTS[weapon])
 		session.progress.weapon_art_loadouts[weapon] = [Q_ARTS[weapon], NEXT_ART, "", "", "", "", ""]
 	session.progress.weapon_slots.assign(PREPARED)
 	session._select_weapon(0)
+	assert(session.progress.forge_weapon(SPEAR))
 	assert(session.progress.held_weapon() == BLADE and session.progress.slots[0] == Q_ARTS[BLADE])
 	if not visible:
 		session.hide()
@@ -247,7 +250,10 @@ func _realm_ready(weapon: String) -> bool:
 		and guest.progress.held_weapon() == weapon and _matches(_realm_actor(), weapon))
 
 func _matches(actor: Arena.Fighter, weapon: String) -> bool:
-	return actor != null and actor.weapon_id == weapon and actor.slots[0] == Q_ARTS[weapon]
+	if actor == null or actor.weapon_id != weapon or actor.slots[0] != Q_ARTS[weapon]:
+		return false
+	var multiplier := 1.08 if weapon == SPEAR else 1.0
+	return is_equal_approx(actor._cultivation_damage_scale(), Data.combat_damage_scale(actor.cultivation_rank, actor.mastery) * multiplier)
 
 func _ready_arts(actor: Arena.Fighter) -> void:
 	actor.cooldowns.clear()

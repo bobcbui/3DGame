@@ -20,6 +20,9 @@ const White := Color("#f4f3e5")
 const Mint := Color("#a3edcb")
 const Sunrise := Color("#f4be81")
 
+var readouts := Control.new()
+var relay_title: Label
+var pad_number: Label
 var wave_label: Label
 var state_label: Label
 var gold_label: Label
@@ -44,6 +47,7 @@ var modal: ColorRect
 var modal_title: Label
 var modal_detail: Label
 var modal_primary: Button
+var map_selection: Label
 var map_modal: ColorRect
 var tactical_map: TacticalMap
 var aim_hint: Label
@@ -51,71 +55,93 @@ var aim_hint: Label
 func build(title: String, nickname: String, leave: String, relay_names: Array) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	readouts.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	readouts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(readouts)
 	var patrol := VBoxContainer.new()
-	patrol.add_theme_constant_override("separation", 5)
-	patrol.add_child(label(title, 16, Mint))
-	wave_label = label("", 27, White)
-	patrol.add_child(wave_label)
-	state_label = label("", 14, Soft)
+	patrol.add_theme_constant_override("separation", 6)
+	var heading := HBoxContainer.new()
+	heading.add_child(label(title, 17, Mint))
+	spacer(heading)
+	wave_label = label("", 18, White)
+	heading.add_child(wave_label)
+	patrol.add_child(heading)
+	state_label = label("", 15, White)
 	patrol.add_child(state_label)
-	_place(_card(patrol), Control.PRESET_TOP_LEFT, Vector2(23, 23), 252)
+	var resources := HBoxContainer.new()
+	resources.add_theme_constant_override("separation", 15)
+	gold_label = label("", 15, Sunrise)
+	resources.add_child(gold_label)
+	spacer(resources)
+	energy_label = label("", 15, Mint)
+	resources.add_child(energy_label)
+	patrol.add_child(resources)
+	energy_bar = _meter(Mint)
+	patrol.add_child(energy_bar)
+	_place(_card(patrol), Control.PRESET_TOP_LEFT, Vector2(22, 20), 255)
 
 	var stations := VBoxContainer.new()
-	stations.add_theme_constant_override("separation", 6)
+	stations.add_theme_constant_override("separation", 9)
+	relay_title = label("", 17, White)
+	stations.add_child(relay_title)
+	var relays_row := HBoxContainer.new()
+	relays_row.add_theme_constant_override("separation", 12)
+	stations.add_child(relays_row)
 	for title_text in relay_names:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 9)
-		var caption := label(str(title_text), 14, White)
-		caption.custom_minimum_size.x = 108
-		row.add_child(caption)
+		var station := VBoxContainer.new()
+		station.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		station.add_theme_constant_override("separation", 5)
+		var caption := label(str(title_text), 13, White)
+		station.add_child(caption)
 		relay_labels.append(caption)
 		var bar := _meter(Mint)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.custom_minimum_size.x = 58
-		row.add_child(bar)
+		station.add_child(bar)
 		relay_bars.append(bar)
-		stations.add_child(row)
-	_place(_card(stations), Control.PRESET_TOP_RIGHT, Vector2(-253, 23), 230)
-
-	var income := HBoxContainer.new()
-	income.add_theme_constant_override("separation", 19)
-	gold_label = label("", 21, Sunrise)
-	income.add_child(gold_label)
-	var charge := VBoxContainer.new()
-	charge.add_theme_constant_override("separation", 3)
-	energy_label = label("", 13, Mint)
-	charge.add_child(energy_label)
-	energy_bar = _meter(Mint)
-	energy_bar.custom_minimum_size.x = 126
-	charge.add_child(energy_bar)
-	income.add_child(charge)
-	_place(_card(income), Control.PRESET_CENTER_TOP, Vector2(-154, 23), 308)
+		relays_row.add_child(station)
+	_place(_card(stations), Control.PRESET_TOP_RIGHT, Vector2(-289, 20), 267)
 
 	var controls := VBoxContainer.new()
-	controls.add_theme_constant_override("separation", 7)
+	controls.add_theme_constant_override("separation", 8)
 	var commands := HBoxContainer.new()
-	commands.add_theme_constant_override("separation", 9)
+	commands.add_theme_constant_override("separation", 7)
 	next_button = _button("开始本波", "DefenseNext", wave_requested.emit, true)
 	commands.add_child(next_button)
 	shop_button = _button("商店 Z", "DefenseShop", shop_requested.emit)
 	commands.add_child(shop_button)
 	commands.add_child(_button("防线图 M", "DefenseView", view_requested.emit))
 	controls.add_child(commands)
-	controls.add_child(label("WASD 移动  ·  鼠标转视角  ·  F 支援脉冲", 13, Soft))
-	controls.add_child(label("左键选建造位  ·  E 抽取  ·  U 升级  ·  空格开始", 13, Soft))
-	controls.add_child(label("按住 Alt 显示光标", 12, Soft))
+	controls.add_child(label("WASD 移动　·　左键选位　·　F 脉冲　·　Alt 光标", 13, Soft))
+	var movement := HBoxContainer.new()
+	movement.add_theme_constant_override("separation", 10)
+	movement.add_child(label("疾跑", 12, Soft))
 	movement_meter = _meter(Mint)
-	movement_meter.custom_minimum_size.y = 5
-	controls.add_child(movement_meter)
-	_place(_card(controls), Control.PRESET_BOTTOM_LEFT, Vector2(23, -174), 400)
+	movement_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	movement.add_child(movement_meter)
+	controls.add_child(movement)
+	_place(_card(controls), Control.PRESET_BOTTOM_LEFT, Vector2(22, -20), 356)
 
 	var trap := VBoxContainer.new()
-	trap.add_theme_constant_override("separation", 7)
-	pad_label = label("", 14, Mint)
-	trap.add_child(pad_label)
-	trap_label = label("", 23, White)
-	trap.add_child(trap_label)
-	trap_detail = label("", 13, Soft)
+	trap.add_theme_constant_override("separation", 8)
+	var trap_header := HBoxContainer.new()
+	trap_header.add_theme_constant_override("separation", 12)
+	pad_number = label("", 23, Sunrise)
+	pad_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pad_number.custom_minimum_size = Vector2(51, 43)
+	var seal := PanelContainer.new()
+	var face := box(Color("#344749"), 8, Color("#bf9b65"))
+	face.set_content_margin_all(1)
+	seal.add_theme_stylebox_override("panel", face)
+	seal.add_child(pad_number)
+	trap_header.add_child(seal)
+	var identity := VBoxContainer.new()
+	identity.add_theme_constant_override("separation", 1)
+	pad_label = label("", 13, Mint)
+	trap_label = label("", 21, White)
+	identity.add_child(pad_label)
+	identity.add_child(trap_label)
+	trap_header.add_child(identity)
+	trap.add_child(trap_header)
+	trap_detail = label("", 14, Soft)
 	trap_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	trap.add_child(trap_detail)
 	draw_button = _button("抽取", "DefenseDraw", draw_requested.emit, true)
@@ -128,12 +154,12 @@ func build(title: String, nickname: String, leave: String, relay_names: Array) -
 		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		manage.add_child(entry)
 	trap.add_child(manage)
-	_place(_card(trap), Control.PRESET_BOTTOM_RIGHT, Vector2(-302, -213), 279)
-	note = label("", 17, White)
+	_place(_card(trap), Control.PRESET_BOTTOM_RIGHT, Vector2(-287, -20), 265)
+	note = label("", 16, White)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.add_theme_color_override("font_outline_color", Color("#15212b"))
-	note.add_theme_constant_override("outline_size", 8)
-	_place(note, Control.PRESET_CENTER_BOTTOM, Vector2(-241, -147), 482)
+	note.add_theme_constant_override("outline_size", 6)
+	_place(note, Control.PRESET_CENTER_BOTTOM, Vector2(-232, -52), 464)
 	note.hide()
 
 	var shop := VBoxContainer.new()
@@ -193,14 +219,25 @@ func _build_map() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 9)
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 16)
 	header.add_child(label("星灯堡防线图", 22, White))
+	map_selection = label("", 15, Sunrise)
+	header.add_child(map_selection)
 	spacer(header)
 	header.add_child(_button("关闭 M / Esc", "DefenseCloseMap", view_requested.emit))
 	layout.add_child(header)
 	tactical_map = TacticalMap.new()
 	layout.add_child(tactical_map)
 	tactical_map.pad_selected.connect(pad_requested.emit)
-	layout.add_child(label("点击编号选择建造位", 13, Soft))
+	var legend := HBoxContainer.new()
+	legend.add_theme_constant_override("separation", 15)
+	legend.add_child(label("◆ 来敌", 14, TacticalMap.CORAL))
+	legend.add_child(label("■ 已布置", 14, Mint))
+	legend.add_child(label("▣ 已选", 14, Sunrise))
+	legend.add_child(label("▲ 你", 14, White))
+	spacer(legend)
+	legend.add_child(label("点击编号切换建造位", 14, Soft))
+	layout.add_child(legend)
 	center.add_child(_card(layout, 16))
 	map_modal.hide()
 
@@ -211,15 +248,18 @@ func update_top(wave: int, total: int, state: String, gold: int, energy: int, li
 	gold_label.text = "%d 金币" % gold
 	energy_label.text = "星能 %d / %d" % [energy, limit]
 	energy_bar.value = 100.0 * energy / limit
+	relay_title.text = "当前防线 · %s" % names[active] if active < names.size() else "防线已失守"
 	for i in relay_bars.size():
 		relay_bars[i].value = 100.0 * health[i] / maximum
 		relay_labels[i].text = "%s  %02d" % [names[i], health[i]]
 		relay_labels[i].modulate = Mint if i == active else (Soft if health[i] > 0 else Color("#a57578"))
 
 func empty_pad(index: int, can_buy: bool, cost: int, charged: bool) -> void:
-	pad_label.text = "建造位 %02d" % (index + 1)
-	trap_label.text = "空闲地块"
-	trap_detail.text = "星能已满，下次抽取直接获得二阶机关。" if charged else "从机关池随机抽取并布置。"
+	pad_number.text = "%02d" % (index + 1)
+	map_selection.text = "%02d 号位 · 空闲" % (index + 1)
+	pad_label.text = "已选建造位"
+	trap_label.text = "可布置机关"
+	trap_detail.text = "星能已满，下次抽取直接获得二阶机关。" if charged else "抽取一个随机机关，立即在此布置。"
 	draw_button.text = "E  抽取 · %d 金币" % cost
 	draw_button.disabled = not can_buy
 	draw_button.show()
@@ -227,7 +267,9 @@ func empty_pad(index: int, can_buy: bool, cost: int, charged: bool) -> void:
 	sell_button.hide()
 
 func occupied_pad(index: int, title: String, kind: String, tier: int, cost: int, refund: int, can_upgrade: bool) -> void:
-	pad_label.text = "建造位 %02d  ·  %d 阶" % [index + 1, tier]
+	pad_number.text = "%02d" % (index + 1)
+	map_selection.text = "%02d 号位 · %s %d 阶" % [index + 1, title, tier]
+	pad_label.text = "已布置  ·  %d 阶" % tier
 	trap_label.text = title
 	trap_detail.text = kind
 	draw_button.hide()
@@ -249,17 +291,19 @@ func hide_modal() -> void:
 	modal.hide()
 
 func _place(control: Control, preset: int, offset: Vector2, width: float) -> void:
-	add_child(control)
+	readouts.add_child(control)
 	control.set_anchors_and_offsets_preset(preset)
 	control.offset_left = offset.x
 	control.offset_top = offset.y
 	control.offset_right = offset.x + width
 	control.offset_bottom = offset.y
+	if preset in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_BOTTOM_RIGHT]:
+		control.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _card(content: Control, padding := 13) -> PanelContainer:
 	var panel := PanelContainer.new()
-	var surface := box(Shell, 10, Color("#48616e"))
+	var surface := box(Shell, 8, Color("#4c6666"))
 	surface.set_content_margin_all(padding)
 	panel.add_theme_stylebox_override("panel", surface)
 	panel.add_child(content)
@@ -268,9 +312,14 @@ func _card(content: Control, padding := 13) -> PanelContainer:
 func _meter(fill: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
-	bar.custom_minimum_size.y = 8
-	bar.add_theme_stylebox_override("background", box(Color("#3b515d"), 3))
-	bar.add_theme_stylebox_override("fill", box(fill, 3))
+	bar.custom_minimum_size.y = 5
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var track := box(Color("#395052"), 2)
+	track.set_content_margin_all(0)
+	var ink := box(fill, 2)
+	ink.set_content_margin_all(0)
+	bar.add_theme_stylebox_override("background", track)
+	bar.add_theme_stylebox_override("fill", ink)
 	return bar
 
 func _button(text: String, key: String, handler: Callable, primary := false) -> Button:

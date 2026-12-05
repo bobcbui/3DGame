@@ -27,6 +27,9 @@ func _check() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
+	# This suite exercises the four spells after reading the earned chapter manuals.
+	for id: String in ARTS:
+		game.progress.learn(id)
 	assert(_check_catalog())
 	assert(_check_sand())
 	assert(_check_hushbell())
@@ -135,6 +138,7 @@ func _check_mirror() -> bool:
 
 func _check_hearth() -> bool:
 	var weapon := "reed_rapier"
+	game.progress.learn(str(Data.Equipment.weapon(weapon).family)+"_mastery")
 	game.progress.adjust(weapon, 1)
 	assert(game.progress.assign_weapon(weapon, 1))
 	_press(KEY_X)

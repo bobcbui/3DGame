@@ -27,6 +27,8 @@ func _check() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
+	for id: String in ARTS + ["tide_echo"]:
+		game.progress.learn(id)
 	assert(_check_catalog())
 	assert(_check_fold())
 	assert(_check_fan())
@@ -254,12 +256,12 @@ func _check_authority() -> bool:
 	for offset: Vector3 in [Vector3.ZERO, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD * 1.5]:
 		enemies.append(arena._spawn(_entry(offset)))
 	var decoy := arena._spawn(_entry(Vector3.RIGHT * 6.4))
-	for foe: Enemy in old:
-		arena.hit_enemy(foe, 9999)
 	var loadout := ARTS.duplicate()
 	loadout[5] = "tide_echo"
 	var build := {"weapon": "", "slots": loadout, "health": 20, "max_health": 100}
 	assert(arena.join(1, build) and arena.join(2, build))
+	for foe: Enemy in old:
+		arena.hit_enemy(foe, 9999)
 	var host := arena.actors[1]
 	var guest := arena.actors[2]
 	_place_member(host, ORIGIN + Vector3.BACK * 3.0)

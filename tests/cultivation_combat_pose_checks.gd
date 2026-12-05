@@ -319,6 +319,8 @@ func _wait_clear(avatar: Avatar) -> bool:
 		"Combat action did not return to locomotion")
 
 func _prepare_weapons(session: Session) -> void:
+	session.progress.skill_levels["talisman_mastery"] = 1
+	session.progress.skill_levels["spear_mastery"] = 1
 	session.progress.items["blade"] = 1
 	session.progress.items["red_spear"] = 1
 	session.progress.weapon_slots.assign(["blade", "red_spear", ""])

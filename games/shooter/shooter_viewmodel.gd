@@ -33,6 +33,8 @@ var _recoil := 0.0
 var _cycle_left := 0.0
 var _flash_left := 0.0
 var _reload_active := false
+var _arm_profile: Dictionary = {}
+var _fixed := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -69,20 +71,28 @@ func _ready() -> void:
 	stage.size_changed.connect(_fit_frame)
 	_fit_frame()
 
-func equip(profile: Dictionary) -> void:
-	for previous: Node3D in [weapon, arms]:
-		if is_instance_valid(previous):
-			pivot.remove_child(previous)
-			previous.queue_free()
+func equip(profile: Dictionary, id := WeaponModel.Arsenal.CARBINE) -> void:
+	if is_instance_valid(weapon):
+		pivot.remove_child(weapon)
+		weapon.queue_free()
 	_recoil = 0.0
 	_cycle_left = 0.0
 	_flash_left = 0.0
 	_reload_active = false
-	weapon = WeaponModel.new()
-	weapon.name = "TrainingCarbine"
+	weapon = WeaponModel.make(id) as WeaponModel
+	_fixed=id==WeaponModel.Arsenal.EMPLACEMENT
 	pivot.add_child(weapon)
-	arms = FirstPersonArms.build(profile, Vector3.ZERO, WeaponModel.SUPPORT_GRIP)
-	pivot.add_child(arms)
+	if not is_instance_valid(arms) or _arm_profile!=profile:
+		if is_instance_valid(arms):
+			pivot.remove_child(arms)
+			arms.queue_free()
+		arms=FirstPersonArms.build(profile,Vector3.ZERO,weapon.support)
+		pivot.add_child(arms)
+		_arm_profile=profile.duplicate(true)
+	else:
+		FirstPersonArms.set_support_pose(arms,weapon.support,0.0)
+		FirstPersonArms.set_trigger_pressure(arms,0.0)
+	aim_weight=0.0
 
 func look_moved(relative: Vector2) -> void:
 	_sway_target = (_sway_target + relative * 0.00050).limit_length(0.065)
@@ -98,7 +108,7 @@ func fire() -> void:
 	FirstPersonArms.set_trigger_pressure(arms, 1.0)
 
 func animate(delta: float, speed: float, grounded: bool, running: bool, aiming: bool,
-		reload_progress: float, obstruction: float, down_pitch := 0.0) -> void:
+		reload_progress: float, obstruction: float, down_pitch := 0.0, spin := 0.0) -> void:
 	if not is_instance_valid(weapon):
 		return
 	var progress := clampf(reload_progress, 0.0, 1.0)
@@ -124,11 +134,14 @@ func animate(delta: float, speed: float, grounded: bool, running: bool, aiming: 
 	var low_ready := _lower_weight * (1.0 - aim_weight) * (1.0 - reload_weight)
 	var run_pose := _run_weight * (1.0 - low_ready)
 	var floor_pose := smoothstep(0.72, 1.35, down_pitch) * loose * (1.0 - reload_weight)
-	pivot.position = _hip_position.lerp(AIM_POSITION, aim_weight) + bob + Vector3(0.055, -0.12, 0.0) * floor_pose + Vector3(
+	var sight:=Vector3(AIM_POSITION.x,-weapon.sight_height,AIM_POSITION.z)
+	var hip:=Vector3(.105,-.225,-.69) if _fixed else _hip_position
+	pivot.position = hip.lerp(sight, aim_weight) + bob + Vector3(0.055, -0.12, 0.0) * floor_pose + Vector3(
 		-sway.x * 0.40 - reload_weight * 0.058,
 		sway.y * 0.38 + breathe - run_pose * 0.024 - _air_weight * loose * 0.009 + reload_weight * 0.092 - low_ready * 0.042,
 		kick * 0.36 - reload_weight * 0.020 + low_ready * 0.092)
-	pivot.rotation = HIP_ROTATION * loose + Vector3(
+	var carry:=Vector3(.01,.045,-.021) if _fixed else HIP_ROTATION
+	pivot.rotation = carry * loose + Vector3(
 		kick * 0.88 + sway.y - run_pose * 0.118 - reload_weight * 0.14 - low_ready * 0.23 - floor_pose * 0.09,
 		-sway.x + run_pose * 0.080 + reload_weight * 0.155,
 		sway.x * 0.52 - run_pose * 0.11 - reload_weight * 0.29 - low_ready * 0.065)
@@ -136,6 +149,7 @@ func animate(delta: float, speed: float, grounded: bool, running: bool, aiming: 
 		_set_reload_pose(progress)
 	_reload_active = reloading
 	_advance_shot(delta)
+	weapon.advance_barrels(delta,spin)
 
 func _fit_frame() -> void:
 	var aspect := float(stage.size.x) / maxf(1.0, float(stage.size.y))
@@ -168,7 +182,7 @@ func _set_reload_pose(progress: float) -> void:
 	var turn := clear_turn.lerp(MAGAZINE_STOW_TURN, exchange) * clear_well
 	var magazine_grip := weapon.set_magazine_pose(offset, turn, progress < 0.48 or progress >= 0.55)
 	var reach_weight := smoothstep(0.02, 0.17, progress) * (1.0 - smoothstep(0.84, 0.99, progress))
-	var hand := WeaponModel.SUPPORT_GRIP.lerp(magazine_grip, reach_weight)
+	var hand := weapon.support.lerp(magazine_grip, reach_weight)
 	hand += Vector3(-0.012, -0.026, 0.0) * sin(PI * reach_weight)
 	FirstPersonArms.set_support_pose(arms, hand, reach_weight, Basis.from_euler(turn))
 

@@ -105,4 +105,4 @@ static func _refine_displacement(from: Vector3, blocked: Vector2, surface: Calla
 	return safe
 
 static func is_submerged(point: Vector3) -> bool:
-	return point.y < Journey.WATER_Y
+	return point.y < Journey.water_level(Vector2(point.x, point.z))

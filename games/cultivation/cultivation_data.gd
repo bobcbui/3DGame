@@ -20,6 +20,8 @@ const WishCosmetics := preload("res://games/cultivation/cultivation_wish_cosmeti
 const Wardrobe := preload("res://games/cultivation/cultivation_wardrobe_data.gd")
 
 const SKILL_KEYS := [KEY_Q, KEY_E, KEY_R, KEY_1, KEY_2, KEY_3, KEY_4]
+const STARTER_ARTS: Array[String] = ["dash", "barrier", "gust", "spark", "restore", "seal", "fan"]
+const TEACHERS := {"pine_ridge":"断松岭 · 守林人", "home": "萝莉宗 · 许照", "forge": "赤砂坊 · 炎知衡", "forest": "青篁村 · 唐栖", "steppe": "风纛原 · 贺从野"}
 const MAX_SKILL_LEVEL := 5
 const STARTING_SKILL_POINTS := 3
 const SKILL_POINTS_PER_RANK := 4
@@ -29,6 +31,7 @@ const INTERACT_KEY := KEY_F
 const WEAPON_KEYS := [KEY_Z, KEY_X, KEY_C]
 const MEDICINE_KEYS := [KEY_5, KEY_6, KEY_7]
 const PRACTICE_TIME := 60.0
+const Yunling := preload("res://games/cultivation/cultivation_yunling.gd")
 const MAP_LIMIT := 86.0
 const CITY_GATE_RADIUS := 1.92
 const PINE_CAMP := "pine_camp"
@@ -54,7 +57,8 @@ const MANTLES := {
 	"lantern_mantle": ["月白披风", "披风", "完成护灯挑战后获得的外观，可在背包穿戴。"],
 }
 
-const GUIDE := Vector2(2.5, -3.8)
+const Sect := preload("res://games/cultivation/cultivation_sect.gd")
+const GUIDE := Sect.COURT + Vector2(2.5, -3.8)
 const GUIDE_APPEARANCE := {
 	"name": "许照", "preset": -1, "bangs": 1,
 	"face_width": 45.0, "face_length": 62.0, "jaw": 49.0, "chin": 55.0,
@@ -76,23 +80,22 @@ const PINE_CAPTIVE := Vector3(-4.8, 0, -3.3)
 const PINE_WAGON := Vector3(-3.9, 0, 3.0)
 const PINE_ESCAPE := Vector3(7.15, 0, -3.35)
 const PINE_BOSS := {
-	"offset": Vector3(1.6, 0, -3.5), "guardian": true, "display_name": "焦纹寨主", "health": 260, "behavior": "pine_fire",
-	"appearance": {"name": "焦纹寨主", "bangs": 1, "face_width": 59.0, "jaw": 68.0, "eye_size": 38.0,
-		"hair_color": "#482b2d", "eye_color": "#b8734d", "skin_color": "#d1a187", "outfit_color": "#784638"},
+	"offset": Vector3(1.6, 0, -3.5), "guardian": true, "display_name": "焦纹狼王", "health": 260, "behavior": "pine_fire",
+	"species": "wolf",
 }
 const PINE_COURIER := {
-	"offset": Vector3(-3.5, 0, 1.55), "guardian": false, "display_name": "押运头目", "health": 75, "behavior": "pine_courier",
-	"appearance": {"name": "押运头目", "bangs": 2, "face_length": 56.0, "eye_size": 49.0,
-		"hair_color": "#494239", "eye_color": "#869266", "skin_color": "#e4baa1", "outfit_color": "#4b5842"},
+	"offset": Vector3(-3.5, 0, 1.55), "guardian": false, "display_name": "驮钥角鹿", "health": 75, "behavior": "pine_courier",
+	"species": "stag",
 }
 const CORE_SITES := {
-	"home": {"title": "青岚山门", "point": GUIDE},
+	"home": {"title": "萝莉宗", "point": GUIDE, "region": "云岭"},
 	"herbs": {"title": "药雾坡", "point": HERBS[1]},
 	"gate": {"title": "照脉门", "point": GATE},
 	"trial": {"title": "照脉秘境", "point": Vector2(-4, -45)},
 	"practice": {"title": "风纛练功场", "point": Vector2(43, 31)},
 }
 const WORLD_REGIONS := {
+	"云岭": "悬泉叠翠",
 	"霜岭": "雪烽古道", "雁原": "长旗草坡", "松海": "苍松掩寺",
 	"青峡": "石栈回廊", "青岚": "烟水山门", "潮浦": "芦灯潮岸",
 	"赤岩": "赤釉炉火", "竹潇": "竹影汀院", "烟茶": "疏林茶市",
@@ -106,14 +109,27 @@ const RANKS := [
 	{"title": "金丹初成", "xp": 800, "health": 200, "damage": 30},
 ]
 const OBJECTIVES := [
-	"到青岚山门与守山人许照交谈",
+	"到萝莉宗与守山人许照交谈",
 	"前往药雾坡采集 %d / 3 株青露草",
 	"把青露草交给山门的许照",
 	"击败照脉秘境中的石灵，护住阵眼",
-	"回青岚山门向许照复命",
+	"回萝莉宗向许照复命",
 	"青岚地脉已平复，可自由探索",
 ]
+const GUIDE_HERB_ART := "tide_echo"
+const GUIDE_REALM_ART := "fold"
+const GUIDE_HERB_ORE := 2
+const GUIDE_REALM_ORE := 4
+const CHAPTER_ORE := 4
+const COMMISSION_ORE := 3
+const STATION_ORE := 2
+
 const CORE_ITEMS := {
+	"bridge_nails": ["花溪桥钉", "任务", "松烟秘窟找回的一束铁钉。带到鹤栖花坞的东溪桥头修桥。"],
+	"huawu_petal": ["绯蓼花瓣", "材料", "鹤栖花坞染坊用三束花瓣染一件绯霞交领袍。"],
+	"mountain_ore": ["青纹铁", "材料", "在望舒山城矿脉开采，可交给炉师淬炼武器。"],
+	"herb_dye": ["草木染液", "材料", "携两份篁叶到宗门织衣师处调制，用于采药腰囊的第二种滚边。"],
+	"spirit_ore": ["淬灵矿", "材料", "强化法器的矿石。交付山门指引、章节、独立委托或驿站订单可获得。在背包中选中已拥有的法器即可强化。"],
 	"dew": ["青露草", "材料", "生于湿雾里的灵草。许照需要三株，以灵露稳住山门的地脉。"],
 	"pill": ["小还丹", "丹药", "服用后立即回复 45 点气血。"],
 	"manual": ["《叠岚印》", "秘笈", "许照手录的山门口诀。参悟可获得 8 点修为，叠岚印可直接在术法页装配。"],
@@ -136,12 +152,57 @@ const CORE_SKILLS := {
 	"seal": {"name": "叠岚印", "type": "攻诀", "description": "向 10 米内最近的目标落印，对其周围 3.6 米造成 48 点基础伤害。", "cost": 26, "cooldown": 4.0, "color": Color("f1cf84"), "effect": "burst", "reach": 10.0, "radius": 3.6, "damage": 48},
 }
 
-static var SKILLS := CORE_SKILLS.merged(Arts.SKILLS).merged(WeaponArts.SKILLS).merged(AwakeningArts.SKILLS)
+const RANGED_ARTS := {
+	"firearm_mastery": {"name": "听火诀", "type": "心诀", "family": "firearm", "effect": "passive", "stat": "mastery", "bonus": 8,
+		"description": "手持火铳时提高伤害，习得时显现金色灵光。", "color": Color("ffa762")},
+	"staff_mastery": {"name": "引灵心法", "type": "心诀", "family": "staff", "effect": "passive", "stat": "mastery", "bonus": 8,
+		"description": "手持法杖时提高伤害，习得时显现青色灵光。", "color": Color("8be3df")},
+	"ember_shot": {"name": "燧星弹", "type": "攻诀", "family": "firearm", "effect": "ranged_volley", "style": "tracer",
+		"description": "朝瞄准方向射出一道橙金曳光，贯穿直线上的敌人。", "aimed": true, "reach": 12.0, "half_width": 0.37, "damage": 35, "cost": 10, "cooldown": 2.4, "color": Color("ffb15c")},
+	"scatter_shot": {"name": "流火散弹", "type": "攻诀", "family": "firearm", "effect": "ranged_volley", "style": "tracer",
+		"description": "向前方打出三道扇形火线，同一目标只受一次伤害。", "aimed": true, "spread": 0.22, "reach": 8.0, "half_width": 0.44, "damage": 42, "cost": 17, "cooldown": 5.0, "color": Color("ff9368")},
+	"flare_burst": {"name": "焰心爆弹", "type": "攻诀", "family": "firearm", "effect": "ranged_burst", "style": "arc",
+		"description": "向瞄准处抛出焰弹，在落点引发爆焰。", "aimed": true, "reach": 12.0, "radius": 2.6, "damage": 60, "cost": 25, "cooldown": 9.0, "color": Color("ff844d")},
+	"wisp_orb": {"name": "流萤灵珠", "type": "攻诀", "family": "staff", "effect": "ranged_volley", "style": "orb",
+		"description": "沿瞄准方向放出一枚拖着星屑的灵珠。", "aimed": true, "reach": 10.0, "half_width": 0.62, "damage": 38, "cost": 12, "cooldown": 2.8, "color": Color("9bdbff")},
+	"staff_bloom": {"name": "花雨回春", "type": "心诀", "family": "staff", "effect": "springwell",
+		"description": "在瞄准处播下花雨灵阵，身处阵中每秒回复气血，共四次。", "aimed": true, "reach": 7.0, "radius": 2.1, "heal": 13, "waves": 4, "interval": 1.0, "duration": 4.0, "cost": 22, "cooldown": 12.0, "color": Color("93f4ad")},
+	"astral_burst": {"name": "落月星华", "type": "攻诀", "family": "staff", "effect": "ranged_burst", "style": "orb",
+		"description": "将月华凝成光球抛向瞄准处，在落点绽开星环。", "aimed": true, "reach": 11.0, "radius": 3.1, "damage": 56, "cost": 24, "cooldown": 8.5, "color": Color("c1abff")},
+}
+
+static var SKILLS := CORE_SKILLS.merged(Arts.SKILLS).merged(WeaponArts.SKILLS).merged(AwakeningArts.SKILLS).merged(RANGED_ARTS)
 static var PASSIVE_IDS: Array[String] = _collect_passive_ids()
-static var READING_MANUALS := Commissions.MANUALS.merged(Chapters.MANUALS)
+const FORGE_PRIMER := "manual_hearth_draw"
+static var READING_MANUALS := Commissions.MANUALS.merged(Chapters.MANUALS).merged({
+	FORGE_PRIMER: {"site":"forge","skill":"hearth_draw","description":"炎知衡在炉口画了三道火路。先从余烬引一缕热息，再把它送进冷炉的风眼。学徒在抄本末页留了试炉的邀约。"}
+})
 static var ITEMS := CORE_ITEMS.merged(Equipment.ITEM_ROWS, true).merged(MANTLES).merged(_wardrobe_item_rows()).merged(_reading_manual_rows())
 static var GROUND_ACTORS := Regions.SITES.merged(Waypoints.SITES)
 static var _world_region_anchors := _collect_world_region_anchors()
+
+static func teacher_for(id: String) -> String:
+	if id=="vine_pull": return "pine_ridge"
+	var art: Dictionary = SKILLS[id]
+	var family: String = art.get("family", "")
+	if family == "firearm":
+		return "forge"
+	if family == "staff" or art.type in ["心诀", "医诀"]:
+		return "forest"
+	if family in ["spear", "saber", "flying"] or art.type == "遁诀":
+		return "steppe"
+	return "home"
+
+static func fill_skill_bar(bar: Array[String]) -> void:
+	for i in bar.size():
+		if bar[i].is_empty():
+			var preferred := STARTER_ARTS[i]
+			if preferred in bar:
+				for id in STARTER_ARTS:
+					if id not in bar:
+						preferred = id
+						break
+			bar[i] = preferred
 
 static func rank_damage_scale(index: int) -> float:
 	return 1.0 + float(RANKS[clampi(index, 0, RANKS.size() - 1)].damage) / 100.0
@@ -162,19 +223,19 @@ static func normal_skill_levels(raw: Variant, rank: int) -> Dictionary[String, i
 	var points := remaining_skill_points(levels, rank)
 	for id: String in SKILLS:
 		var value: Variant = raw.get(id)
-		if not (value is int or value is float) or not is_finite(float(value)):
+		if not (value is int or value is float) or not is_finite(float(value)) or value < 1:
 			continue
 		var wanted := int(clampf(float(value), 1.0, MAX_SKILL_LEVEL))
 		var level := 1
 		while level < wanted and points >= level:
 			points -= level
 			level += 1
-		if level > 1:
+		if level > 1 or id not in STARTER_ARTS:
 			levels[id] = level
 	return levels
 
 static func change_skill_proficiency(levels: Dictionary, rank: int, id: String, expected: int, invest: bool) -> bool:
-	if not SKILLS.has(id) or expected != int(levels.get(id, 1)):
+	if not SKILLS.has(id) or (id not in STARTER_ARTS and not levels.has(id)) or expected != int(levels.get(id, 1)):
 		return false
 	if invest:
 		if expected >= MAX_SKILL_LEVEL or remaining_skill_points(levels, rank) < expected:
@@ -183,7 +244,10 @@ static func change_skill_proficiency(levels: Dictionary, rank: int, id: String, 
 	elif expected > 2:
 		levels[id] = expected - 1
 	elif expected == 2:
-		levels.erase(id)
+		if id in STARTER_ARTS:
+			levels.erase(id)
+		else:
+			levels[id] = 1
 	else:
 		return false
 	return true
@@ -207,8 +271,8 @@ static func _collect_passive_ids() -> Array[String]:
 static func passive_levels(levels: Dictionary) -> Dictionary:
 	var active: Dictionary[String, int] = {}
 	for id: String in PASSIVE_IDS:
-		var level: Variant = levels.get(id, 1)
-		if level is int and level > 1:
+		var level: Variant = levels.get(id, 0)
+		if level is int and level >= 1:
 			active[id] = mini(level, MAX_SKILL_LEVEL)
 	return active
 
@@ -218,7 +282,7 @@ static func passive_bonus(stat: String, levels: Dictionary, weapon_id := "") -> 
 	for id: String in PASSIVE_IDS:
 		var art: Dictionary = SKILLS[id]
 		var family: String = art.get("family", "")
-		if art.stat != stat or (not family.is_empty() and family != held_family):
+		if not levels.has(id) or art.stat != stat or (not family.is_empty() and family != held_family):
 			continue
 		var bonus := float(art.bonus) * skill_level_scale(int(levels.get(id, 1)))
 		total += roundi(bonus) if stat == "health" else bonus
@@ -235,7 +299,7 @@ static func _reading_manual_rows() -> Dictionary:
 	return rows
 
 static func atlas_sites() -> Dictionary:
-	return CORE_SITES.merged(GROUND_ACTORS).merged(Realms.SITES)
+	return CORE_SITES.merged(GROUND_ACTORS).merged(Realms.SITES).merged(Yunling.SITES)
 
 static func realm_chest_landing(fall: Vector3, platform: Rect2) -> Vector3:
 	var center := Vector2(TRIAL.x, TRIAL.z)
@@ -253,12 +317,16 @@ static func in_realm_chest_reach(point: Vector3, chest: Vector3) -> bool:
 static func realm_rule_title(rule: String) -> String:
 	return str(OATHS.get(rule, {}).get("title", "常规"))
 
+const Frontier := preload("res://games/cultivation/cultivation_frontier.gd")
+
 static func site(id: String) -> Dictionary:
+	if id.begins_with(Frontier.PREFIX):
+		return Frontier.by_id(id)
 	if CORE_SITES.has(id):
 		return CORE_SITES[id]
 	if GROUND_ACTORS.has(id):
 		return GROUND_ACTORS[id]
-	return Realms.SITES.get(id, {})
+	return Realms.SITES.get(id, Yunling.SITES.get(id, {}))
 
 static func _wardrobe_item_rows() -> Dictionary:
 	var rows := {}
@@ -269,7 +337,7 @@ static func _wardrobe_item_rows() -> Dictionary:
 
 static func waypoint_links(site_id: String) -> Array[String]:
 	var destinations: Array[String] = []
-	for edge in Waypoints.routes():
+	for edge in Waypoints.routes() + Yunling.LINKS:
 		if site_id == edge[0]:
 			destinations.append(edge[1])
 		elif site_id == edge[1]:
@@ -284,6 +352,8 @@ static func city_gate_point(city_id: String) -> Vector2:
 static func world_region_at(point: Vector2, previous := "", crossing_margin := 0.0) -> String:
 	if not point.is_finite():
 		return ""
+	if point.y < -90.0 and Yunling.floor_at(point) > -6.75:
+		return "云岭"
 	var closest := ""
 	var distance := INF
 	var previous_distance := INF
@@ -310,7 +380,7 @@ static func _collect_world_region_anchors() -> Dictionary[String, PackedVector2A
 			anchors[region].append(site.point)
 	for id: String in Cities.SITES:
 		anchors[Cities.SITES[id].region].append(city_gate_point(id))
-	anchors["青岚"].append(CORE_SITES.home.point)
+	anchors["青岚"].append(CORE_SITES.herbs.point)
 	return anchors
 
 static func nearest_city(point: Vector2, radius := INF) -> String:

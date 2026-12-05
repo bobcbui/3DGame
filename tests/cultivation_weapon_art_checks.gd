@@ -160,13 +160,23 @@ func _check_deck_edge() -> bool:
 	assert(absf(relative.y) < 0.08 and foe.position.distance_to(start) <= 3.17)
 	return true
 
+func _dry_bank() -> Vector2:
+	# Find the dry edge of the current terrain before testing the pull across it.
+	var here := Vector2(-28.0, -9.0)
+	for sample in 40:
+		var z := -9.0 - 0.25 * sample
+		if Data.WeaponArts.is_submerged(Vector3(0, game.landscape.road_height_at(here.x, z), 0)):
+			here.y = z + 1.0
+			break
+	return here
+
 func _check_river_bank() -> bool:
 	game.journal.travel_requested.emit("home")
-	var bank := Vector2(-28.0, -20.27)
+	var here := _dry_bank()
+	var bank := here - Vector2(0, 7.15)
 	game._ground_teleport(bank, 0.0)
 	game.cooldowns.clear()
 	game.qi = 100.0
-	var here := Vector2(bank.x, -13.12)
 	var start := Vector3(here.x, game.landscape.road_height_at(here.x, here.y), here.y)
 	var unchecked := start - Vector3(0, 0, 3.15)
 	unchecked.y = game.landscape.road_height_at(unchecked.x, unchecked.z)
@@ -255,7 +265,7 @@ func _check_retreat_edge() -> bool:
 
 func _check_retreat_bank() -> bool:
 	game.journal.travel_requested.emit("home")
-	var bank := Vector2(-28.0, -13.12)
+	var bank := _dry_bank()
 	game._ground_teleport(bank, 0.0)
 	game.cooldowns.clear()
 	game.qi = 100.0
@@ -317,7 +327,9 @@ func _check_weapon_loadouts() -> bool:
 		"items": {"bamboo_flight": 1, "red_spear": 1, "falling_tide": 1, "thunder_spike": 1},
 		"weapon_slots": ready, "active_weapon_slot": 0, "slots": original}, save_path) == OK)
 	_open_session()
-	assert(game.progress.held_weapon() == "bamboo_flight" and game.progress.slots == original)
+	assert(game.progress.held_weapon() == "bamboo_flight")
+	assert(game.progress.slots.slice(0, 3) == original.slice(0, 3))
+	assert(game.progress.slots.slice(3) == Data.STARTER_ARTS.slice(3))
 	_assign_art("willow_retreat", 0)
 	_press(KEY_X)
 	assert(_has_loadout("red_spear", "willow_retreat"))
@@ -353,6 +365,7 @@ func _check_weapon_loadouts() -> bool:
 
 func _check_realm_weapon_lock(ready: Array[String]) -> bool:
 	_press(KEY_G)
+	_click("RealmSelect_sand")
 	_click("RealmMode_sand_normal")
 	assert(game.in_trial and game.active_realm == "sand")
 	_press(KEY_E)
@@ -452,6 +465,7 @@ func _has_loadout(weapon: String, art: String) -> bool:
 		and build.weapon == weapon and build.slots[0] == art
 
 func _unavailable(name: String) -> bool:
+	_select_bag_item(name)
 	var button := game.journal.page_content.find_child(name, true, false) as Button
 	return button == null or button.disabled or not button.is_visible_in_tree()
 
@@ -508,7 +522,15 @@ func _check_health(targets: Array[Enemy], damage: Array) -> bool:
 func _tick(delta: float) -> void:
 	game.spells.tick(game, delta)
 
+func _select_bag_item(name: String) -> void:
+	if game.journal.active_page == "bag" and (name.begins_with("Slot_") or name.begins_with("Use_")):
+		var id := name.trim_prefix("Use_") if name.begins_with("Use_") else name.trim_prefix("Slot_").rsplit("_", true, 1)[0]
+		var item := game.journal.page_content.find_child("BagItem_" + id, true, false) as Button
+		assert(item != null)
+		item.pressed.emit()
+
 func _click(name: String) -> void:
+	_select_bag_item(name)
 	var button := game.journal.page_content.find_child(name, true, false) as Button
 	assert(button != null and button.is_visible_in_tree() and not button.disabled, "Cannot click " + name)
 	button.pressed.emit()

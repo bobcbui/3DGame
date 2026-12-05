@@ -5,8 +5,10 @@ const BRASS := Color("c99a64")
 const SILVER := Color("cfdae2")
 const JADE := Color("81bdaa")
 const DARK_JADE := Color("44776f")
+const Sect := preload("res://games/cultivation/cultivation_sect.gd")
 const SLOTS := {
-	"jade_pin": "head", "cloud_cap": "head", "cloud_robe": "robe", "night_robe": "robe",
+	Sect.SASH: "waist",
+	"huawu_robe": "robe", "jade_pin": "head", "cloud_cap": "head", "cloud_robe": "robe", "night_robe": "robe",
 	"herbal_gourd": "back", "bamboo_scroll": "back", "willow_veil": "face", "red_blindfold": "face",
 	"jade_charm": "waist", "ink_pouch": "waist", "silver_flow": "hair", "ink_ponytail": "hair", "auburn_braid": "hair",
 }
@@ -24,8 +26,6 @@ static func mount(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	var bone: String = Shapes.BONE_BY_SLOT[SLOTS[id]]
 	if skeleton.find_bone(bone) < 0:
 		return null
-	if not _models.has(id):
-		_models[id] = _make_model(id)
 	var holder := BoneAttachment3D.new()
 	holder.name = "Wardrobe%s" % id.to_pascal_case()
 	holder.bone_name = bone
@@ -33,21 +33,30 @@ static func mount(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	skeleton.add_child(holder)
 	var part := MeshInstance3D.new()
 	part.name = "Costume"
-	part.mesh = _models[id]
+	part.mesh = model(id)
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(part)
 	return holder
+
+static func model(id: String) -> ArrayMesh:
+	if not SLOTS.has(id):
+		return null
+	if not _models.has(id):
+		var baked := preload("res://games/cultivation/cultivation_ornaments.gd").mesh(id)
+		_models[id] = baked if baked else _make_model(id)
+	return _models[id]
 
 static func _make_model(id: String) -> ArrayMesh:
 	var pieces := Node3D.new()
 	match id:
 		"jade_pin": _pin(pieces)
 		"cloud_cap": _cap(pieces)
-		"cloud_robe", "night_robe": _robe(pieces, id)
+		"cloud_robe", "night_robe", "huawu_robe": _robe(pieces, id)
 		"herbal_gourd": _gourd(pieces)
 		"bamboo_scroll": _scroll(pieces)
 		"willow_veil": _veil(pieces)
 		"red_blindfold": _blindfold(pieces)
+		Sect.SASH: _blossom(pieces)
 		"jade_charm": _charm(pieces)
 		"ink_pouch": _pouch(pieces)
 		"silver_flow": _silver_flow(pieces)
@@ -105,6 +114,10 @@ static func _robe(root: Node3D, id: String) -> void:
 	var top := Color("5d7096") if night else Color("b587a2")
 	var base := Color("30415e") if night else Color("684760")
 	var trim := BRASS if night else Color("dbc8d6")
+	if id == "huawu_robe":
+		top = Color("eea09d")
+		base = Color("a44c66")
+		trim = Color("f1d391")
 	var direction := -1.0 if night else 1.0
 	for face: float in [-1.0, 1.0]:
 		var back := face > 0.0
@@ -202,6 +215,19 @@ static func _blindfold(root: Node3D) -> void:
 	Shapes._gem(root, knot, Vector3(0.045, 0.045, 0.036), Color("d27b69"))
 	Shapes._leaf(root, knot, Vector3(0.175, -0.137, 0.089), 0.026, red, Color("703545"))
 	Shapes._leaf(root, knot, Vector3(0.167, -0.079, 0.128), 0.020, Color("b96068"), Color("853e51"))
+
+static func _blossom(root: Node3D) -> void:
+	var flower := Vector3(-0.17, -0.10, -0.26)
+	Shapes._rod(root, flower + Vector3(0.025, 0.14, 0.04), flower, 0.009, BRASS)
+	for i in 5:
+		var axis := Vector2.from_angle(i * TAU / 5.0)
+		var tip := flower + Vector3(axis.x, axis.y, 0) * 0.052
+		Shapes._leaf(root, flower, tip, 0.018, Color("cb7298"), Color("ffafc0"), -1.0)
+	Shapes._gem(root, flower - Vector3(0, 0, 0.012), Vector3(0.024, 0.024, 0.014), BRASS)
+	for side: float in [-1, 1]:
+		var tip := flower + Vector3(side * 0.026, -0.13 + side * 0.015, 0)
+		Shapes._rod(root, flower, tip, 0.006, Color("9e4968"))
+		Shapes._bead(root, tip, Vector3(0.015, 0.032, 0.015), Color("ed9baf"))
 
 static func _charm(root: Node3D) -> void:
 	var tie := Vector3(-0.132, 0.033, -0.220)

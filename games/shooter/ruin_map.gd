@@ -1,0 +1,237 @@
+extends Node3D
+
+const Landmark := preload("res://scripts/landmark.gd")
+const DISTRICT := preload("res://games/shooter/assets/models/ruin_district.glb")
+const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
+const Structure := preload("res://games/shooter/ruin_structure.gd")
+const BELT := 2
+var layout: Dictionary
+var bounds: Rect2
+var gate_points: Array[Vector3] = []
+var supply_points: Array[Vector3] = []
+var lower_cover: Array[Rect2] = []
+var _level_cover := [[], [], []]
+var structure := Structure.new()
+var navigation := AStar3D.new()
+var gate_lights: Array[StandardMaterial3D] = []
+var emplacement: Emplacement
+var deck_height: float
+var _ground_nodes := {}
+var _deck_nodes := {}
+var _waypoint_id := 0
+
+func _init() -> void:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://games/shooter/ruin_layout.json"))
+	layout = data
+	bounds = Structure.footprint(layout.ground)
+	structure.configure(layout)
+	deck_height = structure.level_height
+
+func _ready() -> void:
+	_light_district()
+	var architecture:=Landmark.place(self,DISTRICT,Vector3.ZERO)
+	for part in architecture.find_children("*","MeshInstance3D",true,false):
+		for surface in part.mesh.get_surface_count():
+			var paint:=part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if paint==null or not paint.resource_name.begins_with("Concrete"): continue
+			var weathered:=ShaderMaterial.new()
+			weathered.shader=preload("res://games/shooter/assets/ruin_concrete.gdshader")
+			weathered.set_shader_parameter("aggregate",preload("res://games/cultivation/assets/yunling_limestone.webp"))
+			weathered.set_shader_parameter("base_color",paint.albedo_color)
+			part.set_surface_override_material(surface,weathered)
+	structure.name = "AngularTerraces"
+	add_child(structure)
+	for spec: Array in layout.walls + layout.cover + layout.supports:
+		lower_cover.append(_footprint(spec))
+		_block(spec,0)
+	for entry: Array in layout.gates:
+		var point:=Vector3(entry[0],0,entry[1])
+		gate_points.append(point)
+		_add_gate(point)
+	for entry: Array in layout.supplies:
+		var point:=Vector3(entry[0],deck_height*float(entry[2]),entry[1])
+		supply_points.append(point)
+		_solid(point+Vector3.UP*.42,Vector3(1.45,.80,.83))
+		var level_cover: Array = lower_cover if entry[2] == 0 else _level_cover[int(entry[2])]
+		level_cover.append(Rect2(Vector2(point.x-.73,point.z-.43),Vector2(1.46,.86)))
+		_sign("补给站  F",point+Vector3.UP*1.45,Color("98f4d7"))
+	emplacement=Emplacement.new()
+	emplacement.name="SecondFloorEmplacement"
+	emplacement.position=Vector3(layout.emplacement[0],deck_height,layout.emplacement[1])
+	add_child(emplacement)
+	_level_cover[1].append(Rect2(emplacement.position.x-.48,emplacement.position.z-.48,.96,.96))
+	var entry := Structure.footprint(structure.decks[layout.entry].rect)
+	_sign("折线坡道入口", Vector3(entry.get_center().x, 2.0, entry.end.y), Color("ffe4a0"))
+	_sign("三层跳水台", structure.jump_tip() + Vector3.UP * 1.25, Color("a4f1ee"))
+	for offset: float in [-1,1]:
+		_sign("步行上岸", Vector3(offset * (structure.pool.size.x * .5 + .25), 1.05, 0), Color("9cead7"))
+	_build_routes()
+
+func spawn() -> Vector3:
+	return Vector3(layout.spawn[0],.22,layout.spawn[1])
+
+func _footprint(spec: Array) -> Rect2:
+	return Rect2(spec[0]-spec[2]*.5,spec[1]-spec[3]*.5,spec[2],spec[3])
+
+func _block(spec: Array, level: float) -> void:
+	_solid(Vector3(spec[0],level+spec[4]*.5,spec[1]),Vector3(spec[2],spec[4],spec[3]))
+
+func _solid(point: Vector3, extent: Vector3) -> StaticBody3D:
+	var holder:=StaticBody3D.new()
+	holder.position=point
+	var shape:=BoxShape3D.new()
+	shape.size=extent
+	var part:=CollisionShape3D.new()
+	part.shape=shape
+	holder.add_child(part)
+	add_child(holder)
+	return holder
+
+func _light_district() -> void:
+	var sky_shader:=ShaderMaterial.new()
+	sky_shader.shader=preload("res://assets/illustrated_clouds.gdshader")
+	sky_shader.set_shader_parameter("zenith",Color("5695be"))
+	sky_shader.set_shader_parameter("horizon",Color("deb68a"))
+	var world:=WorldEnvironment.new()
+	var env:=Environment.new()
+	env.sky=Sky.new()
+	env.sky.sky_material=sky_shader
+	env.background_mode=Environment.BG_SKY
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color=Color("bbced8")
+	env.ambient_light_energy=.57
+	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
+	env.fog_enabled=true
+	env.fog_light_color=Color("e9c4a2")
+	env.fog_density=.0036
+	env.fog_sky_affect=.13
+	world.environment=env
+	add_child(world)
+	var sun:=DirectionalLight3D.new()
+	sun.rotation_degrees=Vector3(-49,-27,0)
+	sun.light_color=Color("fff0ce")
+	sun.light_energy=.88
+	sun.shadow_enabled=true
+	sun.directional_shadow_max_distance=104
+	add_child(sun)
+
+func _add_gate(point: Vector3) -> void:
+	var glimmer:=MeshInstance3D.new()
+	var plane:=QuadMesh.new()
+	plane.size=Vector2(3.5,2.55)
+	glimmer.mesh=plane
+	glimmer.position=point+Vector3(0,1.42,-.24)
+	glimmer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material:=StandardMaterial3D.new()
+	material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode=BaseMaterial3D.CULL_DISABLED
+	material.albedo_color=Color("dd52321b")
+	glimmer.material_override=material
+	gate_lights.append(material)
+	add_child(glimmer)
+	_sign("裂口 %02d" % gate_lights.size(),point+Vector3.UP*3.35,Color("ffc5a6"))
+
+func light_gate(index: int, active: bool) -> void:
+	gate_lights[index].albedo_color=Color("f24a3860") if active else Color("dd52321b")
+
+func _sign(text: String, point: Vector3, tint: Color) -> void:
+	var label:=Label3D.new()
+	label.font=preload("res://assets/ui_font.ttc")
+	label.text=text
+	label.font_size=33
+	label.pixel_size=.008
+	label.outline_size=6
+	label.modulate=tint
+	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	label.position=point
+	label.visibility_range_end=47.0
+	add_child(label)
+
+func _build_routes() -> void:
+	# Reserve headroom under the approach for the tallest monster in the wave roster.
+	var entry: Dictionary = structure.decks[layout.entry]
+	var entry_area := Structure.footprint(entry.rect)
+	var clearance_end := lerpf(entry_area.position.y, entry_area.end.y, inverse_lerp(entry.y[0], entry.y[1], 4.85))
+	var street_cover := lower_cover.duplicate()
+	street_cover.append(Rect2(entry_area.position.x, clearance_end, entry_area.size.x, entry_area.end.y - clearance_end))
+	# The basin joins the courtyard at its two sloped exits.
+	for z in range(-30,30,BELT):
+		for x in range(-28,30,BELT):
+			var point:=Vector2(x,z)
+			if not _clear(point,street_cover): continue
+			_ground_nodes[Vector2i(x,z)]=_add_waypoint(Vector3(x,structure.basin_height(point),z))
+	for cell: Vector2i in _ground_nodes:
+		var start: int=_ground_nodes[cell]
+		for offset: Vector2i in [Vector2i(BELT,0),Vector2i(0,BELT)]:
+			var other:=cell+offset
+			if not _ground_nodes.has(other) or not _clear(Vector2(cell+other)*.5,street_cover): continue
+			var target: int=_ground_nodes[other]
+			if absf(navigation.get_point_position(start).y-navigation.get_point_position(target).y)<=1.10:
+				navigation.connect_points(start,target)
+
+	for deck: Dictionary in structure.decks.values():
+		_build_deck_routes(deck)
+	for ids: Array in layout.connections:
+		var a: Dictionary = structure.decks[ids[0]]
+		var b: Dictionary = structure.decks[ids[1]]
+		var area_a := Structure.footprint(a.rect)
+		var area_b := Structure.footprint(b.rect)
+		var start := area_a.position.max(area_b.position)
+		var end := area_a.end.min(area_b.end)
+		var portal := _add_waypoint(structure.deck_point(a, (start + end) * .5))
+		_link_deck(portal, ids[0])
+		_link_deck(portal, ids[1])
+	var threshold := Vector2(entry_area.get_center().x, entry_area.end.y)
+	var portal := _add_waypoint(structure.deck_point(entry, threshold))
+	_link_deck(portal, layout.entry)
+	for cell: Vector2i in _ground_nodes:
+		if cell.y >= threshold.y and Vector2(cell).distance_to(threshold) <= 3.0:
+			navigation.connect_points(portal, _ground_nodes[cell])
+
+func _build_deck_routes(deck: Dictionary) -> void:
+	var area := Structure.footprint(deck.rect).grow(-.90)
+	var columns := maxi(2, ceili(area.size.x / 1.7) + 1)
+	var rows := maxi(2, ceili(area.size.y / 1.7) + 1)
+	var grid := {}
+	for row in rows:
+		for column in columns:
+			var x := lerpf(area.position.x, area.end.x, float(column) / (columns - 1))
+			var z := lerpf(area.position.y, area.end.y, float(row) / (rows - 1))
+			var point := structure.deck_point(deck, Vector2(x,z))
+			if not _clear(Vector2(x,z), _deck_cover(point.y)): continue
+			var cell := Vector2i(column,row)
+			var id := _add_waypoint(point)
+			grid[cell] = id
+			for offset: Vector2i in [Vector2i.LEFT, Vector2i.UP]:
+				var previous := cell + offset
+				if not grid.has(previous): continue
+				var center := point.lerp(navigation.get_point_position(grid[previous]), .5)
+				if _clear(Vector2(center.x,center.z), _deck_cover(center.y)):
+					navigation.connect_points(id, grid[previous])
+	_deck_nodes[deck.id] = grid.values()
+
+func _deck_cover(height: float) -> Array:
+	var level := clampi(roundi(height / deck_height), 0, 2)
+	return _level_cover[level] if absf(height - level * deck_height) < .85 else []
+
+func _link_deck(portal: int, deck_id: String) -> void:
+	var point := navigation.get_point_position(portal)
+	for id: int in _deck_nodes[deck_id]:
+		if navigation.get_point_position(id).distance_to(point) < 2.1:
+			navigation.connect_points(portal, id)
+
+func _clear(point: Vector2, cover: Array) -> bool:
+	for solid: Rect2 in cover:
+		if solid.grow(.89).has_point(point): return false
+	return true
+
+func _add_waypoint(point: Vector3) -> int:
+	_waypoint_id+=1
+	navigation.add_point(_waypoint_id,point)
+	return _waypoint_id
+
+func route(start: Vector3, goal: Vector3) -> PackedVector3Array:
+	var from:=navigation.get_closest_point(start)
+	var to:=navigation.get_closest_point(goal)
+	return navigation.get_point_path(from,to)

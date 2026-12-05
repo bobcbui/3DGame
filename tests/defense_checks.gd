@@ -21,7 +21,8 @@ func _play() -> void:
 	hub.profile_path = profile_path
 	root.add_child(hub)
 	var launch := hub.screen.find_child("PlayDefense", true, false) as Button
-	assert(launch.text == "进入保卫萝莉")
+	assert(is_instance_valid(launch) and launch.find_children("*", "Label", true, false).any(
+		func(child: Node) -> bool: return child is Label and child.text == "保卫萝莉"))
 	launch.pressed.emit()
 	var meter := hub.find_child("LoadingProgress", true, false) as ProgressBar
 	assert(hub.screen.name == "Lobby" and is_instance_valid(meter))
@@ -34,7 +35,7 @@ func _play() -> void:
 	assert(game.board.relay_distances[0] < game.board.relay_distances[1] and game.board.relay_distances[1] < game.board.relay_distances[2])
 	assert(game.board.pads.size() == 16 and game.defense_hud.shop_button.disabled)
 	assert(game.first_person and game.pointer_locked and game.aim_reticle.visible)
-	assert(game.camera.global_position.distance_to(game.player.global_position) < 2.1)
+	assert(is_equal_approx(game.camera.global_position.y - game.player.global_position.y, game.character.eye_y * 2.35 * 0.55 * Profile.height_factor(saved)))
 	assert(not game.camera.get_cull_mask_value(Session.LOCAL_AVATAR_LAYER))
 	var before_yaw := game.yaw
 	var move := InputEventMouseMotion.new()
@@ -56,8 +57,21 @@ func _play() -> void:
 	await _frames(3)
 	assert(game.tactical_open and game.defense_hud.map_modal.visible and not game.pointer_locked)
 	assert(game.camera.global_transform.is_equal_approx(camera_pose), "The map should leave the camera at eye level")
-	var map_pad := game.defense_hud.find_child("DefenseMapPad5", true, false) as Button
-	_click(map_pad.get_global_rect().get_center())
+	var map := game.defense_hud.tactical_map
+	for i in map._pads.size():
+		var hit := map._pads[i].get_global_rect()
+		assert(map.get_global_rect().encloses(hit))
+		for j in range(i):
+			assert(not hit.intersects(map._pads[j].get_global_rect()), "重叠的建造位 %d 和 %d" % [i + 1, j + 1])
+	for pad_index in map._pads.size():
+		_click(map._pads[pad_index].get_global_rect().get_center())
+		assert(game.selected == pad_index and not game.tactical_open and game.pointer_locked)
+		assert(game.defense_hud.pad_number.text == "%02d" % (pad_index + 1))
+		assert(Vector2(game.board._selection.position.x, game.board._selection.position.z) == Session.Board.PADS[pad_index])
+		_key(KEY_M)
+		await process_frame
+	assert(not game.defense_hud.readouts.is_visible_in_tree())
+	_click(map._pads[4].get_global_rect().get_center())
 	assert(game.selected == 4 and not game.tactical_open and game.pointer_locked)
 	print("MORPH_DEFENSE_ENTRY_OK")
 
@@ -127,6 +141,7 @@ func _play() -> void:
 		"Defense failed at wave %d with %d durability" % [game.wave, game._total_health()])
 	assert(game.defense_hud.modal.visible and game.defense_hud.modal_title.text == "星灯堡守住了")
 	print("MORPH_DEFENSE_VICTORY_OK")
+	assert(Profile.Collection.owned(profile_path, {}).has_all(["berry_beanie", "violet_pack"]))
 
 	_key(KEY_R)
 	assert(game.phase == Session.Phase.PREPARING and game.traps.is_empty() and game.defeated_enemies == 0 and game.gold == Rules.START_GOLD)
@@ -134,6 +149,14 @@ func _play() -> void:
 		if game.phase == Session.Phase.DEFEAT:
 			break
 		_key(KEY_SPACE)
+		if wave_id == 1:
+			await _frames(29)
+			_key(KEY_M)
+			assert(not map._enemies.is_empty())
+			var contact := map._enemies[0]
+			await _frames(12)
+			assert(map._enemies[0].distance_to(contact) > 0.1)
+			_key(KEY_M)
 		await _wave_end(game)
 	assert(game.phase == Session.Phase.DEFEAT and game.active_relay == 3 and game._total_health() == 0)
 	assert(game.defense_hud.modal_title.text == "星灯堡失守")
@@ -189,5 +212,6 @@ func _click(point: Vector2) -> void:
 		root.push_input(event, true)
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(profile_path)
 	if FileAccess.file_exists(profile_path):
 		DirAccess.remove_absolute(profile_path)

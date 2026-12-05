@@ -111,7 +111,7 @@ static func actions(progress: Progress, site: String) -> Array[Dictionary]:
 
 static func perform(progress: Progress, site: String, id: String, near_pine := false) -> String:
 	if id.begins_with("buy:"):
-		return _purchase(progress, site, id.trim_prefix("buy:"), near_pine)
+		return purchase(progress, site, id.trim_prefix("buy:"), near_pine)
 	match [site, id]:
 		["forest", "harvest"]:
 			var amount := mini(BREW_LEAVES, HARVEST_LIMIT - progress.count("sage"))
@@ -156,7 +156,7 @@ static func perform(progress: Progress, site: String, id: String, near_pine := f
 			progress.spirit_stones += LETTER_STONES
 			return "驿信已送达，获得 %d 修为和 %d 枚灵石。" % [LETTER_XP, LETTER_STONES]
 		["marsh", "buy_pill"]:
-			return _purchase(progress, site, "pill", near_pine)
+			return purchase(progress, site, "pill", near_pine)
 		["marsh", "sell_stone"]:
 			if progress.count("stone") == 0:
 				return "背包里没有照脉灵砂。"
@@ -165,7 +165,7 @@ static func perform(progress: Progress, site: String, id: String, near_pine := f
 			return "售出一份照脉灵砂，获得 %d 枚灵石。" % SAND_PRICE
 	return "这里没有这项服务。"
 
-static func _purchase(progress: Progress, site: String, item: String, near_pine: bool) -> String:
+static func purchase(progress: Progress, site: String, item: String, near_pine: bool, quantity := 1) -> String:
 	var vendor := vendor_for(item, progress, near_pine) if site == ALL_STOCK else site
 	if item not in stock(vendor, progress, near_pine):
 		return "这家商铺没有该物品。"
@@ -173,10 +173,12 @@ static func _purchase(progress: Progress, site: String, item: String, near_pine:
 	if Equipment.WEAPONS.has(item) and progress.count(item) > 0:
 		return "你已拥有%s。" % name
 	var price := Equipment.price(item)
-	if progress.spirit_stones < price:
-		return "%s需要 %d 枚灵石。" % [name, price]
-	progress.spirit_stones -= price
-	progress.adjust(item, 1)
+	if quantity < 1 or (Equipment.WEAPONS.has(item) and quantity != 1):
+		return "购买数量无效。"
+	if quantity > floori(float(progress.spirit_stones) / price):
+		return "灵石不足，%s每份需要 %d 枚灵石。" % [name, price]
+	progress.spirit_stones -= price * quantity
+	progress.adjust(item, quantity)
 	if Equipment.WEAPONS.has(item):
 		progress.record_weapon_purchase(item)
 		return "买到%s，已放入背包。" % name

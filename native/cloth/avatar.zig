@@ -14,7 +14,7 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
     const source = args[0].view(V3);
     const s = args[1].view(f64);
     const flags = args[2].integer();
-    if (s.len != 19) return 0;
+    if (s.len != 22) return 0;
     const dest = out.alloc(V3, 0, source.len) orelse return 0;
     for (source, dest) |original, *v| {
         var p = original;
@@ -39,6 +39,19 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             const mouth = @exp(-fourth(@as(f64, p.x) / 0.034) - fourth((@as(f64, p.y) - s[5]) / 0.020));
             p.x = @floatCast(p.x * (1 + s[13] * mouth));
             p.y = @floatCast(p.y + @abs(p.x) * s[14] * mouth);
+            if (flags & 4 != 0 and original.z < -0.032) {
+                const front = b.smooth(0.032, 0.072, -original.z);
+                const cheek = @exp(-sq((@as(f64, @abs(original.x)) - 0.061) / 0.032) - sq((@as(f64, original.y) - s[5] - 0.019) / 0.029));
+                const fullness = s[19] * cheek * front;
+                p.x = @floatCast(p.x + side * fullness);
+                p.z = @floatCast(p.z - 0.63 * fullness);
+                const base_y = s[5] + (s[3] - s[5]) * 0.40;
+                const wings = @exp(-sq(@as(f64, original.x) / 0.026) - sq((@as(f64, original.y) - base_y) / 0.014));
+                p.x = @floatCast(p.x + original.x * s[20] * wings * front);
+                const lip = s[21] * mouth * front;
+                p.y = @floatCast(p.y + (@as(f64, original.y) - s[5]) * lip);
+                p.z = @floatCast(p.z - 0.006 * lip);
+            }
             const lower = 1 - b.smooth(s[5], s[3] - 0.02, p.y);
             p.x = @floatCast(p.x * (1 + s[15] * lower));
             p.y = @floatCast(p.y - s[16] * lower);

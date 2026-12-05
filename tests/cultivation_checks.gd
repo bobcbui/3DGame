@@ -29,7 +29,7 @@ func _check() -> void:
 		"format": Progress.FORMAT, "version": 1, "slots": ["restore", "seal", "spark"], "knows_seal": true
 	}, path) == OK)
 	var legacy := Progress.new(path)
-	assert(legacy.slots == ["", "", "", "restore", "seal", "spark", ""])
+	assert(legacy.slots == ["dash", "barrier", "gust", "restore", "seal", "spark", "fan"])
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 2, "stage": 3, "items": {"manual": 1}}, path) == OK)
 	var former_study := Progress.new(path)
 	assert(former_study.stage == Data.Quest.TRIAL and former_study.learned("seal") and former_study.count("manual") == 1)
@@ -41,7 +41,7 @@ func _check() -> void:
 	assert(former_weapon.held_weapon() == "blade" and former_weapon.weapon_slots == ["blade", "", ""])
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 4, "slots": former_weapon.slots}, path) == OK)
 	var former_art := Progress.new(path)
-	assert(former_art.slots == former_weapon.slots and former_art.skill_levels.is_empty() and former_art.max_health() == 190)
+	assert(former_art.slots == former_weapon.slots and former_art.learned("iron_body") and not former_art.learned("ember_shot") and former_art.max_health() == 190)
 	assert(former_art.remaining_skill_points() == Progress.STARTING_SKILL_POINTS)
 	assert(Profile.write_record({
 		"format": Progress.FORMAT, "version": 5, "realm_clears": {"trial": 2}, "items": {"pill": 2},
@@ -91,11 +91,12 @@ func _check() -> void:
 
 	_press(KEY_B)
 	assert(game.journal.active_page == "bag")
+	assert(_click_named(game.journal.page_content, "BagItem_manual"))
 	var study := _find_button(game.journal.page_content, "参悟")
 	assert(study != null)
 	study.pressed.emit()
 	assert(game.progress.learned("seal") and game.progress.count("manual") == 0)
-	assert(game.progress.slots == ["dash", "barrier", "", "spark", "restore", "seal", ""])
+	assert(game.progress.slots == Data.STARTER_ARTS)
 	_press(KEY_ESCAPE)
 	_check_skill_keys()
 	_press(KEY_K)
@@ -149,9 +150,12 @@ func _check() -> void:
 	_press(KEY_F)
 	_press(KEY_F)
 	assert(game.progress.stage == Data.Quest.COMPLETE)
-	assert(game.progress.rank() == "炼气中期" and game.health == 210 and game.progress.max_health() == 210)
+	assert(game.progress.learned(Data.GUIDE_HERB_ART) and game.progress.learned(Data.GUIDE_REALM_ART))
+	assert(game.progress.count(Data.Equipment.ORE) == Data.GUIDE_HERB_ORE + Data.GUIDE_REALM_ORE)
+	assert(game.progress.rank() == "炼气中期" and game.health == 120 and game.progress.max_health() == 120)
 	assert(game.progress.spirit_stones == 35 + 3 * Data.Realms.DEFEAT_STONES)
 	_press(KEY_B)
+	assert(_click_named(game.journal.page_content, "BagItem_blade"))
 	var equip := game.journal.find_child("Use_blade", true, false) as Button
 	assert(equip != null)
 	equip.pressed.emit()
@@ -165,9 +169,11 @@ func _check() -> void:
 	assert(buy != null)
 	buy.pressed.emit()
 	_press(KEY_B)
+	assert(_click_named(game.journal.page_content, "BagItem_sigil_sword"))
 	var quick_slot := game.journal.find_child("Slot_sigil_sword_1", true, false) as Button
 	assert(quick_slot != null)
 	quick_slot.pressed.emit()
+	assert(_click_named(game.journal.page_content, "BagItem_herb"))
 	quick_slot = game.journal.find_child("Slot_herb_1", true, false) as Button
 	assert(quick_slot != null)
 	quick_slot.pressed.emit()
@@ -188,19 +194,19 @@ func _check() -> void:
 	assert(game.progress.practice_best_ms == saved_record)
 	assert(game.progress.weapon_slots == ["blade", "sigil_sword", ""] and game.progress.medicine_slots == ["pill", "herb", ""])
 	assert(game.landscape.guide.settings == Profile.seeded_character("guide", Data.GUIDE_APPEARANCE))
-	assert(game.progress.slots == ["dash", "seal", "barrier", "spark", "", "", "restore"])
+	assert(game.progress.slots == ["dash", "seal", "barrier", "spark", "gust", "fan", "restore"])
 	assert(game.progress.count("stone") == 1 and game.progress.count("pill") == 3)
 	_at(Data.GATE)
 	_press(KEY_F)
 	var rematch := game._closest_enemy(8.0)
 	assert(rematch != null)
 	var before := rematch.health
-	var rematch_damage := roundi(40.0 * 1.08 * (1.0 + float(Data.RANKS[game.progress.rank_index()].damage) / 100.0))
+	var rematch_damage := roundi(40.0 * (1.0 + float(Data.RANKS[game.progress.rank_index()].damage) / 100.0))
 	_press(KEY_1)
 	assert(rematch.health == before - rematch_damage and game.progress.stage == Data.Quest.COMPLETE)
 	assert(game.character.settings == game.character_data)
 	DirAccess.remove_absolute(path)
-	print("MORPH_CULTIVATION_OK: 45 atlas sites, 31 ground destinations and 37 roads, nine city gates and route markers, ferry and both road routes, 11 realms, open realm oaths, pine rescue and cargo, %d open arts, mastery, searchable help, loadouts, shop, timed practice, story, persistence, shared cast" % Data.SKILLS.size())
+	print("MORPH_CULTIVATION_OK: 52 atlas sites, 39 linked destinations including the northern range, nine city gates and route markers, ferry and both road routes, 11 realms, open realm oaths, pine rescue and cargo, %d catalogued arts, mastery, searchable help, loadouts, shop, timed practice, story, persistence, shared cast" % Data.SKILLS.size())
 	quit()
 
 func _check_oaths() -> bool:
@@ -240,6 +246,7 @@ func _check_oaths() -> bool:
 	_press(KEY_B)
 	assert(game.journal.active_page == "bag")
 	for id: String in Data.Equipment.CONSUMABLES:
+		assert(_click_named(game.journal.page_content, "BagItem_" + id))
 		var medicine := game.journal.page_content.find_child("Use_" + id, true, false) as Button
 		assert(medicine != null, id)
 		if not medicine.disabled:
@@ -314,9 +321,11 @@ func _check_oaths() -> bool:
 	assert(game.progress.count("lantern_mantle") == 1)
 
 	_press(KEY_B)
+	assert(_click_named(game.journal.page_content, "BagItem_sealed_mantle"))
 	assert(_click_named(game.journal.page_content, "Mantle_sealed_mantle"))
 	assert(game.progress.equipped_mantle == "sealed_mantle" and is_instance_valid(game.mantle_view))
 	var former_mantle := game.mantle_view
+	assert(_click_named(game.journal.page_content, "BagItem_lantern_mantle"))
 	assert(_click_named(game.journal.page_content, "Mantle_lantern_mantle"))
 	assert(game.progress.equipped_mantle == "lantern_mantle" and game.mantle_view != former_mantle)
 	assert(_click_named(game.journal.page_content, "Mantle_lantern_mantle"))
@@ -404,9 +413,8 @@ func _check_pine_camp() -> bool:
 	assert(game.pine_route == "cargo" and game.pine_cargo == Session.PineCargo.PURSUIT)
 	var courier := game.pine_courier
 	var boss: Enemy = game.enemies.front()
-	assert(courier != null and boss.guardian and boss.fighter_avatar != null and courier.fighter_avatar != null)
-	assert(boss.fighter_avatar.skeleton != courier.fighter_avatar.skeleton)
-	assert(boss.fighter_avatar.skeleton != game.character.skeleton and courier.fighter_avatar.skeleton != game.character.skeleton)
+	assert(courier != null and boss.guardian and boss.species == "wolf" and courier.species == "stag")
+	assert(boss.station_beast != null and courier.station_beast != null and boss.station_beast != courier.station_beast)
 	_at_pine(Data.PINE_CAPTIVE)
 	_press(KEY_F)
 	assert(game.pine_route == "cargo" and game.pine_courier == courier and not game.pine_ward)
@@ -463,7 +471,9 @@ func _check_pine_camp() -> bool:
 	assert(game.pine_route == "cargo" and game.oath_id == "sealed")
 	courier = game.pine_courier
 	assert(courier != null)
+	game.progress.learn("white_vine")
 	_press(KEY_K)
+	assert(_click_named(game.journal.page_content, "SkillSelect_white_vine"))
 	assert(_click_named(game.journal.page_content, "Slot_white_vine_2"))
 	_press(KEY_ESCAPE)
 	var courier_start := courier.position
@@ -534,6 +544,7 @@ func _check_open_pine_master() -> bool:
 	var hint := game.journal.page_content.find_child("AtlasHint_pine_town", true, false) as Label
 	assert(hint != null and "药铺东北侧" in hint.text)
 	assert(_click_named(game.journal.page_content, "AtlasDestination_pine_town"))
+	assert(_click_named(game.journal.page_content, "AtlasDetailTravel"))
 	search.text = ""
 	assert(game.journal.active_page.is_empty() and game.landscape.region_at(game._location()) == "松岫镇")
 	var point := Data.Regions.PINE_MASTER_POINT
@@ -613,10 +624,13 @@ func _check_pine_shop(stock_open: bool, purchase := false) -> bool:
 
 func _check_open_arts() -> bool:
 	_open_session()
+	for id: String in Data.SKILLS:
+		game.progress.learn(id)
+	game.health = game.progress.max_health()
 	assert(game.progress.stage == Data.Quest.ARRIVAL and game.progress.remaining_skill_points() == 3)
 	_press(KEY_K)
 	var content := game.journal.page_content
-	assert(game.journal.active_page == "skills" and content.get_child_count() == Data.SKILLS.size() and Data.SKILLS.has("gust"))
+	assert(game.journal.active_page == "skills" and content.find_children("SkillSelect_*", "Button", true, false).size() == Data.SKILLS.size() and Data.SKILLS.has("gust"))
 	var search := game.journal.find_child("SkillSearch", true, false) as LineEdit
 	var filter := game.journal.find_child("SkillFilter", true, false) as OptionButton
 	var points := game.journal.find_child("SkillPoints", true, false) as Label
@@ -634,7 +648,7 @@ func _check_open_arts() -> bool:
 				filter.select(index)
 				filter.item_selected.emit(index)
 				break
-		assert(content.get_child_count() == (10 if category == "觉醒" else 7), category)
+		assert(content.find_children("SkillSelect_*", "Button", true, false).size() == (10 if category == "觉醒" else Data.PASSIVE_IDS.size()), category)
 	filter.select(0)
 	filter.item_selected.emit(0)
 	for entry in [["conductive_sigil", 0], ["white_vine", 1], ["scribes_heavenly_array", 2], ["hundred_script_thunder", 4]]:
@@ -653,7 +667,7 @@ func _check_open_arts() -> bool:
 	assert(game.progress.max_health() == 194 and is_equal_approx(game.health, 43.0 * 194.0 / 190.0))
 	assert(_click_named(content, "Refund_rooted_breath"))
 	assert(game.progress.max_health() == 190 and is_equal_approx(game.health, 43.0))
-	assert(game.progress.remaining_skill_points() == 3 and game.progress.skill_levels.is_empty())
+	assert(game.progress.remaining_skill_points() == 3 and game.progress.skill_level("rooted_breath") == 1)
 
 	_filter_art(search, Data.SKILLS.hundred_script_thunder.name)
 	assert(_click_named(content, "Upgrade_hundred_script_thunder"))
@@ -672,8 +686,7 @@ func _check_open_arts() -> bool:
 	assert(game.journal.active_page == "help" and help != null and help.has_focus())
 	_filter_art(help, Data.SKILLS.white_vine.name)
 	assert(content.get_child_count() == 1)
-	var help_heading := content.get_child(0).get_child(0).get_child(0) as Label
-	assert(help_heading != null and help_heading.text.begins_with(Data.SKILLS.white_vine.name))
+	assert(_has_label_text(content, Data.SKILLS.white_vine.name))
 	_press(KEY_ESCAPE)
 
 	await _click_atlas("practice")
@@ -733,6 +746,7 @@ func _check_open_arts() -> bool:
 	var family_art: Dictionary = Data.SKILLS.hundred_script_thunder
 	for weapon_id in ["bamboo_flight", "sigil_sword"]:
 		_press(KEY_B)
+		assert(_click_named(content, "BagItem_" + weapon_id))
 		assert(_click_named(content, "Use_" + weapon_id))
 		_press(KEY_ESCAPE)
 		var weapon := Data.Equipment.weapon(weapon_id)
@@ -836,7 +850,7 @@ func _check_waypoints() -> bool:
 			if not reached.has(connection):
 				reached[connection] = true
 				frontier.append(connection)
-	assert(reached.size() == 31)
+	assert(reached.size() == 39)
 	for id: String in aliases:
 		assert(reached.has(id) and sites.has(id), id)
 
@@ -875,6 +889,7 @@ func _check_waypoints() -> bool:
 	var watch: Dictionary = sites.way_watch
 	_filter_art(atlas_search, watch.actor)
 	assert(_click_named(game.journal.page_content, "AtlasDestination_way_watch"))
+	assert(_click_named(game.journal.page_content, "AtlasDetailTravel"))
 	assert(game.journal.active_page.is_empty() and game._location().distance_to(watch.point) < 2.5)
 	_press(KEY_F1)
 	var help_search := game.journal.find_child("HelpSearch", true, false) as LineEdit
@@ -918,6 +933,7 @@ func _check_waypoints() -> bool:
 	atlas_search.grab_focus()
 	_filter_art(atlas_search, "start")
 	_press(KEY_ENTER)
+	assert(_click_named(game.journal.page_content, "AtlasDetailTravel"))
 	assert(game.journal.active_page.is_empty() and game._location().distance_to(sites.way_start.point) < 2.5)
 	_press(KEY_F)
 	var neighbor := _find_button(game.journal.page_content, "前往" + sites.way_orchard.title)
@@ -1128,7 +1144,7 @@ func _check_city_travel() -> bool:
 	var sites := Data.atlas_sites()
 	var progress := game.progress
 	var items := progress.items.duplicate()
-	assert(game.landscape.city_gates.size() == 9 and Data.Cities.SITES.size() == 9 and sites.size() == 45)
+	assert(game.landscape.city_gates.size() == 9 and Data.Cities.SITES.size() == 9 and sites.size() == 52)
 	var field := Vector2(73.0, 70.0)
 	game._ground_teleport(field, 0.0)
 	assert(game._city_origin().is_empty() and Data.nearest_city(field) == "way_south")
@@ -1214,15 +1230,15 @@ func _check_city_travel() -> bool:
 	_press(KEY_T)
 	assert(game._city_origin() == "home" and game.journal.active_page == "city_travel")
 	assert(game.journal.city_travel_origin == "home" and game.player.is_on_floor())
-	assert(_click_named(content, "CityTrack_forest"))
-	assert(progress.travel_marker == "forest" and game.journal.tracked_site.is_equal_approx(sites.forest.point))
+	assert(_click_named(content, "CityTrack_yunling_shrine"))
+	assert(progress.travel_marker == "yunling_shrine" and game.journal.tracked_site.is_equal_approx(sites.yunling_shrine.point))
 	assert(game._city_origin() == "home")
-	assert(_click_named(content, "CityTrack_forest"))
+	assert(_click_named(content, "CityTrack_yunling_shrine"))
 	assert(progress.travel_marker.is_empty() and game.journal.tracked_site == Vector2.INF)
 	_press(KEY_ESCAPE)
 	_press(KEY_M)
 	await process_frame
-	var chart := content.get_child(0) as Atlas
+	var chart := content.find_child("AtlasChart", true, false) as Atlas
 	assert(chart != null and chart.tracked_site == Vector2.INF)
 	var mark := InputEventMouseButton.new()
 	mark.button_index = MOUSE_BUTTON_RIGHT
@@ -1230,7 +1246,7 @@ func _check_city_travel() -> bool:
 	mark.position = chart._project(sites.way_watch.point)
 	chart._gui_input(mark)
 	assert(progress.travel_marker == "way_watch" and game.journal.active_page == "map")
-	chart = content.get_child(0) as Atlas
+	chart = content.find_child("AtlasChart", true, false) as Atlas
 	assert(chart.tracked_site.is_equal_approx(sites.way_watch.point))
 	var atlas_search := game.journal.find_child("AtlasSearch", true, false) as LineEdit
 	atlas_search.grab_focus()
@@ -1265,9 +1281,9 @@ func _check_open_world() -> bool:
 	assert(game.health == game.progress.max_health() and game.weapon_combat_left == 0.0,
 		"A fresh character entered patrol combat while standing at the starting point")
 	assert(_check_shared_cast())
-	assert(Data.atlas_sites().size() == 45 and Data.REALM_REWARD_ORDER.size() == 11)
+	assert(Data.atlas_sites().size() == 52 and Data.REALM_REWARD_ORDER.size() == 11)
 	for id in Data.SKILLS:
-		assert(game.progress.learned(id))
+		assert(game.progress.learned(id) == (id in Data.STARTER_ARTS))
 
 	var help := game.journal.find_child("HelpButton", true, false) as Button
 	assert(help != null)
@@ -1289,7 +1305,7 @@ func _check_open_world() -> bool:
 	search.text = "nothing_matches_this"
 	search.text_changed.emit(search.text)
 	assert(game.journal.page_content.get_child_count() == 1)
-	assert("没有找到" in game.journal.page_content.get_child(0).text)
+	assert(_has_label_text(game.journal.page_content, "没有找到相关条目"))
 	_press(KEY_ESCAPE)
 	assert(game.journal.active_page.is_empty())
 
@@ -1306,6 +1322,10 @@ func _check_open_world() -> bool:
 	_press(KEY_E)
 	assert(game.ward_health == 30.0)
 	var shielded_health := game.health
+	game._enemy_strike(game.player.position, 2.0, 20)
+	assert(game.health == shielded_health and game.ward_health == 30.0)
+	game.player.position = game._ground_landing_point(Data.HERBS[1])
+	assert(not game._in_sect())
 	game._enemy_strike(game.player.position, 2.0, 20)
 	assert(game.health == shielded_health and game.ward_health == 10.0)
 
@@ -1479,13 +1499,16 @@ func _check_gear_and_practice() -> bool:
 	assert(buy != null)
 	buy.pressed.emit()
 	_press(KEY_B)
+	assert(_click_named(game.journal.page_content, "BagItem_sigil_sword"))
 	var equip := game.journal.find_child("Use_sigil_sword", true, false) as Button
 	assert(equip != null)
 	equip.pressed.emit()
 	assert(game.progress.held_weapon() == "sigil_sword")
+	assert(_click_named(game.journal.page_content, "BagItem_bronze_oracle"))
 	var slot := game.journal.find_child("Slot_bronze_oracle_1", true, false) as Button
 	assert(slot != null)
 	slot.pressed.emit()
+	assert(_click_named(game.journal.page_content, "BagItem_herb"))
 	slot = game.journal.find_child("Slot_herb_1", true, false) as Button
 	assert(slot != null)
 	slot.pressed.emit()
@@ -1532,7 +1555,7 @@ func _check_gear_and_practice() -> bool:
 	foe.health = 200
 	var before := foe.health
 	var weapon := Data.Equipment.weapon("bronze_oracle")
-	var damage_scale := 1.08 * (1.0 + float(Data.RANKS[game.progress.rank_index()].damage) / 100.0)
+	var damage_scale := (1.0 + float(Data.RANKS[game.progress.rank_index()].damage) / 100.0)
 	var basic_damage := roundi(float(weapon.damage) * damage_scale)
 	var spark_damage := roundi(float(Data.SKILLS.spark.damage) * float(weapon.skill_scale) * damage_scale)
 	_press(KEY_J)
@@ -1561,7 +1584,11 @@ func _click_atlas(id: String) -> void:
 	var overworld := game.journal.find_child("RealmOverworldButton", true, false) as Button
 	if is_instance_valid(overworld):
 		overworld.pressed.emit()
-	var chart := game.journal.page_content.get_child(0) as Atlas
+	var mode := game.journal.atlas_inspect_button
+	if mode.button_pressed:
+		mode.button_pressed = false
+		mode.pressed.emit()
+	var chart := game.journal.page_content.find_child("AtlasChart", true, false) as Atlas
 	assert(chart != null and chart.sites.has(id))
 	var click := InputEventMouseButton.new()
 	click.position = chart._project(chart.sites[id].point)
@@ -1578,8 +1605,8 @@ func _check_skill_keys() -> void:
 		var badge := game.journal.hotkeys[i].find_child("Key", true, false) as Label
 		assert(badge != null and badge.is_visible_in_tree() and badge.text == key_name)
 		_press(KEY_K)
-		assert(_find_button(game.journal.page_content, "装入 " + key_name) != null)
-		game.journal.slot_requested.emit("restore", i)
+		assert(_click_named(game.journal.page_content, "SkillSelect_restore"))
+		assert(_click_named(game.journal.page_content, "Slot_restore_%d" % i))
 		_press(KEY_ESCAPE)
 		game.health = 58
 		game.qi = 100
@@ -1597,7 +1624,7 @@ func _open_session(persistent := true) -> void:
 	root.add_child(game)
 
 func _at(place: Vector2) -> void:
-	game._teleport(Vector3(place.x, World.height_at(place.x, place.y) + 0.3, place.y), 0.0)
+	game._ground_teleport(place, 0.0)
 
 func _press(key: Key, typed := "") -> void:
 	var event := InputEventKey.new()

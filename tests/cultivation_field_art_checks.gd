@@ -77,9 +77,11 @@ func _check_party() -> void:
 	var weapon := "abyss_moon" if role == "guest" else "deep_moon"
 	var rune := "stacked" if role == "guest" else "returning"
 	_press(KEY_B)
+	_click("BagItem_" + weapon)
 	_click("Slot_%s_0" % weapon)
 	_click("TideRune_%s_%s" % [weapon, rune])
 	if role == "guest":
+		_click("BagItem_red_spear")
 		_click("Slot_red_spear_1")
 	_close_page()
 	_press(KEY_Z)
@@ -462,7 +464,9 @@ func _check_cancelled_fields() -> bool:
 func _check_weapon_switch() -> bool:
 	var foes := _place_targets([0.0, 2.5, 4.1])
 	_press(KEY_B)
+	_click("BagItem_abyss_moon")
 	_click("Slot_abyss_moon_0")
+	_click("BagItem_blade")
 	_click("Slot_blade_1")
 	_close_page()
 	_press(KEY_Z)
@@ -491,10 +495,14 @@ func _check_tide_runes() -> bool:
 	assert(not game.progress.set_weapon_rune("abyss_moon", "unknown_rune"))
 	_press(KEY_B)
 	assert(_button("PracticeBorrowTide") == null)
+	_click("BagItem_deep_moon")
 	_click("Slot_deep_moon_1")
+	_click("BagItem_abyss_moon")
 	_click("TideRune_abyss_moon_returning")
+	assert(_button("TideRune_abyss_moon_returning").button_pressed)
+	_click("BagItem_deep_moon")
 	_click("TideRune_deep_moon_stacked")
-	assert(_button("TideRune_abyss_moon_returning").button_pressed and _button("TideRune_deep_moon_stacked").button_pressed)
+	assert(_button("TideRune_deep_moon_stacked").button_pressed)
 	_close_page()
 	assert(game.progress.weapon_rune("abyss_moon") == "returning")
 	assert(game.progress.weapon_rune("deep_moon") == "stacked")
@@ -609,6 +617,9 @@ func _enter_practice_from_map() -> void:
 	field.text = Data.site("practice").title
 	field.text_changed.emit(field.text)
 	_click("AtlasDestination_practice")
+	var travel := _button("AtlasDetailTravel")
+	if travel and travel.is_visible_in_tree():
+		travel.pressed.emit()
 	assert(game.in_trial and game.active_realm == "practice")
 
 func _choose_practice_rune(rune: String) -> void:

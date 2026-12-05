@@ -5,13 +5,28 @@ const Avatar = preload("res://scripts/rigged_avatar.gd")
 var camera: Camera3D
 var avatar: Avatar
 
-func setup(focus: float, distance: float, show_platform := true) -> void:
+func setup(focus: float, distance: float, show_platform := true, portrait_light := false) -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_CLEAR_COLOR
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("e2e7ff")
 	environment.ambient_light_energy = 0.59 if show_platform else 0.70
+	if portrait_light:
+		environment.ambient_light_energy = 0.57
+		environment.ambient_light_color = Color("f0edf3")
+		# A neutral studio surround is reflected by the eyes and metal fittings.
+		# The lobby and portrait renderer each supply their own visible background.
+		var surround := ProceduralSkyMaterial.new()
+		surround.sky_top_color = Color("b2c6da")
+		surround.sky_horizon_color = Color("eadfce")
+		surround.ground_horizon_color = Color("aeaab0")
+		surround.ground_bottom_color = Color("544e57")
+		surround.sun_angle_max = 0.0
+		var sky := Sky.new()
+		sky.sky_material = surround
+		environment.sky = sky
+		environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.environment = environment
 	add_child(env)
@@ -19,16 +34,20 @@ func setup(focus: float, distance: float, show_platform := true) -> void:
 	key.rotation_degrees = Vector3(-25, -28, 0)
 	key.light_color = Color("fff1df")
 	key.light_energy = 0.55 if show_platform else 0.77
+	if portrait_light:
+		key.rotation_degrees = Vector3(-33, -39, 0)
+		key.light_color = Color("fff1e4")
+		key.light_energy = 0.82
 	add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-12, 125, 0)
 	fill.light_color = Color("ded6ff")
-	fill.light_energy = 0.13
+	fill.light_energy = 0.20 if portrait_light else 0.13
 	add_child(fill)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-30, 170, 0)
 	rim.light_color = Color("c7e3ff")
-	rim.light_energy = 0.18
+	rim.light_energy = 0.36 if portrait_light else 0.18
 	add_child(rim)
 	camera = Camera3D.new()
 	camera.fov = 35
@@ -51,6 +70,7 @@ func setup(focus: float, distance: float, show_platform := true) -> void:
 		add_child(shade)
 		return
 	var platform_mesh := CylinderMesh.new()
+	platform_mesh.rings = 0
 	platform_mesh.top_radius = 1.3
 	platform_mesh.bottom_radius = 1.3
 	platform_mesh.height = 0.055

@@ -10,7 +10,8 @@ const BONE_BY_SLOT := {
 
 static var _costumes: Dictionary = {}
 static var _materials: Dictionary = {}
-static var _cube := BoxMesh.new()
+static var _rod_shape: CylinderMesh
+static var _jewel: ArrayMesh
 static var _sphere: SphereMesh
 
 static func mount(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
@@ -19,8 +20,6 @@ static func mount(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	var bone: String = BONE_BY_SLOT[Cosmetics.ITEMS[id].slot]
 	if skeleton.find_bone(bone) < 0:
 		return null
-	if not _costumes.has(id):
-		_costumes[id] = _shape(id)
 	var holder := BoneAttachment3D.new()
 	holder.name = "Wish%s" % id.to_pascal_case()
 	holder.bone_name = bone
@@ -28,10 +27,18 @@ static func mount(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	skeleton.add_child(holder)
 	var part := MeshInstance3D.new()
 	part.name = "Costume"
-	part.mesh = _costumes[id]
+	part.mesh = model(id)
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(part)
 	return holder
+
+static func model(id: String) -> ArrayMesh:
+	if not Cosmetics.ITEMS.has(id):
+		return null
+	if not _costumes.has(id):
+		var baked := preload("res://games/cultivation/cultivation_ornaments.gd").mesh(id)
+		_costumes[id] = baked if baked else _shape(id)
+	return _costumes[id]
 
 static func _shape(id: String) -> ArrayMesh:
 	var pieces := Node3D.new()
@@ -304,12 +311,27 @@ static func _panel(root: Node3D, border: Array, tint: Color) -> void:
 
 static func _rod(root: Node3D, start: Vector3, end: Vector3, width: float, tint: Color) -> void:
 	var axis := end - start
-	var line := _mesh(root, _cube, start.lerp(end, 0.5), _paint(tint))
+	if _rod_shape == null:
+		_rod_shape = CylinderMesh.new()
+		_rod_shape.radial_segments = 8
+		_rod_shape.rings = 0
+		_rod_shape.height = 1.0
+	var line := _mesh(root, _rod_shape, start.lerp(end, 0.5), _paint(tint))
 	line.basis = Basis(Quaternion(Vector3.UP, axis.normalized())).scaled_local(Vector3(width, axis.length(), width))
 
 static func _gem(root: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
-	var gem := _mesh(root, _cube, at, _paint(tint))
-	gem.rotation.z = PI * 0.25
+	if _jewel == null:
+		var facets := SurfaceTool.new()
+		facets.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 8:
+			var angle := TAU*i/8.0
+			var a := Vector3(cos(angle)*0.62, sin(angle)*0.72, 0)
+			var b := Vector3(cos(angle+PI/4)*0.62, sin(angle+PI/4)*0.72, 0)
+			for p: Vector3 in [b,a,Vector3.BACK*0.47,a,b,Vector3.FORWARD*0.39]:
+				facets.add_vertex(p)
+		facets.generate_normals()
+		_jewel = facets.commit()
+	var gem := _mesh(root, _jewel, at, _paint(tint))
 	gem.scale = size
 	return gem
 
@@ -325,6 +347,7 @@ static func _bead(root: Node3D, at: Vector3, size: Vector3, tint: Color) -> Mesh
 static func _drum(root: Node3D, at: Vector3, top: float, bottom: float, height: float,
 		tint: Color, sides: int) -> MeshInstance3D:
 	var drum := CylinderMesh.new()
+	drum.rings = 0
 	drum.top_radius = top
 	drum.bottom_radius = bottom
 	drum.height = height

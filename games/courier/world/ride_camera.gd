@@ -3,6 +3,15 @@ extends Camera3D
 const MOUSE_YAW := 0.0042
 const MOUSE_PITCH := 0.003
 const BOOM_LENGTH := 5.7
+const CANOPY_LAYER := 1 << 5
+
+var _probe := PhysicsShapeQueryParameters3D.new()
+
+func _ready() -> void:
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.19
+	_probe.shape = sphere
+	_probe.collision_mask = 1 | CANOPY_LAYER
 
 var heading := 0.0
 var pitch := 0.30
@@ -10,6 +19,7 @@ var _anchor := Vector3.ZERO
 var _length := BOOM_LENGTH
 
 func reset(rider: CharacterBody3D) -> void:
+	_probe.exclude = [rider.get_rid()]
 	heading = rider.rotation.y
 	pitch = 0.30
 	fov = 64.0
@@ -29,12 +39,12 @@ func follow(rider: CharacterBody3D, delta: float) -> void:
 	_anchor = _anchor.lerp(_rider_anchor(rider), blend)
 	var forward := Vector3(sin(heading), 0.0, cos(heading))
 	var boom_direction := Vector3.UP * sin(pitch) - forward * cos(pitch)
-	var desired := _anchor + boom_direction * BOOM_LENGTH
-	var query := PhysicsRayQueryParameters3D.create(_anchor, desired, 1, [rider.get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	_probe.transform.origin = _anchor
+	_probe.motion = boom_direction * BOOM_LENGTH
+	var travel := get_world_3d().direct_space_state.cast_motion(_probe)
 	var clearance := BOOM_LENGTH
-	if not hit.is_empty():
-		clearance = maxf(0.22, _anchor.distance_to(hit.position) - 0.26)
+	if travel[0] < 1.0:
+		clearance = maxf(0.22, BOOM_LENGTH * travel[0] - 0.06)
 	_length = minf(clearance, lerpf(_length, clearance, blend))
 	look_at_from_position(_anchor + boom_direction * _length, _anchor + forward * 1.45)
 

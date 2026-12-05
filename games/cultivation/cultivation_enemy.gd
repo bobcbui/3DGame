@@ -1,5 +1,7 @@
 extends Node3D
 
+const Sect := preload("res://games/cultivation/cultivation_sect.gd")
+
 signal struck(origin: Vector3, radius: float, damage: int)
 signal hazards_struck(zones: Array[Dictionary], damage: int)
 signal rite_started
@@ -7,11 +9,11 @@ signal rite_struck(zones: Array[Dictionary], damage: int)
 signal rite_interrupted
 signal interrupt_requested
 
-const Avatar := preload("res://scripts/rigged_avatar.gd")
-const Profile := preload("res://scripts/character_profile.gd")
 const RoadView := preload("res://games/cultivation/cultivation_road_view.gd")
 const BeastView := preload("res://games/cultivation/cultivation_station_beast_view.gd")
 const Rites := preload("res://games/cultivation/cultivation_guardian_rites.gd")
+static var _stone_spirit: PackedScene
+static var _rune_colors: Dictionary[Color, StandardMaterial3D] = {}
 const COLORS := {
 	"frost": Color("b0e7f8"),
 	"thunder": Color("edd084"),
@@ -50,21 +52,24 @@ var display_name := ""
 var health_override := 0
 var behavior := ""
 var encounter := ""
-var appearance: Dictionary = {}
 var appearance_seed := ""
 var species := ""
 var station_camp := ""
 var station_member := -1
-var fighter_avatar: Avatar
 var road_wolf: Node3D
 var station_beast: Node3D
 var health := 65
 var show_name_health := true
 var body: Node3D
-var hp_bar: Label3D
+var hp_bar: CultivationNearbyCaption
 var windup := 0.0
 var recovery := 0.0
 var rite_kind := ""
+var followup_rite := ""
+var _casting_kind := ""
+var frontier_tier := 0
+var _feint_left := 0.0
+var _feint_cooldown := 0.0
 var rite_phase := 0
 var rite_name := ""
 var rite_left := Rites.INITIAL_WAIT
@@ -79,6 +84,8 @@ var _patrol_phase := 0.0
 var _patrol_surface: Callable
 var _patrol_warning_triangles := PackedVector2Array()
 var _patrol_warning_clipped := false
+var level := 1
+var _base_health := 65
 var _max_health := 65
 var _attack_radius := 1.58
 var _attack_reach := 1.25
@@ -99,7 +106,6 @@ func configure_encounter(entry: Dictionary, origin: Vector3) -> void:
 	health_override = entry.get("health", 0)
 	behavior = entry.get("behavior", "")
 	encounter = entry.get("encounter", "")
-	appearance = entry.get("appearance", {})
 	appearance_seed = entry.get("appearance_seed", "")
 	species = entry.get("species", "")
 	station_camp = entry.get("station_camp", "")
@@ -112,6 +118,7 @@ func _ready() -> void:
 	var tint: Color = COLORS.get(behavior, default_tint)
 	_configure_attack()
 	_max_health = health_override if health_override > 0 else (148 if guardian else 65)
+	_base_health = _max_health
 	health = _max_health
 	_patrol_home = global_position
 	_patrol_phase = float(posmod(appearance_seed.hash(), 360)) * PI / 180.0
@@ -119,7 +126,7 @@ func _ready() -> void:
 	add_child(body)
 	if behavior == "practice":
 		_build_target()
-	elif not species.is_empty() and species != "human":
+	elif species in ["wolf", "crane", "stag", "serpent"]:
 		var seed_text := behavior if appearance_seed.is_empty() else appearance_seed
 		station_beast = BeastView.build(body, species, seed_text)
 		if guardian:
@@ -128,25 +135,44 @@ func _ready() -> void:
 				_shard(Vector3(side * 0.41, 1.17, 0.39), Vector3(0.13, 0.37, 0.16), Color("b5eaf9"), true)
 	elif behavior == "road_wolf":
 		road_wolf = RoadView.build_wolf(body)
-	elif not appearance.is_empty():
-		var seed_text := behavior if appearance_seed.is_empty() else appearance_seed
-		fighter_avatar = Avatar.spawn_in_world(body, Profile.seeded_character(seed_text, appearance))
 	else:
-		_shard(Vector3.ZERO, Vector3(0.83, 1.05, 0.72), Color("405353"))
-		_shard(Vector3.UP * 0.62, Vector3(0.28, 0.42, 0.23), tint, true)
-		for side: float in [-1.0, 1.0]:
-			_shard(Vector3(side * 0.59, -0.08, 0), Vector3(0.30, 0.56, 0.26), Color("6b7c70"))
-			_shard(Vector3(side * 0.29, 0.31, 0.38), Vector3(0.11, 0.10, 0.08), tint, true)
+		if _stone_spirit == null:
+			_stone_spirit = load("res://games/cultivation/assets/models/golem.scn")
+		var spirit := _stone_spirit.instantiate()
+		body.add_child(spirit)
+		var rock := spirit.get_node("Geometry") as MeshInstance3D
+		for i in rock.mesh.get_surface_count():
+			var material := rock.mesh.surface_get_material(i) as StandardMaterial3D
+			if material != null and material.resource_name == "Runes":
+				if not _rune_colors.has(tint):
+					var rune: StandardMaterial3D = material.duplicate()
+					rune.albedo_color = tint
+					rune.emission_enabled = true
+					rune.emission = tint
+					rune.emission_energy_multiplier = 0.30
+					_rune_colors[tint] = rune
+				rock.set_surface_override_material(i, _rune_colors[tint])
 		body.scale *= 1.38 if guardian else 1.0
 	if behavior != "practice" and encounter != "station" and _guardian_basic.is_empty():
 		_build_warnings()
-	hp_bar = Label3D.new()
+	hp_bar = CultivationNearbyCaption.new()
+	hp_bar.practice_target = behavior == "practice"
+	hp_bar.combat_only = not hp_bar.practice_target
 	hp_bar.font = preload("res://assets/ui_font.ttc")
 	hp_bar.font_size = 36
 	hp_bar.pixel_size = 0.006
 	hp_bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	hp_bar.position.y = 2.42 if guardian else 2.02
 	add_child(hp_bar)
+	_update_name()
+
+func raise_level(next: int) -> void:
+	if next <= level or behavior == "practice" or encounter in ["fire_drill", "practice_sandbox"]:
+		return
+	level = mini(next, 6)
+	var fraction := float(health) / _max_health
+	_max_health = roundi(_base_health * (1.0 + 0.24 * (level - 1)))
+	health = maxi(1, roundi(_max_health * fraction)) if health > 0 else 0
 	_update_name()
 
 func _build_target() -> void:
@@ -160,6 +186,7 @@ func _build_target() -> void:
 	var colors := [Color("694438"), Color("d8b482"), Color("a84b42"), Color("f6e1a6")]
 	for index in radii.size():
 		var disk := CylinderMesh.new()
+		disk.rings = 0
 		disk.top_radius = radii[index]
 		disk.bottom_radius = radii[index]
 		disk.radial_segments = 28
@@ -222,6 +249,7 @@ func _configure_attack() -> void:
 
 func _build_warnings() -> void:
 	var ring := TorusMesh.new()
+	ring.ring_segments = 8
 	ring.outer_radius = _attack_radius
 	ring.inner_radius = _attack_radius - 0.105
 	ring.rings = 40
@@ -248,12 +276,18 @@ func tick(delta: float, target: Vector3) -> void:
 		_tick_rite(delta, target)
 		_animate_fighter(delta, 0.0)
 		return
-	if fighter_avatar == null and road_wolf == null and station_beast == null:
+	if road_wolf == null and station_beast == null:
 		body.position.y = 1.1 + sin(elapsed * 3.1) * 0.13
+	if encounter == "road" and Sect.contains(target):
+		windup = 0.0
+		_animate_fighter(delta, 0.0)
+		return
 	if encounter == "station":
 		_tick_patrol(delta, patrol_move_delta, target)
 		return
 	recovery = _decay(recovery, delta)
+	if _flank_step(delta,target):
+		return
 	if _tick_rite(delta, target):
 		_animate_fighter(delta, 0.0)
 		return
@@ -279,6 +313,8 @@ func tick(delta: float, target: Vector3) -> void:
 		position += offset.normalized() * step
 		position.x = clampf(position.x, center.x - 7.7, center.x + 7.7)
 		position.z = clampf(position.z, center.z - 6.7, center.z + 6.7)
+		if encounter == "road" and Sect.contains(position):
+			position = previous
 	_animate_fighter(delta, position.distance_to(previous) / maxf(delta, 0.0001))
 
 func animate_mechanic(delta: float, motion: Vector3) -> void:
@@ -291,7 +327,7 @@ func setup_patrol_surface(surface: Callable) -> void:
 	_patrol_surface = surface
 
 func patrol_can_target(point: Vector3) -> bool:
-	if encounter != "station" or health <= 0 or not point.is_finite():
+	if encounter != "station" or health <= 0 or not point.is_finite() or Sect.contains(point):
 		return false
 	var target := Vector2(point.x, point.z)
 	var home := Vector2(_patrol_home.x, _patrol_home.z)
@@ -393,6 +429,8 @@ func _heal_patrol(delta: float) -> void:
 		_update_name()
 
 func _patrol_ground(point: Vector2, fallback_y: float) -> Vector3:
+	if Sect.GROUNDS.grow(0.65).has_point(point):
+		return Vector3.INF
 	if not _patrol_surface.is_valid():
 		return Vector3(point.x, fallback_y, point.y)
 	var sample: Vector3 = _patrol_surface.call(point)
@@ -408,14 +446,17 @@ func flee(delta: float, exit: Vector3, speed: float) -> bool:
 	return position.distance_squared_to(exit) <= 0.02
 
 func _animate_fighter(delta: float, speed: float) -> void:
-	if fighter_avatar != null:
-		fighter_avatar.animate(delta, speed)
-	elif road_wolf != null:
+	if road_wolf != null:
 		RoadView.pose_wolf(road_wolf, delta, speed)
 	elif station_beast != null:
 		BeastView.pose(station_beast, delta, speed)
 
 func _begin_attack(target: Vector3, offset: Vector3) -> void:
+	if frontier_tier>0 and species=="wolf":
+		var pounce:=body.create_tween()
+		pounce.tween_property(body,"position:y",-.12,_attack_delay*.5)
+		pounce.tween_property(body,"position:y",.26,_attack_delay*.48)
+		pounce.tween_property(body,"position:y",0,.19)
 	var origin := global_position
 	if not _guardian_basic.is_empty():
 		var aim := _attack_aim(offset)
@@ -462,6 +503,26 @@ func _strike() -> void:
 		warning.hide()
 	recovery = 1.55 if guardian else 1.8
 
+func _flank_step(delta: float, target: Vector3) -> bool:
+	if frontier_tier < 4 or species != "wolf" or windup > 0 or rite_phase > 0 or root_left > 0:
+		return false
+	_feint_cooldown = maxf(0,_feint_cooldown-delta)
+	var flat := Vector2(target.x-position.x,target.z-position.z)
+	if _feint_left <= 0 and _feint_cooldown <= 0 and flat.length_squared() < 6*6 and flat.length_squared() > 1.0:
+		_feint_left = 0.65
+		_feint_cooldown = 5.5
+	if _feint_left <= 0:
+		return false
+	_feint_left -= delta
+	body.rotation.y = atan2(flat.x,flat.y)
+	if _feint_left < 0.43:
+		var side := flat.normalized().orthogonal() * (1.0 if station_member%2 == 0 else -1.0)
+		var p := Vector2(position.x,position.z) + side * 3.4 * delta
+		p = p.clamp(Vector2(center.x-7.7,center.z-6.7),Vector2(center.x+7.7,center.z+6.7))
+		position = _patrol_ground(p,position.y)
+	_animate_fighter(delta,2.8)
+	return true
+
 func _tick_rite(delta: float, target: Vector3) -> bool:
 	if rite_kind.is_empty():
 		return false
@@ -469,14 +530,18 @@ func _tick_rite(delta: float, target: Vector3) -> bool:
 	if rite_afterglow > 0.0:
 		rite_afterglow = _decay(rite_afterglow, delta)
 		if rite_afterglow == 0.0:
+			var chain := not followup_rite.is_empty() and _casting_kind == rite_kind
+			var phase := rite_phase
 			_clear_hazards()
+			if chain and global_position.distance_squared_to(target) < 12*12:
+				_begin_rite(followup_rite,phase,target)
 		else:
 			_update_hazard_ink()
 		return true
 	if rite_phase > 0:
 		windup = _decay(windup, delta)
 		if windup == 0.0:
-			var cast := Rites.spec(rite_kind, rite_phase)
+			var cast := Rites.spec(_casting_kind, rite_phase)
 			rite_afterglow = Rites.AFTERGLOW
 			recovery = Rites.RECOVERY
 			rite_left = cast.interval
@@ -491,18 +556,24 @@ func _tick_rite(delta: float, target: Vector3) -> bool:
 	var offset := target - origin
 	if Vector2(offset.x, offset.z).length_squared() > float(next.trigger) * float(next.trigger):
 		return false
-	var aim := _attack_aim(offset)
+	_begin_rite(rite_kind,phase,target)
+	return true
+
+func _begin_rite(kind: String, phase: int, target: Vector3) -> void:
+	var origin := global_position
+	var aim := _attack_aim(target-origin)
+	var next := Rites.spec(kind,phase)
+	_casting_kind = kind
 	body.rotation.y = atan2(aim.x, aim.y)
 	rite_phase = phase
 	rite_name = next.name
 	windup = next.time
-	_active_hazards = Rites.zones(rite_kind, phase, origin, aim, target)
+	_active_hazards = Rites.zones(kind, phase, origin, aim, target)
 	_draw_hazards()
 	rite_started.emit()
-	return true
 
 func rite_cue() -> String:
-	return RITE_CUES.get(rite_kind, "")
+	return RITE_CUES.get(_casting_kind if not _casting_kind.is_empty() else rite_kind, "")
 
 static func _attack_aim(offset: Vector3) -> Vector2:
 	var flat := Vector2(offset.x, offset.z)
@@ -531,6 +602,7 @@ func cancel_attack() -> void:
 		warning.hide()
 
 func _clear_hazards() -> void:
+	_casting_kind = ""
 	rite_phase = 0
 	rite_name = ""
 	rite_afterglow = 0.0
@@ -566,7 +638,7 @@ static func contains_hazard(zone: Dictionary, point: Vector3) -> bool:
 	return zone.shape != "cone" or offset.is_zero_approx() or offset.normalized().dot(_heading(zone.angle)) >= cos(zone.arc)
 
 func hits_hazards(zones: Array[Dictionary], point: Vector3) -> bool:
-	if encounter == "station":
+	if encounter in ["station", "frontier"]:
 		var flat := Vector2(point.x, point.z)
 		var surface := _patrol_ground(flat, global_position.y)
 		if not surface.is_finite() or absf(point.y - surface.y) > 0.80:
@@ -600,7 +672,7 @@ func _draw_hazards() -> void:
 		_hazard_marker.global_transform = Transform3D.IDENTITY
 	var paint := SurfaceTool.new()
 	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
-	if encounter == "station":
+	if encounter in ["station","frontier"]:
 		_patrol_warning_triangles.clear()
 		_patrol_warning_clipped = false
 	for zone in _active_hazards:
@@ -663,7 +735,7 @@ func _paint_radial(paint: SurfaceTool, zone: Dictionary) -> void:
 func _paint_quad(paint: SurfaceTool, origin: Vector3, a: Vector2, b: Vector2, c: Vector2, d: Vector2, color: Color) -> void:
 	var surface_height := origin.y + (0.133 if color == HAZARD_EDGE else 0.13)
 	paint.set_color(color)
-	if encounter == "station":
+	if encounter in ["station","frontier"]:
 		var from := Vector2(origin.x, origin.z)
 		var edge := color == HAZARD_EDGE
 		_paint_patrol_triangle(paint, from + a, from + b, from + c, origin.y, edge)
@@ -721,11 +793,12 @@ func boss_status() -> Dictionary:
 	var cast_total := 0.0
 	if windup > 0.0:
 		cast = "普通攻击" if rite_phase == 0 else rite_name
-		cast_total = _attack_delay if rite_phase == 0 else float(Rites.spec(rite_kind, rite_phase).get("time", 0.0))
+		cast_total = _attack_delay if rite_phase == 0 else float(Rites.spec(_casting_kind if not _casting_kind.is_empty() else rite_kind, rite_phase).get("time", 0.0))
 	return {"id": str(get_instance_id()), "title": _title(), "hp": health, "max_hp": _max_health,
 		"phase": 2 if health * 2 <= _max_health else 1, "cast": cast, "cast_left": windup, "cast_total": cast_total}
 
 func apply_replica(row: Dictionary, first: bool) -> void:
+	raise_level(int(row.get("level", 1)))
 	_replica_point = row.point
 	_replica_facing = float(row.facing)
 	if first:
@@ -763,11 +836,13 @@ func animate_replica(delta: float) -> void:
 
 func _update_name() -> void:
 	var title := _title()
+	hp_bar.reading_distance = 15.0 if hp_bar.combat_only else 3.5
 	hp_bar.text = title if not show_name_health or encounter in ["practice_sandbox", "fire_drill"] else "%s  %d" % [title, health]
 
 func _title() -> String:
 	var fallback := "照脉石灵" if guardian else "碎岩石灵"
-	return display_name if not display_name.is_empty() else fallback
+	var caption := display_name if not display_name.is_empty() else fallback
+	return caption if behavior == "practice" or encounter == "fire_drill" else "%s  Lv.%d" % [caption, level]
 
 func _shard(pos: Vector3, dimensions: Vector3, color: Color, glow := false) -> void:
 	var mesh := SphereMesh.new()

@@ -5,9 +5,9 @@ const Enemy := preload("res://games/cultivation/cultivation_enemy.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Progress := preload("res://games/cultivation/cultivation_progress.gd")
 const Session := preload("res://games/cultivation/cultivation_session.gd")
-const BLADE_BAR := ["wave", "barrier", "", "spark", "restore", "seal", ""]
-const SPEAR_BAR := ["spear_hook", "dash", "hushbell", "spark", "barrier", "springwell", ""]
-const EDITED_BAR := ["wave", "barrier", "", "restore", "fold", "", ""]
+const BLADE_BAR := ["wave", "barrier", "dash", "spark", "restore", "seal", "fan"]
+const SPEAR_BAR := ["spear_hook", "dash", "hushbell", "spark", "barrier", "springwell", "fan"]
+const EDITED_BAR := ["wave", "barrier", "gust", "restore", "fold", "seal", "fan"]
 const HP := 500
 
 var profile_path := "user://cultivation_skill_bar_check_%d_%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -23,8 +23,11 @@ func _initialize() -> void:
 	call_deferred("_check")
 
 func _check() -> void:
+	var known := {}
+	for id: String in Data.SKILLS:
+		known[id] = 1
 	assert(Profile.write_record({
-		"format": Progress.FORMAT, "version": Progress.SAVE_VERSION,
+		"format": Progress.FORMAT, "version": Progress.SAVE_VERSION, "skill_levels": known,
 		"weapon_slots": ["blade", "red_spear", ""], "active_weapon_slot": 0,
 		"items": {"blade": 1, "red_spear": 1, "pill": 3}, "slots": BLADE_BAR,
 		"weapon_art_loadouts": {"blade": BLADE_BAR, "red_spear": SPEAR_BAR},
@@ -42,7 +45,8 @@ func _check() -> void:
 	quit()
 
 func _check_preparation() -> bool:
-	await _click(game.journal.hotkeys[2])
+	_press(KEY_K)
+	await _click(_button("SkillShortcut_2"))
 	assert(game.journal.active_page == "skills" and game.progress.slots == BLADE_BAR)
 	assert(root.gui_get_focus_owner() == _control("SkillShortcut_2"))
 	assert(_button("SkillShortcut_2").button_pressed and "预选 R" in _status())
@@ -98,7 +102,6 @@ func _check_preparation() -> bool:
 	equipped[4] = "fold"
 	assert(game.progress.slots == equipped)
 	await _click(_button("SkillShortcut_2"), MOUSE_BUTTON_RIGHT)
-	equipped[2] = ""
 	assert(game.progress.slots == equipped)
 	await _click(_button("SkillShortcut_5"), MOUSE_BUTTON_RIGHT)
 	assert(game.progress.slots == EDITED_BAR)
@@ -129,7 +132,7 @@ func _check_isolated_loadouts() -> bool:
 	assert(not before.is_empty())
 	_press(KEY_K)
 	await _click(_button("SkillShortcut_0"), MOUSE_BUTTON_RIGHT)
-	assert(game.practice.slots[0].is_empty() and game.progress.slots == EDITED_BAR)
+	assert(not game.practice.slots[0].is_empty() and game.progress.slots == EDITED_BAR)
 	await _click(_button("SkillSchoolsButton"))
 	await _click(_button("SkillSchoolFamily_spear"))
 	await _click(_button("SkillSchoolArt_sun_lance"))
@@ -229,7 +232,7 @@ func _check_skill_schools() -> bool:
 	search.text = "技能树"
 	search.text_changed.emit(search.text)
 	var rows := game.journal.page_content.find_children("*", "Label", true, false)
-	assert(rows.any(func(label: Label): return label.text.begins_with("五系术法谱")))
+	assert(rows.any(func(label: Label): return label.text.begins_with("法器术法谱")))
 	_close()
 	return true
 

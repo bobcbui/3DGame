@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
+
 const Avatar := preload("res://scripts/rigged_avatar.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Journey := preload("res://games/cultivation/cultivation_journey_data.gd")
@@ -70,7 +72,7 @@ static func sync(root: Node3D, event: Road, height_at: Callable, delta := 0.0) -
 		merchant.animate(delta, speed)
 
 static func _build_cart(cart: Node3D, timber: Material, pine: Material, iron: Material,
-		brass: Material, light: Material) -> void:
+		brass: Material, light: Material, herb_supplies := true) -> void:
 	_block(cart, Vector3(0, 0.39, -0.24), Vector3(1.42, 0.19, 1.98), timber)
 	for side: float in [-1.0, 1.0]:
 		_block(cart, Vector3(side * 0.66, 0.61, -0.24), Vector3(0.13, 0.34, 1.93), pine)
@@ -78,6 +80,7 @@ static func _build_cart(cart: Node3D, timber: Material, pine: Material, iron: Ma
 		grip.rotation.y = -side * 0.17
 		_build_wheel(cart, side, timber, iron, brass)
 	_block(cart, Vector3(0, 0.62, -1.16), Vector3(1.43, 0.29, 0.12), pine)
+	if not herb_supplies: return
 	_block(cart, Vector3(-0.25, 0.72, -0.32), Vector3(0.55, 0.48, 0.66), iron)
 	_block(cart, Vector3(-0.25, 0.99, -0.32), Vector3(0.62, 0.09, 0.71), timber)
 	_block(cart, Vector3(-0.25, 0.79, -0.69), Vector3(0.16, 0.14, 0.049), brass)
@@ -88,6 +91,7 @@ static func _build_cart(cart: Node3D, timber: Material, pine: Material, iron: Ma
 	_drum(cart, Vector3(0.52, 1.50, -0.93), 0.09, 0.16, 0.15, light, 8)
 	_drum(cart, Vector3(0.52, 1.60, -0.93), 0.035, 0.15, 0.05, brass, 8)
 	var merchant := Avatar.spawn_in_world(cart, Profile.seeded_character("road_herb_merchant", MERCHANT_APPEARANCE))
+	merchant.enable_outdoor_fabric()
 	merchant.name = "Merchant"
 	merchant.position = Vector3(-1.04, 0, 0.69)
 	_caption(cart, "沈砚荷 · 待援药车", 2.48, Color("ffe1ab")).name = "CartCaption"
@@ -127,31 +131,10 @@ static func _build_sigil(sigil: Node3D, timber: Material, iron: Material, paper:
 	_caption(sigil, "引妖符", 1.60, Color("ffdaba"))
 
 static func build_wolf(parent: Node3D) -> Node3D:
-	var wolf := _anchor(parent, "RoadWolf", Vector3.ZERO)
-	var slate := _material(Color("61707d"))
-	var midnight := _material(Color("404c5d"))
-	var frost := _material(Color("a1b0b4"))
-	var dark := _material(Color("263641"))
-	var eye := _material(Color("f7b968"), true)
-	_round(wolf, Vector3(0, 0.61, -0.14), Vector3(0.61, 0.60, 1.18), slate)
-	_round(wolf, Vector3(0, 0.72, 0.30), Vector3(0.59, 0.71, 0.70), midnight)
-	_rod(wolf, Vector3(0, 0.67, 0.29), Vector3(0, 0.92, 0.67), 0.24, slate)
-	_round(wolf, Vector3(0, 0.99, 0.67), Vector3(0.48, 0.39, 0.52), slate)
-	_round(wolf, Vector3(0, 0.89, 0.88), Vector3(0.33, 0.23, 0.43), frost)
-	_round(wolf, Vector3(0, 0.92, 1.07), Vector3(0.19, 0.11, 0.12), dark)
-	for side: float in [-1.0, 1.0]:
-		var ear := _drum(wolf, Vector3(side * 0.16, 1.23, 0.59), 0.014, 0.115, 0.30, midnight, 4)
-		ear.rotation.z = -side * 0.19
-		_round(wolf, Vector3(side * 0.189, 1.02, 0.81), Vector3(0.109, 0.045, 0.092), eye)
-		for row: float in [-1.0, 1.0]:
-			var name := ("L" if side < 0.0 else "R") + ("Front" if row > 0.0 else "Hind")
-			var leg := _anchor(wolf, name, Vector3(side * 0.207, 0.56, row * 0.40))
-			_rod(leg, Vector3.ZERO, Vector3(0, -0.32, -0.055 * row), 0.084, slate)
-			_rod(leg, Vector3(0, -0.30, -0.055 * row), Vector3(0, -0.49, 0.025), 0.045, midnight)
-			_round(leg, Vector3(0, -0.50, 0.079), Vector3(0.15, 0.11, 0.24), dark)
-	var tail := _anchor(wolf, "Tail", Vector3(0, 0.67, -0.64))
-	_rod(tail, Vector3.ZERO, Vector3(0, -0.09, -0.30), 0.085, slate)
-	_rod(tail, Vector3(0, -0.09, -0.27), Vector3(0, -0.21, -0.62), 0.059, midnight)
+	var scene: PackedScene = load("res://games/cultivation/assets/models/wolf.scn")
+	var wolf := scene.instantiate() as Node3D
+	parent.add_child(wolf)
+	wolf.get_node("WolfMask").add_child(preload("res://games/cultivation/assets/models/crest_wolf.glb").instantiate())
 	return wolf
 
 static func pose_wolf(wolf: Node3D, delta: float, speed: float) -> void:
@@ -175,7 +158,7 @@ static func _anchor(parent: Node3D, title: String, at: Vector3) -> Node3D:
 	return node
 
 static func _caption(parent: Node3D, title: String, height: float, tint: Color) -> Label3D:
-	var label := Label3D.new()
+	var label := CultivationNearbyCaption.new()
 	label.font = FONT
 	label.text = title
 	label.font_size = 42
@@ -196,9 +179,7 @@ static func _material(tint: Color, unlit := false) -> StandardMaterial3D:
 	return paint
 
 static func _block(parent: Node3D, at: Vector3, size: Vector3, paint: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	return _mesh(parent, box, at, paint)
+	return _mesh(parent, Joinery.block(size), at, paint)
 
 static func _round(parent: Node3D, at: Vector3, size: Vector3, paint: Material) -> MeshInstance3D:
 	var ball := SphereMesh.new()
@@ -216,6 +197,7 @@ static func _rod(parent: Node3D, from: Vector3, to: Vector3, radius: float, pain
 static func _drum(parent: Node3D, at: Vector3, top: float, bottom: float, height: float,
 		paint: Material, sides: int) -> MeshInstance3D:
 	var cylinder := CylinderMesh.new()
+	cylinder.rings = 0
 	cylinder.top_radius = top
 	cylinder.bottom_radius = bottom
 	cylinder.height = height

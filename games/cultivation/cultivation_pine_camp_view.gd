@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
+
 const Profile := preload("res://scripts/character_profile.gd")
 const Avatar := preload("res://scripts/rigged_avatar.gd")
 const Data := preload("res://games/cultivation/cultivation_data.gd")
@@ -107,7 +109,7 @@ static func set_cargo_state(root: Node3D, state: String) -> void:
 	match state:
 		"pursuit":
 			sign.text = "南路劫货 · 等待货钥"
-			gate.text = "东门 · 拦下押运头目"
+			gate.text = "东门 · 拦下驮钥角鹿"
 			gate.modulate = EMBER
 		"caught":
 			sign.text = "货钥到手 · 返南路开箱"
@@ -141,6 +143,7 @@ static func _build_captive(root: Node3D, oak: Material, beam: Material, strap: M
 	_block(door, Vector3(2.02, 1.24, 0.074), Vector3(0.26, 0.28, 0.14), strap)
 	_block(door, Vector3(2.02, 1.23, 0.15), Vector3(0.066, 0.099, 0.014), glint)
 	var avatar := Avatar.spawn_in_world(cage, Profile.seeded_character(CAPTIVE_ID, CAPTIVE_APPEARANCE), 0.16)
+	avatar.enable_outdoor_fabric()
 	preload("res://games/cultivation/cultivation_npc_appearance.gd").dress(avatar, CAPTIVE_ID)
 	avatar.name = "Apprentice"
 	avatar.position = Vector3(0, 0.255, -0.05)
@@ -212,7 +215,7 @@ static func _signal_lamp(parent: Node3D, point: Vector3, frame: Material, glint:
 	_spindle(parent, point + Vector3.UP * 0.95, 0.025, 0.143, 0.12, frame, 6)
 
 static func _label(parent: Node3D, content: String, point: Vector3, tint: Color) -> void:
-	var sign := Label3D.new()
+	var sign := CultivationNearbyCaption.new()
 	sign.name = "Sign"
 	sign.text = content
 	sign.font = FONT
@@ -241,9 +244,7 @@ static func _spindle(parent: Node3D, point: Vector3, top: float, base: float, he
 	return _mesh(parent, shape, point, skin)
 
 static func _block(parent: Node3D, point: Vector3, size: Vector3, skin: Material) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = size
-	return _mesh(parent, shape, point, skin)
+	return _mesh(parent, Joinery.block(size), point, skin)
 
 static func _mesh(parent: Node3D, shape: Mesh, point: Vector3, skin: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

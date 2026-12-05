@@ -64,6 +64,7 @@ func _check_host() -> bool:
 	var reduced_health := int(first.hp)
 	assert(reduced_health > 0 and reduced_health < READY_HP)
 	_press(KEY_G)
+	_click("RealmSelect_trial")
 	_click("RealmMode_trial_normal")
 	assert(game.in_trial and game.active_realm == "trial" and game.coop.run_id == 0)
 	assert(game.coop_teammates.is_empty() and game.enemies.size() == 3)
@@ -76,6 +77,7 @@ func _check_host() -> bool:
 	assert(separate_run != int(first.run) and not separate_enemies.is_empty())
 	assert(game.coop_teammates.is_empty() and game.oath_id == "sealed")
 	_press(KEY_G)
+	_click("RealmSelect_" + REALM)
 	var status := game.journal.find_child("RealmRoomRun_" + REALM, true, false) as Label
 	var normal := game.journal.find_child("RealmMode_%s_normal" % REALM, true, false) as Button
 	var sealed := game.journal.find_child("RealmMode_%s_sealed" % REALM, true, false) as Button
@@ -241,6 +243,8 @@ func _open_realm(mode: String, realm := REALM) -> bool:
 	_press(KEY_G)
 	assert(game.journal.active_page == "challenges", "%s could not open %s from page %s (%s)" %
 		[role, realm, game.journal.active_page, game.journal.page_title.text])
+	_click("RealmSelect_" + realm)
+	_click("RealmRule_" + mode)
 	_click("RealmMode_%s_%s" % [realm, mode])
 	return await _wait(func(): return game.in_trial and game.active_realm == realm, "realm entry did not finish")
 

@@ -1,4 +1,6 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## Realm encounters and decorations for the independent maps.
 
 const SITES := {
@@ -40,7 +42,7 @@ const SITES := {
 	},
 	"pine_camp": {
 		"title": "松岫劫营", "point": Vector2(-47, 22),
-		"summary": "北侧木笼救符师可得一张替命符，南侧货车可追截劫货。每轮选一路。避开寨主锁定的火印，半血后还会喷出一条火线。",
+		"summary": "北侧木笼救符师可得一张替命符，南侧货车可追截劫货。每轮选一路。避开狼王锁定的火印，半血后还会喷出一条火线。",
 	},
 }
 
@@ -191,6 +193,8 @@ static func _tide(root: Node3D, stone: Material, light: Material) -> void:
 		for z: float in [-5.1, 0.0, 4.4]:
 			var base := Vector3(side * 7.55, 0.18, z)
 			var pedestal := CylinderMesh.new()
+			pedestal.rings = 0
+			pedestal.radial_segments = 24
 			pedestal.top_radius = 0.27
 			pedestal.bottom_radius = 0.46
 			pedestal.height = 0.30
@@ -209,6 +213,8 @@ static func _grove(root: Node3D, bark: Material, leaf: Material) -> void:
 			for branch: float in [-1.0, 1.0]:
 				_shard(root, foot + Vector3(0.42 * branch, 0.78, 0.12), 1.25, 0.21, leaf, branch * 0.34)
 			var bloom := SphereMesh.new()
+			bloom.radial_segments = 20
+			bloom.rings = 10
 			bloom.radius = 0.42
 			bloom.height = 0.44
 			_mesh(root, bloom, leaf, foot + Vector3.UP * 1.56)
@@ -237,6 +243,8 @@ static func _bell(root: Node3D, bronze: Material, gold: Material) -> void:
 				_block(root, frame + Vector3(0, 1.32, leg), Vector3(0.17, 2.64, 0.17), bronze)
 			_block(root, frame + Vector3.UP * 2.68, Vector3(0.38, 0.15, 1.41), bronze)
 			var cup := CylinderMesh.new()
+			cup.rings = 0
+			cup.radial_segments = 24
 			cup.height = 0.71
 			cup.bottom_radius = 0.46
 			cup.top_radius = 0.22
@@ -305,9 +313,7 @@ static func _mesh(parent: Node3D, shape: Mesh, surface: Material, position: Vect
 	return prop
 
 static func _block(parent: Node3D, position: Vector3, size: Vector3, surface: Material) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = size
-	return _mesh(parent, shape, surface, position)
+	return _mesh(parent, Joinery.block(size), surface, position)
 
 static func _ring(parent: Node3D, position: Vector3, radius: float, surface: Material, sides: int) -> void:
 	var shape := TorusMesh.new()
@@ -319,6 +325,7 @@ static func _ring(parent: Node3D, position: Vector3, radius: float, surface: Mat
 
 static func _shard(parent: Node3D, position: Vector3, height: float, radius: float, surface: Material, tilt: float) -> void:
 	var shape := CylinderMesh.new()
+	shape.rings = 0
 	shape.top_radius = 0.025
 	shape.bottom_radius = radius
 	shape.height = height

@@ -44,7 +44,7 @@ func build_world(cover: LoadingScreen = null) -> void:
 	random.seed = 231116
 	_environment()
 	if cover != null:
-		await cover.stage(36, "正在生成主岛地形和水域")
+		await cover.stage(36, "正在铺设萝莉宗、云岭山脉与水系")
 	_terrain()
 	await _ruins(cover)
 	if cover != null:
@@ -59,35 +59,35 @@ func _environment() -> void:
 	var sky := Sky.new()
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = load("res://games/cultivation/assets/meadow_sky.gdshader")
+	sky_material.set_shader_parameter("painted_horizon", preload("res://games/cultivation/assets/yunling_horizon.png"))
 	sky.sky_material = sky_material
 	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_sky_contribution = 0.38
-	e.ambient_light_color = Color("cadbf2")
-	e.ambient_light_energy = 0.52
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_sky_contribution = 0.0
+	e.ambient_light_color = Color("d9e6f6")
+	e.ambient_light_energy = 0.77
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	e.fog_enabled = true
-	e.fog_light_color = Color("b4cddd")
-	e.fog_density = 0.0048
+	e.fog_light_color = Color("a9cbdf")
+	e.fog_density = 0.0020
 	e.fog_sun_scatter = 0.16
 	e.fog_sky_affect = 0.0
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-31, -139, 0)
-	sun.light_color = Color("ffe6c7")
-	sun.light_energy = 0.59
+	sun.rotation_degrees = Vector3(-43, -133, 0)
+	sun.light_color = Color("fff0d7")
+	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	sun.shadow_opacity = 0.91
 	sun.shadow_bias = 0.09
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 48
+	sun.directional_shadow_max_distance = 68
 	add_child(sun)
 
 func _terrain() -> void:
-	var grass := ShaderMaterial.new()
-	grass.shader = preload("res://games/cultivation/assets/meadow_floor.gdshader")
+	var grass := preload("res://games/cultivation/assets/meadow_ground.tres")
 	var mesh := _native_grid(false) if native_geometry else null
 	if mesh == null:
 		mesh = _terrain_mesh()
@@ -96,6 +96,9 @@ func _terrain() -> void:
 
 func _native_grid(mountain: bool) -> ArrayMesh:
 	return NativeMesh.from_batch(ClassDB.class_call_static(&"MorphClothKernel", &"meadow_grid", int(mountain)))
+
+func _terrain_sample_height(x: float, z: float) -> float:
+	return ground_height(x, z)
 
 func _terrain_mesh(half_cells := 50, inner_cells := 0) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -110,7 +113,7 @@ func _terrain_mesh(half_cells := 50, inner_cells := 0) -> ArrayMesh:
 				var path := exp(-pow((xx + sin(zz * 0.08) * 4.0) / 2.3, 2))
 				var shade := 0.94 + sin(xx * 0.3 + zz * 0.2) * 0.06
 				st.set_color(Color("659858").lerp(Color("c3b688"), path * 0.72) * shade)
-				st.add_vertex(Vector3(xx, ground_height(xx, zz), zz))
+				st.add_vertex(Vector3(xx, _terrain_sample_height(xx, zz), zz))
 	st.generate_normals()
 	return st.commit()
 
@@ -119,6 +122,7 @@ func _ruins(_cover: LoadingScreen = null) -> void:
 	var shade_stone := material("8e9c91")
 	var gold := material("c7b578")
 	var cylinder := CylinderMesh.new()
+	cylinder.rings = 0
 	cylinder.top_radius = 3.5
 	cylinder.bottom_radius = 3.7
 	cylinder.height = 0.24
@@ -150,6 +154,7 @@ func _ruins(_cover: LoadingScreen = null) -> void:
 	arch.generate_normals()
 	add_mesh(arch.commit(), stone, Vector3(0, height_at(0, -10), -10))
 	var pedestal := CylinderMesh.new()
+	pedestal.rings = 0
 	pedestal.top_radius = 0.6
 	pedestal.bottom_radius = 0.9
 	pedestal.height = 1.2
@@ -311,17 +316,27 @@ func _scattered_stones() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 533159
 	for variant in FieldModels.VARIANTS:
-		var groups: Array[Transform3D] = []
+		var tiles: Dictionary[Vector2i, Array] = {}
 		for i in 90:
 			var point := Vector2(rng.randf_range(-69, 69), rng.randf_range(-73, 72))
 			if absf(point.x + sin(point.y * 0.08) * 4.0) < 2.7 or point.distance_squared_to(Vector2(0, -9)) < 36.0:
 				continue
-			if clear_for_landmark(point) or clear_for_waterway(point):
+			if clear_for_landmark(point) or clear_for_waterway(point) or _on_footpath(point):
 				continue
 			var size := rng.randf_range(0.55, 1.08)
-			var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * size)
-			groups.append(Transform3D(basis, Vector3(point.x, ground_height(point.x, point.y) - 0.06, point.y)))
-		FieldModels.batch(self, FieldModels.Model.STONES, groups, variant, 70.0)
+			var angle := rng.randf_range(0, TAU)
+			var cell := Vector2i((point / 36.0).floor())
+			if not tiles.has(cell):
+				var instances: Array[Transform3D] = []
+				tiles[cell] = instances
+			tiles[cell].append(_ground_stone(point, size, angle))
+		for instances: Array[Transform3D] in tiles.values():
+			FieldModels.batch(self, FieldModels.Model.STONES, instances, variant, 70.0)
+
+func _ground_stone(point: Vector2, size: float, angle: float) -> Transform3D:
+	var dx := ground_height(point.x + 0.5, point.y) - ground_height(point.x - 0.5, point.y)
+	var dz := ground_height(point.x, point.y + 0.5) - ground_height(point.x, point.y - 0.5)
+	return FieldModels.stone_placement(point, ground_height(point.x, point.y), Vector3(-dx,1,-dz).normalized(), angle, size)
 
 func _mountains() -> void:
 	var mesh := _native_grid(true) if native_geometry else null

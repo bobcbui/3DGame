@@ -11,6 +11,7 @@ var _glow: TextureRect
 var _glyph: TextureRect
 var _caption: Label
 var _cooldown: Label
+var _badge: Label
 var _tint := UiStyle.JADE
 var _remaining := 0.0
 var _duration := 0.0
@@ -44,7 +45,18 @@ func setup(key: String, cast: Callable) -> void:
 	_cooldown.add_theme_constant_override("outline_size", 6)
 	_cooldown.hide()
 
-func update_art(id: String, art: Dictionary, remaining: float, qi: float) -> void:
+func set_badge(caption: String) -> void:
+	if not _badge:
+		if caption.is_empty(): return
+		_badge = _label("", 12, UiStyle.HUD_LIGHT)
+		_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		_badge.offset_top = 5
+		_badge.offset_right = -6
+		_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_badge.text = caption
+	_badge.visible = not caption.is_empty()
+
+func update_art(id: String, art: Dictionary, remaining: float, qi: float, learned := true) -> void:
 	if id != _art_id:
 		_art_id = id
 		_duration = float(art.get("cooldown", 0.0))
@@ -63,7 +75,7 @@ func update_art(id: String, art: Dictionary, remaining: float, qi: float) -> voi
 	_cooldown.visible = remaining > 0.0
 	if _cooldown.visible:
 		_cooldown.text = str(ceili(remaining)) if remaining >= 1.0 else "%.1f" % remaining
-	var ready_to_cast := enough_qi and remaining <= 0.0
+	var ready_to_cast := learned and enough_qi and remaining <= 0.0
 	_glyph.modulate = _tint if ready_to_cast else _tint.darkened(0.53)
 	_glow.visible = ready_to_cast and not id.is_empty()
 	_glow.modulate = Color(_tint, 0.78)

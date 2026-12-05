@@ -4,12 +4,13 @@ render_mode cull_disabled, specular_disabled, depth_draw_never;
 // Eyelashes, eyebrows and catchlights are painted on transparent overlay meshes.
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap;
 uniform vec4 tint : source_color = vec4(1.0);
+uniform float ink_opacity : hint_range(0.0, 1.0) = 1.0;
 uniform float direct_light_gain = 1.0;
 
 void fragment() {
     vec4 ink = texture(albedo_tex, UV);
     ALBEDO = ink.rgb * tint.rgb;
-    ALPHA = ink.a;
+    ALPHA = ink.a * ink_opacity;
     ROUGHNESS = 1.0;
 }
 

@@ -2,8 +2,26 @@ extends RefCounted
 ## Wind-up, contact and follow-through targets in the shared rig's -Z facing space.
 
 const DURATIONS := {"slash": 0.28, "heavy": 0.32, "thrust": 0.28, "cast": 0.28, "guard": 0.32,
-	"punch": 0.37, "flinch": 0.30}
+	"punch": 0.37, "flinch": 0.30, "lantern": 0.42, "finch": 0.34, "bow_release": 0.32}
 const POSES := {
+	"bow_release": {
+		"right": [Vector3(.19,.16,-.88), Vector3(.17,.17,-.95), Vector3(.23,.11,-.83)],
+		"left": [Vector3(.33,.16,-.49), Vector3(.18,.26,-.18), Vector3(-.12,.24,.02)],
+		"tool": [Vector3(.11,.99,-.05), Vector3(.12,.99,-.04), Vector3(.17,.98,-.08)],
+		"torso": [Vector3(-.02,-.23,.02), Vector3(-.03,-.28,.03), Vector3(-.01,-.19,.02)],
+	},
+	"lantern": {
+		"right": [Vector3(0.36, -0.19, -0.28), Vector3(0.46, 0.22, -0.65), Vector3(0.43, 0.05, -0.41)],
+		"left": [Vector3(-0.37, -0.28, -0.36), Vector3(-0.19, 0.06, -0.64), Vector3(-0.42, -0.10, -0.48)],
+		"tool": [Vector3(0.31, 0.95, 0.12), Vector3(0.25, 0.92, -0.29), Vector3(0.35, 0.92, -0.10)],
+		"torso": [Vector3(0.04, -0.14, 0.04), Vector3(-0.10, 0.16, -0.06), Vector3(-0.03, 0.09, -0.04)],
+	},
+	"finch": {
+		"right": [Vector3(0.32, -0.28, -0.43), Vector3(0.23, 0.04, -0.83), Vector3(0.30, 0.15, -0.66)],
+		"left": [Vector3(-0.40, -0.38, -0.22), Vector3(-0.47, -0.15, -0.40), Vector3(-0.37, -0.26, -0.31)],
+		"tool": [Vector3(0.26, 0.30, -0.92), Vector3(0.01, 0.02, -0.99), Vector3(0.12, 0.28, -0.94)],
+		"torso": [Vector3(0.03, -0.14, 0.00), Vector3(-0.07, 0.19, -0.05), Vector3(0.03, 0.14, -0.02)],
+	},
 	"punch": {
 		"right": [Vector3(0.54, -0.08, 0.12), Vector3(0.15, 0.06, -0.98), Vector3(0.24, -0.18, -0.66)],
 		"left": [Vector3(-0.37, -0.11, -0.59), Vector3(-0.33, -0.17, -0.58), Vector3(-0.41, -0.30, -0.49)],

@@ -14,6 +14,8 @@ const WEAPON_FINGER_CURL := [
 	Vector3(0.51, 1.14, 0.78), Vector3(0.46, 1.14, 0.82),
 ]
 enum GaitTrack { HIPS_OFFSET, HIPS_ANGLES, CHEST_ANGLES, HEAD_ANGLES, LEFT_ANKLE, LEFT_SOLE, LEFT_ARM, LEFT_FOREARM, RIGHT_ANKLE, RIGHT_SOLE, RIGHT_ARM, RIGHT_FOREARM }
+enum Gesture { REST, RAISE_HAND, TURN_HERBS, RAKE_COALS }
+var gesture := Gesture.REST
 var ground_blend := 0.0
 var run_blend := 0.0
 var leg_scale := 1.0
@@ -24,6 +26,9 @@ var combat := Combat.new()
 var panel_by_joint := {}
 var rig: Skeleton3D
 var _right_weapon: BoneAttachment3D
+var _tool_axis := RIGHT_WEAPON_GRIP.basis.y
+var _carry_wrist := Vector3.ZERO
+var _carry_direction := Vector3.ZERO
 var pelvis: int
 var spine: int
 var chest: int
@@ -47,6 +52,9 @@ var landing_age := 1.0
 var impact := 0.0
 var anticipation := 0.0
 var ground_normal := Vector3.UP
+var contact_body: CharacterBody3D
+var _foot_ray := PhysicsRayQueryParameters3D.new()
+var _last_support_origin := Vector3.INF
 
 # Local knuckle rotations for the shared VRM hand layout, index through little finger.
 const FINGER_NAMES := ["Index", "Middle", "Ring", "Little"]
@@ -108,6 +116,8 @@ class Limb:
 	var toe_length: float
 	var planted := false
 	var contact_world: Vector3
+	var support_offset := 0.0
+	var support_normal := Vector3.UP
 
 	func _init(skeleton: Skeleton3D, prefix: String, side_sign: float) -> void:
 		side = side_sign
@@ -225,6 +235,14 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	offset.x *= lerpf(0.82, 1.0, run)
 	offset.y += 0.006 * leg_scale * ground_blend * (1.0 - run)
 	offset.y -= 0.105 * anticipation + 0.135 * landing + idle_stance.y * 0.24
+	if is_instance_valid(contact_body):
+		if not grounded or _last_support_origin.distance_squared_to(contact_body.global_position) > 2.25:
+			for limb in limbs:
+				limb.support_offset = 0.0
+				limb.support_normal = Vector3.UP
+				limb.planted = false
+		_last_support_origin = contact_body.global_position
+		offset.y += minf(0.0,minf(limbs[0].support_offset,limbs[1].support_offset)) * .88
 	rig.set_bone_pose_position(pelvis, rest_hips + offset)
 	var hip_angles := _gait_sample(GaitTrack.HIPS_ANGLES) * ground_blend
 	var shoulders := _gait_sample(GaitTrack.CHEST_ANGLES) * ground_blend
@@ -238,9 +256,14 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * turn * weight)))
 	for limb in limbs:
 		var cycle := fposmod(phase + (0.5 if limb.side < 0.0 else 0.0), 1.0)
-		_pose_leg(limb, cycle, stride, stance, weight, run, grounded, idle_stance)
+		_pose_leg(limb, cycle, stride, stance, weight, run, grounded, idle_stance, delta)
 		_pose_arm(limb, cycle, weight, run, anticipation, landing)
 		_pose_hand(limb, cycle, weight, run, landing, delta)
+	if not _carry_wrist.is_zero_approx() and _holds_right_weapon():
+		var sway := Vector3(0.0, 0.045 * sin(phase * TAU) * weight, 0.0)
+		_pose_combat_arm(limbs[1], _carry_wrist + sway, Basis.IDENTITY, 1.0 - run * 0.28, _carry_direction)
+	if gesture != Gesture.REST:
+		_pose_gesture()
 	if combat.advance(delta):
 		_pose_combat()
 	for panel in skirt_panels:
@@ -255,6 +278,18 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 			_clear_forearm(limb, hips, hip_inverse, delta)
 		if not outfit.cuff_faces.is_empty():
 			_pose_cuffs(hip_inverse, delta)
+
+func _pose_gesture() -> void:
+	var wave := .5-.5*cos(elapsed*1.75)
+	match gesture:
+		Gesture.RAISE_HAND:
+			_pose_combat_arm(limbs[1],Vector3(.49,.32+.33*wave,-.48),Basis.IDENTITY,.93)
+		Gesture.TURN_HERBS:
+			_pose_combat_arm(limbs[1],Vector3(.12+.21*wave,-.27+.32*wave,-.74),Basis.IDENTITY,.93)
+			_pose_combat_arm(limbs[0],Vector3(-.26,-.37,-.61),Basis.IDENTITY,.84)
+		Gesture.RAKE_COALS:
+			_pose_combat_arm(limbs[1],Vector3(.17,-.39,-.46-.30*wave),Basis.IDENTITY,.96,Vector3(.08,-.59,-.81))
+			rig.set_bone_pose_rotation(chest,Quaternion.from_euler(Vector3(-.11*wave,.11*wave,0)))
 
 func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
 	# Measure both unconstrained hands against the same free-hanging skirt.
@@ -421,6 +456,7 @@ func _gait_sample(track: int) -> Vector3:
 	return walk.lerp(RUN.position_track_interpolate(track, phase), run_blend)
 
 func swim(delta: float, speed: float, depth: float) -> void:
+	_last_support_origin = Vector3.INF
 	advance(delta, 0.0, true, 0.0, 0.0)
 	var effort := smoothstep(0.0, 2.8, speed)
 	var float_weight := smoothstep(0.65, 1.37, depth)
@@ -483,6 +519,12 @@ func seat_driver(left_grip: Vector3, right_grip: Vector3, on_two_wheels := false
 		var reach := (grip - shoulder) / (limb.arm_length + limb.forearm_length)
 		_pose_combat_arm(limb, reach, Basis.IDENTITY, 1.0)
 
+func follow_ground(body: CharacterBody3D) -> void:
+	contact_body = body
+	_foot_ray.exclude = [body.get_rid()]
+	_foot_ray.collision_mask = body.collision_mask
+	_last_support_origin = Vector3.INF
+
 func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	if not grounded:
 		if was_grounded:
@@ -502,7 +544,7 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	was_grounded = grounded
 
 func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: float, run: float, grounded: bool,
-		idle_stance: Vector2) -> void:
+		idle_stance: Vector2, delta: float) -> void:
 	var offset := _gait_sample(limb.gait_track) * leg_scale
 	offset.z *= lerpf(0.84, 1.0, run)
 	offset.y *= lerpf(0.84, 1.0, run)
@@ -539,7 +581,23 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
 	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
 	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)
-	target.y -= (ground_normal.x * target.x + ground_normal.z * target.z) / maxf(0.5, ground_normal.y)
+	var slope := ground_normal
+	var rise := -(slope.x*target.x+slope.z*target.z)/maxf(.5,slope.y)
+	if is_instance_valid(contact_body) and grounded:
+		var origin := rig.to_global(target)
+		var base := contact_body.global_position.y
+		_foot_ray.from = Vector3(origin.x,base+.38*leg_scale,origin.z)
+		_foot_ray.to = Vector3(origin.x,base-.46*leg_scale,origin.z)
+		var hit := contact_body.get_world_3d().direct_space_state.intersect_ray(_foot_ray)
+		if not hit.is_empty() and hit.normal.y > .45:
+			rise = clampf((hit.position.y-base)/rig.global_basis.get_scale().y,-.28*leg_scale,.28*leg_scale)
+			slope = (rig.global_basis.orthonormalized().inverse()*Vector3(hit.normal)).normalized()
+		var blend := 1.0-exp(-24.0*delta)
+		limb.support_offset = lerpf(limb.support_offset,rise,blend)
+		limb.support_normal = limb.support_normal.lerp(slope,blend).normalized()
+		rise = limb.support_offset
+		slope = limb.support_normal
+	target.y += rise
 	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
 	var span := parent.affine_inverse() * target - rig.get_bone_rest(limb.thigh).origin
 	var reach := clampf(span.length(), 0.08, (limb.upper_length + limb.lower_length) * 0.998)
@@ -550,7 +608,7 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	var thigh_q := Quaternion(limb.upper.normalized(), upper.normalized())
 	var lower := (axis * reach - upper).normalized()
 	var shin_q := Quaternion(limb.lower.normalized(), thigh_q.inverse() * lower)
-	var sole := Quaternion(Vector3.UP, ground_normal) * Quaternion(Vector3.RIGHT, foot_pitch)
+	var sole := Quaternion(Vector3.UP, slope) * Quaternion(Vector3.RIGHT, foot_pitch)
 	var ankle_q := (parent.basis.get_rotation_quaternion() * thigh_q * shin_q).inverse() * sole
 	var front := 0.5 + 0.5 * limb.side * lead_side
 	var asymmetry := lerpf(0.35, 1.0, weight)
@@ -607,8 +665,12 @@ func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: fl
 	if limb.side > 0.0 or not _holds_right_weapon():
 		_pose_relaxed_fingers(limb)
 
-func set_right_weapon(holder: BoneAttachment3D) -> void:
+func set_right_weapon(holder: BoneAttachment3D, local_axis := Vector3.UP, carry_wrist := Vector3.ZERO,
+		carry_direction := Vector3.ZERO) -> void:
 	_right_weapon = holder
+	_tool_axis = RIGHT_WEAPON_GRIP.basis * local_axis
+	_carry_wrist = carry_wrist
+	_carry_direction = carry_direction
 	if limbs.is_empty():
 		return
 	var hand := limbs[1]
@@ -679,7 +741,7 @@ func _pose_combat_arm(limb: Limb, wrist: Vector3, facing: Basis, blend: float, t
 	var aimed_hand := aimed_elbow * hand
 	var holding_weapon := pointing_tool and _holds_right_weapon()
 	if pointing_tool:
-		var grip_axis := RIGHT_WEAPON_GRIP.basis.y if holding_weapon else UNARMED_TOOL_AXIS
+		var grip_axis := _tool_axis if holding_weapon else UNARMED_TOOL_AXIS
 		var aim_tool := Quaternion((aimed_hand * grip_axis).normalized(), tool.normalized())
 		aimed_hand = aim_tool * aimed_hand
 		if holding_weapon:

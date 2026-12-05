@@ -16,9 +16,10 @@ static func arts_for(family: String) -> Array[String]:
 			break
 	return ids
 
-func show_school(family: String, held_family: String, arts: Array[String], selected: String, levels: Dictionary) -> void:
+func show_school(family: String, held_family: String, arts: Array[String], selected: String, levels: Dictionary, sandbox: bool) -> void:
 	add_theme_constant_override("separation", 11)
-	var tabs := _row(self)
+	var tabs := HFlowContainer.new()
+	add_child(tabs)
 	for id: String in Data.Equipment.FAMILY_NAMES:
 		var caption: String = Data.Equipment.FAMILY_NAMES[id]
 		var tab := _choice(tabs, caption, id == family, family_selected.emit.bind(id))
@@ -49,7 +50,9 @@ func show_school(family: String, held_family: String, arts: Array[String], selec
 		var art: Dictionary = Data.SKILLS[id]
 		var level := int(levels.get(id, 1))
 		var parent := signatures if index < 2 else specializations
-		var node := _choice(parent, "%s\n%s · Lv.%d" % [art.name, ROLES[index], level], id == selected,
+		var state := "Lv.%d" % level if sandbox or levels.has(id) or id in Data.STARTER_ARTS else "未习得"
+		var role := "进阶招式" if index == 3 and family in Data.Equipment.LESSON_WEAPONS else str(ROLES[index])
+		var node := _choice(parent, "%s\n%s · %s" % [art.name, role, state], id == selected,
 			art_selected.emit.bind(id))
 		node.name = "SkillSchoolArt_" + id
 		node.custom_minimum_size.y = 65.0
@@ -62,7 +65,7 @@ func _row(parent: VBoxContainer) -> HBoxContainer:
 	parent.add_child(row)
 	return row
 
-func _choice(row: HBoxContainer, caption: String, selected: bool, action: Callable) -> Button:
+func _choice(row: Container, caption: String, selected: bool, action: Callable) -> Button:
 	var choice := Button.new()
 	choice.text = caption
 	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL

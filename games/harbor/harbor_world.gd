@@ -1,5 +1,10 @@
 extends Node3D
 
+const Landmark := preload("res://scripts/landmark.gd")
+const CURVED_LAMP := preload("res://games/harbor/assets/models/promenade_lamp.glb")
+const FLOWER_RAIL := preload("res://games/harbor/assets/models/flower_balustrade.glb")
+const SAILBOAT := preload("res://games/harbor/assets/models/lateen_boat.glb")
+
 const WEST := -74.0
 const EAST := 74.0
 const NORTH := -66.0
@@ -26,6 +31,8 @@ const TEAL := Color("#308c8a")
 
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _boxes: Dictionary[Color, Array] = {}
+
+var buildings: Array[Rect2] = []
 
 func prepare_ground() -> void:
 	name = "HarborWaterfront"
@@ -102,7 +109,7 @@ func build_districts() -> void:
 		for x in [-8.0, 8.0]:
 			_lamp(Vector3(x, 0, z))
 	for x in [-59.0, -44.0, -29.0, -14.0, 13.0, 28.0, 43.0, 58.0]:
-		_lamp(Vector3(x, 0, 16.9))
+		Landmark.place(self, CURVED_LAMP, Vector3(x, 0, 16.9))
 		_palm(Vector3(x + 3.5, 0, 18.1))
 	_bench(Vector3(-16, 0, 5.5))
 	_bench(Vector3(-27, 0, 5.5))
@@ -159,6 +166,8 @@ func _plaza() -> void:
 		_box(Vector3(x, 1.1, -6.5), Vector3(0.09, 2.2, 0.09), DARK)
 
 func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> void:
+	var footprint := Vector2(dimension.x, dimension.z)
+	buildings.append(Rect2(point - footprint * 0.5, footprint))
 	var height := dimension.y
 	var origin := Vector3(point.x, 0, point.y)
 	_box(origin + Vector3.UP * height * 0.5, dimension, tint, 0.0, true)
@@ -202,6 +211,7 @@ func _bench(base: Vector3) -> void:
 
 func _palm(base: Vector3) -> void:
 	var trunk := CylinderMesh.new()
+	trunk.rings = 0
 	trunk.top_radius = 0.08
 	trunk.bottom_radius = 0.17
 	trunk.height = 4.4
@@ -250,11 +260,18 @@ func _pier(point: Vector2) -> void:
 			_box(Vector3(x, 0.96, point.y + z), Vector3(0.30, 0.13, 0.30), PAINT)
 
 func _waterfront_details() -> void:
+	# Openings between the short rail sections lead to the beach and both piers.
+	for x: float in [-60, -56.55, -40, -36.55, -25, -21.55, 6, 9.45, 17, 20.45, 45, 48.45, 57]:
+		Landmark.place(self, FLOWER_RAIL, Vector3(x, ground_height(19.7), 19.7))
+	for berth: Vector3 in [Vector3(42, 0.45, 56), Vector3(-64, -0.63, 65), Vector3(29, 1.16, 90)]:
+		Landmark.place(self, SAILBOAT, Vector3(berth.x, WATER_LEVEL, berth.z), berth.y)
 	for index in 7:
 		_box(Vector3(-4.0 + index * 1.6, ground_height(21.5) + 0.015, 21.5),
 			Vector3(0.62, 0.045, 1.08), PAINT)
 	for x in [-17.0, 18.0, 54.0]:
 		var buoy := SphereMesh.new()
+		buoy.radial_segments = 20
+		buoy.rings = 10
 		buoy.radius = 0.34
 		buoy.height = 0.68
 		var node := MeshInstance3D.new()
@@ -279,11 +296,8 @@ func _sky() -> void:
 	var daylight := WorldEnvironment.new()
 	var scenery := Environment.new()
 	var sky := Sky.new()
-	var horizon := ProceduralSkyMaterial.new()
-	horizon.sky_top_color = Color("#4185a5")
-	horizon.sky_horizon_color = Color("#afc9c4")
-	horizon.ground_horizon_color = Color("#abc3bb")
-	horizon.ground_bottom_color = Color("#687e79")
+	var horizon := ShaderMaterial.new()
+	horizon.shader = preload("res://assets/illustrated_clouds.gdshader")
 	sky.sky_material = horizon
 	scenery.background_mode = Environment.BG_SKY
 	scenery.sky = sky

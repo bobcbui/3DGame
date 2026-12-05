@@ -22,6 +22,7 @@ var health := 100.0
 
 var _controls: Label
 var _district: Label
+var _action_key: Label
 var _hint: Label
 var _notice: Label
 var _status: Label
@@ -63,7 +64,7 @@ func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(53, "正在布置海滨街区")
 	harbor.build_districts()
 	await _initial_load_step(68, "正在准备车辆与广场角色")
-	var paint := [Color("#cf744d"), Color("#468e94")]
+	var paint := [Color("#ed8844"), Color("#468e94")]
 	for i in World.CAR_SPOTS.size():
 		var car := Car.new()
 		car.name = "HarborCar%d" % (i + 1)
@@ -94,6 +95,7 @@ func _movement_speed(running: bool) -> float:
 func _finish_session_setup() -> void:
 	player.collision_mask |= Car.BODY_LAYER
 	_build_feedback()
+	_radar.buildings = harbor.buildings
 	_refresh_readout()
 	if not is_loading():
 		_loading_visibility_changed()
@@ -263,6 +265,7 @@ func _interact() -> void:
 			car.position + Vector3.UP * 0.85, [player.get_rid(), car.get_rid()]):
 		return
 	driving = car
+	cosmetic_earned.emit("cargo")
 	player.velocity = Vector3.ZERO
 	player.collision_layer = 0
 	player.collision_mask = 0
@@ -304,6 +307,8 @@ func _update_water_state() -> void:
 	if afloat == swimming:
 		return
 	swimming = afloat
+	if swimming:
+		cosmetic_earned.emit("oval_teal")
 	player.floor_snap_length = 0.0 if swimming else 0.20
 	if swimming:
 		_punch_left = 0.0
@@ -460,19 +465,31 @@ func _refresh_readout() -> void:
 	elif point.z < -23.0:
 		zone = "北街区"
 	_district.text = zone
-	_status.text = "%02d km/h" % roundi(absf(driving.speed) * 3.6) if driving else ("%d 生命" % ceili(health))
+	if driving:
+		_status.text = "%d km/h" % roundi(absf(driving.speed) * 3.6)
+	elif swimming:
+		_status.text = "游泳"
+	else:
+		var ground_speed := Vector2(player.velocity.x, player.velocity.z).length()
+		_status.text = "奔跑" if ground_speed > _movement_speed(false) + 0.1 else "步行"
 	_health_bar.value = health
 	_meters.visible = not driving
 	_controls.text = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标" if driving else (
 		"WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸" if swimming else
 		"WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标")
+	var key := ""
 	var prompt := ""
 	if driving:
-		prompt = "F  下车" if absf(driving.speed) <= 2.0 else "空格  手刹"
+		var parked := absf(driving.speed) <= 2.0
+		key = "F" if parked else "空格"
+		prompt = "下车" if parked else "手刹"
 	elif not swimming and _available_car() != null:
-		prompt = "F  驾驶车辆"
+		key = "F"
+		prompt = "驾驶车辆"
 	elif zone == "码头广场":
-		prompt = "左键  与广场对手切磋"
+		key = "左键"
+		prompt = "与对手切磋"
+	_action_key.text = key
 	_hint.text = prompt
 	_prompt_panel.visible = not prompt.is_empty()
 	_notice.visible = _notice_time > 0.0
@@ -503,7 +520,6 @@ func _hud() -> void:
 	map_panel.add_theme_constant_override("separation", 7)
 	_radar = Radar.new()
 	map_panel.add_child(_radar)
-	map_panel.add_child(label("车辆  ·  切磋对手", 12, FADED))
 	_place(_card(map_panel), Control.PRESET_TOP_RIGHT, Vector2(-222, 23), Vector2(198, 0))
 
 	var keys := VBoxContainer.new()
@@ -525,15 +541,27 @@ func _hud() -> void:
 	_meters.add_theme_constant_override("separation", 5)
 	_health_bar = _meter(Color("#eaa999"))
 	stamina_bar = _meter(MINT)
-	_meters.add_child(_health_bar)
-	_meters.add_child(stamina_bar)
+	_meters.add_child(_meter_row("生命", _health_bar))
+	_meters.add_child(_meter_row("体力", stamina_bar))
 	player_panel.add_child(_meters)
-	_place(_card(player_panel), Control.PRESET_BOTTOM_RIGHT, Vector2(-220, -145), Vector2(196, 0))
+	_place(_card(player_panel), Control.PRESET_BOTTOM_RIGHT, Vector2(-225, -159), Vector2(201, 0))
 
+	var action := HBoxContainer.new()
+	action.add_theme_constant_override("separation", 10)
+	action.alignment = BoxContainer.ALIGNMENT_CENTER
+	var keycap := PanelContainer.new()
+	var key_style := box(MINT, 5)
+	key_style.set_content_margin_all(2.0)
+	keycap.add_theme_stylebox_override("panel", key_style)
+	keycap.custom_minimum_size.x = 38
+	_action_key = label("", 16, CARD_COLOR)
+	_action_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keycap.add_child(_action_key)
+	action.add_child(keycap)
 	_hint = label("", 17, IVORY)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt_panel = _card(_hint)
-	_place(_prompt_panel, Control.PRESET_CENTER_BOTTOM, Vector2(-151, -110), Vector2(302, 0))
+	action.add_child(_hint)
+	_prompt_panel = _card(action)
+	_place(_prompt_panel, Control.PRESET_CENTER_BOTTOM, Vector2(-91, -92), Vector2(182, 0))
 	_notice = label("", 16, GOLD)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.add_theme_color_override("font_outline_color", CARD_COLOR)
@@ -584,12 +612,30 @@ func _card(content: Control) -> PanelContainer:
 	panel.add_child(content)
 	return panel
 
+func _meter_row(title: String, bar: ProgressBar) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(label(title, 14, FADED))
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(bar)
+	var value := label(str(ceili(bar.value)), 14, IVORY)
+	value.custom_minimum_size.x = 26
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	bar.value_changed.connect(func(amount: float): value.text = str(ceili(amount)))
+	return row
+
 func _meter(tint: Color) -> ProgressBar:
 	var meter := ProgressBar.new()
 	meter.show_percentage = false
-	meter.custom_minimum_size.y = 5
-	meter.add_theme_stylebox_override("background", box(Color("#3e535b"), 3))
-	meter.add_theme_stylebox_override("fill", box(tint, 3))
+	meter.custom_minimum_size.y = 7
+	var track := box(Color("#3e535b"), 4)
+	var fill := box(tint, 4)
+	track.set_content_margin_all(0)
+	fill.set_content_margin_all(0)
+	meter.add_theme_stylebox_override("background", track)
+	meter.add_theme_stylebox_override("fill", fill)
 	return meter
 
 func _exit_tree() -> void:

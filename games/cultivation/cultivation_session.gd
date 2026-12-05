@@ -44,7 +44,7 @@ const Coop := preload("res://games/cultivation/cultivation_coop.gd")
 const Wild := preload("res://games/cultivation/cultivation_wild.gd")
 const PartyAvatar := preload("res://games/cultivation/cultivation_party_avatar.gd")
 const Journey := Data.Journey
-const START_POINT := Data.GUIDE + Vector2(0.0, 2.8)
+const START_POINT := Data.Sect.START
 const MENUS := {KEY_G: "challenges", KEY_H: "shop", KEY_F1: "help", KEY_M: "map", KEY_L: "quest", KEY_B: "bag", KEY_K: "skills", KEY_Y: "wardrobe", KEY_P: "party"}
 const PINE_COURIER_SPEED := 2.35
 const PINE_CACHE_STONES := 32
@@ -93,6 +93,7 @@ var health := 100.0
 var qi := 100.0
 var recovery_left := 0.0
 var _journey_ground := Vector2.INF
+var _journey_on_chain_bridge := false
 var _journey_elapsed := 0.0
 var _journey_write_pending := false
 var _journey_closing := false
@@ -107,6 +108,7 @@ var _dry_floor_snap := 0.20
 var _dry_floor_angle := deg_to_rad(45.0)
 var _sprint_burst_left := 0.0
 var _sprint_burst_cooldown := 0.0
+var _combat_movement := false
 var _sprint_direction := Vector3.ZERO
 var jump_cooldown := 0.0
 var _jump_left := 0.0
@@ -124,8 +126,8 @@ var oath_view: BoneAttachment3D
 var oath_chest: Node3D
 var realm_chest_seed := -1
 var realm_chest_ready := false
-var mantle_view: BoneAttachment3D
-var wish_outfit_views: Dictionary[String, BoneAttachment3D] = {}
+var mantle_view: Node3D
+var wish_outfit_views: Dictionary[String, Node3D] = {}
 var wardrobe_view := WardrobeDresser.new()
 var pine_route := ""
 var pine_cargo := PineCargo.NONE
@@ -187,6 +189,11 @@ var ferry_elapsed := 0.0
 var _ferry_serial := 0
 var _ferry_passenger := 0
 var _ferry_lane := 0
+const Way := Data.Frontier.Huawu
+var frontier_journey := preload("res://games/cultivation/cultivation_frontier_journey.gd").new(self)
+var opening := preload("res://games/cultivation/cultivation_opening_journey.gd").new(self)
+var revival := preload("res://games/cultivation/cultivation_revival_journey.gd").new(self)
+var quest_interactions := preload("res://games/cultivation/cultivation_quest_interactions.gd").new(self)
 var chapter_view: Node3D
 var chapter_view_key := ""
 var station_patrols := StationPatrols.new()
@@ -224,8 +231,11 @@ var sounds: GameSound
 var map_loading_enabled := false
 
 func _prepare_session() -> void:
-	var progress_path := "" if profile_path.is_empty() else profile_path.get_basename() + ".cultivation.json"
-	progress = Progress.new(progress_path)
+	progress = Progress.new(Progress.path_for_profile(profile_path))
+	if Data.Yunling.configure_seed(progress.world_seed):
+		World.Houses._plans.clear()
+	if not progress.path.is_empty() and not FileAccess.file_exists(progress.path):
+		progress.save()
 	health = progress.max_health()
 	settings = Settings.new()
 	settings.name = "CultivationSettings"
@@ -255,12 +265,23 @@ func _finish_session_setup() -> void:
 	_held_alt_keys = _current_alt_mask()
 	_update_game_mouse()
 	settings.apply_viewport(viewport)
-	camera.far = 265.0
+	camera.far = 505.0
+	yaw = PI
+	character.rotation.y = 0.0
+	character.motion.follow_ground(player)
+	character.enable_outdoor_fabric()
+	revival.sync()
+	frontier_journey.sync()
+	_update_camera(1.0)
 	_remember_journey_ground(true)
 	_restore_journey()
+	landscape.bind_explorer(player)
 	_ground_region = Data.world_region_at(_location())
 	if map_loading_enabled:
 		landscape.prepare_camera_area(camera.global_position)
+
+func _local_avatar_mask() -> int:
+	return super._local_avatar_mask() | World.EXPLORER_LIGHT_MASK
 
 func _process(delta: float) -> void:
 	if is_loading():
@@ -268,6 +289,10 @@ func _process(delta: float) -> void:
 	_update_game_mouse()
 	super._process(delta)
 	_advance_journey_save(delta)
+	_caption_clock += delta
+	if _caption_clock >= .08 and is_instance_valid(player):
+		_caption_clock = 0.0
+		landscape.refresh_captions(player, _caption_actor, _caption_has_action, _combat_movement)
 	if _network_jump_scope != 0 and _network_jump_scope != _combat_scope():
 		_network_jump_scope = 0
 		_network_jump_id = 0
@@ -306,7 +331,7 @@ func _exit_tree() -> void:
 		super._set_pointer_capture(false)
 		_game_mouse_locked = false
 	if initial_content_built and not _journey_closing and is_instance_valid(party) and is_instance_valid(player):
-		_save_journey(false)
+		_save_journey(progress.opening.active)
 	super._exit_tree()
 
 func _advance_journey_save(delta: float) -> void:
@@ -327,7 +352,7 @@ func _save_journey(force := true) -> Error:
 		_journey_elapsed = 0.0
 	var result := progress.save()
 	if result != OK and not _journey_write_pending and journal.is_inside_tree():
-		journal.notify("萝莉岛进度保存失败，稍后将重试")
+		journal.notify("萝莉修仙传进度保存失败，稍后将重试")
 	_journey_write_pending = result != OK
 	return result
 
@@ -338,6 +363,8 @@ func _capture_journey() -> Dictionary:
 	if not origin.is_empty():
 		point = origin.point
 		facing = origin.facing
+	elif frontier_journey.sailing:
+		point = frontier_journey.departure
 	elif ferry_side != 0:
 		point = Journey.landing(ferry_side)
 	elif in_trial:
@@ -350,12 +377,13 @@ func _capture_journey() -> Dictionary:
 		point = _journey_ground
 	if not point.is_finite():
 		return {}
+	var on_bridge := point == _journey_ground and _journey_on_chain_bridge
 	if practice != null:
-		return {"point": point, "facing": facing, "health": _practice_before.health, "qi": _practice_before.qi,
+		return {"point": point, "bridge_deck": on_bridge, "facing": facing, "health": _practice_before.health, "qi": _practice_before.qi,
 			"cooldowns": _practice_before.cooldowns.duplicate(), "basic_cooldown": _practice_before.basic,
 			"medicine_cooldown": _practice_before.medicine, "jump_cooldown": _practice_before.jump,
 			"recovery_left": _practice_before.recovery_left}
-	return {"point": point, "facing": facing, "health": health, "qi": qi,
+	return {"point": point, "bridge_deck": on_bridge, "facing": facing, "health": health, "qi": qi,
 		"cooldowns": cooldowns.duplicate(), "basic_cooldown": basic_cooldown,
 		"medicine_cooldown": medicine_cooldown, "jump_cooldown": jump_cooldown, "recovery_left": recovery_left}
 
@@ -363,15 +391,17 @@ func _restore_journey() -> void:
 	var saved := progress.journey_checkpoint
 	if saved.is_empty():
 		return
-	var point: Vector2 = saved.point
-	if not _is_journey_ground(point) and point.is_finite() and maxf(absf(point.x), absf(point.y)) <= Data.MAP_LIMIT:
+	var point := landscape.house_checkpoint(saved.point)
+	if not _is_journey_ground(point) and Data.Yunling.on_ground_chart(point, Data.MAP_LIMIT):
 		var river := absf(point.y - Journey.river_center(point.x)) <= Journey.river_half_width(point.x) + 0.25
 		var bank := Journey.dry_bank(point) if river else Vector2.INF
 		point = bank if _is_journey_ground(bank) else _nearest_dry_land(point)
 	if _is_journey_ground(point):
-		var landing := _party_ground_landing(point, false)
+		var creek_deck := Way.deck_height(point,landscape.ground_height(point.x,point.y),INF,progress.huawu_stage==Way.Stage.OPEN)
+		var layer := INF if saved.get("bridge_deck", false) or is_finite(creek_deck) else -INF
+		var landing := _party_ground_landing(point, false, layer)
 		if landing.is_finite():
-			_ground_teleport(landing, saved.facing)
+			_ground_teleport(landing, saved.facing, layer)
 	health = float(saved.health)
 	qi = float(saved.qi)
 	cooldowns = saved.cooldowns.duplicate()
@@ -382,17 +412,19 @@ func _restore_journey() -> void:
 	_refresh_hud()
 
 func _is_journey_ground(point: Vector2) -> bool:
-	if not point.is_finite() or maxf(absf(point.x), absf(point.y)) > Data.MAP_LIMIT:
+	if not Data.Yunling.on_ground_chart(point, Data.MAP_LIMIT):
 		return false
 	var ground := landscape.road_height_at(point.x, point.y)
-	return ground >= Journey.WATER_Y
+	return ground >= Journey.water_level(point)
 
 func _remember_journey_ground(known_landing := false) -> void:
 	var point := _location()
 	if _jump_left > 0.0 or _water_depth > 0.0 or not _is_journey_ground(point):
 		return
-	if known_landing or (player.is_on_floor() and absf(player.position.y - landscape.road_height_at(point.x, point.y)) <= 0.70):
+	var surface := landscape.road_height_at(point.x, point.y, player.position.y)
+	if known_landing or (player.is_on_floor() and absf(player.position.y - surface) <= 0.70):
 		_journey_ground = point
+		_journey_on_chain_bridge = absf(Data.Yunling.bridge_floor(point) - surface) < 0.05
 
 func _create_world() -> Node3D:
 	landscape = World.new()
@@ -461,7 +493,7 @@ func _spawn_position() -> Vector3:
 	return Vector3(START_POINT.x, landscape.road_height_at(START_POINT.x, START_POINT.y) + 0.28, START_POINT.y)
 
 func _movement_limit() -> float:
-	return Journey.SWIM_LIMIT + 2.0
+	return Data.Frontier.BOUNDS.end.y + 2.0
 
 func _hud() -> void:
 	protection_view = ProtectionView.new()
@@ -483,6 +515,8 @@ func _hud() -> void:
 	journal.point_marker_requested.connect(_set_point_marker)
 	journal.marker_clear_requested.connect(_clear_travel_marker)
 	journal.city_recall_requested.connect(_recall_city)
+	journal.hearth_visit_requested.connect(quest_interactions.visit_hearth)
+	journal.huawu_tracking_requested.connect(frontier_journey.toggle_tracking)
 	journal.chapter_track_requested.connect(_toggle_chapter)
 	journal.chapter_travel_requested.connect(_travel_to_chapter)
 	journal.chapter_claim_requested.connect(_claim_chapter)
@@ -500,6 +534,7 @@ func _hud() -> void:
 	journal.wardrobe_effect_requested.connect(_set_wardrobe_effect)
 	journal.loadout_requested.connect(_assign_loadout)
 	journal.purchase_requested.connect(_purchase)
+	journal.bulk_purchase_requested.connect(_purchase)
 	journal.sale_requested.connect(_sell_weapon)
 	_update_held_prop()
 	wardrobe_view.bind(character, journal.wardrobe_profile)
@@ -522,6 +557,14 @@ func _hud() -> void:
 	journal.item_requested.connect(_use_item)
 	journal.cast_requested.connect(_cast_hotbar_slot)
 	journal.jump_requested.connect(_jump_from_hotbar)
+	journal.guide_toggle_requested.connect(_toggle_guide)
+	journal.section_opened.connect(_on_welcome_page)
+	journal.herb_tracking_requested.connect(_toggle_herb_tracking)
+	journal.herb_pause_requested.connect(_pause_spring_herb)
+	journal.sect_visit_requested.connect(_visit_sect_teacher)
+	journal.revival_tracking_requested.connect(revival.toggle_tracking)
+	journal.opening_requested.connect(opening.ledger_action)
+	journal.forge_requested.connect(_forge_weapon)
 	journal.interaction_requested.connect(_interact)
 	journal.weapon_requested.connect(_select_weapon)
 	journal.medicine_requested.connect(_use_medicine_slot)
@@ -675,7 +718,7 @@ func _party_returned(point: Vector3, facing: float) -> void:
 	station_patrols.refresh(_location())
 	_refresh_hud()
 
-func _party_ground_landing(center: Vector2, allow_unsafe_fallback := true) -> Vector2:
+func _party_ground_landing(center: Vector2, allow_unsafe_fallback := true, reference_y := INF) -> Vector2:
 	var space := landscape.get_world_3d().direct_space_state
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.29
@@ -687,7 +730,7 @@ func _party_ground_landing(center: Vector2, allow_unsafe_fallback := true) -> Ve
 		var point := center if index == 0 else center + Vector2.RIGHT.rotated(float(index - 1) * TAU / 8.0) * 1.35
 		if not _is_journey_ground(point):
 			continue
-		var ground := landscape.road_height_at(point.x, point.y)
+		var ground := landscape.road_height_at(point.x, point.y, reference_y)
 		query.transform.origin = Vector3(point.x, ground + 1.12, point.y)
 		if space.intersect_shape(query, 1).is_empty():
 			return point
@@ -696,7 +739,7 @@ func _party_ground_landing(center: Vector2, allow_unsafe_fallback := true) -> Ve
 	return _nearest_dry_land(center)
 
 func _nearest_dry_land(origin: Vector2) -> Vector2:
-	var center := origin.clamp(Vector2.ONE * -Data.MAP_LIMIT, Vector2.ONE * Data.MAP_LIMIT)
+	var center := Data.Yunling.clamp_ground(origin, Data.MAP_LIMIT)
 	if _is_journey_ground(center):
 		return center
 	for radius: float in [1.6, 3.1, 5.0, 7.8, 11.5, 16.0, 23.0]:
@@ -766,8 +809,10 @@ func _input(event: InputEvent) -> void:
 			if key in [KEY_ESCAPE, KEY_F1]:
 				journal.close_page()
 				get_viewport().set_input_as_handled()
-			return
-		var typing := journal.is_editing_wardrobe_name() or journal.is_editing_party_address()
+				return
+			if journal.help_search.has_focus():
+				return
+		var typing := journal.is_editing_wardrobe_name() or journal.is_editing_party_address() or (journal.active_page == "shop" and journal.shop_search.has_focus())
 		if (typing or journal.is_editing_skill_search() or journal.is_editing_atlas_search()) and key != KEY_ESCAPE:
 			return
 		var slot := Data.SKILL_KEYS.find(key)
@@ -870,7 +915,7 @@ func _loading_landing_ready() -> bool:
 
 func _start_map_loading(title: String) -> LoadingScreen:
 	var cover := LoadingScreen.new()
-	cover.build(title, preload("res://games/cultivation/assets/cultivation.webp"))
+	cover.build(title, preload("res://assets/terrace/island-hero.png"))
 	add_child(cover)
 	loading_screen = cover
 	_stop_control_motion()
@@ -913,6 +958,7 @@ func _finish_map_loading(cover: LoadingScreen) -> void:
 	await reveal_loaded_world()
 
 func _realm_loading_title(id: String) -> String:
+	if id==Data.Frontier.Waterworks.REALM: return Data.Frontier.Waterworks.TITLE
 	return "进入%s" % str(Data.site(id).get("title", "秘境"))
 
 func _on_page_visibility() -> void:
@@ -949,15 +995,17 @@ func _game_mouse_input(event: InputEventMouse) -> void:
 			distance = minf(10.0, distance + 0.4)
 
 func _apply_mouse_look(motion: Vector2) -> void:
-	yaw = wrapf(yaw - motion.x * LOOK_SENSITIVITY, -PI, PI)
-	pitch = clampf(pitch + motion.y * LOOK_SENSITIVITY, -0.32, 1.10)
+	var sensitivity := LOOK_SENSITIVITY * float(settings.values.sensitivity) / 100.0
+	var vertical := -motion.y if settings.values.invert_y else motion.y
+	yaw = wrapf(yaw - motion.x * sensitivity, -PI, PI)
+	pitch = clampf(pitch + vertical * sensitivity, -0.32, 1.10)
 
 func _can_use_world_controls() -> bool:
-	return not is_loading() and _window_focused and health > 0.0 and journal.active_page.is_empty() \
+	return not frontier_journey.sailing and not is_loading() and _window_focused and health > 0.0 and journal.active_page.is_empty() \
 		and ferry_side == 0 and not party.travel_pending and not wild.practice_pending
 
 func _can_sprint() -> bool:
-	return _can_use_world_controls() and _water_depth <= 0.0 and not _bell_held() and dash_left <= 0.0 and _jump_left <= 0.0
+	return _can_use_world_controls() and not _combat_movement and (practice != null or weapon_combat_left <= 0.0) and _water_depth <= 0.0 and not _bell_held() and dash_left <= 0.0 and _jump_left <= 0.0
 
 func _uses_sprint_stamina() -> bool:
 	return false
@@ -1030,6 +1078,8 @@ func _world_spell_sweep() -> Callable:
 		player.collision_mask, [player.get_rid()])
 
 func _station_patrol_surface(point: Vector2) -> Vector3:
+	if Data.Sect.GROUNDS.grow(0.65).has_point(point):
+		return Vector3.INF
 	var frame := Engine.get_physics_frames()
 	if frame != _station_surface_frame:
 		_station_surface_frame = frame
@@ -1185,10 +1235,20 @@ func _physics_process(delta: float) -> void:
 	if is_loading():
 		super._physics_process(delta)
 		return
+	opening.tick(delta)
+	revival.tick(delta)
+	if frontier_journey.tick(delta):
+		return
 	_sprint_burst_cooldown = maxf(0.0, _sprint_burst_cooldown - delta)
 	_sprint_burst_left = maxf(0.0, _sprint_burst_left - delta)
 	_dodged_this_step = false
 	weapon_combat_left = maxf(0.0, weapon_combat_left - delta)
+	var engaged := _movement_in_combat()
+	if engaged != _combat_movement:
+		_combat_movement = engaged
+		if engaged:
+			_sprint_burst_left = 0.0
+		journal.show_combat_movement(engaged)
 	if journal.active_page == "bag":
 		journal.weapon_preparation_locked = _weapon_preparation_locked()
 	if ferry_side != 0:
@@ -1233,7 +1293,11 @@ func _physics_process(delta: float) -> void:
 	elif _swimming:
 		_move_swimmer(delta)
 	else:
+		var previous_phase: float = character.motion.phase
 		super._physics_process(delta)
+		if not in_trial and player.is_on_floor() and not dodging and not _swimming:
+			if floori(previous_phase*2.0) != floori(character.motion.phase*2.0):
+				sounds.bridge_footfall(player.position, character.motion.phase >= .5)
 	if coop_trial:
 		if player.position.y < Data.TRIAL.y - 0.65:
 			_leave_trial()
@@ -1256,6 +1320,8 @@ func _physics_process(delta: float) -> void:
 		_register_nearby_station()
 		if _listen_for_wolf():
 			return
+	if not in_trial:
+		_refresh_frontier_camp()
 	if not shared_wild:
 		qi = minf(100.0, qi + 9.0 * delta)
 		basic_cooldown = maxf(0.0, basic_cooldown - delta)
@@ -1286,11 +1352,16 @@ func _physics_process(delta: float) -> void:
 		if enemy == realm_guardian and ((frost_mechanics != null and frost_mechanics.active) or \
 			(bell_mechanics != null and bell_mechanics.guard_paused())):
 			continue
+		if enemy.encounter=="archive":
+			if journal.active_page.is_empty(): enemy.step(delta,self,frontier_journey.water)
+			continue
 		if enemy == pine_courier:
 			if enemy.flee(delta, Data.TRIAL + Data.PINE_ESCAPE, PINE_COURIER_SPEED):
 				_escape_pine_courier()
 		else:
-			if enemy.encounter in ["road", "chapter"]:
+			if practice == null and active_realm != "practice":
+				enemy.raise_level(progress.rank_index() + 1)
+			if enemy.encounter in ["road", "chapter", "frontier"]:
 				enemy.position.y = landscape.road_height_at(enemy.position.x, enemy.position.z)
 			var before: Vector3 = enemy.position
 			enemy.tick(delta, player.global_position)
@@ -1298,6 +1369,7 @@ func _physics_process(delta: float) -> void:
 				enemy.position = before
 	for enemy in station_patrols.enemies.duplicate():
 		if enemy in station_patrols.enemies:
+			enemy.raise_level(progress.rank_index() + 1)
 			enemy.tick(delta, player.global_position)
 	if not shared_wild and health > 0.0 and combat_spells == spells:
 		combat_spells.tick_effects(self, delta)
@@ -1307,6 +1379,12 @@ func _location() -> Vector2:
 	return Vector2(player.position.x, player.position.z)
 
 func _update_ground_region() -> void:
+	var frontier := _frontier_here()
+	if not frontier.is_empty():
+		if _ground_region != frontier.id:
+			_ground_region = frontier.id
+			journal.notify("%s  ·  %s  Lv.%d" % [frontier.province, frontier.title, frontier.level])
+		return
 	var region := Data.world_region_at(_location(), _ground_region, REGION_CROSSING_MARGIN)
 	if region.is_empty() or region == _ground_region:
 		return
@@ -1432,7 +1510,7 @@ func _toggle_travel_marker(id: String) -> void:
 		_publish_waypoint("已设路标 · %s" % Data.site(id).title)
 
 func _set_point_marker(point: Vector2) -> void:
-	if point.is_finite() and progress.set_travel_marker("", point):
+	if point.is_finite() and progress.set_travel_marker("", point, journal.point_layer(point)):
 		_publish_waypoint("已设置自定路标")
 	elif journal.active_page == "map":
 		journal.refresh_page(false)
@@ -1443,7 +1521,14 @@ func _clear_travel_marker() -> void:
 
 func _check_waypoint_arrival() -> void:
 	var point := progress.marker_position()
-	if _jump_left <= 0.0 and point.is_finite() and _near(point, WAYPOINT_ARRIVAL_RADIUS):
+	if in_trial or not point.is_finite() or not _near(point, WAYPOINT_ARRIVAL_RADIUS):
+		return
+	if not progress.travel_marker_layer.is_empty():
+		var levels := landscape.atlas_levels(point)
+		var target := levels.y if progress.travel_marker_layer == "deck" else levels.x
+		if absf(player.position.y-target) > minf(2.2,maxf(.65,(levels.y-levels.x)*.45)):
+			return
+	if _jump_left <= 0.0:
 		progress.set_travel_marker("")
 		_publish_waypoint("已抵达路标", false)
 
@@ -1461,6 +1546,8 @@ func _update_waypoint_navigation() -> void:
 	var caption := "自定路标"
 	if not in_trial and ferry_side == 0 and journal.tracked_site.is_finite():
 		offset = (journal.tracked_site - _location()).rotated(yaw)
+		if not progress.travel_marker_layer.is_empty():
+			caption += " · 桥面" if progress.travel_marker_layer == "deck" else " · 谷底"
 		if not progress.travel_marker.is_empty():
 			caption = str(Data.site(progress.travel_marker).title)
 	journal.update_waypoint_navigation(caption, offset)
@@ -1470,7 +1557,9 @@ func _update_water_state() -> void:
 		return
 	var point := player.position
 	var bed := landscape.ground_height(point.x, point.z)
-	var shore := Journey.is_water_bank(_location())
+	var here := _location()
+	var shore := absf(bed - Journey.water_level(here)) < 3.0 if here.y < -100.0 else Journey.is_water_bank(here)
+	if here.distance_squared_to(Data.Frontier.Waterworks.POND)<150: shore=true
 	player.floor_max_angle = SHORE_CLIMB_ANGLE if shore else _dry_floor_angle
 	_water_depth = Journey.water_depth_at_height(point, bed, _swimming)
 	var afloat := _water_depth > Journey.SHALLOW_LIMIT - (0.16 if _swimming else 0.0)
@@ -1493,7 +1582,8 @@ func _move_swimmer(delta: float) -> void:
 	var direction := _movement_direction(_movement_axis(), delta)
 	var bank := player.position + direction * 0.85
 	var bank_height := landscape.ground_height(bank.x, bank.z) + 0.15
-	var surface := maxf(Journey.WATER_Y - Journey.SWIM_DRAFT, minf(Journey.WATER_Y - 0.18, bank_height))
+	var level := Journey.water_level(_location())
+	var surface := clampf(bank_height, level - Journey.SWIM_DRAFT, level - 0.18)
 	var drift := Vector2(player.velocity.x, player.velocity.z)
 	drift = drift.move_toward(Vector2(direction.x, direction.z) * SWIM_SPEED, 12.0 * delta)
 	player.velocity = Vector3(drift.x, clampf((surface - player.position.y) * 8.5, -3.8, 4.4), drift.y)
@@ -1505,16 +1595,66 @@ func _move_swimmer(delta: float) -> void:
 	character.animate_swim(delta, speed, _water_depth)
 	_update_camera(delta)
 
+var _orbit_query := PhysicsShapeQueryParameters3D.new()
+var _orbit_length := -1.0
+var _orbit_heading := 0.0
+var _orbit_pitch := 0.0
+var _window_fov := -1.0
+
 func _update_camera(delta: float) -> void:
-	super._update_camera(delta)
-	if _swimming and camera.position.y < Journey.WATER_Y + 0.38:
-		camera.position.y = Journey.WATER_Y + 0.38
+	if frontier_journey and frontier_journey.water.observing:
+		if _window_fov<0: _window_fov=camera.fov
+		frontier_journey.water.frame_view()
+		return
+	if frontier_journey and frontier_journey.watching_bridge:
+		var window = landscape.frontier_view.market_rooms.get("inn")
+		if not in_trial and is_instance_valid(window) and window.is_inside_tree() and frontier_journey.action()=="window":
+			if _window_fov<0: _window_fov=camera.fov
+			camera.fov=43.0
+			camera.global_position=window.to_global(Vector3(5.00,4.98,1.40))
+			camera.rotation=Vector3(-pitch,yaw,0)
+			return
+		frontier_journey.watching_bridge=false
+	if _window_fov>=0:
+		camera.fov=_window_fov
+		_window_fov=-1.0
+		_orbit_length=-1.0
+	if first_person:
+		super._update_camera(delta)
+		return
+	if _orbit_query.shape==null:
+		var sphere := SphereShape3D.new()
+		sphere.radius=.21
+		_orbit_query.shape=sphere
+		_orbit_query.collision_mask=1
+		_orbit_query.exclude=[player.get_rid()]
+	var snap := delta>=.8 or _orbit_length<0
+	var turn := 1.0 if snap else 1.0-exp(-16*delta)
+	_orbit_heading=lerp_angle(_orbit_heading,yaw,turn)
+	_orbit_pitch=lerpf(_orbit_pitch,pitch,turn)
+	var target := player.global_position+Vector3.UP*1.40*Profile.height_factor(character_data)
+	var axis := Vector3(sin(_orbit_heading)*cos(_orbit_pitch),sin(_orbit_pitch),cos(_orbit_heading)*cos(_orbit_pitch))
+	_orbit_query.transform=Transform3D(Basis.IDENTITY,target)
+	_orbit_query.motion=axis*distance
+	var sweep := player.get_world_3d().direct_space_state.cast_motion(_orbit_query)
+	var safe := distance if sweep[0]>=1 else maxf(.13,distance*sweep[0]-.06)
+	var clearance := maxf(.13,safe-.18) if safe<distance else safe
+	if snap: _orbit_length=clearance
+	else:
+		var damping := 19.0 if clearance<_orbit_length else 4.5
+		_orbit_length=minf(safe,lerpf(_orbit_length,clearance,1.0-exp(-delta*damping)))
+	camera.global_position=target+axis*_orbit_length
+	camera.look_at(target)
+	if not _swimming:
+		return
+	var surface := Journey.water_level(_location())
+	if camera.position.y < surface + 0.38:
+		camera.position.y = surface + 0.38
 		camera.look_at(player.position + Vector3.UP * 1.42)
 
 func _limit_sea_travel() -> void:
 	var here := _location()
-	var limit := Vector2.ONE * Journey.SWIM_LIMIT
-	var edge := here.clamp(-limit, limit)
+	var edge := Data.Yunling.clamp_travel(here, Journey.SWIM_LIMIT)
 	if here != edge:
 		player.position.x = edge.x
 		player.position.z = edge.y
@@ -1525,7 +1665,7 @@ func _limit_sea_travel() -> void:
 		if not _swim_boundary_notice:
 			_swim_boundary_notice = true
 			journal.notify("外海水流太急，无法继续远游")
-	elif maxf(absf(here.x), absf(here.y)) < Journey.SWIM_LIMIT - 1.5:
+	elif here == Data.Yunling.clamp_travel(here, Journey.SWIM_LIMIT, 1.5):
 		_swim_boundary_notice = false
 
 func _update_water_wake(delta: float) -> void:
@@ -1808,6 +1948,11 @@ func _nearest_herb() -> int:
 	return -1
 
 func _destination() -> Vector2:
+	if not in_trial and progress.huawu_stage in range(Way.Stage.CART,Way.Stage.OPEN):
+		if progress.huawu_tracked:
+			return Way.TARGETS[progress.huawu_stage]
+		if frontier_journey.on_route() and progress.commission_book.tracked.is_empty() and progress.chapter_book.tracked.is_empty():
+			return Vector2.INF
 	if ferry_side != 0:
 		return Journey.landing(-ferry_side)
 	match road_event.phase:
@@ -1815,6 +1960,9 @@ func _destination() -> Vector2:
 			return road_event.cart
 		RoadEvent.Phase.TRACK:
 			return Journey.ROAD_SIGIL
+	var herb := progress.tracked_herb_point()
+	if not in_trial and herb.is_finite():
+		return herb
 	var commission := progress.commission_book.tracked
 	if not commission.is_empty():
 		return progress.commission_destination(commission)
@@ -1824,6 +1972,16 @@ func _destination() -> Vector2:
 	var station := _station_destination()
 	if not in_trial and station != Vector2.INF:
 		return station
+	if not in_trial and progress.opening.tracked:
+		return progress.opening.next_step().point
+	if not in_trial and progress.revival.tracked:
+		return progress.revival.next_step().point
+	if progress.guide_active():
+		return Data.Sect.RECEPTION
+	if progress.tailoring in [Data.Sect.Tailoring.ACCEPTED, Data.Sect.Tailoring.FITTED]:
+		return Data.Sect.TAILOR
+	if progress.stage == Data.Quest.ARRIVAL:
+		return Vector2.INF
 	match progress.stage:
 		Data.Quest.ARRIVAL, Data.Quest.REPORT, Data.Quest.RETURN:
 			return Data.GUIDE
@@ -1841,13 +1999,28 @@ func _area() -> String:
 	if ferry_side != 0:
 		return "回钟渡 · 灯船"
 	if in_trial:
+		if frontier_journey.water.inside(): return Data.Frontier.Waterworks.TITLE
 		if not practice_city.is_empty():
 			return _practice_city_title()
 		if active_realm == Data.PINE_PRACTICE:
 			return "松岫试法台"
 		if Data.CORE_SITES.has(active_realm):
 			return Data.CORE_SITES[active_realm].title
-		return Data.Realms.SITES[active_realm].title
+		return Data.site(active_realm).title
+	var here := _location()
+	var frontier := _frontier_here()
+	if not frontier.is_empty():
+		return "%s · %s Lv.%d" % [frontier.province, frontier.title, frontier.level]
+	if absf(player.position.y - Data.Yunling.bridge_floor(here)) < 2.0:
+		return Data.Yunling.BRIDGE_TITLE
+	if Journey.in_spring_pool(here):
+		return "映泉潭"
+	if Data.Sect.GROUNDS.has_point(here):
+		return "萝莉宗"
+	if here.y < -90.0 and Data.Yunling.floor_at(here) > -6.75:
+		if _water_depth > 0.0:
+			return "听瀑潭" if here.distance_squared_to(Vector2(8, -177)) < 26.0 * 26.0 else "云岭外海"
+		return Data.Yunling.area_name(here)
 	if _water_depth > 0.0:
 		if Journey.lake_distance(_location()) < 1.17:
 			return "云汀湖"
@@ -1859,8 +2032,6 @@ func _area() -> String:
 		return "回钟渡 · 南岸" if shore > 0 else "回钟渡 · 北岸"
 	if _near(Journey.ROAD_AMBUSH, 5.5) or _near(Journey.ROAD_SIGIL, 3.0):
 		return "回钟渡 · 西桥"
-	if _near(Data.GUIDE, 9.0):
-		return "青岚山门"
 	var region := landscape.region_at(_location())
 	if not region.is_empty():
 		return region
@@ -1868,10 +2039,49 @@ func _area() -> String:
 		return "照脉门"
 	if _near(Data.HERBS[1], 10.0):
 		return "药雾坡"
-	return "青岚山门" if _near(Data.GUIDE, 15.0) else _ground_region + "野外"
+	return _ground_region + "野外"
+
+func _near_yunling_stele() -> String:
+	if _location().y > -100.0:
+		return ""
+	for id: String in Data.Yunling.SITES:
+		var site: Vector2 = Data.Yunling.SITES[id].point
+		if _near(site, 2.85) and absf(player.position.y - landscape.road_height_at(site.x, site.y)) < 1.8:
+			return id
+	return ""
+
+func _read_yunling_stele(id: String) -> void:
+	var actions: Array[Dictionary] = []
+	_add_station_choices(id, actions)
+	var site: Dictionary = Data.Yunling.SITES[id]
+	journal.show_dialogue(site.title + " · 山碑", site.description, actions)
+
+var _caption_actor := ""
+var _caption_clock := 0.0
+var _caption_has_action := false
+
+func _actor_prompt(id: String, words: String) -> String:
+	_caption_actor = id
+	return OS.get_keycode_string(Data.INTERACT_KEY) + "  " + words
 
 func _prompt() -> String:
+	_caption_actor = ""
 	var prefix := OS.get_keycode_string(Data.INTERACT_KEY) + "  "
+	var opening_action := opening.action()
+	if not opening_action.is_empty():
+		if opening.Book.NOVICES.has(opening_action): return _actor_prompt("opening_"+opening_action,opening.caption(opening_action))
+		return prefix+opening.caption(opening_action)
+	var sect_action := revival.action()
+	if not sect_action.is_empty():
+		if revival.Book.DISCIPLES.has(sect_action): return _actor_prompt("revival_"+sect_action,revival.caption(sect_action))
+		return prefix+revival.caption(sect_action)
+	var local_action := frontier_journey.action()
+	if not local_action.is_empty():
+		return prefix + frontier_journey.caption(local_action)
+	if frontier_journey.water.inside(): return ""
+	var action := _frontier_action(_frontier_here())
+	if not action.is_empty():
+		return prefix + action
 	if ferry_side != 0:
 		return ""
 	if in_trial:
@@ -1892,8 +2102,25 @@ func _prompt() -> String:
 			return prefix + "查看封印 · 余敌 %d" % enemies.size()
 		var exit_label := "离开试法台" if not practice_city.is_empty() else "归山阵"
 		return prefix + exit_label if _near(_return_site(), 2.25) else ""
+	if quest_interactions.hearing() and quest_interactions.at(quest_interactions.Scenery.BELL,2.0):
+		return prefix+"辨认渡口钟声"
+	var hearth := quest_interactions.hearth_prompt()
+	if not hearth.is_empty():
+		if quest_interactions.at(quest_interactions.Scenery.HEARTH + Vector2(2.7,1.7),1.75):
+			return _actor_prompt("kiln_apprentice", hearth)
+		return prefix+hearth
+	if _can_pick_spring_herb():
+		return prefix + "采摘凝露穗"
+	if _near(Data.Sect.PHARMACIST):
+		return _actor_prompt("sect_pharmacist", "与药师青蘅交谈")
 	if _water_depth > 0.0:
 		return "%s · 水深 %.1f 米" % ["游泳" if _swimming else "涉水", _water_depth]
+	if _near(Data.Sect.RECEPTION):
+		return _actor_prompt("sect_host", "与桃枝交谈")
+	if _near(Data.Sect.TAILOR):
+		return _actor_prompt("sect_tailor", "与绮罗交谈")
+	if not _near_yunling_stele().is_empty():
+		return prefix + "查看云岭山碑"
 	if not _city_origin().is_empty():
 		return prefix + "开启九城传送"
 	if not _city_practice_origin().is_empty():
@@ -1903,6 +2130,8 @@ func _prompt() -> String:
 		return prefix + chapter_action
 	var wolf_action := _wolf_action()
 	if not wolf_action.is_empty():
+		if _wolf_near(Data.Commissions.HUNTER_POINT):
+			return _actor_prompt("wolf_hunter",wolf_action)
 		return prefix + wolf_action
 	var realm_gate := _near_realm_gate()
 	if not realm_gate.is_empty():
@@ -1918,21 +2147,24 @@ func _prompt() -> String:
 	if shore != 0:
 		return prefix + ("乘灯船去北岸" if shore > 0 else "乘灯船回南岸")
 	if _near(Data.GUIDE):
-		return prefix + "与许照交谈"
+		return _actor_prompt("guide", "与许照交谈")
 	if _near(Data.GATE):
 		return prefix + "进入照脉秘境"
 	var actor := landscape.nearest_actor(_location())
 	if actor == "pine_master":
-		return prefix + ("联系顾燧" if landscape.pine_master_is_projection() else "与顾燧交谈")
+		return _actor_prompt(landscape.CampView.CAPTIVE_ID, ("联系顾燧" if landscape.pine_master_is_projection() else "与顾燧交谈"))
 	if actor == "pine_scout":
-		return prefix + "与林雁回交谈"
+		return _actor_prompt("pine_scout", "与林雁回交谈")
 	if not actor.is_empty():
-		return prefix + "与%s交谈" % Data.GROUND_ACTORS[actor].actor
+		return _actor_prompt(actor, "与%s交谈" % Data.GROUND_ACTORS[actor].actor)
 	if _nearest_herb() >= 0:
 		return prefix + "采集青露草"
 	return ""
 
 func _refresh_hud() -> void:
+	quest_interactions.sync_world()
+	if is_instance_valid(landscape.spring_herb):
+		landscape.spring_herb.visible = progress.spring_herb == Data.Sect.Herb.SEARCH and not progress.herb_paused
 	var tested_weapon := _effective_weapon()
 	_sync_room_runs()
 	_refresh_jump_control()
@@ -1949,8 +2181,18 @@ func _refresh_hud() -> void:
 	journal.set_practice_state(_practice_state())
 	_sync_chapter_view()
 	_sync_wolf_view()
-	var objective: String = Data.OBJECTIVES[progress.stage]
-	var activity := "青岚山记"
+	var objective := progress.guide_objective()
+	var activity := "宗门入门"
+	if not progress.guide_active():
+		if progress.tailoring in [Data.Sect.Tailoring.ACCEPTED, Data.Sect.Tailoring.FITTED]:
+			activity = "装扮任务"
+			objective = progress.tailoring_objective()
+		elif progress.stage > Data.Quest.ARRIVAL and not progress.skill_task_complete():
+			activity = "技能任务"
+			objective = progress.skill_objective()
+		else:
+			activity = "自由探索"
+			objective = "按 L 查看技能任务与装扮任务"
 	if fire_drill:
 		activity = "火印演练"
 		objective = _fire_practice_objective()
@@ -1994,12 +2236,13 @@ func _refresh_hud() -> void:
 				objective = "替命符可挡一次火印 · " + objective
 		if is_instance_valid(realm_guardian) and realm_guardian.rite_phase > 0 and realm_guardian.windup > 0.0:
 			objective = "离开地面预警标出的区域"
-	elif progress.stage == Data.Quest.DEWDROPS:
-		objective = objective % progress.gathered.size()
 	if not in_trial and ferry_side == 0 and road_event.phase not in [RoadEvent.Phase.ESCORT, RoadEvent.Phase.TRACK]:
 		var tracked_chapter := progress.chapter_book.tracked
 		var tracked_commission := progress.commission_book.tracked
-		if not tracked_commission.is_empty():
+		if progress.tracked_herb_point().is_finite():
+			activity = "溪畔凝露"
+			objective = Data.Sect.herb_directions(_location()) if progress.spring_herb == Data.Sect.Herb.SEARCH else "回萝莉宗，向青蘅交药"
+		elif not tracked_commission.is_empty():
 			activity = Data.Commissions.JOBS[tracked_commission].title
 			var facts := progress.commission_facts()
 			var target := progress.commission_book.current(tracked_commission, facts)
@@ -2010,6 +2253,10 @@ func _refresh_hud() -> void:
 			activity = Data.Chapters.CHAPTERS[tracked_chapter].title
 			var step := progress.chapter_book.current()
 			objective = "本章完成 · 按 L 结卷" if step.is_empty() else str(step.label)
+			if quest_interactions.hearing():
+				objective = "到温澄身后的旧钟旁辨认两岸钟声"
+			elif quest_interactions.beacon(step):
+				objective = quest_interactions.Scenery.LAMP_LABELS[progress.chapter_book.step_count("echo_02")]
 			if not step.is_empty() and Data.Chapters.goal(step) > 1:
 				objective += "  %d / %d" % [progress.chapter_book.step_count(tracked_chapter), Data.Chapters.goal(step)]
 		elif not progress.station_book.bounty_station.is_empty():
@@ -2022,10 +2269,20 @@ func _refresh_hud() -> void:
 		activity = "回钟夜航"
 		var shore := "北岸" if ferry_side > 0 else "南岸"
 		objective = "驶向%s · %.1f 秒" % [shore, maxf(0, Journey.FERRY_SECONDS - ferry_elapsed)]
+	if progress.huawu_stage in range(Way.Stage.CART,Way.Stage.OPEN) and ((progress.huawu_tracked and not in_trial) or frontier_journey.on_route()):
+		activity = "花溪修桥"
+		objective = Way.DIRECTIONS[progress.huawu_stage]
 	var destination := _destination()
+	if not in_trial and ferry_side==0 and progress.revival.tracked:
+		var step := progress.revival.next_step()
+		if destination==step.point:
+			activity="中兴萝莉宗"
+			objective=step.text
 	if destination != Vector2.INF and not in_trial and ferry_side == 0 and road_event.phase not in [RoadEvent.Phase.ESCORT, RoadEvent.Phase.TRACK]:
 		objective += "  ·  %d 米" % roundi(_location().distance_to(destination))
 	journal.player_map = outside_realm if in_trial else _location()
+	journal.surface_reader = landscape.atlas_levels
+	journal.player_elevation = landscape.road_height_at(outside_realm.x,outside_realm.y) if in_trial else player.position.y
 	journal.target_map = destination
 	journal.realm_wishes_locked = in_trial
 	journal.station_target_map = _station_destination()
@@ -2035,7 +2292,18 @@ func _refresh_hud() -> void:
 	var area := _area()
 	journal.set_realm_map({"title": area, "player": _location(), "facing": character.rotation.y, "exit": _return_site(),
 		"guardian": _realm_chart_point(realm_guardian), "reward": _realm_chart_point(oath_chest)} if in_trial else {})
-	journal.update_readings(character_data.get("name", "旅人"), area, objective, _prompt(), health, qi, cooldowns, activity)
+	if frontier_journey.water.inside():
+		activity=Data.Frontier.Waterworks.TITLE
+		objective="图纸已取，可从原门离开" if progress.water_stage>=Data.Frontier.Waterworks.Stage.PLAN else ("沿白色水位线取图纸" if progress.archive_open else "打开泄水口 · 检修木道或碎岩兽")
+	if not in_trial and progress.opening.tracked and destination==progress.opening.next_step().point:
+		activity="重开山门"
+		objective=progress.opening.next_step().text
+	if revival.defending:
+		activity = "北界兽潮" if revival.incursion else "北界试阵 · "+str(revival.Book.WAVES[revival.round_index])
+		objective = revival.status()
+	var interaction := _prompt()
+	_caption_has_action = interaction.begins_with(OS.get_keycode_string(Data.INTERACT_KEY) + "  ")
+	journal.update_readings(character_data.get("name", "旅人"), area, objective, interaction, health, qi, cooldowns, activity)
 	_update_live_map(area, destination)
 	journal.boss_hud.update_boss(_boss_hud_state())
 	journal.update_oath_status(_oath_status())
@@ -2055,13 +2323,13 @@ func _update_live_map(area: String, destination: Vector2) -> void:
 			if is_instance_valid(remote) and remote.is_visible_in_tree():
 				peers.append(Vector2(remote.global_position.x, remote.global_position.z))
 	var waypoint := progress.marker_position()
-	if not waypoint.is_finite() or ferry_side != 0:
+	if not waypoint.is_finite() or ferry_side != 0 or progress.tracked_herb_point().is_finite():
 		waypoint = destination
 	journal.minimap.set_region(area)
 	journal.minimap.update_travel(_location(), character.rotation.y, waypoint, peers)
 
 func _boss_hud_state() -> Dictionary:
-	if not in_trial or active_realm not in Data.REALM_REWARD_ORDER or not is_instance_valid(realm_guardian):
+	if not in_trial or (active_realm not in Data.REALM_REWARD_ORDER and not active_realm.begins_with(Data.Frontier.PREFIX)) or not is_instance_valid(realm_guardian):
 		return {}
 	var state := realm_guardian.boss_status()
 	if state.is_empty():
@@ -2122,6 +2390,8 @@ func _clear_protection() -> void:
 		_show_protection(0.0, 0.0, 0.0)
 
 func _commit() -> void:
+	revival.sync()
+	frontier_journey.sync()
 	landscape.sync_progress(progress.stage, progress.gathered)
 	landscape.sync_pine(progress)
 	_refresh_hud()
@@ -2137,6 +2407,35 @@ func _commit() -> void:
 	_save_journey()
 
 func _interact() -> void:
+	var opening_action := opening.action()
+	if not opening_action.is_empty():
+		opening.show(opening_action)
+		return
+	var sect_action := revival.action()
+	if not sect_action.is_empty():
+		revival.show(sect_action)
+		return
+	if frontier_journey.sailing:
+		return
+	var local_action := frontier_journey.action()
+	if not local_action.is_empty():
+		frontier_journey.use(local_action)
+		return
+	if frontier_journey.water.inside(): return
+	var frontier := _frontier_here()
+	if not party.travel_pending and not _frontier_action(frontier).is_empty():
+		match int(frontier.kind):
+			0:
+				health = _effective_max_health()
+				qi = 100
+				_commit()
+				var hint := "村东两盏石灯之间贴着修桥告示，西侧染缸旁种着绯蓼。" if frontier.id==Way.VILLAGE else "东侧山道通往兽群出没的林地。"
+				journal.show_dialogue(frontier.title, "已在村驿歇脚，气血与灵力恢复。"+hint)
+			1:
+				journal.open_page("shop")
+			_:
+				_replace_trial(frontier.id)
+		return
 	if ferry_side != 0 or _swimming or party.travel_pending or wild.practice_pending:
 		return
 	if in_trial:
@@ -2170,6 +2469,31 @@ func _interact() -> void:
 			_claim_trial_chest()
 		elif _near(_return_site(), 2.25):
 			_load_map_transition("返回青岚岛", _leave_trial)
+		return
+	if quest_interactions.hearing() and quest_interactions.at(quest_interactions.Scenery.BELL,2.0):
+		quest_interactions.open_bell()
+		return
+	if not quest_interactions.hearth_prompt().is_empty():
+		quest_interactions.hearth_dialogue()
+		return
+	if _can_pick_spring_herb():
+		progress.spring_herb = Data.Sect.Herb.GATHERED
+		sounds.play_cue("discover")
+		_commit()
+		journal.notify("已采得凝露穗 · 返回萝莉宗交给青蘅")
+		return
+	if _near(Data.Sect.PHARMACIST):
+		_talk_to_pharmacist()
+		return
+	if _near(Data.Sect.RECEPTION):
+		_welcome_disciple()
+		return
+	if _near(Data.Sect.TAILOR):
+		_talk_to_tailor()
+		return
+	var stele := _near_yunling_stele()
+	if not stele.is_empty():
+		_read_yunling_stele(stele)
 		return
 	var city_id := _city_origin()
 	if not city_id.is_empty():
@@ -2225,7 +2549,7 @@ func _talk_to_region(site: String) -> void:
 		_talk_to_waypoint(site)
 		return
 	if site == "pine_scout":
-		journal.show_dialogue("探路人 · 林雁回", "北牢关着符师顾燧，南侧货车装的是松岫镇的药材。靠近其中一处按 F 选一路，再对付寨主。想试封药或护灯，可以从挑战页选。", [
+		journal.show_dialogue("探路人 · 林雁回", "北牢关着符师顾燧，南侧货车装的是松岫镇的药材。靠近其中一处按 F 选一路，再对付狼王。想试封药或护灯，可以从挑战页选。", [
 			{"label": "进入松岫劫营", "action": _choose_realm.bind(Data.PINE_CAMP, "")},
 			{"label": "松岫劫营祈愿", "action": _open_realm_gate.bind(Data.PINE_CAMP)},
 			{"label": "查看秘境挑战", "action": journal.open_page.bind("challenges")},
@@ -2235,7 +2559,7 @@ func _talk_to_region(site: String) -> void:
 		var projected := landscape.pine_master_is_projection()
 		var speaker := "顾燧 · 传讯" if projected else "符师 · 顾燧"
 		var message := "我还困在劫营北牢，这道符能把我的话送回镇上。" if projected else "我已回到松岫镇，多谢你打开北牢。"
-		message += "寨主的火印会锁住起手时你站的位置。等预警出现，在教习身边用回风罡打断。我可以借你一张替命符，在本次练习中挡一次火印。"
+		message += "狼王的火印会锁住起手时你站的位置。等预警出现，在灵狼身边用回风罡打断。我可以借你一张替命符，在本次练习中挡一次火印。"
 		journal.show_dialogue(speaker, message, [
 			{"label": "带替命符演练", "action": _use_service.bind(site, "pine_demo")},
 			{"label": "带替命符实战对练", "action": _use_service.bind(site, "pine_practice")},
@@ -2265,6 +2589,12 @@ func _talk_to_region(site: String) -> void:
 			options.append({"label": "进入练功场", "id": "practice"})
 	for option in options:
 		actions.append({"label": option.label, "action": _use_service.bind(site, option.id)})
+	if site == "forge":
+		actions.append({"label":"翻阅《暖炉引息》抄本","action":quest_interactions.borrow_primer})
+		if not quest_interactions.furnace_art().is_empty():
+			actions.append({"label":"学徒的试炉场","action":quest_interactions.hearth_dialogue})
+	if Data.TEACHERS.has(site):
+		actions.append({"label": "请教术法", "action": _show_lessons.bind(site)})
 	_add_route_choices(site, actions)
 	journal.show_dialogue(region.actor, description, actions)
 
@@ -2301,6 +2631,7 @@ func _track_chapter(id: String) -> bool:
 	if not progress.chapter_book.select(id):
 		return false
 	if not id.is_empty():
+		progress.herb_tracked = false
 		progress.commission_book.select("")
 	var known_clear := _credit_chapter_clear()
 	_commit()
@@ -2314,7 +2645,9 @@ func _travel_to_chapter(id: String) -> void:
 	var step := progress.chapter_book.current()
 	if step.is_empty():
 		return
-	if step.event == "hunt":
+	if quest_interactions.hearing() and not in_trial:
+		_go_to_journey_landmark(quest_interactions.Scenery.BELL+Vector2(.45,0))
+	elif step.event == "hunt":
 		if not _defer_until_online_practice_exit(_travel_to_chapter.bind(id)):
 			_arrive_at_camp(_chapter_hunt_camp(step))
 	else:
@@ -2326,6 +2659,8 @@ func _claim_chapter(id: String) -> void:
 		return
 	_add_travel_reward(chapter.stones, chapter.xp)
 	var message := "已结卷，获得 %d 枚灵石与 %d 点修为" % [chapter.stones, chapter.xp]
+	progress.adjust(Data.Equipment.ORE, Data.CHAPTER_ORE)
+	message += " · 淬灵矿 ×%d" % Data.CHAPTER_ORE
 	var manual := Data.Chapters.manual_for_chapter(id)
 	if not manual.is_empty():
 		progress.adjust(manual, 1)
@@ -2341,6 +2676,8 @@ func _credit_chapter_clear() -> bool:
 
 func _chapter_point(step: Dictionary) -> Vector2:
 	var point: Vector2 = Data.site(step.site).point
+	if quest_interactions.hearing():
+		return quest_interactions.Scenery.BELL
 	match step.event:
 		"seal":
 			return point + CHAPTER_SEAL_OFFSETS[progress.chapter_book.step_count(progress.chapter_book.tracked)]
@@ -2357,6 +2694,11 @@ func _sync_chapter_view() -> void:
 	var key := ""
 	if not step.is_empty() and step.event != "clear" and not in_trial and ferry_side == 0:
 		key = "%s_%d_%d" % [id, progress.chapter_book.step_index(id), progress.chapter_book.step_count(id)]
+	if not key.is_empty():
+		if quest_interactions.hearing():
+			key += "_bell"
+		elif quest_interactions.beacon(step):
+			key += "_%d" % progress.lamp_turn
 	if key == chapter_view_key:
 		return
 	_remove_view(chapter_view)
@@ -2364,7 +2706,13 @@ func _sync_chapter_view() -> void:
 	chapter_view_key = key
 	if key.is_empty():
 		return
+	if quest_interactions.hearing():
+		chapter_view = quest_interactions.Scenery.bell(landscape)
+		return
 	var point := _chapter_point(step)
+	if quest_interactions.beacon(step):
+		chapter_view = quest_interactions.Scenery.lamps(landscape,point,progress.chapter_book.step_count(id),progress.lamp_turn)
+		return
 	if step.event == "visit":
 		point += Vector2(1.28, 0.38)
 	var ground := Vector3(point.x, landscape.road_height_at(point.x, point.y), point.y)
@@ -2383,12 +2731,17 @@ func _chapter_interaction() -> String:
 	var point := _chapter_point(step)
 	if not _near(point, 1.82) or absf(player.position.y - landscape.road_height_at(point.x, point.y)) >= 1.25:
 		return ""
+	if quest_interactions.beacon(step):
+		return quest_interactions.Scenery.LAMP_LABELS[progress.chapter_book.step_count("echo_02")]
 	if step.event == "seal":
 		return "查看" + str(step.get("prop", "旧印"))
 	return "查看章目巡猎"
 
 func _interact_chapter() -> void:
 	var step := progress.chapter_book.current()
+	if quest_interactions.beacon(step):
+		quest_interactions.interact_lamp()
+		return
 	if step.event == "seal":
 		_record_chapter_event("seal", step.site)
 		return
@@ -2398,7 +2751,8 @@ func _interact_chapter() -> void:
 func _add_chapter_visit(id: String, actions: Array[Dictionary]) -> void:
 	if progress.chapter_book.matches("visit", id):
 		var step := progress.chapter_book.current()
-		actions.push_front({"label": step.label, "action": _record_chapter_event.bind("visit", id)})
+		var action := quest_interactions.hear_testimony if id == "way_start" and progress.chapter_book.tracked == "echo_01" else _record_chapter_event.bind("visit", id)
+		actions.push_front({"label": step.label, "action": action})
 
 func _record_chapter_event(event: String, id: String) -> void:
 	var result := progress.chapter_book.record(event, id)
@@ -2416,7 +2770,7 @@ func _record_chapter_event(event: String, id: String) -> void:
 func _accept_commission(id: String) -> void:
 	if not progress.commission_book.accept(id):
 		return
-	if progress.commission_book.tracked.is_empty() and progress.chapter_book.tracked.is_empty():
+	if progress.commission_book.tracked.is_empty() and progress.chapter_book.tracked.is_empty() and not progress.herb_tracked:
 		progress.commission_book.select(id)
 	_commit()
 	journal.notify("已接取《%s》" % Data.Commissions.JOBS[id].title)
@@ -2424,7 +2778,8 @@ func _accept_commission(id: String) -> void:
 func _set_commission_tracking(id: String) -> bool:
 	if not progress.commission_book.select(id):
 		return false
-	if not id.is_empty() and not progress.chapter_book.tracked.is_empty():
+	if not id.is_empty():
+		progress.herb_tracked = false
 		progress.chapter_book.select("")
 	return true
 
@@ -2462,6 +2817,8 @@ func _claim_commission(id: String) -> void:
 		return
 	_add_travel_reward(job.stones, job.xp)
 	var message := "委托已结算，获得 %d 枚灵石与 %d 点修为" % [job.stones, job.xp]
+	progress.adjust(Data.Equipment.ORE, Data.COMMISSION_ORE)
+	message += " · 淬灵矿 ×%d" % Data.COMMISSION_ORE
 	var manual := Data.Commissions.manual_for_job(id)
 	if not manual.is_empty():
 		progress.adjust(manual, 1)
@@ -2625,6 +2982,9 @@ func _station_action(site: String, action: String) -> void:
 			return
 	journal.close_page()
 	_add_travel_reward(stones, xp)
+	if action in ["deliver", "claim_bounty"]:
+		progress.adjust(Data.Equipment.ORE, Data.STATION_ORE)
+		message += " · 淬灵矿 ×%d" % Data.STATION_ORE
 	_commit()
 	journal.notify(message)
 
@@ -2685,8 +3045,11 @@ func _show_field_rubbing(id: String, newly_recorded := false) -> void:
 		return
 	if newly_recorded:
 		note += "\n\n山河志已收录，获得 %d 枚灵石与 %d 点修为。" % [StationBook.RUBBING_STONES, StationBook.RUBBING_XP]
+	var return_action := {"label": "返回交谈", "action": _talk_to_region.bind(id)}
+	if Data.Yunling.SITES.has(id):
+		return_action = {"label": "返回山碑", "action": _read_yunling_stele.bind(id)}
 	journal.show_dialogue("%s · 题记" % Data.site(id).title, note, [
-		{"label": "返回交谈", "action": _talk_to_region.bind(id)},
+		return_action,
 	])
 
 func _add_travel_reward(stones: int, xp: int) -> void:
@@ -2765,12 +3128,12 @@ func _use_service(site: String, action: String) -> void:
 	_talk_to_region(site)
 	journal.notify(message)
 
-func _purchase(site: String, id: String) -> void:
+func _purchase(site: String, id: String, quantity := 1) -> void:
 	if not _can_trade_in_world():
 		journal.notify("回到地面后可交易")
 		return
 	var previous_stock := progress.count(id)
-	var message := Services.perform(progress, site, "buy:" + id, _at_pine_merchant())
+	var message := Services.purchase(progress, site, id, _at_pine_merchant(), quantity)
 	if progress.count(id) > previous_stock:
 		if Data.Equipment.CONSUMABLES.has(id):
 			_restock_party_medicine(id)
@@ -2851,10 +3214,177 @@ func _restock_party_medicine(id: String) -> void:
 	elif _uses_wild_combat():
 		wild.restock_medicine(id)
 
+func _visit_sect_teacher(id: String) -> void:
+	var points := {"skill": Data.GUIDE, "welcome": Data.Sect.RECEPTION, "outfit": Data.Sect.TAILOR, "pharmacist": Data.Sect.PHARMACIST}
+	if not points.has(id) or _wait_for_travel() or _defer_until_online_practice_exit(_visit_sect_teacher.bind(id)):
+		return
+	journal.close_page()
+	var site := {"title": Data.Sect.TITLE, "point": points[id]}
+	_load_map_transition("返回萝莉宗", _arrive_at_atlas_site.bind(id, site))
+
+func _on_welcome_page(page: String) -> void:
+	if not progress.guide_active() or progress.welcome != Data.Sect.Welcome.VISITING:
+		return
+	if page == "map" and not progress.visited_map:
+		progress.visited_map = true
+	elif page == "bag" and not progress.visited_bag:
+		progress.visited_bag = true
+	else:
+		return
+	_refresh_hud()
+	_save_journey()
+
+func _welcome_disciple() -> void:
+	var words := "你是萝莉宗第108代弟子。西边旧院的宗谱碑记着这一代的心愿：中兴宗门。庭中可以安心熟悉操作。北门的许照传授术法，织衣阁的绮罗会教你装扮。西边石桩围着的是营建坪，顺着古银杏旁的小径下去，就能看见映泉潭的荷花。往东南过凌云锁链桥，可以登松涛峰。"
+	var actions: Array[Dictionary] = []
+	if progress.guide_active():
+		if progress.welcome == Data.Sect.Welcome.ARRIVAL:
+			progress.welcome = Data.Sect.Welcome.VISITING
+			_commit()
+		elif progress.visited_map and progress.visited_bag:
+			progress.welcome = Data.Sect.Welcome.RETURNED
+			_commit()
+			words = "舆图和背包都熟悉了，你已正式拜入萝莉宗。接下来可自行选修术法或去织衣阁试衣。"
+		if not progress.guide_complete():
+			words += "\n\n" + progress.guide_objective()
+			actions.append({"label":"跳过新手指引", "action":_toggle_guide})
+	elif progress.guide_skipped:
+		actions.append({"label":"继续新手指引", "action":_toggle_guide})
+	if not progress.revival.sworn:
+		actions.append({"label":"立愿中兴宗门", "action":revival.swear_at_host})
+	journal.show_dialogue("接引弟子 · 桃枝", words, actions)
+
+func _can_pick_spring_herb() -> bool:
+	return not in_trial and not progress.herb_paused and progress.spring_herb == Data.Sect.Herb.SEARCH \
+		and is_instance_valid(landscape.spring_herb) and player.global_position.distance_to(landscape.spring_herb.global_position) <= 2.65
+
+func _talk_to_pharmacist() -> void:
+	var actions: Array[Dictionary] = []
+	var words: String = Data.Sect.HERB_HINTS[progress.spring_herb]
+	if progress.herb_paused:
+		words = "上次的采药委托还给你留着。"+words
+		actions.append({"label":"继续委托","action":_pause_spring_herb})
+	elif progress.spring_herb == Data.Sect.Herb.OFFER:
+		words = "瀑口的湿石边长着凝露穗，银白的花尖很好认。替我带一株回来，我给你三块淬炼材料。"
+		actions.append({"label":"接取并追踪","action":_advance_herb_at_pharmacist.bind(true)})
+		actions.append({"label":"接下采药委托","action":_advance_herb_at_pharmacist})
+	elif progress.spring_herb == Data.Sect.Herb.GATHERED:
+		actions.append({"label":"交付凝露穗","action":_advance_herb_at_pharmacist})
+	elif progress.spring_herb == Data.Sect.Herb.COMPLETE:
+		words += "\n那三枝银穗我倒挂在药案边了。晒干后磨进敷膝的药，给每天背篓下山的弟子用。"
+		var ore := progress.count(Data.Equipment.ORE)
+		var weapon := progress.herb_reward_weapon()
+		if weapon.is_empty():
+			words += "\n淬灵矿已存入背包（现有 %d 块）。向许照修习传法任务、取得泉铭铜剑后即可强化。" % ore
+			actions.append({"label":"去找许照","action":_visit_sect_teacher.bind("skill")})
+		else:
+			var level := int(progress.weapon_upgrades.get(weapon,0))
+			var cost := Data.Equipment.upgrade_cost(level)
+			words += "\n%s +%d" % [Data.Equipment.weapon(weapon).name,level]
+			if cost == 0:
+				words += " 已满级，余下 %d 块淬灵矿可用于其他武器。" % ore
+			else:
+				words += " → +%d　淬灵矿 %d / %d" % [level+1,ore,cost]
+				words += "，还差 %d 块。" % (cost-ore) if ore < cost else "，可立即强化。"
+				actions.append({"label":"查看强化","action":journal.open_weapon_forge.bind(weapon)})
+	if not progress.herb_paused and progress.spring_herb in [Data.Sect.Herb.SEARCH,Data.Sect.Herb.GATHERED]:
+		actions.append({"label":"取消追踪" if progress.herb_tracked else "追踪此任务","action":_toggle_herb_tracking})
+	if not progress.herb_paused and progress.spring_herb != Data.Sect.Herb.COMPLETE:
+		actions.append({"label":"暂缓委托","action":_pause_spring_herb})
+	journal.show_dialogue("药师 · 青蘅",words,actions)
+
+func _toggle_herb_tracking() -> void:
+	if progress.herb_paused or progress.spring_herb not in [Data.Sect.Herb.SEARCH,Data.Sect.Herb.GATHERED]:
+		return
+	_set_herb_tracking(not progress.herb_tracked)
+	_commit()
+	if journal.active_page == "dialogue":
+		_talk_to_pharmacist()
+
+func _set_herb_tracking(enabled: bool) -> void:
+	progress.herb_tracked = enabled
+	if enabled:
+		progress.chapter_book.select("")
+		progress.commission_book.select("")
+
+func _advance_herb_at_pharmacist(track := false) -> void:
+	if in_trial or not _near(Data.Sect.PHARMACIST) or progress.herb_paused:
+		return
+	if progress.spring_herb == Data.Sect.Herb.OFFER:
+		progress.spring_herb = Data.Sect.Herb.SEARCH
+		_set_herb_tracking(track)
+	elif progress.spring_herb == Data.Sect.Herb.GATHERED:
+		progress.spring_herb = Data.Sect.Herb.COMPLETE
+		progress.herb_tracked = false
+		progress.adjust(Data.Equipment.ORE,Data.Sect.HERB_ORE_REWARD)
+		journal.notify("%s × %d" % [Data.ITEMS[Data.Equipment.ORE][0],Data.Sect.HERB_ORE_REWARD])
+	else:
+		return
+	_commit()
+	_talk_to_pharmacist()
+
+func _pause_spring_herb() -> void:
+	if progress.spring_herb == Data.Sect.Herb.COMPLETE:
+		return
+	progress.herb_paused = not progress.herb_paused
+	_commit()
+	if journal.active_page == "dialogue":
+		_talk_to_pharmacist()
+
+func _talk_to_tailor() -> void:
+	var words := progress.tailoring_objective()
+	var actions: Array[Dictionary] = []
+	match progress.tailoring:
+		Data.Sect.Tailoring.OFFER:
+			words = "挑一件你已有的装扮试穿给我看，我便把宗门的绯樱门佩交给你。"
+			actions.append({"label":"接下试衣任务", "action":_accept_tailoring})
+		Data.Sect.Tailoring.ACCEPTED:
+			actions.append({"label":"打开衣橱", "action":journal.open_page.bind("wardrobe")})
+		Data.Sect.Tailoring.FITTED:
+			actions.append({"label":"领取绯樱门佩", "action":_claim_tailoring})
+	actions.append({"label":"试穿采药腰囊","action":quest_interactions.pouch_preview.bind(Data.Sect.POUCHES[0])})
+	journal.show_dialogue("织衣师 · 绮罗", words, actions)
+
+func _accept_tailoring() -> void:
+	if progress.tailoring != Data.Sect.Tailoring.OFFER:
+		return
+	progress.tailoring = Data.Sect.Tailoring.ACCEPTED
+	_commit()
+	_talk_to_tailor()
+
+func _claim_tailoring() -> void:
+	if progress.tailoring != Data.Sect.Tailoring.FITTED:
+		return
+	progress.tailoring = Data.Sect.Tailoring.REWARDED
+	progress.adjust(Data.Sect.SASH, 1)
+	_commit()
+	_talk_to_tailor()
+	journal.notify("已收下绯樱门佩 · 衣橱 Y")
+
+func _toggle_guide() -> void:
+	if progress.guide_complete():
+		return
+	progress.guide_skipped = not progress.guide_skipped
+	_commit()
+	if journal.active_page == "dialogue":
+		journal.close_page()
+	journal.notify("已跳过新手指引，可在 L 任务页继续" if progress.guide_skipped else "已继续山门指引")
+
+func _forge_weapon(id: String) -> void:
+	var was_complete := progress.skill_task_complete()
+	if practice != null or _practice_borrowed_tide or not progress.forge_weapon(id):
+		return
+	sounds.play_cue("mark")
+	_commit()
+	var message := "%s已强化至 +%d" % [Data.Equipment.weapon(id).name, progress.weapon_upgrades[id]]
+	if progress.skill_task_complete() and not was_complete:
+		message += " · 传法任务已完成"
+	journal.notify(message)
+
 func _talk_to_guide() -> void:
 	if progress.station_book.visit("home"):
 		_commit()
-	var words := ""
+	var words := "山门随时欢迎你。想继续先前的指引，告诉我就好。"
 	match progress.stage:
 		Data.Quest.ARRIVAL:
 			if progress.gathered.size() == Data.HERBS.size():
@@ -2873,14 +3403,20 @@ func _talk_to_guide() -> void:
 				words = "露珠映出你赶走的石灵，山腹终于安静了。你在采药前后已完成试炼，再来聊聊阵眼中的灵砂。"
 				progress.stage = Data.Quest.RETURN
 			else:
-				words = "露珠全朝山腹滚落，守泉的石灵被断流惊醒了。照脉门一直敞开，随时可去平息阵眼。\n\n这本《叠岚印》是山门口诀。术法在 K 页已经可装配，参悟秘笈可以额外积累修为。"
+				words = "露珠全朝山腹滚落，守泉的石灵被断流惊醒了。照脉门一直敞开，随时可去平息阵眼。\n\n这本《叠岚印》送你参悟。再教你一道水系术法，去照脉门前按 K 装配。"
 				progress.stage = Data.Quest.TRIAL
+			var new_lesson := progress.learn(Data.GUIDE_HERB_ART)
+			progress.adjust(Data.Equipment.ORE, Data.GUIDE_HERB_ORE)
+			words += "\n\n%s%s　淬灵矿 ×%d" % ["习得" if new_lesson else "已掌握", Data.SKILLS[Data.GUIDE_HERB_ART].name, Data.GUIDE_HERB_ORE]
 			_commit()
 		Data.Quest.RETURN:
 			words = "石阶又听见水声了。灵砂里还存着石灵守泉时的余温，你留着它。\n\n你护住了山下的泉脉。这柄青纹法剑是山门的谢礼，从背包装备，便能借一寸水势增幅术法。"
 			progress.stage = Data.Quest.COMPLETE
 			progress.xp += 34
 			progress.spirit_stones += 35
+			var new_lesson := progress.learn(Data.GUIDE_REALM_ART)
+			progress.adjust(Data.Equipment.ORE, Data.GUIDE_REALM_ORE)
+			words += "\n\n%s%s，获得淬灵矿 ×%d。按 B 选中青纹法剑，用两块矿石试试第一次强化。" % ["习得" if new_lesson else "已掌握", Data.SKILLS[Data.GUIDE_REALM_ART].name, Data.GUIDE_REALM_ORE]
 			progress.adjust("blade", 1)
 			progress.adjust("pill", 2)
 			health = progress.max_health()
@@ -2888,14 +3424,82 @@ func _talk_to_guide() -> void:
 			_commit()
 		Data.Quest.COMPLETE:
 			words = "青岚的水已经回到自己的路上。照脉门仍为你敞开，可以再战石灵，也可在舆图查访别处。"
-		_:
+		Data.Quest.TRIAL:
 			words = "去西北的照脉门。石灵脚下泛起橙光时便是它要发力了，及时退出光圈。"
 	var actions: Array[Dictionary] = [
 		{"label": "前往山门传送阵", "action": _travel_city.bind("", "home")},
 	]
+	actions.append({"label": "请教术法", "action": _show_lessons.bind("home")})
 	_add_chapter_visit("home", actions)
 	_add_station_choices("home", actions)
 	journal.show_dialogue("守山人 · 许照", words, actions)
+
+func _show_lessons(site: String, page := 0) -> void:
+	var available: Array[String] = []
+	# Offer the local mentor's weapon first, then general techniques.
+	for family_only in [true, false]:
+		for id: String in Data.SKILLS:
+			if progress.learned(id) or Data.teacher_for(id) != site:
+				continue
+			if Data.Equipment.LESSON_WEAPONS.has(Data.SKILLS[id].get("family", "")) == family_only:
+				available.append(id)
+	var task := progress.commission_book.current(progress.commission_book.tracked, progress.commission_facts())
+	if task.get("event") == "learn" and task.id in available:
+		available.erase(task.id)
+		available.push_front(task.id)
+	var pages := maxi(1, ceili(available.size() / 4.0))
+	page = clampi(page, 0, pages - 1)
+	var choices: Array[Dictionary] = []
+	for id: String in available.slice(page * 4, page * 4 + 4):
+		choices.append({"label": Data.SKILLS[id].name, "action": _preview_lesson.bind(site, id, page)})
+	if page > 0:
+		choices.append({"label": "上一页", "action": _show_lessons.bind(site, page - 1)})
+	if page + 1 < pages:
+		choices.append({"label": "下一页", "action": _show_lessons.bind(site, page + 1)})
+	var text := "我能教你的术法，你已全部掌握。" if available.is_empty() else "选一门术法，先听我讲解。  %d / %d" % [page + 1, pages]
+	journal.show_dialogue(Data.TEACHERS[site], text, choices)
+
+func _preview_lesson(site: String, id: String, page: int) -> void:
+	var art: Dictionary = Data.SKILLS[id]
+	var gear: String = Data.Equipment.LESSON_WEAPONS.get(art.get("family", ""), "")
+	var words := "%s · %s\n%s" % [art.name, art.type, art.description]
+	if not gear.is_empty() and progress.count(gear) == 0 and not _knows_weapon_school(art.family):
+		words += "\n初学本门赠予%s，可在背包装备。" % Data.ITEMS[gear][0]
+	journal.show_dialogue(Data.TEACHERS[site], words, [
+		{"label": "学习" + str(art.name), "action": _learn_lesson.bind(site, id, page)},
+		{"label": "再看其他术法", "action": _show_lessons.bind(site, page)},
+	])
+
+func _knows_weapon_school(family: String) -> bool:
+	for id: String in Data.RANGED_ARTS:
+		if Data.RANGED_ARTS[id].family == family and progress.learned(id):
+			return true
+	return false
+
+func _learn_lesson(site: String, id: String, page: int) -> void:
+	if in_trial or not Data.SKILLS.has(id) or Data.teacher_for(id) != site or not _near(Data.site(site).point, 3.5):
+		return
+	var family := str(Data.SKILLS[id].get("family", ""))
+	var gift: String = Data.Equipment.LESSON_WEAPONS.get(family, "")
+	var first := not gift.is_empty() and not _knows_weapon_school(family) and progress.count(gift) == 0
+	if not _learn_art(id, gift if first else ""):
+		return
+	_show_lessons(site, page)
+
+func _learn_art(id: String, gift := "") -> bool:
+	var previous_max := progress.max_health()
+	if not progress.learn(id):
+		return false
+	if not gift.is_empty():
+		progress.adjust(gift, 1)
+	health += progress.max_health() - previous_max
+	_commit()
+	var art: Dictionary = Data.SKILLS[id]
+	_impact(player.position, 1.25, art.color)
+	SpellVfx.flight(current_map, player.position + Vector3.UP * 0.15, player.position + Vector3.UP * 1.85, 0.15, art.color, "orb")
+	var usage := "持对应法器时生效" if art.get("stat") == "mastery" else "被动已生效" if art.effect == "passive" else "按 K 装配"
+	journal.notify("习得%s · %s%s" % [art.name, usage, (" · 获得" + str(Data.ITEMS[gift][0])) if not gift.is_empty() else ""])
+	return true
 
 func _study() -> void:
 	if practice != null:
@@ -2967,7 +3571,11 @@ func _proficiency_resolved(ticket: int, id: String, accepted: bool, levels: Dict
 		journal.notify("房主未确认精通调整，请查看等级、可用点数和战斗状态")
 		return
 	var previous_max := progress.max_health()
-	progress.skill_levels = Data.normal_skill_levels(levels, progress.rank_index())
+	var confirmed := Data.normal_skill_levels(levels, progress.rank_index())
+	for known: String in progress.skill_levels:
+		if known not in Data.STARTER_ARTS and not confirmed.has(known):
+			confirmed[known] = 1
+	progress.skill_levels = confirmed
 	_finish_proficiency_change(id, previous_max)
 
 func _finish_proficiency_change(id: String, previous_max: int) -> void:
@@ -3269,7 +3877,7 @@ func _restart_practice_round() -> void:
 
 func _spawn_practice_targets() -> void:
 	for offset: Vector3 in PRACTICE_TARGETS:
-		_spawn_foe({"offset": offset, "guardian": false, "display_name": "试法木人" if practice != null else "练功木靶",
+		_spawn_foe({"offset": offset, "guardian": false, "display_name": "试法木靶" if practice != null else "练功木靶",
 			"health": 90, "behavior": "practice", "encounter": "practice_sandbox" if practice != null else ""})
 
 func _spawn_fire_practice() -> void:
@@ -3280,14 +3888,14 @@ func _spawn_fire_practice() -> void:
 	var stand := Data.TRIAL_ENTRY - Data.TRIAL + FIRE_PRACTICE_OFFSET
 	stand.y = 0.0
 	var trainer := _spawn_foe({"offset": stand,
-		"guardian": true, "display_name": "符师 · 火印教习", "health": 90, "behavior": "pine_fire",
+		"guardian": true, "display_name": "火印灵狼", "health": 90, "behavior": "pine_fire",
 		"encounter": "fire_drill", "appearance_seed": "pine_fire_instructor",
-		"appearance": {"name": "火印教习", "preset": 1, "hair_color": "#4e3d50", "outfit_color": "#6d4a59"}})
+		"species": "wolf"})
 	trainer.rite_left = 0.75
 	trainer.rite_started.connect(func(): _fire_was_interrupted = false)
 	trainer.rite_interrupted.connect(_on_fire_interrupted)
 	for index in range(1, PRACTICE_TARGETS.size()):
-		_spawn_foe({"offset": PRACTICE_TARGETS[index], "guardian": false, "display_name": "试法木人",
+		_spawn_foe({"offset": PRACTICE_TARGETS[index], "guardian": false, "display_name": "试法木靶",
 			"health": 90, "behavior": "practice", "encounter": "practice_sandbox"})
 
 func _on_fire_interrupted() -> void:
@@ -3307,7 +3915,7 @@ func _fire_practice_phase() -> String:
 func _fire_practice_objective() -> String:
 	if health <= 0.0:
 		return "练习中倒下 · U 重演或 F 离开"
-	var hint := "靠近教习，等火印预警出现" if not pine_ward else "替命符可挡一次火印，等预警出现"
+	var hint := "靠近灵狼，等火印预警出现" if not pine_ward else "替命符可挡一次火印，等预警出现"
 	match _fire_practice_phase():
 		"windup":
 			hint = "火印蓄势 %.1f 秒 · 用 Q 回风罡打断" % realm_guardian.windup
@@ -3413,6 +4021,14 @@ func _use_item(id: String) -> void:
 		return
 	if progress.count(id) <= 0:
 		journal.notify("背包里没有该物品")
+		return
+	if Data.READING_MANUALS.has(id):
+		if practice != null:
+			journal.notify("回实战后可研读秘笈")
+			return
+		var skill: String = Data.READING_MANUALS[id].skill
+		_learn_art(skill)
+		journal.open_skill_art(skill)
 		return
 	if id == "manual":
 		_study()
@@ -3614,6 +4230,15 @@ func _use_medicine_slot(slot: int) -> void:
 	else:
 		_use_item(medicine)
 
+func _movement_in_combat() -> bool:
+	if practice != null:
+		return false
+	if weapon_combat_left > 0.0:
+		return true
+	if not in_trial and is_instance_valid(wild) and wild.attached:
+		return bool(wild.frame.get("actor", {}).get("weapon_preparation_locked", false))
+	return _near_engaged_enemy()
+
 func _weapon_preparation_locked() -> bool:
 	if not _pending_weapon_sale.is_empty() or _quick_switch_request > 0:
 		return true
@@ -3626,13 +4251,16 @@ func _weapon_preparation_locked() -> bool:
 	if is_instance_valid(wild) and wild.attached:
 		var actor: Dictionary = wild.frame.get("actor", {})
 		return bool(actor.get("weapon_preparation_locked", false))
+	return _near_engaged_enemy()
+
+func _near_engaged_enemy() -> bool:
 	for foe: Enemy in _combat_enemies():
-		if foe.health <= 0 or not _near(Vector2(foe.position.x, foe.position.z), Data.WeaponArts.ENGAGEMENT_RADIUS):
+		if foe.health <= 0 or foe.behavior == "practice" or not _near(Vector2(foe.position.x, foe.position.z), Data.WeaponArts.ENGAGEMENT_RADIUS):
 			continue
 		if foe.encounter == "station":
 			if foe.patrol_engaged:
 				return true
-		elif foe.windup > 0.0 or foe.recovery > 0.0:
+		elif foe.windup > 0.0 or foe.recovery > 0.0 or (in_trial and _near(Vector2(foe.position.x, foe.position.z), 4.0)):
 			return true
 	return false
 
@@ -3656,8 +4284,11 @@ func _sync_wardrobe() -> void:
 		wish_outfit_views.erase("back")
 
 func _apply_wardrobe(outfit: Dictionary, feedback := "已应用外观") -> void:
+	var trying_on := progress.tailoring == Data.Sect.Tailoring.ACCEPTED
 	if not progress.wear_outfit(outfit):
 		return
+	if trying_on and progress.tailoring == Data.Sect.Tailoring.FITTED:
+		feedback = "试穿完成，回织衣阁找绮罗领取绯樱门佩"
 	_sync_wardrobe()
 	_commit()
 	journal.notify(feedback)
@@ -3679,10 +4310,77 @@ func _set_wardrobe_effect(id: String, enabled: bool) -> void:
 func _return_site() -> Vector2:
 	return Vector2(Data.TRIAL_EXIT.x, Data.TRIAL_EXIT.z)
 
+var _frontier_camp := ""
+var _frontier_respawn := {}
+
+func _refresh_frontier_camp() -> void:
+	var site := _frontier_here()
+	var key := ""
+	var anchor := Vector2.ZERO
+	if not site.is_empty():
+		for i in site.camps.size():
+			var camp: Vector2 = site.camps[i]
+			var camp_key := "%s/%d" % [site.id, i]
+			if camp.distance_squared_to(_location()) <= (60 * 60 if _frontier_camp == camp_key else 48 * 48):
+				key = camp_key
+				anchor = camp
+				break
+	if key != _frontier_camp:
+		for foe: Enemy in enemies.duplicate():
+			if foe.encounter == "frontier":
+				enemies.erase(foe)
+				_remove_view(foe)
+		_frontier_camp = key
+	if key.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	for i in (3 if int(site.level) >= 4 else 2):
+		var slot := key + "/" + str(i)
+		if int(_frontier_respawn.get(slot, 0)) > now:
+			continue
+		var found := false
+		for foe: Enemy in enemies:
+			if foe.appearance_seed == slot:
+				found = true
+				break
+		if found:
+			continue
+		var point := anchor + Vector2(-3 + i * 3, 1 - i % 2 * 3)
+		var type := posmod(int(site.id.trim_prefix(Data.Frontier.PREFIX)) + i, 4)
+		var tier: int = site.level
+		if i==0 and (site.id==Way.VILLAGE or (site.kind==3 and tier>=4)):
+			type=0
+		var entry := {"offset": Vector3.ZERO, "guardian": false, "appearance_seed": slot, "encounter": "frontier",
+			"behavior": Data.Frontier.TIER_ART[tier], "species": Data.Frontier.SPECIES[type],
+			"display_name": str(site.province) + str(Data.Frontier.CREATURES[type]), "health": 46 + 4 * tier}
+		var foe := _spawn_foe(entry, _frontier_surface(point))
+		foe.frontier_tier=tier
+		foe.station_member=i
+		if tier >= 2:
+			foe.rite_kind = entry.behavior
+			if foe.species=="wolf" and site.kind==3 and tier>=4 and foe.rite_kind!="thunder":
+				foe.followup_rite="thunder"
+
+func _frontier_surface(point: Vector2) -> Vector3:
+	return Vector3(point.x, Data.Frontier.height(point), point.y)
+
+func _frontier_here() -> Dictionary:
+	if in_trial or not Data.Frontier.exterior(_location()):
+		return {}
+	return Data.Frontier.site(Data.Frontier.cell_at(_location()))
+
+func _frontier_action(site: Dictionary) -> String:
+	if site.is_empty() or not _near(site.point, 5.0):
+		return ""
+	return ["在村驿歇脚", "逛城镇集市", "进入独立秘境", "进入魔域深处"][site.kind]
+
 func _travel(site_id: String) -> void:
 	if _wait_for_travel():
 		return
 	var sites := Data.atlas_sites()
+	var frontier := Data.Frontier.by_id(site_id)
+	if not frontier.is_empty():
+		sites = {site_id: frontier}
 	if not sites.has(site_id):
 		return
 	if _defer_until_online_practice_exit(_travel.bind(site_id)):
@@ -3699,7 +4397,11 @@ func _arrive_at_atlas_site(site_id: String, site: Dictionary) -> void:
 	_clear_realm()
 	var point: Vector2 = site.point
 	var offset := 2.1 if site.has("actor") else 1.8
-	_ground_teleport(point + Vector2(0, offset), 0.0)
+	if site_id==Way.CITY:
+		frontier_journey.arrive_with_freight()
+		_ground_teleport(point+frontier_journey.Streets.GATE+Vector2(-2,0),-PI*.5)
+	else:
+		_ground_teleport(point + Vector2(0, offset), site.get("arrival_yaw", 0.0))
 	landscape.prepare_waypoint(site_id)
 	sounds.play_cue("discover")
 	_refresh_hud()
@@ -3781,7 +4483,7 @@ func _combat_build(weapon_override: Variant = null) -> Dictionary:
 	var medicines := {}
 	for id: String in Data.Equipment.CONSUMABLES:
 		medicines[id] = progress.count(id)
-	return {"weapon": held, "prepared": progress.weapon_slots.duplicate(),
+	return {"weapon": held, "prepared": progress.weapon_slots.duplicate(), "weapon_upgrades": progress.weapon_upgrades.duplicate(),
 		"slots": bar.duplicate(), "levels": levels,
 		"skill_levels": progress.skill_levels.duplicate(),
 		"passive_levels": Data.passive_levels(progress.skill_levels),
@@ -3793,13 +4495,15 @@ func _combat_build(weapon_override: Variant = null) -> Dictionary:
 		"road_rewarded": progress.road_rewarded, "star_form": progress.star_form, "tide_rune": progress.weapon_rune(held)}
 
 func _on_wild_ground() -> bool:
-	return not in_trial and ferry_side == 0 and not party.travel_pending
+	return not in_trial and ferry_side == 0 and not party.travel_pending and not Data.Frontier.exterior(_location())
 
 func _may_fight_wild() -> bool:
 	# A pending travel request leaves the current fight active until accepted.
-	return not in_trial and ferry_side == 0 and enemies.is_empty()
+	return not in_trial and ferry_side == 0 and enemies.is_empty() and not Data.Frontier.exterior(_location())
 
 func _uses_wild_combat() -> bool:
+	if Data.Frontier.exterior(_location()) and not in_trial:
+		return false
 	if not _online_practice_anchor.is_empty() or wild.practice_pending:
 		return false
 	wild.refresh_local()
@@ -3962,7 +4666,19 @@ func _show_network_effect(effect: Dictionary) -> void:
 		elif Data.SKILLS.has(key):
 			sounds.play_art(Data.SKILLS[key])
 	elif effect.has("projectile"):
-		SpellVfx.flight(current_map, effect.point, effect.finish, float(effect.width), effect.tint, str(effect.projectile))
+		var design := ""
+		var launch: Vector3 = effect.point
+		if effect.has("weapon_id"):
+			design = str(Data.Equipment.weapon(str(effect.weapon_id)).get("design", ""))
+			var caster := int(effect.get("caster", 0))
+			var friend: PartyAvatar = coop_teammates.get(caster) if coop_trial else party.remotes.get(caster)
+			var holder: BoneAttachment3D = friend.weapon_view if is_instance_valid(friend) else null
+			var api := coop.multiplayer if coop_trial else party.multiplayer
+			var local_peer := api.get_unique_id() if api.has_multiplayer_peer() else 1
+			if caster == local_peer:
+				holder = held_prop
+			launch = current_map.to_local(WeaponView.release_point(holder, design, current_map.to_global(launch)))
+		SpellVfx.flight(current_map, launch, effect.finish, float(effect.width), effect.tint, str(effect.projectile), design)
 	elif effect.get("trace", false):
 		SpellRuntime.draw_trace(current_map, effect.point, effect.finish, float(effect.width), effect.tint)
 	else:
@@ -4088,7 +4804,7 @@ func _enter_trial(realm_id := "trial", return_point := Vector2.INF, rule_id := "
 	coop_trial = shared
 	active_realm = realm_id
 	_load_realm_map(realm_id)
-	sounds.set_cave(realm_id == "frost")
+	sounds.set_cave(realm_id in ["frost",Data.Frontier.Waterworks.REALM])
 	oath_id = rule_id
 	oath_lit = rule_id == "lantern"
 	if oath_lit:
@@ -4096,20 +4812,26 @@ func _enter_trial(realm_id := "trial", return_point := Vector2.INF, rule_id := "
 	distance = minf(distance, 4.4)
 	pitch = maxf(pitch, 0.30)
 	_teleport(Data.TRIAL_ENTRY, 0.0)
+	if realm_id==Data.Frontier.Waterworks.REALM:
+		frontier_journey.water.enter()
+		_refresh_hud()
+		return
 	if realm_id in [Data.PINE_CAMP, Data.PINE_PRACTICE]:
 		realm_decoration = CampView.build(current_map, Data.TRIAL)
 		if realm_id == Data.PINE_PRACTICE:
 			CampView.resolve_route(realm_decoration, "rescue")
 			if fire_drill:
 				_restart_practice_round()
-				journal.notify("等火印预警出现，在教习附近按 Q 打断")
+				journal.notify("等火印预警出现，在灵狼附近按 Q 打断")
 			else:
 				_spawn_foe(Data.PINE_BOSS)
 		elif not shared:
 			journal.notify(Data.Realms.SITES[realm_id].summary)
 		_refresh_hud()
 		return
-	var lineup := Data.Realms.lineup(realm_id)
+	var frontier := Data.Frontier.by_id(realm_id)
+	var skin: String = frontier.get("skin", realm_id)
+	var lineup := Data.Realms.lineup(skin)
 	if realm_id == "practice":
 		if practice != null:
 			_restart_practice_round()
@@ -4122,8 +4844,8 @@ func _enter_trial(realm_id := "trial", return_point := Vector2.INF, rule_id := "
 		for offset: Vector3 in [Vector3(-3.4, 0, -0.9), Vector3(3.4, 0, -0.9), Vector3(0, 0, -3.7)]:
 			lineup.append({"offset": offset, "guardian": is_zero_approx(offset.x)})
 	else:
-		realm_decoration = Data.Realms.decorate(current_map, realm_id, Data.TRIAL)
-		var notice: String = Data.Realms.SITES[realm_id].summary
+		realm_decoration = Data.Realms.decorate(current_map, skin, Data.TRIAL)
+		var notice: String = Data.Realms.SITES[skin].summary
 		match realm_id:
 			"frost":
 				notice = "避开蓝色扑击线，可引寒魄撞碎冰柱。"
@@ -4139,8 +4861,23 @@ func _enter_trial(realm_id := "trial", return_point := Vector2.INF, rule_id := "
 		bell_mechanics.bind(current_map, Data.TRIAL)
 		bell_mechanics.set_crack_visible(not shared)
 	if not shared:
-		for entry in lineup:
-			_spawn_foe(entry)
+		for i in lineup.size():
+			var entry: Dictionary = lineup[i]
+			if not frontier.is_empty():
+				var seed_id := realm_id.trim_prefix(Data.Frontier.PREFIX).to_int()
+				var species_index := posmod(seed_id+i,Data.Frontier.SPECIES.size())
+				entry["species"] = Data.Frontier.SPECIES[species_index]
+				entry["display_name"] = str(frontier.province) + str(Data.Frontier.CREATURES[species_index]) + ("王" if entry.guardian else "")
+				entry["appearance_seed"] = "%s/%d" % [realm_id,i]
+				var offset: Vector3 = entry.offset
+				offset.x *= -1.0 if seed_id % 2 == 0 else 1.0
+				offset.z += (posmod(seed_id+i,3)-1)*0.6
+				entry["offset"] = offset
+			var foe := _spawn_foe(entry)
+			if not frontier.is_empty() and int(frontier.kind)==3 and foe.guardian:
+				foe.followup_rite=Way.extra_rite(skin)
+			if not frontier.is_empty() and int(frontier.level) >= 3 and not foe.guardian:
+				foe.rite_kind = skin
 	_refresh_hud()
 
 func _bell_held() -> bool:
@@ -4201,7 +4938,7 @@ func _tick_realm_mechanics(delta: float, dodging: bool) -> void:
 func _spawn_foe(entry: Dictionary, center := Data.TRIAL, replica := false) -> Enemy:
 	var foe := Enemy.new()
 	foe.configure_encounter(entry, center)
-	foe.show_name_health = not (foe.guardian and in_trial and active_realm in Data.REALM_REWARD_ORDER)
+	foe.show_name_health = not (foe.guardian and in_trial and (active_realm in Data.REALM_REWARD_ORDER or active_realm.begins_with(Data.Frontier.PREFIX)))
 	if foe.encounter == "station":
 		if not replica:
 			var home := StationPatrols.spawn_surface(foe.position, center, _station_patrol_surface)
@@ -4210,7 +4947,14 @@ func _spawn_foe(entry: Dictionary, center := Data.TRIAL, replica := false) -> En
 				return null
 			foe.position = home
 		foe.setup_patrol_surface(_station_patrol_surface)
+	if foe.encounter == "frontier":
+		foe.setup_patrol_surface(_frontier_surface)
 	current_map.add_child(foe)
+	if not replica and practice == null and active_realm != "practice":
+		var floor_level := Data.Frontier.floor_level(active_realm)
+		if foe.encounter == "frontier":
+			floor_level = _frontier_here().level
+		foe.raise_level(maxi(floor_level, progress.rank_index()+1))
 	if not replica:
 		foe.struck.connect(_enemy_strike.bind(foe))
 		foe.hazards_struck.connect(_enemy_hazards.bind(foe))
@@ -4340,11 +5084,11 @@ func _start_pine_route(route: String) -> void:
 	_spawn_foe(Data.PINE_BOSS)
 	if route == "rescue":
 		pine_ward = true
-		journal.notify("顾燧已脱困。替命符可挡一次寨主火印。")
+		journal.notify("顾燧已脱困。替命符可挡一次狼王火印。")
 	else:
 		pine_cargo = PineCargo.PURSUIT
 		pine_courier = _spawn_foe(Data.PINE_COURIER)
-		journal.notify("押运头目带着货钥逃向东门，快截住他！")
+		journal.notify("驮钥角鹿带着货钥逃向东门，快截住它！")
 	_refresh_hud()
 
 func _escape_pine_courier() -> void:
@@ -4353,7 +5097,7 @@ func _escape_pine_courier() -> void:
 	pine_courier = null
 	pine_cargo = PineCargo.ESCAPED
 	CampView.set_cargo_state(realm_decoration, "escaped")
-	journal.notify("押运头目已逃离东门，仍可挑战寨主。")
+	journal.notify("驮钥角鹿已逃离东门，仍可挑战狼王。")
 	if enemies.is_empty():
 		_spawn_trial_chest()
 
@@ -4372,23 +5116,25 @@ func _leave_trial(facing := PI) -> void:
 		_restore_protection(protected_state)
 	_refresh_hud()
 
-func _ground_landing_point(site: Vector2) -> Vector3:
-	return Vector3(site.x, landscape.road_height_at(site.x, site.y) + 0.28, site.y)
+func _ground_landing_point(site: Vector2, reference_y := INF) -> Vector3:
+	return Vector3(site.x, landscape.road_height_at(site.x, site.y, reference_y) + 0.28, site.y)
 
-func _ground_teleport(site: Vector2, facing: float) -> void:
-	_teleport(_ground_landing_point(site), facing)
+func _ground_teleport(site: Vector2, facing: float, reference_y := INF) -> void:
+	landscape.stream_frontier(site, true)
+	_teleport(_ground_landing_point(site, reference_y), facing)
 	if not in_trial and ferry_side == 0:
 		_remember_journey_ground(true)
 		station_patrols.refresh(site)
 
 func _respawn_at_gate() -> void:
-	_teleport(_spawn_position(), 0.0)
+	_teleport(_spawn_position(), PI)
 	_remember_journey_ground(true)
 	health = progress.max_health()
 	qi = 100.0
 	recovery_left = 0.0
 
 func _teleport(point: Vector3, facing: float) -> void:
+	frontier_journey.end_ride()
 	_stop_control_motion()
 	_swimming = false
 	_water_depth = 0.0
@@ -4425,7 +5171,7 @@ func _enemy_hazards(zones: Array[Dictionary], damage: int, source: Enemy) -> voi
 		_apply_enemy_damage(damage, source, false)
 
 func _enemy_rite(zones: Array[Dictionary], damage: int, source: Enemy) -> void:
-	var position_on_deck := Vector3(player.position.x, Data.TRIAL.y, player.position.z)
+	var position_on_deck := player.position if source.encounter == "frontier" else Vector3(player.position.x, Data.TRIAL.y, player.position.z)
 	if source in enemies and source.hits_hazards(zones, position_on_deck):
 		_apply_enemy_damage(damage, source, true)
 
@@ -4437,7 +5183,7 @@ func _enemy_strike(origin: Vector3, radius: float, damage: int, source: Enemy = 
 	_apply_enemy_damage(damage, source, false)
 
 func _apply_enemy_damage(damage: int, source: Enemy, boss_rite: bool) -> void:
-	if health <= 0.0 or damage <= 0:
+	if health <= 0.0 or damage <= 0 or _in_sect():
 		return
 	if _dodged_this_step or dash_left > 0.0:
 		recovery_left = Recovery.COMBAT_REST
@@ -4448,7 +5194,7 @@ func _apply_enemy_damage(damage: int, source: Enemy, boss_rite: bool) -> void:
 		pine_ward = false
 		_combat_feedback("talisman", player.global_position)
 		_impact(player.position, 1.4, Color("afefc7"))
-		journal.notify("替命符燃尽，挡下这次寨主火印")
+		journal.notify("替命符燃尽，挡下这次狼王火印")
 		_refresh_hud()
 		return
 	recovery_left = Recovery.COMBAT_REST
@@ -4457,6 +5203,8 @@ func _apply_enemy_damage(damage: int, source: Enemy, boss_rite: bool) -> void:
 		OathView.extinguish_lantern(oath_view)
 		_combat_feedback("lantern_out", player.global_position)
 		journal.notify("灵灯熄灭，仍可挑战并领取普通奖励")
+	if is_instance_valid(source):
+		damage = Data.Frontier.hit_damage(damage, source.level, progress.rank_index() + 1)
 	var applied := spells.guarded_damage(float(damage))
 	var blocked := minf(ward_health, applied)
 	var previous_health := health
@@ -4488,7 +5236,9 @@ func _apply_enemy_damage(damage: int, source: Enemy, boss_rite: bool) -> void:
 		station_patrols.clear()
 		_respawn_at_gate()
 		var recovery_text := "许照将你送回山门。西桥药车已退回起点，准备好了可以再试。"
-		if source != null and source.encounter == "station":
+		if source != null and source.encounter == "frontier":
+			recovery_text = "护身玉将你送回山门。再出发前，可在天下舆图查看各地的镇守等级和妖兽术法。"
+		elif source != null and source.encounter == "station":
 			recovery_text = "许照将你送回山门。已击退的巡猎目标仍有记录，调息后可回营地继续。"
 		journal.show_dialogue("一息尚存", recovery_text)
 	else:
@@ -4513,11 +5263,17 @@ func _closest_enemy(reach: float) -> Enemy:
 			distance = squared
 	return closest
 
+func _in_sect() -> bool:
+	return not in_trial and is_instance_valid(player) and Data.Sect.contains(player.position)
+
 func _combat_enemies() -> Array[Enemy]:
-	return enemies if station_patrols.enemies.is_empty() else enemies + station_patrols.enemies
+	if _in_sect():
+		return []
+	var local_foes: Array[Enemy]=enemies if station_patrols.enemies.is_empty() else enemies + station_patrols.enemies
+	return local_foes if in_trial or frontier_journey.ridge.foes.is_empty() else local_foes+frontier_journey.ridge.foes
 
 func _basic_attack() -> void:
-	if wild.practice_pending or _swimming:
+	if frontier_journey.sailing or wild.practice_pending or _swimming:
 		return
 	if practice != null and health <= 0.0:
 		return
@@ -4543,8 +5299,15 @@ func _strike_basic(target: Enemy, weapon: Dictionary) -> void:
 	var aim := target.position if target != null else Vector3.INF
 	var origin := player.position
 	var facing := _play_combat_pose(CombatPose.basic(str(weapon.family)), origin, aim)
-	SpellVfx.sword_wave(current_map, origin, facing, weapon)
-	sounds.play_cue("slash")
+	if weapon.family in Data.Equipment.LESSON_WEAPONS:
+		var shot := Data.Equipment.ranged_shot(weapon, origin, aim, facing)
+		var design := str(weapon.get("design", ""))
+		var launch := current_map.to_local(WeaponView.release_point(held_prop, design, current_map.to_global(shot.start)))
+		SpellVfx.flight(current_map, launch, shot.finish, shot.width, shot.tint, shot.style, design)
+		sounds.play_cue(shot.cue)
+	else:
+		SpellVfx.sword_wave(current_map, origin, facing, weapon)
+		sounds.play_cue("slash")
 	if target == null:
 		return
 	recovery_left = Recovery.COMBAT_REST
@@ -4562,7 +5325,8 @@ func _combat_damage_scale() -> float:
 	var bonus := (progress.passive_bonus("mastery", _effective_weapon()) if practice == null
 		else practice.passive_bonus("mastery", _effective_weapon()))
 	var rank_index := progress.rank_index() if practice == null else Data.RANKS.size() - 1
-	return Data.combat_damage_scale(rank_index, bonus)
+	var multiplier := progress.weapon_multiplier(_effective_weapon()) if practice == null and not _practice_borrowed_tide else 1.0
+	return Data.combat_damage_scale(rank_index, bonus) * multiplier
 
 func _spell_damage_scale() -> float:
 	return float(Data.Equipment.weapon(_effective_weapon()).skill_scale) * _combat_damage_scale()
@@ -4584,7 +5348,7 @@ func _cast_hotbar_slot(index: int) -> void:
 	_cast_slot(index)
 
 func _cast_slot(index: int, target := Vector3.INF, aim_captured := false) -> void:
-	if ferry_side != 0 or party.travel_pending or wild.practice_pending:
+	if frontier_journey.sailing or ferry_side != 0 or party.travel_pending or wild.practice_pending:
 		return
 	if _swimming:
 		journal.notify("游泳中，靠岸后可施术")
@@ -4618,8 +5382,23 @@ func _cast_slot(index: int, target := Vector3.INF, aim_captured := false) -> voi
 			target = _camera_spell_target(art)
 	elif aim_captured:
 		target = Vector3.INF
+	if id=="vine_pull":
+		if cooldowns.get(id,0.0)>0: return
+		if qi<float(art.cost):
+			journal.notify("灵力不足")
+			return
+		if opening.cast_vine() or frontier_journey.water.cast_vine() or frontier_journey.ridge.cast_vine():
+			qi-=float(art.cost)
+			cooldowns[id]=float(art.cooldown)
+			sounds.play_art(art)
+			_refresh_hud()
+		return
 	if coop_trial:
 		coop.cast_bound(index, target, _effective_weapon(), id)
+		return
+	# The three furnaces accept these learned arts as environmental targets.
+	if id in ["hearth","hearth_draw"] and quest_interactions.can_practice_hearth():
+		quest_interactions.cast_hearth(id)
 		return
 	if _uses_wild_combat():
 		wild.cast_bound(index, target, _effective_weapon(), id)
@@ -4694,11 +5473,12 @@ func _spell_target(aim: Vector3, reach: float) -> Vector3:
 func _spell_surface(point: Vector2) -> Vector3:
 	if in_trial:
 		return Data.FieldArts.deck_surface(point, Data.TRIAL, Enemy.PLATFORM_BOUNDS)
-	point = point.clamp(Vector2.ONE * -Data.MAP_LIMIT, Vector2.ONE * Data.MAP_LIMIT)
-	return Vector3(point.x, landscape.road_height_at(point.x, point.y), point.y)
+	point = Data.Yunling.clamp_ground(point, Data.MAP_LIMIT)
+	return Vector3(point.x, landscape.road_height_at(point.x, point.y, player.position.y + 1.0), point.y)
 
 func _spell_pull(foe: Enemy, toward: Vector3, distance: float) -> Vector3:
-	return Data.WeaponArts.pull_toward(foe.position, toward, distance, _pull_surface, _world_spell_sweep())
+	var result := Data.WeaponArts.pull_toward(foe.position, toward, distance, _pull_surface, _world_spell_sweep())
+	return foe.position if not in_trial and Data.Sect.contains(result) else result
 
 func _airborne_for_ground_art() -> bool:
 	var clearance := player.position.y - _spell_surface(_location()).y
@@ -4785,7 +5565,7 @@ func _cast_art(id: String, art: Dictionary, target := Vector3.INF, automatic := 
 	sounds.play_art(art)
 	if fire_drill and id == "gust" and fire_interrupts == before_interrupts:
 		if _location().distance_to(Vector2(realm_guardian.position.x, realm_guardian.position.z)) > float(art.radius):
-			journal.notify("走到教习身边，再用回风罡打断")
+			journal.notify("走到灵狼身边，再用回风罡打断")
 		else:
 			journal.notify("等火印预警出现，再按 Q 打断")
 	if not sandbox:
@@ -4809,9 +5589,17 @@ func _combat_feedback(kind: String, point: Vector3, amount := 0) -> void:
 	combat_feedback.show_feedback(kind, point, amount)
 
 func _hit(foe: Enemy, damage: int, source := "") -> void:
-	if damage <= 0 or not is_instance_valid(foe):
+	if damage <= 0 or not is_instance_valid(foe) or _in_sect():
 		return
 	var station := foe.encounter == "station"
+	if foe.encounter=="ridge":
+		if foe not in frontier_journey.ridge.foes or in_trial: return
+		recovery_left=Recovery.COMBAT_REST
+		var old_hp:=foe.health
+		var down:=foe.hit(damage)
+		_combat_feedback("enemy_damage",foe.global_position,old_hp-foe.health)
+		if down: frontier_journey.ridge.defeat(foe)
+		return
 	if foe not in (station_patrols.enemies if station else enemies):
 		return
 	recovery_left = Recovery.COMBAT_REST
@@ -4826,6 +5614,11 @@ func _hit(foe: Enemy, damage: int, source := "") -> void:
 		return
 	if foe == realm_guardian and frost_mechanics != null:
 		damage = roundi(damage * frost_mechanics.damage_multiplier())
+	var skill := spells.hit_source if source.is_empty() else source
+	if foe.frontier_tier>0 and progress.rank_index()+1>foe.frontier_tier and foe.windup>0 and Data.SKILLS.has(skill) and skill not in Data.STARTER_ARTS:
+		foe.interrupt_attack()
+		damage=roundi(damage*1.35)
+		_combat_feedback("interrupt",foe.global_position)
 	var previous_health := foe.health
 	var defeated := foe.hit(damage)
 	_combat_feedback("enemy_damage", foe.global_position, previous_health - foe.health)
@@ -4844,6 +5637,15 @@ func _hit(foe: Enemy, damage: int, source := "") -> void:
 	if foe == realm_guardian:
 		realm_guardian = null
 		_tick_realm_mechanics(0.0, false)
+	if foe.encounter=="archive":
+		_refresh_hud()
+		return
+	if foe.encounter == "frontier":
+		_frontier_respawn[foe.appearance_seed] = Time.get_ticks_msec() + 150000
+		progress.defeated += 1
+		_add_travel_reward(2 + foe.level, 3 + foe.level)
+		_commit()
+		return
 	if foe.encounter == "road":
 		if enemies.is_empty():
 			journal.notify("妖狼已退，跟上药车" if road_event.phase == RoadEvent.Phase.ESCORT else "妖狼已退，靠近引妖符按 F 收掉")
@@ -5083,15 +5885,22 @@ func _settle_pine_route() -> String:
 
 func _settle_realm_clear(bonus := "", cleared_realm := "") -> void:
 	var realm := active_realm if cleared_realm.is_empty() else cleared_realm
+	if frontier_journey.cleared(realm):
+		bonus += " · 找回花溪桥钉，回东溪修桥"
 	if progress.commission_book.record_wolf("clear", realm):
 		bonus += " · 找回药箱，按 L 结算《寒辙寻车》"
 	if not progress.chapter_book.record("clear", realm).is_empty():
 		bonus += " · 章目已更新"
 	var clears := int(progress.realm_clears.get(realm, 0))
 	progress.realm_clears[realm] = clears + 1
+	cosmetic_earned.emit("square_ink")
 	var payout: Dictionary = Data.Realms.CLEAR_REWARDS.get(realm, {
 		"stones": 0 if clears == 0 else 8, "xp": 24 if clears == 0 else 0,
 	})
+	var frontier := Data.Frontier.by_id(realm)
+	if not frontier.is_empty():
+		var tier: int = frontier.level
+		payout = {"stones": tier * 5 + (10 if clears == 0 else 0), "xp": tier * 6 + (18 if clears == 0 else 0)}
 	var loot := PackedStringArray()
 	_add_travel_reward(payout.stones, payout.xp)
 	if payout.stones > 0:

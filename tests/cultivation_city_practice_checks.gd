@@ -52,12 +52,13 @@ func _check_first_apothecary_visit() -> bool:
 	search.text = Data.site("pine_town").title
 	search.text_changed.emit(search.text)
 	_click("AtlasDestination_pine_town")
+	_click("AtlasDetailTravel")
 	assert(not game.in_trial and game.landscape.nearest_actor(game._location()) == "pine_town")
 	pine_origin = game._location()
 	_open_apothecary_demo(true)
 	var instructor := _instructor()
-	assert(instructor.behavior == "pine_fire" and is_instance_valid(instructor.fighter_avatar))
-	assert(instructor.fighter_avatar.skeleton != game.character.skeleton)
+	assert(instructor.behavior == "pine_fire" and is_instance_valid(instructor.station_beast))
+	assert(instructor.species == "wolf")
 	assert(game.practice.slots[0] == "gust" and Data.SKILLS.gust.name in game.journal.hotkeys[0].tooltip_text)
 	assert(game._effective_weapon() != REAL_WEAPON and game.health == game.practice.max_health())
 	assert(_real_build() == saved_build, "Entering fire changed real state %s -> %s" % [saved_build, _real_build()])
@@ -249,6 +250,7 @@ func _tide_field() -> Dictionary:
 
 func _check_real_gust() -> bool:
 	_press(KEY_G)
+	_click("RealmSelect_sand")
 	_click("RealmMode_sand_normal")
 	assert(game.active_realm == "sand" and game.practice == null)
 	var guardian := game.realm_guardian
@@ -329,7 +331,9 @@ func _seed_real_state() -> void:
 	game.progress.assign_weapon(REAL_WEAPON, 1)
 	game.progress.activate_weapon_slot(1)
 	game.progress.set_weapon_rune(REAL_WEAPON, "returning")
-	game.progress.assign("tide_echo", 0)
+	game.progress.learn("tide_mastery")
+	game.progress.learn("tide_echo")
+	assert(game.progress.assign("tide_echo", 0))
 	game.progress.xp = 86
 	game.progress.spirit_stones = 57
 	game.health = 79.0

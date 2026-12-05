@@ -1,9 +1,11 @@
 extends "res://scripts/exploration.gd"
 
 const CargoShip := preload("res://games/shooter/cargo_ship.gd")
+const DeckChart := preload("res://games/shooter/deck_chart.gd")
 const LowerBody := preload("res://games/shooter/shooter_lower_body.gd")
 const Viewmodel := preload("res://games/shooter/shooter_viewmodel.gd")
 const Target := preload("res://games/shooter/shooter_target.gd")
+const Arsenal := preload("res://games/shooter/shooter_arsenal.gd")
 const MAGAZINE_CAPACITY := 24
 const SHOT_INTERVAL := 0.135
 const RELOAD_TIME := 1.16
@@ -36,6 +38,9 @@ var rounds := MAGAZINE_CAPACITY
 var reserve_rounds := 96
 var reload_left := 0.0
 var target_hits := 0
+var weapon_id := Arsenal.CARBINE
+var weapon_stats: Dictionary = Arsenal.PROFILES[Arsenal.CARBINE]
+var spin := 0.0
 var aiming := false
 var pointer_captured := false
 
@@ -45,12 +50,17 @@ var _shot_left := 0.0
 var _hit_left := 0.0
 var _view_kick := 0.0
 var _aim_feedback: AimFeedback
+var _chart: Control
+var _section: Label
+var _cartridges: MagazineStrip
 var _ammo: Label
+var _weapon_label: Label
+var _feed_label: Label
 var _status: Label
 var _reload_progress: ProgressBar
 var _targets_hit: Label
 var _release_hint: PanelContainer
-var _pointer_actions: HBoxContainer
+var _pointer_actions: PanelContainer
 var _fire_cue: AudioStreamPlayer
 var _hit_cue: AudioStreamPlayer
 var _empty_cue: AudioStreamPlayer
@@ -84,62 +94,90 @@ func _hud() -> void:
 	_empty_cue.name = "EmptyClick"
 
 	var title := _card()
-	var title_rows := VBoxContainer.new()
-	title_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_rows.add_child(label(world_title, 25))
-	_targets_hit = label("", 13, HUD_TEAL)
-	title_rows.add_child(_targets_hit)
-	title.add_child(title_rows)
-	_place(title, Vector2.ZERO, Vector2(30, 28), Vector2(176, 70))
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 9)
+	_chart = _make_chart()
+	navigation.add_child(_chart)
+	var identity := VBoxContainer.new()
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	identity.add_theme_constant_override("separation", 5)
+	identity.add_child(label(world_title, 23))
+	_section = label("", 15, HUD_GOLD)
+	identity.add_child(_section)
+	_targets_hit = label("", 14, HUD_TEAL)
+	identity.add_child(_targets_hit)
+	navigation.add_child(identity)
+	title.add_child(navigation)
+	_place(title, Vector2.ZERO, Vector2(22, 20), Vector2(221, 146))
 
 	_release_hint = _card()
 	_release_hint.name = "ShooterReleaseHint"
-	var hint := label("Esc  释放鼠标", 13, HUD_TEAL)
+	var hint := label("Esc   操作菜单", 15, HUD_TEAL)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_release_hint.add_child(hint)
-	_place(_release_hint, Vector2.RIGHT, Vector2(-162, 28), Vector2(132, 40))
+	_place(_release_hint, Vector2.RIGHT, Vector2(-157, 20), Vector2(135, 39))
 
-	_pointer_actions = HBoxContainer.new()
-	_pointer_actions.add_theme_constant_override("separation", 8)
-	_pointer_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var resume := button("继续射击", "frame", _set_pointer_capture.bind(true), true)
+	_pointer_actions = _card()
+	_pointer_actions.mouse_filter = Control.MOUSE_FILTER_STOP
+	var menu := VBoxContainer.new()
+	menu.add_theme_constant_override("separation", 10)
+	menu.add_child(label(_menu_title(), 21))
+	for keys: Array in _controls():
+		var row := HBoxContainer.new()
+		row.add_child(label(keys[0], 15, HUD_GOLD))
+		spacer(row)
+		row.add_child(label(keys[1], 15, HUD_TEAL))
+		menu.add_child(row)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	var resume := button("继续游戏", "", _set_pointer_capture.bind(true), true)
 	resume.name = "ShooterResumeButton"
-	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pointer_actions.add_child(resume)
-	var exit_button := button(exit_text, "chevron", _exit, true)
+	var exit_button := button(exit_text, "", _exit)
 	exit_button.name = "ShooterExitButton"
-	exit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pointer_actions.add_child(exit_button)
-	_place(_pointer_actions, Vector2.RIGHT, Vector2(-300, 28), Vector2(270, 40))
-
-	var controls := _card()
-	var movement := VBoxContainer.new()
-	movement.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	movement.add_theme_constant_override("separation", 5)
-	movement.add_child(label("WASD 移动    Shift 冲刺    空格跳跃", 14))
-	movement.add_child(label("左键射击    按住右键瞄准    R 换弹", 14, HUD_TEAL))
-	stamina_bar = _meter("SprintStamina", Color("83bcae"))
-	stamina_bar.value = 100.0
-	movement.add_child(stamina_bar)
-	controls.add_child(movement)
-	_place(controls, Vector2.DOWN, Vector2(30, -114), Vector2(306, 84))
+	for action in [resume, exit_button]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(action)
+	menu.add_child(actions)
+	_pointer_actions.add_child(menu)
+	_place(_pointer_actions, Vector2.RIGHT, Vector2(-274, 20), Vector2(252, 0))
 
 	var ammo_panel := _card()
 	var ammo_column := VBoxContainer.new()
-	ammo_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_column.add_theme_constant_override("separation", 1)
-	ammo_column.add_child(label("训练卡宾", 13, HUD_TEAL))
-	_ammo = display_label("", 30)
+	ammo_column.add_theme_constant_override("separation", 5)
+	var heading := HBoxContainer.new()
+	_weapon_label=label("",15,HUD_TEAL)
+	heading.add_child(_weapon_label)
+	spacer(heading)
+	_feed_label=label("",13,HUD_TEAL)
+	heading.add_child(_feed_label)
+	ammo_column.add_child(heading)
+	var readout := HBoxContainer.new()
+	readout.add_theme_constant_override("separation", 12)
+	_ammo = label("", 28)
 	_ammo.name = "Ammunition"
-	ammo_column.add_child(_ammo)
+	readout.add_child(_ammo)
+	spacer(readout)
 	_status = label("", 13, HUD_GOLD)
 	_status.name = "WeaponStatus"
-	ammo_column.add_child(_status)
+	readout.add_child(_status)
+	ammo_column.add_child(readout)
+	_cartridges = MagazineStrip.new()
+	ammo_column.add_child(_cartridges)
 	_reload_progress = _meter("ReloadProgress", HUD_GOLD)
+	_reload_progress.custom_minimum_size.y = 6.0
 	ammo_column.add_child(_reload_progress)
+	var endurance := HBoxContainer.new()
+	endurance.add_theme_constant_override("separation", 9)
+	endurance.add_child(label("疾跑", 12, HUD_TEAL))
+	stamina_bar = _meter("SprintStamina", Color("#83bcae"))
+	stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stamina_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stamina_bar.value = 100.0
+	endurance.add_child(stamina_bar)
+	ammo_column.add_child(endurance)
 	ammo_panel.add_child(ammo_column)
-	_place(ammo_panel, Vector2.RIGHT, Vector2(-206, 79), Vector2(176, 103))
+	_place(ammo_panel, Vector2.DOWN, Vector2(22, -20), Vector2(252, 0))
+	ammo_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	var crosshair := CenterContainer.new()
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -149,6 +187,16 @@ func _hud() -> void:
 	crosshair.add_child(_aim_feedback)
 	add_child(crosshair)
 	_update_ammo()
+
+func _make_chart() -> Control:
+	var chart := DeckChart.new()
+	chart.ship = player.get_parent() as CargoShip
+	return chart
+
+func _menu_title() -> String: return "甲板操作"
+
+func _controls() -> Array:
+	return [["WASD", "移动"], ["Shift / 空格", "冲刺 / 跳跃"], ["左键 / 右键", "射击 / 按住瞄准"], ["R", "换弹"]]
 
 func _meter(label_name: String, tint: Color) -> ProgressBar:
 	var meter := ProgressBar.new()
@@ -267,8 +315,8 @@ func _can_sprint() -> bool:
 
 func _movement_speed(running: bool) -> float:
 	if aiming and reload_left <= 0.0:
-		return AIM_PACE
-	return RUN_SPEED if running else WALK_PACE
+		return AIM_PACE*weapon_stats.pace
+	return (RUN_SPEED if running else WALK_PACE)*weapon_stats.pace
 
 func _movement_acceleration(directed: bool) -> float:
 	if not player.is_on_floor():
@@ -277,6 +325,8 @@ func _movement_acceleration(directed: bool) -> float:
 
 func _update_camera(delta: float) -> void:
 	super._update_camera(delta)
+	if is_instance_valid(_chart) and (_chart.locate(player.position, yaw) or _section.text.is_empty()):
+		_section.text = _chart.section()
 	var lean := smoothstep(0.63, 1.30, -pitch) * DOWNWARD_EYE_LEAN
 	if lean > 0.0:
 		var origin := camera.global_position
@@ -303,11 +353,11 @@ func _physics_process(delta: float) -> void:
 	var movement := player.get_real_velocity()
 	var horizontal := Vector2(movement.x, movement.z).length()
 	var zoom := aiming and reload_left <= 0.0
-	var reloading := 1.0 - reload_left / RELOAD_TIME if reload_left > 0.0 else 0.0
+	var reloading := 1.0 - reload_left / float(weapon_stats.reload) if reload_left > 0.0 else 0.0
 	_reload_progress.value = reloading * 100.0
 	var sprinting := Input.is_physical_key_pressed(KEY_SHIFT) and not sprint_exhausted \
 		and _can_sprint() and horizontal > WALK_PACE + 0.9
-	viewmodel.animate(delta, horizontal, player.is_on_floor(), sprinting, zoom, reloading, _weapon_obstruction(), -pitch)
+	viewmodel.animate(delta, horizontal, player.is_on_floor(), sprinting, zoom, reloading, _weapon_obstruction(), -pitch, spin)
 	camera.fov = lerpf(HIP_FOV, AIM_FOV, viewmodel.aim_weight)
 	var hip_opacity := (1.0 - smoothstep(0.34, 0.985, viewmodel.aim_weight)) * (0.45 if reload_left > 0.0 else 1.0)
 	var hit_opacity := smoothstep(0.0, HIT_FEEDBACK_TIME * 0.67, _hit_left)
@@ -318,10 +368,15 @@ func _physics_process(delta: float) -> void:
 func _step_weapon(delta: float) -> void:
 	_shot_left = maxf(0.0, _shot_left - delta)
 	_hit_left = maxf(0.0, _hit_left - delta)
+	var spin_time: float=weapon_stats.spin
+	if spin_time>0:
+		var spinning_up := pointer_captured and _trigger_held and reload_left<=0.0 and (rounds>0 or _infinite_feed())
+		spin=move_toward(spin,1.0 if spinning_up else 0.0,delta/spin_time if spinning_up else delta*3.4)
+		if not _trigger_held: _shot_queued=false
 	if reload_left > 0.0:
 		reload_left = maxf(0.0, reload_left - delta)
 		if reload_left == 0.0:
-			var moved := mini(MAGAZINE_CAPACITY - rounds, reserve_rounds)
+			var moved := mini(int(weapon_stats.capacity) - rounds, reserve_rounds)
 			rounds += moved
 			reserve_rounds -= moved
 			_update_ammo()
@@ -329,7 +384,8 @@ func _step_weapon(delta: float) -> void:
 	if pointer_captured and (_shot_queued or _trigger_held) and _shot_left == 0.0:
 		var pressed := _shot_queued
 		_shot_queued = false
-		if rounds > 0:
+		if rounds > 0 or _infinite_feed():
+			if spin_time>0 and spin<1.0: return
 			_fire()
 		elif reserve_rounds > 0:
 			_start_reload()
@@ -339,26 +395,35 @@ func _step_weapon(delta: float) -> void:
 			_trigger_held = false
 
 func _fire() -> void:
-	rounds -= 1
-	_shot_left = SHOT_INTERVAL
+	if not _infinite_feed(): rounds-=1
+	_shot_left = weapon_stats.interval
 	viewmodel.fire()
 	_fire_cue.play()
 	var hit := _trace_sight(SHOT_RANGE, WORLD_GEOMETRY_LAYER | Target.COLLISION_LAYER)
-	var target := hit.get("collider") as Target
-	if target != null and target.hit():
-		target_hits += 1
+	if _on_shot(hit):
 		_hit_left = HIT_FEEDBACK_TIME
 		_hit_cue.play()
 	# The shot uses the sight line the player saw before this kick.
-	_view_kick = minf(_view_kick + lerpf(HIP_KICK, AIM_KICK, viewmodel.aim_weight), KICK_LIMIT)
+	_view_kick = minf(_view_kick + lerpf(HIP_KICK, AIM_KICK, viewmodel.aim_weight)*weapon_stats.kick, KICK_LIMIT)
 	_update_look()
 	_update_ammo()
+
+func _on_shot(hit: Dictionary) -> bool:
+	var target := hit.get("collider") as Target
+	if target==null or not target.hit(): return false
+	target_hits+=1
+	cosmetic_earned.emit("navy_cap")
+	if target_hits>=Profile.Collection.TARGET_GOLD:
+		cosmetic_earned.emit("night_jacket")
+	return true
 
 func _trace_sight(distance: float, layers: int) -> Dictionary:
 	var origin := camera.global_position
 	var ray := PhysicsRayQueryParameters3D.create(origin, origin - camera.global_basis.z * distance, layers)
-	ray.exclude = [player.get_rid()]
+	ray.exclude = _sight_exclusions()
 	return player.get_world_3d().direct_space_state.intersect_ray(ray)
+
+func _sight_exclusions() -> Array[RID]: return [player.get_rid()]
 
 func _weapon_obstruction() -> float:
 	var hit := _trace_sight(WEAPON_CLEARANCE, WORLD_GEOMETRY_LAYER)
@@ -367,28 +432,72 @@ func _weapon_obstruction() -> float:
 	return 1.0 - smoothstep(0.52, WEAPON_CLEARANCE, camera.global_position.distance_to(hit.position))
 
 func _start_reload() -> void:
-	if reload_left > 0.0 or rounds == MAGAZINE_CAPACITY or reserve_rounds <= 0:
+	if _infinite_feed() or reload_left > 0.0 or rounds == int(weapon_stats.capacity) or reserve_rounds <= 0:
 		return
-	reload_left = RELOAD_TIME
+	reload_left = weapon_stats.reload
 	_shot_queued = false
 	_trigger_held = false
 	_update_ammo()
 
 func _update_ammo() -> void:
-	_ammo.text = "%02d / %02d" % [rounds, reserve_rounds]
-	_ammo.add_theme_color_override("font_color", HUD_GOLD if rounds <= 4 else INK)
-	_targets_hit.text = "靶牌命中  %02d" % target_hits
+	var infinite:=_infinite_feed()
+	_weapon_label.text=weapon_stats.title
+	_feed_label.text="固定供弹" if infinite else "弹匣 / 备弹"
+	_ammo.text = "∞" if infinite else "%02d / %02d" % [rounds, reserve_rounds]
+	_ammo.add_theme_color_override("font_color", HUD_GOLD if infinite or rounds <= 4 else INK)
+	_targets_hit.text = _hit_caption()
+	_cartridges.rounds = MAGAZINE_CAPACITY if infinite else ceili(float(rounds)*MAGAZINE_CAPACITY/int(weapon_stats.capacity))
+	_cartridges.visible = reload_left <= 0.0
 	_reload_progress.visible = reload_left > 0.0
-	if not pointer_captured:
-		_status.text = "左键锁定视角"
+	if infinite:
+		_status.text = "无限弹药"
 	elif reload_left > 0.0:
+		_reload_progress.value = 100.0 * (1.0 - reload_left / float(weapon_stats.reload))
 		_status.text = "正在换弹"
 	elif rounds == 0 and reserve_rounds == 0:
 		_status.text = "弹药已耗尽"
 	elif rounds == 0:
 		_status.text = "弹匣已空 · R 换弹"
+	elif rounds == int(weapon_stats.capacity):
+		_status.text = "满匣"
 	else:
 		_status.text = "R 换弹" if reserve_rounds > 0 else "无备用弹药"
+
+func _hit_caption() -> String: return "靶牌命中  %02d" % target_hits
+
+func _infinite_feed() -> bool: return int(weapon_stats.capacity)==0
+
+func _equip_weapon(id: String, loaded: int) -> void:
+	weapon_id=id
+	weapon_stats=Arsenal.PROFILES[id]
+	rounds=clampi(loaded,0,int(weapon_stats.capacity))
+	reload_left=0.0
+	spin=0.0
+	_shot_left=.16
+	_view_kick=0.0
+	_trigger_held=false
+	_shot_queued=false
+	aiming=false
+	_fire_cue.pitch_scale=1.0 if id==Arsenal.CARBINE else (.82 if id==Arsenal.MACHINE_GUN else .69)
+	viewmodel.equip(character.settings,id)
+	_update_ammo()
+
+class MagazineStrip extends Control:
+	var rounds := MAGAZINE_CAPACITY:
+		set(amount):
+			rounds = amount
+			queue_redraw()
+
+	func _ready() -> void:
+		custom_minimum_size.y = 6
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var pitch_x := size.x / MAGAZINE_CAPACITY
+		var ink := HUD_GOLD if rounds <= 4 else HUD_TEAL
+		for i in MAGAZINE_CAPACITY:
+			var rect := Rect2(i * pitch_x, 0, maxf(1.0, pitch_x - 2.0), size.y)
+			draw_rect(rect, ink if i < rounds else Color("#384e55"))
 
 func _make_cue(cue: Cue) -> AudioStreamPlayer:
 	var sample_rate := 16000

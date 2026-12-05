@@ -1,10 +1,12 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## Ground landmarks for the atlas sites.
 
 const Terrain := preload("res://games/cultivation/fantasy_world.gd")
+const Houses := preload("res://games/cultivation/cultivation_houses.gd")
 const FONT := preload("res://assets/ui_font.ttc")
 
-static var _boxes: Dictionary[Vector3, BoxMesh] = {}
 
 static func build(parent: Node3D, site: Dictionary, center: Vector3) -> Node3D:
 	var root := Node3D.new()
@@ -20,8 +22,7 @@ static func build(parent: Node3D, site: Dictionary, center: Vector3) -> Node3D:
 	}
 	_sign(root, site.title, accent, kit)
 	match site.kind:
-		"town": _town(root, kit)
-		"village": _village(root, kit)
+		"town", "village": _street_house(root, site, parent)
 		"pass": _pass(root, kit)
 		"ruin": _ruin(root, kit)
 		"temple": _temple(root, kit)
@@ -47,38 +48,12 @@ static func _sign(root: Node3D, title: String, accent: Color, kit: Dictionary) -
 	label.position = pos + Vector3(0, 1.33, 0.105)
 	root.add_child(label)
 
-static func _town(root: Node3D, kit: Dictionary) -> void:
-	var hall := _ground(root, Vector2(0, -4.75))
-	_block(root, hall + Vector3.UP * 0.06, Vector3(6.6, 0.24, 3.4), kit.stone, true)
-	_block(root, hall + Vector3(0, 1.34, -1.35), Vector3(6.05, 2.35, 0.22), kit.wood, true)
-	for x: float in [-2.75, -0.99, 0.99, 2.75]:
-		_block(root, hall + Vector3(x, 1.44, 0.95), Vector3(0.24, 2.52, 0.24), kit.wood, true)
-	for x: float in [-2.03, 2.03]:
-		_block(root, hall + Vector3(x, 1.63, 1.09), Vector3(1.52, 0.68, 0.065), kit.accent)
-		_lantern(root, hall + Vector3(x, 2.43, 1.47), kit)
-	_roof(root, hall + Vector3.UP * 3.15, 6.84, 1.77, kit)
-	_roof(root, hall + Vector3.UP * 3.76, 3.9, 0.96, kit)
-	for x: float in [-4.2, 4.2]:
-		var pos := _ground(root, Vector2(x, -2.4))
-		_block(root, pos + Vector3.UP * 0.33, Vector3(0.58, 0.74, 0.54), kit.stone)
-		_block(root, pos + Vector3.UP * 0.73, Vector3(0.76, 0.13, 0.70), kit.trim)
-
-static func _village(root: Node3D, kit: Dictionary) -> void:
-	var hut := _ground(root, Vector2(1.35, -4.7))
-	_block(root, hut + Vector3.UP * 0.79, Vector3(3.72, 1.9, 2.40), kit.wood, true)
-	_block(root, hut + Vector3(0.15, 0.94, 1.22), Vector3(0.87, 1.53, 0.041), kit.roof)
-	for x: float in [-1.02, 1.07]:
-		_block(root, hut + Vector3(x, 1.11, 1.23), Vector3(0.57, 0.60, 0.062), kit.light)
-	_roof(root, hut + Vector3.UP * 2.16, 4.25, 1.59, kit)
-	var stall := _ground(root, Vector2(-3.42, -3.30))
-	_block(root, stall + Vector3.UP * 0.32, Vector3(1.82, 0.72, 0.85), kit.wood, true)
-	for x: float in [-0.79, 0.79]:
-		_block(root, stall + Vector3(x, 1.16, -0.31), Vector3(0.085, 2.16, 0.085), kit.trim)
-	var canopy := _block(root, stall + Vector3(0, 2.18, 0.18), Vector3(2.04, 0.09, 1.20), kit.accent)
-	canopy.rotation.x = 0.22
-	for offset: Vector2 in [Vector2(2.8, -1.8), Vector2(3.65, -2.4)]:
-		var crate := _ground(root, offset)
-		_block(root, crate + Vector3.UP * 0.20, Vector3(0.58, 0.54, 0.48), kit.trim)
+static func _street_house(root: Node3D, site: Dictionary, world: Node3D) -> void:
+	var styles := {"霜岭":"inn","雁原":"cottage","青峡":"tower","潮浦":"stilt","竹潇":"bamboo","烟茶":"shop"}
+	var style: String = styles[site.region]
+	var variant := 1 if site.kind=="town" else 0
+	var depth := Houses.dimensions(style,variant).y
+	world.place_street_house(root,style,variant,site.point,site.point+Vector2(0,-depth*.5-4.25))
 
 static func _pass(root: Node3D, kit: Dictionary) -> void:
 	var center := _ground(root, Vector2(0, -4.8))
@@ -182,17 +157,14 @@ static func _material(tint: Color, unlit := false) -> StandardMaterial3D:
 	return surface
 
 static func _block(parent: Node3D, center: Vector3, extent: Vector3, skin: Material, solid := false) -> MeshInstance3D:
-	if not _boxes.has(extent):
-		var mesh := BoxMesh.new()
-		mesh.size = extent
-		_boxes[extent] = mesh
-	var block := _instance(parent, _boxes[extent], center, skin)
+	var block := _instance(parent, Joinery.block(extent), center, skin)
 	if solid:
 		_hitbox(block, Vector3.ZERO, extent)
 	return block
 
 static func _taper(parent: Node3D, center: Vector3, top: float, foot: float, height: float, skin: Material, sides: int) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
+	mesh.rings = 0
 	mesh.top_radius = top
 	mesh.bottom_radius = foot
 	mesh.height = height

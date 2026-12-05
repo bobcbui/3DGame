@@ -24,7 +24,7 @@ static func _mount_piece(source: MeshInstance3D, roles: Array, skeleton: Skeleto
 	if source.skin == null:
 		return
 	var arm_binds := Arms.skin_arm_binds(source.skin, skeleton)
-	var lower := _body_mesh(source.mesh, roles, neckline, arm_binds)
+	var lower := _body_mesh(source, roles, neckline, arm_binds)
 	if lower.get_surface_count() == 0:
 		return
 	var instance := MeshInstance3D.new()
@@ -39,7 +39,8 @@ static func _mount_piece(source: MeshInstance3D, roles: Array, skeleton: Skeleto
 	source.get_parent().add_child(instance, true)
 	meshes.append(instance)
 
-static func _body_mesh(source: ArrayMesh, roles: Array, neckline: float, arm_binds: PackedByteArray) -> ArrayMesh:
+static func _body_mesh(piece: MeshInstance3D, roles: Array, neckline: float, arm_binds: PackedByteArray) -> ArrayMesh:
+	var source := piece.mesh as ArrayMesh
 	var lower := ArrayMesh.new()
 	for surface in source.get_surface_count():
 		if "_HAIR" in roles[surface]:
@@ -61,9 +62,9 @@ static func _body_mesh(source: ArrayMesh, roles: Array, neckline: float, arm_bin
 		if indices.is_empty():
 			continue
 		arrays[Mesh.ARRAY_INDEX] = indices
-		var flags := source.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		var flags := source.surface_get_format(surface) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 		lower.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-		lower.surface_set_material(lower.get_surface_count() - 1, source.surface_get_material(surface))
+		lower.surface_set_material(lower.get_surface_count() - 1, piece.get_active_material(surface))
 	return lower
 
 static func _visible_vertices(arrays: Array, neckline: float, arm_binds: PackedByteArray) -> PackedByteArray:

@@ -24,6 +24,7 @@ func _check() -> void:
 	assert(islands != null and islands.get_child_count() == 0)
 	assert(await _cross_river())
 	assert(await _cross_lake())
+	assert(await _swim_spring())
 	assert(await _cross_coast())
 	assert(await _check_sea_limit())
 	assert(await _check_party_swimmer())
@@ -66,6 +67,29 @@ func _cross_to(target_z: float, label: String) -> bool:
 		push_error("%s crossing ended at %s, depth %.2f, waded/swum/waded %s/%s/%s" %
 			[label, game.player.position, game._water_depth, waded_in, swam, waded_out])
 	return reached and waded_in and swam and waded_out
+
+func _swim_spring() -> bool:
+	var water := Journey.spring_level
+	var center := Journey.spring_center
+	var mountain := game.landscape.get_node("YunlingRange")
+	assert(is_equal_approx((mountain.get_node("SectSpringPool") as Node3D).position.y, water))
+	assert(mountain.find_child("SectSpringFalls", true, false) != null)
+	assert(not game._is_journey_ground(center))
+	assert(game.landscape.ground_height(center.x, center.y) < water - 3.0)
+	game._teleport(Vector3(center.x, water - Journey.SWIM_DRAFT, center.y), -PI * 0.5)
+	await _step_frames(20)
+	assert(game._swimming and game._area() == "映泉潭" and game._water_depth > 3.0)
+	assert(absf(game.player.position.y - (water - Journey.SWIM_DRAFT)) < 0.08)
+	assert(game.camera.position.y > water and game.party._valid_pose(game.player.position, 0.0))
+	var waded := false
+	_drive(KEY_W, true)
+	for i in 370:
+		await physics_frame
+		waded = waded or (not game._swimming and game._water_depth > 0.0)
+		if game.player.position.x > center.x + 9.0 and game.player.is_on_floor():
+			break
+	_drive(KEY_W, false)
+	return waded and not game._swimming and game._water_depth == 0.0 and game.player.is_on_floor()
 
 func _cross_coast() -> bool:
 	game._ground_teleport(Vector2(85.0, 4.0), -PI / 2.0)

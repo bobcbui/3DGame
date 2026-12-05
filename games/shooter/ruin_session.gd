@@ -1,0 +1,453 @@
+extends "res://games/shooter/shooter_session.gd"
+
+const District := preload("res://games/shooter/ruin_map.gd")
+const Chart := preload("res://games/shooter/ruin_chart.gd")
+const Enemy := preload("res://games/shooter/ruin_enemy.gd")
+const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
+const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 19]
+const BOSS_STAGES := {10: "sentinel", 20: "titan"}
+const REST := 14.0
+const CLIP_LIMIT := 192
+const SUPPLY_COOLDOWN := 24.0
+enum Round { RESTING, FIGHTING, WON, LOST }
+var district: District
+var enemies: Array[Enemy] = []
+var boss: Enemy
+var wave := 0
+var health := 100
+var kills := 0
+var phase := Round.RESTING
+var until := REST
+var spawned := 0
+var next_spawn := 0.0
+var mounted := false
+var _selected_portable := 0
+var _loaded_mags: Array[int] = []
+var _slot_labels: Array[Label] = []
+var _supply_left: Array[float] = []
+var _danger := 0.0
+var _banner_left := 0.0
+var _banner_text := ""
+var _wave_text: Label
+var _health_text: Label
+var _health_bar: ProgressBar
+var _boss_panel: PanelContainer
+var _boss_bar: ProgressBar
+var _boss_title: Label
+var _prompt: Label
+var _damage_flash: ColorRect
+var _result: PanelContainer
+var _result_title: Label
+var _result_details: Label
+var _display_left := 0.0
+var _wading := false
+
+func _create_world() -> Node3D:
+	district=District.new()
+	district.name="GiantRuins"
+	_supply_left.resize(district.layout.supplies.size())
+	_supply_left.fill(0.0)
+	return district
+
+func _spawn_position() -> Vector3: return district.spawn()
+func _movement_limit() -> float: return 36
+func _menu_title() -> String: return "巨人废墟"
+func _hit_caption() -> String: return "击倒 %d" % kills
+
+func _controls() -> Array:
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["G","提前开启下一关"]]
+
+func _make_chart() -> Control:
+	var chart:=Chart.new()
+	chart.district=district
+	chart.game=self
+	return chart
+
+func _hud() -> void:
+	super()
+	var group:=_card()
+	var contents:=VBoxContainer.new()
+	contents.add_child(label("巨人废墟  ·  单人 PVE",20,HUD_GOLD))
+	_wave_text=label("",16,HUD_TEAL)
+	contents.add_child(_wave_text)
+	group.add_child(contents)
+	_place(group,Vector2(.5,0),Vector2(-152,20),Vector2(304,0))
+	var vitals:=_card()
+	var readings:=VBoxContainer.new()
+	_health_text=label("",17,HUD_GOLD)
+	readings.add_child(_health_text)
+	_health_bar=_meter("RuinHealth",Color("94edd0"))
+	_health_bar.custom_minimum_size.y=7
+	readings.add_child(_health_bar)
+	vitals.add_child(readings)
+	_place(vitals,Vector2.ONE,Vector2(-274,-20),Vector2(252,0))
+	vitals.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	var gear:=_card()
+	var slots:=HBoxContainer.new()
+	slots.add_theme_constant_override("separation",19)
+	slots.alignment=BoxContainer.ALIGNMENT_CENTER
+	gear.add_child(slots)
+	for i in Arsenal.PORTABLE.size():
+		var title: String=Arsenal.PROFILES[Arsenal.PORTABLE[i]].title
+		var item:=label("%d  %s" % [i+1,title],15,HUD_TEAL)
+		slots.add_child(item)
+		_slot_labels.append(item)
+	_place(gear,Vector2(.5,1),Vector2(-193,-58),Vector2(386,38))
+	_prompt=label("",17,Color("fff1d1"))
+	_prompt.add_theme_color_override("font_outline_color",Color("1c2a2f"))
+	_prompt.add_theme_constant_override("outline_size",6)
+	_prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_place(_prompt,Vector2(.5,1),Vector2(-282,-102),Vector2(564,44))
+	_boss_panel=_card()
+	var row:=VBoxContainer.new()
+	_boss_title=label("",17,HUD_GOLD)
+	row.add_child(_boss_title)
+	_boss_bar=_meter("RuinBossHealth",Color("ee805e"))
+	_boss_bar.custom_minimum_size.y=7
+	row.add_child(_boss_bar)
+	_boss_panel.add_child(row)
+	_place(_boss_panel,Vector2(.5,0),Vector2(-152,88),Vector2(304,0))
+	_boss_panel.hide()
+	_damage_flash=ColorRect.new()
+	_damage_flash.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_damage_flash.color=Color.TRANSPARENT
+	add_child(_damage_flash)
+	_damage_flash.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_build_result()
+	_refresh_round()
+
+func _build_result() -> void:
+	_result=_card()
+	_result.name="RuinResult"
+	_result.mouse_filter=Control.MOUSE_FILTER_STOP
+	var stack:=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",10)
+	_result_title=label("",29,HUD_GOLD)
+	_result_details=label("",16,HUD_TEAL)
+	stack.add_child(_result_title)
+	stack.add_child(_result_details)
+	stack.add_child(button("重新迎战","",_reset_round,true))
+	stack.add_child(button("返回大厅","",_exit))
+	_result.add_child(stack)
+	_place(_result,Vector2(.5,.5),Vector2(-170,-101),Vector2(340,202))
+	_result.hide()
+
+func _first_person_input(event: InputEvent) -> void:
+	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
+		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
+		if key in [KEY_F,KEY_G,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+			match key:
+				KEY_F: _interact_field()
+				KEY_G:
+					if phase==Round.RESTING: _begin_wave()
+				KEY_1, KEY_2, KEY_3: _select_weapon(key-KEY_1)
+			get_viewport().set_input_as_handled()
+			return
+	super._first_person_input(event)
+
+func _interact_field() -> void:
+	if mounted: _leave_emplacement()
+	elif district.emplacement.near_operator(player.position): _mount_emplacement()
+	else: _use_supply()
+
+func _mount_emplacement() -> void:
+	_loaded_mags[_selected_portable]=rounds
+	mounted=true
+	district.emplacement.occupy(true)
+	player.position=district.emplacement.operator_position()
+	player.velocity=Vector3.ZERO
+	jump_buffer=0.0
+	windup_left=0.0
+	jump_held=false
+	yaw=Emplacement.CENTER_YAW
+	pitch=-.21
+	character.rotation.y=yaw+PI
+	_equip_weapon(Arsenal.EMPLACEMENT,0)
+	_update_camera(1.0)
+	_refresh_round()
+
+func _leave_emplacement() -> void:
+	mounted=false
+	district.emplacement.occupy(false)
+	_equip_weapon(Arsenal.PORTABLE[_selected_portable],_loaded_mags[_selected_portable])
+	_refresh_round()
+
+func _select_weapon(slot: int) -> void:
+	if mounted: _leave_emplacement()
+	if slot==_selected_portable: return
+	_loaded_mags[_selected_portable]=rounds
+	_selected_portable=slot
+	_equip_weapon(Arsenal.PORTABLE[slot],_loaded_mags[slot])
+	_refresh_round()
+
+func _apply_mouse_look(motion: Vector2) -> void:
+	if not mounted:
+		super(motion)
+		return
+	var sensitivity:=HIP_SENSITIVITY*tan(deg_to_rad(camera.fov*.5))/HIP_PROJECTION
+	var traversal:=yaw-Emplacement.CENTER_YAW-motion.x*sensitivity
+	yaw=Emplacement.CENTER_YAW+clampf(traversal,-Emplacement.TRAVERSE,Emplacement.TRAVERSE)
+	pitch=clampf(pitch-motion.y*sensitivity,Emplacement.MIN_PITCH,Emplacement.MAX_PITCH)
+	_update_look()
+
+func _movement_direction(axis: Vector2, delta: float) -> Vector3:
+	return Vector3.ZERO if mounted else super(axis,delta)
+
+func _can_sprint() -> bool: return not mounted and not _wading and super()
+
+func _movement_speed(running: bool) -> float:
+	return super(running)*(.62 if _wading else 1.0)
+
+func _sight_exclusions() -> Array[RID]:
+	var excluded:=super()
+	if mounted: excluded.append(district.emplacement.pedestal.get_rid())
+	return excluded
+
+func _set_pointer_capture(captured: bool) -> void:
+	if captured and phase in [Round.WON,Round.LOST]: return
+	super._set_pointer_capture(captured)
+	if is_instance_valid(_result) and _result.visible:
+		_pointer_actions.hide()
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(player): return
+	if mounted:
+		player.position.x=district.emplacement.operator_position().x
+		player.position.z=district.emplacement.operator_position().z
+	super._physics_process(delta)
+	if is_loading() or not pointer_captured or phase in [Round.WON,Round.LOST]: return
+	var entered:=district.structure.is_wading(player.position)
+	if entered and not _wading:
+		_splash(player.position)
+		_message("落入中央水池  ·  从两侧坡道上岸")
+	_wading=entered
+	_step_round(delta)
+
+func _splash(point: Vector3) -> void:
+	var ripples:=MeshInstance3D.new()
+	var ring:=TorusMesh.new()
+	ring.inner_radius=.50
+	ring.outer_radius=.59
+	ring.rings=28
+	ring.ring_segments=5
+	ripples.mesh=ring
+	ripples.position=Vector3(point.x,district.structure.water_height+.06,point.z)
+	ripples.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tint:=StandardMaterial3D.new()
+	tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	tint.albedo_color=Color("c2fff1cc")
+	ripples.material_override=tint
+	district.add_child(ripples)
+	ripples.scale=Vector3(.65,.4,.65)
+	var spread:=ripples.create_tween().set_parallel()
+	spread.tween_property(ripples,"scale",Vector3(2.85,.2,2.85),.54)
+	spread.tween_property(tint,"albedo_color:a",0.0,.54)
+	spread.chain().tween_callback(ripples.queue_free)
+
+func _step_round(delta: float) -> void:
+	for i in _supply_left.size(): _supply_left[i]=maxf(0.0,_supply_left[i]-delta)
+	_danger=maxf(0.0,_danger-delta*1.8)
+	_banner_left=maxf(0.0,_banner_left-delta)
+	_damage_flash.color=Color(.73,.11,.08,_danger*.33)
+	if phase==Round.RESTING:
+		until=maxf(0.0,until-delta)
+		if until==0.0: _begin_wave()
+	elif phase==Round.FIGHTING:
+		next_spawn-=delta
+		if spawned < WAVE_COUNTS[wave-1] and next_spawn <= 0.0 and enemies.size() < 6 + floori(wave / 5.0):
+			_spawn_next()
+		for enemy in enemies:
+			var damage:=enemy.step(delta,player,district)
+			if damage>0:
+				health=maxi(0,health-damage)
+				_danger=.72
+		if health==0: _finish(false)
+		elif spawned==WAVE_COUNTS[wave-1] and enemies.is_empty(): _clear_wave()
+	_display_left-=delta
+	if _display_left<=0:
+		_display_left=.11
+		_refresh_round()
+
+func _begin_wave() -> void:
+	if phase!=Round.RESTING: return
+	wave+=1
+	phase=Round.FIGHTING
+	spawned=0
+	next_spawn=.20
+	_message("第 %d 关  ·  %s" % [wave, _stage_caption(wave)])
+	_refresh_round()
+
+func _spawn_next() -> void:
+	var lane: int=(spawned+wave-1)%district.gate_points.size()
+	var kind: String = BOSS_STAGES.get(wave, "") if spawned == 0 else ""
+	if kind.is_empty():
+		var stone_interval := maxi(3, 6 - floori(wave / 6.0))
+		kind = "stone" if wave > 1 and (spawned + wave) % stone_interval == 0 else "runner"
+	var point:=district.gate_points[lane]
+	var enemy:=Enemy.new()
+	enemy.position=point+Vector3(((spawned%3)-1)*.58,.10,0)
+	enemy.setup(kind,wave)
+	district.add_child(enemy)
+	enemies.append(enemy)
+	if enemy.is_boss():
+		boss = enemy
+		_message("%s出现" % enemy.title)
+	spawned += 1
+	next_spawn = maxf(.74, 1.14 - wave * .021)
+
+func _stage_caption(stage: int) -> String:
+	match BOSS_STAGES.get(stage, ""):
+		"sentinel": return "小首领"
+		"titan": return "最终首领"
+		_: return "怪物来袭"
+
+func gate_hot(lane: int) -> bool:
+	if phase==Round.RESTING: return until<=4.0
+	if phase!=Round.FIGHTING: return false
+	for offset in mini(district.gate_points.size(),WAVE_COUNTS[wave-1]-spawned):
+		if (wave-1+spawned+offset)%district.gate_points.size()==lane: return true
+	return false
+
+func _on_shot(hit: Dictionary) -> bool:
+	var enemy:=hit.get("collider") as Enemy
+	if enemy==null or enemy.is_queued_for_deletion(): return false
+	var strike: Vector3=hit.position
+	var weakpoint:=strike.y-enemy.position.y>enemy.eye
+	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
+	target_hits+=1
+	if enemy.health<=0:
+		kills+=1
+		reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + (36 if enemy.is_boss() else 12 if enemy.kind == "stone" else 5))
+		enemies.erase(enemy)
+		if boss==enemy: boss=null
+		enemy.collision_layer=0
+		enemy.queue_free()
+		if kills==1: cosmetic_earned.emit("navy_cap")
+		if kills==Profile.Collection.TARGET_GOLD: cosmetic_earned.emit("night_jacket")
+	return true
+
+func _clear_wave() -> void:
+	if wave>=WAVE_COUNTS.size():
+		_finish(true)
+		return
+	phase=Round.RESTING
+	until=REST
+	health=mini(100,health+20)
+	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+40)
+	_supply_left.fill(0.0)
+	_update_ammo()
+	_message("通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
+
+func _nearest_supply() -> int:
+	for i in district.supply_points.size():
+		if district.supply_points[i].distance_to(player.position)<=2.8: return i
+	return -1
+
+func _use_supply() -> void:
+	var index:=_nearest_supply()
+	if index<0: return
+	if _supply_left[index]>0:
+		_message("补给站准备中  %d 秒" % ceili(_supply_left[index]))
+		return
+	if reserve_rounds==CLIP_LIMIT and health==100:
+		_message("弹药与生命已满")
+		return
+	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+60)
+	health=mini(100,health+35)
+	_supply_left[index]=SUPPLY_COOLDOWN
+	_update_ammo()
+	_message("已补给弹药和急救物资")
+
+func _finish(won: bool) -> void:
+	phase=Round.WON if won else Round.LOST
+	if mounted: _leave_emplacement()
+	_result_title.text="巨人废墟通关" if won else "防线失守"
+	_result_details.text="关卡 %d / %d    击倒 %d" % [wave,WAVE_COUNTS.size(),kills]
+	_result.show()
+	_set_pointer_capture(false)
+	_damage_flash.color=Color.TRANSPARENT
+	_refresh_round()
+
+func _reset_round() -> void:
+	for enemy in enemies: enemy.queue_free()
+	enemies.clear()
+	boss=null
+	phase=Round.RESTING
+	wave=0
+	until=REST
+	health=100
+	spawned=0
+	next_spawn=0.0
+	_banner_left=0.0
+	kills=0
+	target_hits=0
+	reserve_rounds=144
+	_reset_loadout()
+	_danger=0
+	stamina=100
+	sprint_exhausted=false
+	_supply_left.fill(0.0)
+	player.position=_spawn_position()
+	_wading=false
+	player.velocity=Vector3.ZERO
+	yaw=0.0
+	pitch=0.0
+	_result.hide()
+	_update_ammo()
+	_refresh_round()
+	_set_pointer_capture(true)
+
+func _finish_session_setup() -> void:
+	player.collision_mask|=Target.COLLISION_LAYER | District.Structure.RAIL_LAYER
+	camera.far=160
+	reserve_rounds=144
+	_reset_loadout()
+	_update_ammo()
+
+func _reset_loadout() -> void:
+	mounted=false
+	district.emplacement.occupy(false)
+	_selected_portable=0
+	_loaded_mags.clear()
+	for id: String in Arsenal.PORTABLE:
+		_loaded_mags.append(Arsenal.PROFILES[id].capacity)
+	_equip_weapon(Arsenal.CARBINE,_loaded_mags[0])
+
+func _message(caption: String) -> void:
+	_banner_left=2.15
+	_banner_text=caption
+
+func _refresh_round() -> void:
+	match phase:
+		Round.RESTING: _wave_text.text = "第 %d / %d 关  ·  %s  %02d 秒" % [wave+1,WAVE_COUNTS.size(),_stage_caption(wave+1),ceili(until)]
+		Round.FIGHTING: _wave_text.text = "第 %d / %d 关  ·  剩余 %d" % [wave,WAVE_COUNTS.size(),WAVE_COUNTS[wave-1]-spawned+enemies.size()]
+		Round.WON: _wave_text.text="全部 20 关已通过"
+		Round.LOST: _wave_text.text="战斗结束"
+	_health_text.text="生命   %d / 100" % health
+	_health_bar.value=health
+	_boss_panel.visible=is_instance_valid(boss) and phase==Round.FIGHTING
+	if _boss_panel.visible:
+		_boss_title.text=boss.title
+		_boss_bar.max_value=boss.maximum
+		_boss_bar.value=boss.health
+	for lane in district.gate_points.size(): district.light_gate(lane,gate_hot(lane))
+	_chart.queue_redraw()
+	for i in _slot_labels.size():
+		_slot_labels[i].add_theme_color_override("font_color",HUD_GOLD if i==_selected_portable and not mounted else HUD_TEAL)
+	var supply_index:=_nearest_supply()
+	var prompt: String=""
+	if mounted:
+		prompt="固定加特林   无限弹药  ·  F 离开机位"
+	elif district.emplacement.near_operator(player.position):
+		prompt="F   操控固定加特林"
+	elif _wading:
+		prompt="中央水池   ·   东、西两侧坡道可上岸"
+	elif player.position.distance_to(district.structure.jump_tip())<4.8:
+		prompt="三层跳水台   ·   朝水池方向跳下"
+	elif supply_index>=0:
+		prompt="F   领取补给" if _supply_left[supply_index]==0 else "补给冷却  %d 秒" % ceili(_supply_left[supply_index])
+	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   在补给站补充物资"
+	_prompt.text=_banner_text if _banner_left>0 else prompt
+	_prompt.visible=phase in [Round.RESTING,Round.FIGHTING]

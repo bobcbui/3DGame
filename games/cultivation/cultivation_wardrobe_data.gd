@@ -5,6 +5,7 @@ const WishCosmetics := preload("res://games/cultivation/cultivation_wish_cosmeti
 const Wishes := preload("res://games/cultivation/cultivation_wish_data.gd")
 const Realms := preload("res://games/cultivation/cultivation_realms.gd")
 
+const Sect := preload("res://games/cultivation/cultivation_sect.gd")
 const SLOTS: Array[String] = ["head", "hair", "face", "robe", "waist", "back"]
 const SLOT_NAMES := WishCosmetics.SLOT_NAMES
 const PRESET_SLOTS := 3
@@ -78,7 +79,7 @@ static var ITEMS: Dictionary = _build_items()
 static func _build_items() -> Dictionary:
 	var items := {}
 	for id: String in STARTER:
-		items[id] = STARTER_APPEARANCE[id].merged({"source": "进入萝莉岛时获得。"})
+		items[id] = STARTER_APPEARANCE[id].merged({"source": "进入萝莉修仙传时获得。"})
 	for realm: String in Wishes.CHOICES:
 		for id: String in Wishes.CHOICES[realm]:
 			if WishCosmetics.ITEMS.has(id):
@@ -86,4 +87,6 @@ static func _build_items() -> Dictionary:
 					Realms.SITES[realm].title, Wishes.cost(id), Wishes.TOKEN_NAMES[realm],
 				]
 				items[id] = WishCosmetics.ITEMS[id].merged({"source": hint})
+	items[Sect.SASH] = {"title": "绯樱门佩", "slot": "waist", "description": "五枚绯玉花瓣缀在金扣上，下面垂着一对细穗。", "source": "完成萝莉宗织衣阁的试衣任务后，向绮罗领取。"}
+	items["huawu_robe"] = {"title":"花坞绯霞袍","slot":"robe","description":"绯蓼花染的桃红衣身，浅金叶纹沿交襟舒展。","source":"在鹤栖花坞采三束绯蓼花，到染坊染制。"}
 	return items.merged(LEGACY_MANTLES)

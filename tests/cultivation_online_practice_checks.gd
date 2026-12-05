@@ -261,6 +261,7 @@ func _mount(title: String, background := false) -> Session:
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(game)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
+	assert(game.progress.learn("guard") and game.progress.learn("springwell"))
 	assert(game.progress.assign("guard", 3) and game.progress.assign("springwell", 5))
 	if background:
 		game.hide()

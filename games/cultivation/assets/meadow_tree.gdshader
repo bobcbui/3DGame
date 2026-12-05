@@ -19,8 +19,13 @@ void fragment() {
 	float flecks = smoothstep(0.46, 0.72, brush + 0.20 * sin(p.x * 2.2 - p.y * 1.8));
 	float wood_grain = cos(surface_pos.x * 45.0 + surface_pos.z * 29.0 + 0.8 * sin(surface_pos.y * 3.2));
 	float bark = 0.98 - smoothstep(0.55, 0.98, wood_grain) * 0.09;
-	float leaves = 0.96 + 0.15 * flecks + 0.04 * brush;
-	ALBEDO = COLOR.rgb * mix(bark, leaves, smoothstep(0.12, 0.60, foliage));
+	float upward = smoothstep(-0.25,0.75,normalize(paint_normal).y + 0.15*brush);
+	vec3 crown = mix(vec3(0.72,0.91,0.95),vec3(1.10,1.07,0.86),upward);
+	crown *= 0.94 + 0.12 * flecks + 0.04 * brush;
+	float leaf = smoothstep(0.12,0.60,foliage);
+	float fringe = smoothstep(.85,.98,foliage);
+	crown *= mix(vec3(.81,.88,.82),vec3(.67,.80,.70),fringe);
+	ALBEDO = COLOR.rgb * mix(vec3(bark), crown, leaf);
 	NORMAL = normalize(mat3(VIEW_MATRIX) * paint_normal);
 	ROUGHNESS = 1.0;
 }

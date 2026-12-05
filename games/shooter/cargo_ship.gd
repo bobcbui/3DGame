@@ -1,20 +1,26 @@
 extends Node3D
 ## The cargo deck follows the transport ship layout from fps4cf.
 
+const Landmark := preload("res://scripts/landmark.gd")
+const DECK_CRANE := preload("res://games/shooter/assets/models/deck_lattice_crane.glb")
+
+const BRIDGE := preload("res://games/shooter/assets/models/northline_bridge.glb")
+const FREIGHT_CASE := preload("res://games/shooter/assets/models/timber_freight_case.glb")
+const PLAY_DECK := Rect2(-16.3, -30.5, 32.6, 61.0)
 const SPAWN_POSITION := Vector3(2, 0.4, 25.2)
 const OCEAN := preload("res://games/shooter/assets/cargo_ocean.gdshader")
 const WHITE := "#ded7be"
 const STEEL := "#434e4d"
-const DARK := "#323d3e"
 const ZINC := "#89938e"
-const TEAL := "#426663"
-const NAVY := "#3f565f"
-const RED := "#9c523e"
+const TEAL := "#308987"
+const NAVY := "#3f7287"
+const RED := "#b5593e"
 const CREAM := "#c8c6ac"
 const HULL := "#37505a"
-const ORANGE := "#c58848"
 const HAZARD := "#cd9844"
 
+var containers: Array[Rect2] = []
+var cases: Array[Rect2] = []
 var _boxes: Dictionary[Vector2i, Array] = {}
 var _box_colors: Dictionary[String, Color] = {}
 var _label_font := SystemFont.new()
@@ -41,13 +47,18 @@ func _ocean() -> void:
 	add_child(ocean)
 	_distant_ridges()
 
-func _solid(p: Vector3, dims: Vector3, shade: String) -> void:
-	_box(self, p, dims, shade)
-	_collider(self, p, dims)
-
 func _ship() -> void:
 	# An enclosing hull, open side passages, and two mirrored banks of deck cargo.
-	_solid(Vector3(0, -0.26, 0), Vector3(32.6, 0.52, 61.0), "#687169")
+	var deck := MeshInstance3D.new()
+	var plate := BoxMesh.new()
+	plate.size = Vector3(PLAY_DECK.size.x, 0.52, PLAY_DECK.size.y)
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://games/shooter/assets/painted_deck.gdshader")
+	deck.mesh = plate
+	deck.material_override = paint
+	deck.position.y = -0.26
+	add_child(deck)
+	_collider(self, deck.position, plate.size)
 	_box(self, Vector3(0, -1.76, 0), Vector3(33.0, 2.98, 61), HULL)
 	_box(self, Vector3(0, -3.04, 0), Vector3(32.8, 0.47, 61.2), "#a05c44")
 	for side in [-1.0, 1.0]:
@@ -76,8 +87,8 @@ func _ship() -> void:
 		_container(Vector3(end * -5.3, 0, end * 18.3), flip, TEAL, "ATLANTIC")
 		_container(Vector3(end * -5.3, 2.60, end * 18.3), flip, NAVY, "AGSU  704 082")
 		_container(Vector3(end * 8.0, 0, end * 11.2), PI / 2 + flip, RED, "SEAFREIGHT")
-		_container(Vector3(end * 8.0, 2.6, end * 11.2), PI / 2 + flip, "#686f65", "AGSU  809 518")
-		_container(Vector3(end * -6.5, 0, end * 5.3), PI / 2 + flip, "#92764e", "INTERMODAL")
+		_container(Vector3(end * 8.0, 2.6, end * 11.2), PI / 2 + flip, "#7d8770", "AGSU  809 518")
+		_container(Vector3(end * -6.5, 0, end * 5.3), PI / 2 + flip, "#bb8955", "INTERMODAL")
 		_crate(Vector3(end * 4.7, 0, end * 18.5), Vector3(2.8, 1.5, 2.2))
 		_crate(Vector3(end * 3.4, 0, end * 6.0), Vector3(2.5, 1.7, 2.1))
 		_crate(Vector3(end * 12.0, 0, end * 0.8), Vector3(1.9, 1.35, 2.9))
@@ -122,62 +133,23 @@ func _bow() -> void:
 
 func _bridge() -> void:
 	_box(self, Vector3(0, -1.55, 35.1), Vector3(29.4, 3.1, 10), HULL)
-	_box(self, Vector3(0, 2.75, 35.3), Vector3(24.2, 5.5, 9.7), CREAM)
-	_box(self, Vector3(0, 5.90, 35.8), Vector3(25.3, 0.56, 11.0), "#b6b9a6")
-	_box(self, Vector3(-1.4, 7.03, 35.5), Vector3(19.2, 2.03, 8.7), CREAM)
-	_box(self, Vector3(-1.4, 8.15, 35.5), Vector3(20.1, 0.22, 9.3), NAVY)
-	for i in range(10):
-		_box(self, Vector3(-9.95 + i * 1.9, 7.32, 31.10), Vector3(1.54, 0.78, 0.09), "#304a52")
-	for i in range(12):
-		_box(self, Vector3(-10.8 + i * 1.93, 4.32, 30.38), Vector3(1.03, 0.66, 0.15), "#465b62")
-	_box(self, Vector3(0, 2.83, 30.39), Vector3(24.3, 0.36, 0.18), RED)
-	_label(self, "NORTHLINE     /     07", Vector3(0, 1.72, 30.32), PI, 0.017, NAVY)
-	_box(self, Vector3(5.7, 8.6, 37.6), Vector3(3.4, 5.3, 3.1), ORANGE)
-	_box(self, Vector3(5.7, 11.16, 37.6), Vector3(3.51, 0.83, 3.18), DARK)
-	_beam(self, Vector3(-4, 8.25, 35.9), Vector3(-4, 13.6, 35.9), 0.2, CREAM)
-	_box(self, Vector3(-4, 12.35, 35.9), Vector3(6.8, 0.13, 0.14), CREAM)
-	_box(self, Vector3(-4, 13.65, 35.9), Vector3(2.6, 0.27, 0.30), CREAM)
-	for x in [-10.0, 2.0]:
-		_beam(self, Vector3(x, 8.25, 35.9), Vector3(-4, 13, 35.9), 0.043, STEEL)
+	var house := Landmark.place(self, BRIDGE, Vector3(0, 0, 35.5))
+	_label(house, "NORTHLINE  /  07", Vector3(0, 1.46, -4.41), PI, 0.011, WHITE)
 
 func _cargo_crane(p: Vector3, yaw: float) -> void:
-	var g := _part("DeckCrane", p, yaw)
-	_box(g, Vector3(0, 3.9, 0), Vector3(0.94, 7.8, 0.99), ORANGE)
-	_collider(g, Vector3(0, 3.9, 0), Vector3(0.94, 7.8, 0.99))
-	_box(g, Vector3(0.14, 8.48, 0), Vector3(2.0, 1.63, 1.81), ORANGE)
-	_box(g, Vector3(0.15, 8.62, -0.93), Vector3(1.46, 0.8, 0.09), NAVY)
-	var a := Vector3(0.25, 9, 0)
-	var b := Vector3(7.9, 11.6, -2.4)
-	for h in [0.0, 0.82]:
-		_beam(g, a + Vector3.UP * h, b + Vector3.UP * h, 0.19, ORANGE)
-	for i in range(7):
-		var t := float(i) / 7.0
-		var start_height := 0.82 if i % 2 else 0.0
-		var start := a.lerp(b, t) + Vector3.UP * start_height
-		var finish := a.lerp(b, t + 1.0 / 7.0) + Vector3.UP * (0.82 - start_height)
-		_beam(g, start, finish, 0.13, ORANGE)
-	_beam(g, b, b - Vector3.UP * 3.9, 0.052, STEEL)
-	_box(g, b - Vector3.UP * 3.92, Vector3(1.1, 0.27, 0.68), HAZARD)
+	var crane := Landmark.place(self, DECK_CRANE, p, yaw)
+	_collider(crane, Vector3(0, 3.9, 0), Vector3(0.94, 7.8, 0.99))
 
 func _crate(p: Vector3, dims: Vector3) -> void:
-	_solid(p + Vector3.UP * dims.y * 0.5, dims, "#85735a")
-	for side in [-1, 1]:
-		for y in [0.11, dims.y - 0.11]:
-			_box(self, p + Vector3(0, y, side * (dims.z * 0.5 + 0.018)), Vector3(dims.x, 0.16, 0.09), "#a38f6a")
-		for x in [-dims.x * 0.38, dims.x * 0.38]:
-			_box(self, p + Vector3(x, dims.y * 0.5, side * (dims.z * 0.5 + 0.025)), Vector3(0.09, dims.y + 0.04, 0.10), DARK)
-	for x in [-dims.x * 0.38, dims.x * 0.38]:
-		_box(self, p + Vector3(x, dims.y + 0.024, 0), Vector3(0.09, 0.048, dims.z + 0.10), DARK)
+	var crate := Landmark.place(self, FREIGHT_CASE, p)
+	crate.scale = dims / Vector3(2.8, 1.5, 2.2)
+	_collider(self, p + Vector3.UP * dims.y * 0.5, dims)
+	var footprint := Vector2(dims.x, dims.z)
+	cases.append(Rect2(Vector2(p.x, p.z) - footprint * 0.5, footprint))
 
 func _lighting() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#719bad")
-	sky_material.sky_horizon_color = Color("#d3d7cf")
-	sky_material.ground_horizon_color = Color("#d3d7cf")
-	sky_material.ground_bottom_color = Color("#9d9d8a")
-	sky_material.sky_curve = 0.23
-	sky_material.sun_angle_max = 3
-	sky_material.sun_curve = 0.07
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = preload("res://assets/illustrated_clouds.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
@@ -189,7 +161,7 @@ func _lighting() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.fog_enabled = true
-	env.fog_light_color = Color("#c4cec9")
+	env.fog_light_color = Color("#c0dbe0")
 	env.fog_density = 0.00155
 	env.fog_sky_affect = 0.12
 	var world := WorldEnvironment.new()
@@ -216,7 +188,13 @@ func _container(p: Vector3, yaw: float, shade: String, code: String) -> void:
 	var edge := "#" + Color(shade).darkened(0.2).to_html(false)
 	var rib := "#" + Color(shade).lightened(0.038).to_html(false)
 	_box(c, Vector3(0, 1.3, 0), Vector3(12.05, 2.52, 2.38), shade)
-	_collider(c, Vector3(0, 1.3, 0), Vector3(12.16, 2.6, 2.46))
+	var bounds := Vector3(12.16, 2.6, 2.46)
+	_collider(c, Vector3(0, 1.3, 0), bounds)
+	if is_zero_approx(p.y):
+		var across := Vector2(cos(yaw), sin(yaw)).abs() * bounds.x
+		var along := Vector2(sin(yaw), cos(yaw)).abs() * bounds.z
+		var footprint := across + along
+		containers.append(Rect2(Vector2(p.x, p.z) - footprint * 0.5, footprint))
 	for z in [-1.2, 1.2]:
 		for i in range(43):
 			_box(c, Vector3(-5.75 + i * 0.274, 1.3, z), Vector3(0.105, 2.28, 0.065), rib)
@@ -226,9 +204,16 @@ func _container(p: Vector3, yaw: float, shade: String, code: String) -> void:
 			_box(c, Vector3(x, 1.3, z), Vector3(0.14, 2.55, 0.12), edge)
 			for y in [0.12, 2.5]:
 				_box(c, Vector3(x, y, z), Vector3(0.20, 0.18, 0.16), ZINC)
-	_label(c, code, Vector3(-2.65, 1.55, -1.244), PI, 0.0066, WHITE)
-	_label(c, "22G1", Vector3(5.1, 2.07, -1.25), PI, 0.0034, WHITE)
-	_label(c, "FREIGHT", Vector3(1.4, 1.55, 1.244), 0, 0.0084, WHITE)
+	for face: float in [-1.0, 1.0]:
+		var lettering_yaw := 0.0 if face > 0.0 else PI
+		var title := code.replace("  ", " ")
+		var paint_z := face * 1.252
+		_label(c, title, Vector3(face * 2.58, 1.51, paint_z), lettering_yaw, 0.0067, "#f5ead3")
+		_label(c, "22G1", Vector3(face * 4.93, 2.07, paint_z), lettering_yaw, 0.0038, WHITE)
+		for stroke in 3:
+			var length_y := 0.22 + 0.13 * stroke
+			_box(c, Vector3(face * (0.30 + 0.17 * stroke), 1.27 + length_y * 0.46, paint_z),
+				Vector3(0.085, length_y, 0.016), WHITE, Vector3(0, 0, -face * 0.45))
 	for x in [-6.06, 6.06]:
 		for z in [-0.57, 0.57]:
 			_box(c, Vector3(x, 1.29, z), Vector3(0.055, 2.23, 1.07), edge)

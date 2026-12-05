@@ -1,4 +1,6 @@
 extends RefCounted
+
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
 ## Walkable stone formation, route sign, and the travel effect shared by the cities.
 
 const FONT := preload("res://assets/ui_font.ttc")
@@ -21,9 +23,10 @@ static func build(parent: Node3D, city: Dictionary, center: Vector3) -> Node3D:
 
 	var platform := Node3D.new()
 	platform.name = "Platform"
-	platform.basis = _slope_basis(parent, center)
+	platform.basis = slope_basis(parent, center)
 	gateway.add_child(platform)
 	var face := CylinderMesh.new()
+	face.rings = 0
 	face.top_radius = PLATFORM_RADIUS - 0.10
 	face.bottom_radius = face.top_radius
 	face.height = 0.025
@@ -92,7 +95,7 @@ static func _deck_mesh() -> ArrayMesh:
 	builder.generate_normals()
 	return builder.commit()
 
-static func _slope_basis(parent: Node3D, center: Vector3) -> Basis:
+static func slope_basis(parent: Node3D, center: Vector3) -> Basis:
 	if not parent.has_method("ground_height"):
 		return Basis.IDENTITY
 	var x_gradient := float(parent.call("ground_height", center.x + 1.0, center.z)) - float(parent.call("ground_height", center.x - 1.0, center.z))
@@ -146,9 +149,7 @@ static func _ring(parent: Node3D, inner: float, outer: float, y: float, material
 	return mesh
 
 static func _box(parent: Node3D, center: Vector3, size: Vector3, material: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	return _mesh(parent, box, center, material)
+	return _mesh(parent, Joinery.block(size), center, material)
 
 static func _mesh(parent: Node3D, geometry: Mesh, center: Vector3, material: Material) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()

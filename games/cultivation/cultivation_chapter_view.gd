@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
+
 const FONT := preload("res://assets/ui_font.ttc")
 const STONE := Color("4c6060")
 const WOOD := Color("654d44")
@@ -147,7 +149,7 @@ static func _anchor(parent: Node3D, name: String, at: Vector3) -> Node3D:
 	return anchor
 
 static func _caption(parent: Node3D, text: String, height: float, tint: Color) -> void:
-	var label := Label3D.new()
+	var label := CultivationNearbyCaption.new()
 	label.name = "ObjectiveLabel"
 	label.font = FONT
 	label.text = text
@@ -180,6 +182,7 @@ static func _ring(parent: Node3D, inner: float, outer: float, y: float, paint: M
 static func _drum(parent: Node3D, at: Vector3, top: float, bottom: float,
 		height: float, paint: Material, sides: int) -> MeshInstance3D:
 	var drum := CylinderMesh.new()
+	drum.rings = 0
 	drum.top_radius = top
 	drum.bottom_radius = bottom
 	drum.height = height
@@ -187,9 +190,7 @@ static func _drum(parent: Node3D, at: Vector3, top: float, bottom: float,
 	return _mesh(parent, drum, at, paint)
 
 static func _box(parent: Node3D, at: Vector3, size: Vector3, paint: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	return _mesh(parent, box, at, paint)
+	return _mesh(parent, Joinery.block(size), at, paint)
 
 static func _mesh(parent: Node3D, geometry: Mesh, at: Vector3, paint: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

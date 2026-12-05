@@ -6,12 +6,13 @@ enum Model { PINE, BROADLEAF, WILLOW, STONES, GRASS, FLOWERS, CRATE }
 const TREE_SHADER := preload("res://games/cultivation/assets/meadow_tree.gdshader")
 const GRASS_SHADER := preload("res://games/cultivation/assets/grass.gdshader")
 const NAMES := ["MountainPine", "Broadleaf", "LakesideWillow", "StoneCluster", "FieldGrass", "Wildflowers", "SupplyCrate"]
-const PINE := [Color("294945"), Color("779f79")]
-const BROADLEAF := [Color("37574a"), Color("99ad6b")]
-const WILLOW := [Color("405b3d"), Color("a8b879")]
+const PINE := [Color("254b50"), Color("81ae96")]
+const BROADLEAF := [Color("425f48"), Color("c1b66e")]
+const WILLOW := [Color("3c695d"), Color("aaca82")]
 const BARK := Color("645143")
 const VARIANTS := 3
 
+static var _library: MeshLibrary
 static var _meshes: Dictionary[Vector2i, ArrayMesh] = {}
 static var _tree_paint: ShaderMaterial
 static var _grass_paint: ShaderMaterial
@@ -51,6 +52,11 @@ class Builder extends RefCounted:
 		return surface.commit()
 
 static func mesh(model: Model, variation := 0) -> ArrayMesh:
+	if _library == null:
+		_library = load("res://games/cultivation/assets/models/landscape.res")
+	return _library.get_item_mesh(model * VARIANTS + posmod(variation, VARIANTS))
+
+static func source_mesh(model: Model, variation := 0) -> ArrayMesh:
 	var key := Vector2i(model, posmod(variation, VARIANTS))
 	if _meshes.has(key):
 		return _meshes[key]
@@ -64,7 +70,13 @@ static func mesh(model: Model, variation := 0) -> ArrayMesh:
 			_tree(geometry, rng, model)
 			material = _tree_paint
 		Model.STONES:
-			_stones(geometry, rng)
+			_stones(geometry, rng, key.y)
+			var stone := ShaderMaterial.new()
+			stone.shader = preload("res://games/cultivation/assets/field_stone.gdshader")
+			stone.set_shader_parameter("stone_paint", preload("res://games/cultivation/assets/yunling_limestone.webp"))
+			stone.set_shader_parameter("lichen", 1.0 if key.y == 0 else 0.12)
+			stone.set_shader_parameter("polish", 1.0 if key.y == 2 else 0.0)
+			material = stone
 		Model.GRASS:
 			_grass(geometry, rng)
 			material = _grass_paint
@@ -77,6 +89,11 @@ static func mesh(model: Model, variation := 0) -> ArrayMesh:
 	result.resource_name = "%s_%d" % [NAMES[model], key.y + 1]
 	_meshes[key] = result
 	return result
+
+static func stone_placement(spot: Vector2, height: float, normal: Vector3, angle: float, size: float) -> Transform3D:
+	var frame := Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, angle)
+	var foot := Vector3(spot.x, height, spot.y) - normal * (0.045 * size)
+	return Transform3D(frame.scaled(Vector3.ONE * size), foot)
 
 static func place(parent: Node3D, model: Model, point: Vector3, size := Vector3.ONE, yaw := 0.0,
 		variation := 0) -> MeshInstance3D:
@@ -93,15 +110,22 @@ static func batch(parent: Node3D, model: Model, placements: Array[Transform3D], 
 		sight := 44.0) -> void:
 	if placements.is_empty():
 		return
+	batch_mesh(parent, NAMES[model], mesh(model, variation), placements, sight)
+
+static func batch_mesh(parent: Node3D, title: String, geometry: Mesh, placements: Array[Transform3D], sight: float,
+		paint: Material = null) -> void:
+	if placements.is_empty():
+		return
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.mesh = mesh(model, variation)
+	instances.mesh = geometry
 	instances.instance_count = placements.size()
 	for i in placements.size():
 		instances.set_instance_transform(i, placements[i])
 	var node := MultiMeshInstance3D.new()
-	node.name = NAMES[model]
+	node.name = title
 	node.multimesh = instances
+	node.material_override = paint
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visibility_range_end = sight
 	node.visibility_range_end_margin = 4.0
@@ -148,6 +172,9 @@ static func _tree(g: Builder, rng: RandomNumberGenerator, model: Model) -> void:
 		var tip := base + forward * length + side * 0.23 + Vector3.UP * (0.71 if pine else 1.12)
 		_tube(g, [base, elbow, tip], [lerpf(0.14, 0.073, t), 0.070, 0.027], 7, BARK)
 		var spread := (lerpf(1.24, 0.69, t) if pine else 1.17) * rng.randf_range(0.88, 1.15)
+		if willow:
+			_willow_bough(g, rng, tip, forward, spread, palette)
+			continue
 		var crown := Vector3(spread, spread * (0.30 if pine else 0.66), spread * 0.86)
 		_crown(g, tip, crown, palette, rng)
 		for cluster in (3 if pine else 4):
@@ -155,12 +182,58 @@ static func _tree(g: Builder, rng: RandomNumberGenerator, model: Model) -> void:
 			var fringe := tip + forward * (0.34 + absf(swing) * 0.22) + side * swing * spread
 			fringe.y += rng.randf_range(-0.13, 0.23)
 			var extent := crown * rng.randf_range(0.35, 0.57)
-			if willow:
-				fringe.y -= rng.randf_range(0.49, 0.91)
-				extent.y = rng.randf_range(0.69, 1.08)
 			_crown(g, fringe, extent, palette, rng, 9, 4)
+			for twig in 4:
+				var axis := (forward + side * (twig * 0.46 - 0.69)).normalized()
+				var start := fringe + axis * extent.x * 0.67
+				var spray_length := rng.randf_range(0.27, 0.47)
+				_leaf_spray(g, start, axis, spray_length, model, palette)
+	if willow:
+		for i in 3:
+			var angle := phase + TAU * i / 3.0
+			_willow_bough(g, rng, trunk[-1], Vector3(cos(angle), 0, sin(angle)), 0.76, palette)
+		return
 	var crown_peak := Vector3(0.82, 0.45, 0.77) if pine else Vector3(1.29, 0.87, 1.11)
 	_crown(g, trunk[-1] + Vector3.UP * 0.24, crown_peak, palette, rng)
+
+# Each hanging spray grows from a visible twig. Open space between boughs
+# shows sky and branches through the canopy from either bank of the lake.
+static func _willow_bough(g: Builder, rng: RandomNumberGenerator, tip: Vector3, forward: Vector3, spread: float, palette: Array) -> void:
+	var side := forward.cross(Vector3.UP)
+	for fork in range(-1, 2):
+		var axis := (forward + side * (fork * 0.86 + rng.randf_range(-0.15, 0.15))).normalized()
+		var length := spread * rng.randf_range(0.77, 1.20)
+		var elbow := tip + (axis * 0.46 + Vector3.UP * 0.27) * length
+		var end := tip + (axis + Vector3.UP * rng.randf_range(0.04, 0.24)) * length
+		_tube(g, [tip, elbow, end], [0.035, 0.021, 0.004], 5, BARK)
+		for spray in 5:
+			var t := (spray + rng.randf_range(0.12,0.86)) / 5.0
+			var start := tip.lerp(elbow, 2.0*t) if t < 0.5 else elbow.lerp(end, 2.0*t-1.0)
+			var lateral := -1.0 if spray % 2 == 0 else 1.0
+			var fall := rng.randf_range(0.86, 1.58) * (0.73 + 0.33*t)
+			_leaf_spray(g, start, (axis + side * lateral * 0.72).normalized(), fall, Model.WILLOW, palette)
+
+static func _leaf_spray(g: Builder, start: Vector3, axis: Vector3, length: float, model: Model, palette: Array) -> void:
+	var across := axis.cross(Vector3.UP)
+	var willow := model == Model.WILLOW
+	var needle := model == Model.PINE
+	var prev := start
+	for i in range(1, 8):
+		var t := i / 7.0
+		var point := start + length * (axis * (0.39 if willow else 1.0) * t + Vector3.UP * (0.16 * sin(t * PI) - (0.97 if willow else 0.26) * t * t))
+		var stem := across * 0.012 * (1.15 - t * 0.5)
+		var tone: Color = palette[0].lerp(palette[1], 0.36 + t * 0.53)
+		var uv := Vector2(0.95, t)
+		g.quad(g.vertex(prev - stem, Vector3.UP, tone, uv), g.vertex(prev + stem, Vector3.UP, tone, uv),
+				g.vertex(point + stem, Vector3.UP, tone, uv), g.vertex(point - stem, Vector3.UP, tone, uv))
+		for side: float in [-1.0, 1.0]:
+			var width := 0.018 if needle else (0.031 if willow else 0.068)
+			var tip := point + across * side * (0.12 if willow else 0.23) + axis * 0.075 + Vector3.UP * (-0.26 if willow else (0.055 if needle else -0.08))
+			var mid := point.lerp(tip, 0.52)
+			var edge := axis * width
+			g.quad(g.vertex(point, Vector3.UP, tone.darkened(0.12), uv), g.vertex(mid + edge, Vector3.UP, tone, uv),
+					g.vertex(tip, Vector3.UP, tone.lightened(0.12), Vector2(1.0,t)), g.vertex(mid - edge, Vector3.UP, tone, uv))
+		prev = point
 
 static func _tube(g: Builder, points: Array, radii: Array, sides: int, bark: Color) -> void:
 	var first := g.vertex_count
@@ -231,38 +304,64 @@ static func _join_rings(g: Builder, start: int, sides: int) -> void:
 		var b := start + (side + 1) % sides
 		g.quad(a, b, b + sides, a + sides)
 
-static func _stones(g: Builder, rng: RandomNumberGenerator) -> void:
-	for i in 4:
-		var size := Vector3(rng.randf_range(0.45, 0.63), rng.randf_range(0.33, 0.55), rng.randf_range(0.34, 0.56))
-		var angle := i * 2.399 + rng.randf()
-		var center := Vector3(cos(angle), 0, sin(angle)) * (0.28 + i * 0.18)
-		if i > 0:
-			size *= rng.randf_range(0.32, 0.62)
-		_stone(g, center, size, rng)
+# Blocky granite, dipping slate and water-worn cobbles share one indexed surface per cluster.
+static func _stones(g: Builder, rng: RandomNumberGenerator, kind: int) -> void:
+	var dimensions: Vector3 = [Vector3(0.58, 0.72, 0.50), Vector3(0.83, 0.44, 0.48), Vector3(0.57, 0.36, 0.44)][kind]
+	var count: int = [5, 5, 7][kind]
+	for i in count:
+		var angle := i * 2.399 + rng.randf_range(-0.28, 0.28)
+		var offset := Vector3(cos(angle), 0, sin(angle)) * (0.12 if i == 0 else 0.58 + 0.085 * i)
+		var size := dimensions * (1.0 if i == 0 else rng.randf_range(0.24, 0.67))
+		_stone(g, offset, size, rng, kind)
 
-static func _stone(g: Builder, center: Vector3, size: Vector3, rng: RandomNumberGenerator) -> void:
+static func _stone(g: Builder, center: Vector3, size: Vector3, rng: RandomNumberGenerator, kind: int) -> void:
+	var sides: int = [9, 10, 12][kind]
+	var rock: Color = [Color("7b837d"), Color("617379"), Color("788583")][kind]
+	rock = rock.lerp(Color("9c937f"), rng.randf_range(0.0, 0.24))
+	var profile: Array = [
+		[Vector2(-0.30, 0.82), Vector2(0.12, 1.0), Vector2(0.61, 0.89), Vector2(0.88, 0.70), Vector2(1.04, 0.35)],
+		[Vector2(-0.27, 0.79), Vector2(0.14, 1.0), Vector2(0.39, 0.92), Vector2(0.46, 1.02), Vector2(0.78, 0.90), Vector2(0.89, 0.60)],
+		[Vector2(-0.32, 0.66), Vector2(0.04, 0.94), Vector2(0.32, 1.0), Vector2(0.65, 0.86), Vector2(0.89, 0.59), Vector2(1.0, 0.24)]
+	][kind]
 	var rings: Array[PackedVector3Array] = []
-	var phase := rng.randf_range(0.0, TAU)
-	var base := Color("777d78").lerp(Color("556764"), rng.randf())
-	var moss := Color("8c9870")
-	for level: Vector2 in [Vector2(-0.15, 0.79), Vector2(0.22, 1.0), Vector2(0.62, 0.83), Vector2(0.95, 0.43)]:
+	var phase := rng.randf() * TAU
+	var tilt := rng.randf_range(0.09, 0.26)
+	for level: Vector2 in profile:
 		var ring := PackedVector3Array()
-		for side in 7:
-			var angle := phase + TAU * side / 7.0
-			var edge := level.y * rng.randf_range(0.88, 1.12)
-			ring.append(center + size * Vector3(cos(angle) * edge, level.x + rng.randf_range(-0.12, 0.10), sin(angle) * edge))
+		for side in sides:
+			var a := phase + TAU * side / sides
+			var radius := level.y * (1.0 + 0.12 * sin(3.0 * a + phase) + 0.07 * cos(5.0 * a - level.x))
+			var offset := Vector3(cos(a) * radius + 0.12 * level.x, level.x + tilt * cos(a) * radius, sin(a) * radius)
+			ring.append(center + size * offset)
 		rings.append(ring)
 	for layer in range(1, rings.size()):
-		var bottom := rings[layer - 1]
-		var top := rings[layer]
-		for side in 7:
-			var next := (side + 1) % 7
-			var paint := base.lerp(moss, rng.randf_range(0.35, 0.65) if layer == 3 else 0.04)
-			paint *= rng.randf_range(0.83, 1.18)
-			g.face(bottom[side], bottom[next], top[next], paint)
-			g.face(bottom[side], top[next], top[side], paint * 1.035)
-	for side in 7:
-		g.face(center + Vector3.UP * size.y * 0.96, rings[-1][side], rings[-1][(side + 1) % 7], moss * rng.randf_range(0.88, 1.05))
+		for side in sides:
+			var next := (side + 1) % sides
+			var a := rings[layer - 1][side]
+			var b := rings[layer - 1][next]
+			var c := rings[layer][next]
+			var d := rings[layer][side]
+			var upper := float(layer) / (rings.size() - 1)
+			var tone := rock.darkened(0.22 * (1.0 - upper)).lightened(0.06 * upper)
+			if kind == 1 and layer == 3:
+				tone = tone.lerp(Color("afad96"), 0.66)
+			if kind == 0 and upper > 0.65:
+				tone = tone.lerp(Color("9caa75"), maxf(0.0, sin(phase + side * 0.73)) * 0.56)
+			var normal := (c - a).cross(b - a).normalized()
+			var indices := PackedInt32Array()
+			for p: Vector3 in [a, b, c, d]:
+				var n := normal
+				if kind == 2:
+					var local := (p - center) / size
+					n = normal.lerp((Vector3(local.x, (local.y - 0.27) * 2.0, local.z) / size).normalized(), 0.80).normalized()
+				indices.append(g.vertex(p, n, tone))
+			g.quad(indices[0], indices[1], indices[2], indices[3])
+	var cap := center + size * Vector3(0.12, profile[-1].x + 0.04, 0.0)
+	for side in sides:
+		var next := (side + 1) % sides
+		var top_color := rock.lerp(Color("a9af87"), 0.44 if kind == 0 else 0.16)
+		g.face(cap, rings[-1][side], rings[-1][next], top_color)
+		g.face(center - Vector3.UP * size.y * 0.34, rings[0][next], rings[0][side], rock.darkened(0.22))
 
 static func _grass(g: Builder, rng: RandomNumberGenerator) -> void:
 	for i in 11:
@@ -290,6 +389,14 @@ static func _flowers(g: Builder, rng: RandomNumberGenerator, variation: int) -> 
 		var foot := Vector3(cos(angle), -0.015, sin(angle)) * 0.09
 		var top := foot * 1.35 + Vector3.UP * rng.randf_range(0.24, 0.37)
 		_tube(g, [foot, foot.lerp(top, 0.65), top], [0.013, 0.009, 0.007], 4, Color("71855b"))
+		for side: float in [-1, 1]:
+			var mid := foot.lerp(top,0.35 if side < 0 else 0.60)
+			var axis := Vector3(cos(angle+side),0,sin(angle+side))
+			var tip_leaf := mid + axis*0.072 + Vector3.UP*0.055
+			var width := axis.cross(Vector3.UP)*0.017
+			var keel := mid.lerp(tip_leaf,0.48)+Vector3.UP*0.009
+			g.face(mid,keel+width,tip_leaf,Color("799c61"))
+			g.face(mid,tip_leaf,keel-width,Color("517c56"))
 		for i in 5:
 			var a := TAU * float(i) / 5.0 + angle
 			var axis := Vector3(cos(a), 0, sin(a))
@@ -297,8 +404,15 @@ static func _flowers(g: Builder, rng: RandomNumberGenerator, variation: int) -> 
 			var left := top + axis * 0.039 - span * 0.023 + Vector3.UP * 0.015
 			var right := top + axis * 0.039 + span * 0.023 + Vector3.UP * 0.015
 			var tip := top + axis * rng.randf_range(0.064, 0.074) + Vector3.UP * 0.022
-			g.face(top, left, right, petal.darkened(0.12))
-			g.face(left, tip, right, petal)
+			var keel := top.lerp(tip,.60) - Vector3.UP*.006
+			var rim_a := left.lerp(tip,.64) + span*.006 + Vector3.UP*.008
+			var rim_b := right.lerp(tip,.64) - span*.006 + Vector3.UP*.008
+			g.face(top,left,keel,petal.darkened(.14))
+			g.face(top,keel,right,petal.darkened(.06))
+			g.face(left,rim_a,keel,petal)
+			g.face(keel,rim_a,tip,petal.lightened(.14))
+			g.face(keel,tip,rim_b,petal.lightened(.22))
+			g.face(keel,rim_b,right,petal.lightened(.08))
 		_box(g, top + Vector3.UP * 0.014, Vector3(0.037, 0.024, 0.037), Color("dfb16b"))
 
 static func _crate(g: Builder, rng: RandomNumberGenerator) -> void:

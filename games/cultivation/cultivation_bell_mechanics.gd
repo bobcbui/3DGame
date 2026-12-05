@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Joinery := preload("res://games/cultivation/cultivation_joinery.gd")
+
 const FONT := preload("res://assets/ui_font.ttc")
 const FIRST_WAIT := 4.0
 const WARNING_TIME := 1.15
@@ -424,9 +426,7 @@ static func _ring(parent: Node3D, radius: float, width: float, y: float, paint: 
 	return _mesh(parent, torus, Vector3.UP * y, paint)
 
 static func _box(parent: Node3D, at: Vector3, size: Vector3, paint: Material) -> MeshInstance3D:
-	var block := BoxMesh.new()
-	block.size = size
-	return _mesh(parent, block, at, paint)
+	return _mesh(parent, Joinery.block(size), at, paint)
 
 static func _mesh(parent: Node3D, geometry: Mesh, at: Vector3, paint: Material) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()

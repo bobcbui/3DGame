@@ -57,7 +57,7 @@ func _check() -> void:
 
 func _check_legacy_values() -> bool:
 	var fixture := {"format": Progress.FORMAT, "version": 19, "travel_marker": "forest"}
-	for invalid: Variant in [[Data.MAP_LIMIT + 0.1, 0.0], [0.0, -Data.MAP_LIMIT - 1.0], ["18", 11], [18], {}]:
+	for invalid: Variant in [[Data.MAP_LIMIT + 0.1, 0.0], [80.0, -Data.MAP_LIMIT - 1.0], ["18", 11], [18], {}]:
 		fixture["travel_marker_point"] = invalid
 		assert(Profile.write_record(fixture, legacy_save) == OK)
 		var progress := Progress.new(legacy_save)
@@ -68,7 +68,7 @@ func _check_legacy_values() -> bool:
 	var conflicting := Progress.new(legacy_save)
 	assert(conflicting.marker_position() == Data.site("forest").point and not conflicting.travel_marker_point.is_finite())
 	fixture["travel_marker"] = "invalid_site"
-	fixture["travel_marker_point"] = [89, -106]
+	fixture["travel_marker_point"] = [189, -106]
 	assert(Profile.write_record(fixture, legacy_save) == OK)
 	assert(not Progress.new(legacy_save).marker_position().is_finite())
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 11, "travel_marker": "forest",
@@ -77,7 +77,7 @@ func _check_legacy_values() -> bool:
 	return true
 
 func _check_rubbing_catalog() -> bool:
-	assert(Data.Stations.RUBBINGS.size() == 16)
+	assert(Data.Stations.RUBBINGS.size() == 20)
 	var notes := {}
 	for id: String in Data.Stations.RUBBINGS:
 		var note := Data.Stations.rubbing_note(id)
@@ -86,7 +86,7 @@ func _check_rubbing_catalog() -> bool:
 	return Data.Stations.rubbing_note("invalid_site").is_empty()
 
 func _check_world_regions() -> bool:
-	assert(Data.WORLD_REGIONS.size() == 9 and game._ground_region == "青岚")
+	assert(Data.WORLD_REGIONS.size() == 10 and game._ground_region == "云岭")
 	for id: String in Data.Cities.SITES:
 		assert(Data.world_region_at(Data.city_gate_point(id)) == Data.Cities.SITES[id].region, id)
 	assert("practice" in Help.find_sites("雁原") and "trial" in Help.find_sites("青岚 秘境"))
@@ -109,7 +109,17 @@ func _check_world_regions() -> bool:
 	await physics_frame
 	await physics_frame
 	assert(game.journal.notice_label.text == "保留当前提示")
-	game._ground_teleport(Vector2(83, -84), 0.0)
+	var clearing := Vector2.INF
+	for z in range(-78, -24, 2):
+		for x in range(20, 78, 2):
+			var point := Vector2(x, z)
+			if Data.world_region_at(point) == "松海" and Data.Journey.coast_distance(point) < -6 and game.landscape.region_at(point).is_empty():
+				clearing = point
+				break
+		if clearing.is_finite():
+			break
+	assert(clearing.is_finite())
+	game._ground_teleport(clearing, 0.0)
 	assert(game._ground_region == "松海" and "松海野外" == game._area())
 	assert(await _wait(func(): return game.player.is_on_floor() and game.journal.title_label.text == "松海野外",
 		50, "The HUD did not show the remote region after landing"))
@@ -123,13 +133,16 @@ func _check_atlas_inspector() -> bool:
 	assert(game.journal.active_page == "map")
 	await process_frame
 	await process_frame
-	assert(not _chart().detail_mode, "A new atlas should open in quick-travel mode")
+	assert(_chart().detail_mode, "A new atlas should show the selected location")
+	await _click(_button("AtlasInspectButton"))
+	assert(not _chart().detail_mode)
 	var forest: Vector2 = Data.site("forest").point
 	await _atlas_click(forest, MOUSE_BUTTON_LEFT, "forest")
 	assert(game.journal.active_page.is_empty() and game._location().distance_to(forest) < 2.5,
 		"Single-click quick travel did not work on a fresh atlas")
 	_press(KEY_M)
-	await _click(_button("AtlasInspectButton"))
+	if not _button("AtlasInspectButton").button_pressed:
+		await _click(_button("AtlasInspectButton"))
 	assert(_chart().detail_mode)
 	var before := game.player.position
 	await _atlas_click(forest, MOUSE_BUTTON_LEFT, "forest")
@@ -411,6 +424,8 @@ func _check_journal_reader(path: String) -> bool:
 
 func _open_collection() -> void:
 	_press(KEY_L)
+	if game.journal.quest_section != "行旅":
+		await _click(_button("QuestCategory_行旅"))
 	assert(game.journal.active_page == "quest")
 	if not game.journal.show_field_rubbings:
 		await _click(_button("FieldRubbingsToggleButton"), true)

@@ -101,13 +101,13 @@ static func _extract_arms(view: MeshInstance3D, rig: Skeleton3D) -> ArrayMesh:
 	var arm_binds := skin_arm_binds(view.skin, rig)
 	for index in source.get_surface_count():
 		var arrays: Array = source.surface_get_arrays(index)
-		var flags := source.surface_get_format(index) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		var flags := source.surface_get_format(index) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 		var indices := _arm_triangles(arrays, arm_binds)
 		if indices.is_empty():
 			continue
 		arrays[Mesh.ARRAY_INDEX] = indices
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, source.surface_get_material(index))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, view.get_active_material(index))
 	return mesh
 
 static func skin_arm_binds(skin: Skin, rig: Skeleton3D) -> PackedByteArray:

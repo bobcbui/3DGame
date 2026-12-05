@@ -11,7 +11,7 @@ func _settle() -> void:
 	await RenderingServer.frame_post_draw
 
 func _render() -> void:
-	var studio = load("res://main.tscn").instantiate()
+	var studio = load("res://tests/studio_preview.tscn").instantiate()
 	root.add_child(studio)
 	await _settle()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://artifacts"))

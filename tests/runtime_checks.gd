@@ -196,12 +196,12 @@ func check_ledge_jump(game, delay_frames: int, expected: bool) -> void:
 	key(KEY_SPACE, false)
 
 func _check() -> void:
-	var studio = load("res://main.tscn").instantiate()
+	var studio = load("res://tests/studio_preview.tscn").instantiate()
 	root.add_child(studio)
 	await process_frame
 	check(studio.avatar.skeleton.get_bone_count() > 50, "rig loaded")
 	var before := snapshot(studio.avatar)
-	for parameter in ["face_width", "face_length", "jaw", "chin", "eye_size", "eye_space", "eye_tilt", "eye_height", "brow", "nose_height", "nose_size", "mouth_width", "smile", "hair_length", "hair_volume"]:
+	for parameter in ["face_width", "face_length", "jaw", "chin", "cheek_fullness", "eye_size", "eye_space", "eye_tilt", "eye_height", "brow", "nose_height", "nose_size", "nose_width", "mouth_width", "lip_fullness", "smile", "hair_length", "hair_volume"]:
 		var original: float = studio.data[parameter]
 		studio.data[parameter] = 90.0
 		studio.avatar.build(studio.data)

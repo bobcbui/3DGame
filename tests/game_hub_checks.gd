@@ -3,9 +3,11 @@ extends SceneTree
 const Hub = preload("res://game.tscn")
 const Profile = preload("res://scripts/character_profile.gd")
 const Game = preload("res://scripts/exploration.gd")
+const EntryResource = preload("res://scripts/game_entry.gd")
 const Cultivation = preload("res://games/cultivation/cultivation_session.gd")
 const Atlas = preload("res://games/cultivation/cultivation_map.gd")
 const Shooter = preload("res://games/shooter/shooter_session.gd")
+const Ruin = preload("res://games/shooter/ruin_session.gd")
 
 var save_path := "user://game_hub_test_%d.json" % OS.get_process_id()
 var preferences_path := save_path.get_basename() + ".cultivation.settings.cfg"
@@ -37,16 +39,19 @@ func _check_flow() -> void:
 	input.text = "  测试旅人  "
 	input.text_submitted.emit(input.text)
 
-	var studio = hub.screen
+	assert(hub.screen.name == "Lobby")
+	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
+	assert(tabs.current_tab == hub.LobbyTab.FACE)
+	var studio = hub.screen.find_child("RoomEditor", true, false)
 	assert(studio.name_field.text == "测试旅人")
 	await process_frame
-	assert(_hover_cursor(studio.stage, Input.CURSOR_DRAG, native_mouse))
+	assert(_hover_cursor(studio.viewport.get_parent(), Input.CURSOR_DRAG, native_mouse))
 	studio._apply_preset(1)
 	assert(studio.data.name == "测试旅人")
 	var face_width := studio.parameters.find_child("face_width", true, false) as HSlider
 	face_width.value = 74.0
-	var finish := studio.find_child("FinishCharacter", true, false) as Button
-	finish.pressed.emit()
+	studio.save_button.pressed.emit()
+	tabs.current_tab = hub.LobbyTab.GAMES
 	assert(hub.screen.name == "Lobby")
 	var saved := Profile.read(save_path)
 	assert(saved.name == "测试旅人" and saved.face_width == 74.0 and saved.preset == 1)
@@ -54,13 +59,26 @@ func _check_flow() -> void:
 	await process_frame
 	var lobby_preview := hub.lobby_avatar.get_viewport().get_parent() as SubViewportContainer
 	assert(_hover_cursor(lobby_preview, Input.CURSOR_DRAG, native_mouse))
+	await _check_lobby_navigation(hub.screen, native_mouse)
 
+	assert(hub.GAMES[0].title == "萝莉修仙传")
+	var legacy_deck := "deck-training" in OS.get_cmdline_user_args()
 	var play_buttons: Array[String] = ["PlayCultivation", "PlayCargoShip"]
 	for i in play_buttons.size():
 		var play := hub.screen.find_child(play_buttons[i], true, false) as Button
 		assert(_hover_cursor(play, Input.CURSOR_POINTING_HAND, native_mouse))
-		play.pressed.emit()
+		if i==1 and legacy_deck:
+			var training := (hub.GAMES[1] as Resource).duplicate() as EntryResource
+			training.scene_path="res://games/shooter/game.tscn"
+			hub._launch(training)
+		else: play.pressed.emit()
 		assert(hub.screen.name == "Lobby" and is_instance_valid(hub.get_node_or_null("GameLoading")))
+		var loading := hub.get_node("GameLoading")
+		var illustration := loading.find_child("LoadingIllustration", true, false) as TextureRect
+		var meter := loading.find_child("LoadingProgress", true, false) as ProgressBar
+		assert(illustration.texture == hub.GALLERY_ART[play_buttons[i]])
+		assert(illustration.get_global_rect() == root.get_visible_rect())
+		assert(meter.get_global_rect().end == root.get_visible_rect().end and meter.size.x == root.get_visible_rect().size.x)
 		await hub.game_entered
 		var game := hub.screen as Game
 		assert((game is Cultivation and i == 0) or (game is Shooter and i == 1))
@@ -72,9 +90,12 @@ func _check_flow() -> void:
 			await physics_frame
 		assert(game.player.is_on_floor())
 		assert(game.camera.get_cull_mask_value(2) == (not game.first_person))
-		var world := game.viewport.get_parent() as SubViewportContainer
-		if game is Shooter:
-			assert(await _check_shooter(game, world, native_mouse))
+		if game is Ruin:
+			assert(game.pointer_captured and game.district.gate_points.size() == 4)
+			assert(_check_shooter_viewmodel(game))
+			assert(game.find_child("RuinHealth", true, false).value == 100)
+		elif game is Shooter:
+			assert(legacy_deck and await _check_shooter(game,game.viewport.get_parent(),native_mouse))
 		else:
 			var pointer := root.get_visible_rect().size * Vector2(0.40, 0.44)
 			var help := game.journal.find_child("HelpButton", true, false) as Button
@@ -101,7 +122,7 @@ func _check_flow() -> void:
 			_motion(pointer)
 			var covered := root.gui_get_hovered_control()
 			assert(covered == game.journal.dimmer or game.journal.dimmer.is_ancestor_of(covered))
-			var chart := game.journal.page_content.get_child(0) as Atlas
+			var chart := game.journal.page_content.find_child("AtlasChart", true, false) as Atlas
 			var marker := chart._project(chart.sites.home.point)
 			_motion(chart.get_global_transform() * marker)
 			assert(chart.hover == "home")
@@ -150,9 +171,9 @@ func _check_flow() -> void:
 		assert(_hover_cursor(lobby_preview, Input.CURSOR_DRAG, native_mouse))
 
 	assert(await _check_shooter_exit_button(hub, native_mouse))
-	var edit := hub.screen.find_child("EditCharacter", true, false) as Button
-	edit.pressed.emit()
-	studio = hub.screen
+	tabs = hub.screen.find_child("LobbyTabs", true, false) as TabBar
+	tabs.current_tab = hub.LobbyTab.FACE
+	studio = hub.screen.find_child("RoomEditor", true, false)
 	assert(studio.data == saved)
 	studio._set_bangs(2)
 	var save := InputEventKey.new()
@@ -169,6 +190,9 @@ func _check_flow() -> void:
 	assert(hub.screen.name == "Lobby")
 	assert(hub.lobby_avatar.settings == Profile.read(save_path))
 	assert(hub.lobby_avatar.settings.name == "测试旅人")
+	hub.queue_free()
+	for frame in 8:
+		await process_frame
 	_clean_fixture()
 	print("MORPH_GAME_HUB_CHECKS_OK: shared avatar, both game modes, cursor, shooter equipment, settings and profile reload")
 	quit()
@@ -207,10 +231,15 @@ func _check_shooter(game: Shooter, world: SubViewportContainer, native_mouse: bo
 	var feedback_size := feedback.get_combined_minimum_size()
 	assert(feedback_size.x >= 44.0 and feedback_size.y >= 44.0)
 	assert(_check_shooter_viewmodel(game))
+	var deck: Shooter.CargoShip=game._chart.ship
+	assert(deck.containers.size() == 6 and deck.cases.size() == 7)
+	assert(game._chart.point.distance_to(Vector2(game.player.position.x, game.player.position.z)) < 0.05)
+	assert(game._section.text == "船尾 · 中线")
 	var capacity := Shooter.MAGAZINE_CAPACITY
 	var spare := game.reserve_rounds
 	var ammunition := game.find_child("Ammunition", true, false) as Label
 	assert(game.rounds == capacity and spare == 96 and ammunition.text == "24 / 96")
+	assert(game._cartridges.is_visible_in_tree() and game._cartridges.rounds == capacity)
 	_press_shooter_reload()
 	assert(game.reload_left <= 0.0, "Reload started on a full magazine")
 	var pointer := world.get_global_rect().get_center()
@@ -298,6 +327,7 @@ func _check_shooter(game: Shooter, world: SubViewportContainer, native_mouse: bo
 	_mouse_button(pointer, MOUSE_BUTTON_LEFT, true)
 	_mouse_button(pointer, MOUSE_BUTTON_LEFT, false)
 	assert(await _wait_shooter(func(): return game.target_hits == 1, "Left-click shot missed the aimed training plate"))
+	assert(Profile.Collection.owned(save_path, {}).has("navy_cap"))
 	var flash := game.viewmodel.weapon.get_node("Muzzle/MuzzleFlash") as Node3D
 	var recoil := game.viewmodel._recoil
 	var camera_kick := game.camera.rotation.x - raw_aim.x
@@ -357,7 +387,7 @@ func _check_shooter_reload(game: Shooter, pointer: Vector2, native_mouse: bool) 
 	var trigger := model.weapon.find_child("TriggerGrip", true, false) as Marker3D
 	assert(magazine_grip != null and left != null and right != null and support != null and trigger != null)
 	var meter := game.find_child("ReloadProgress", true, false) as ProgressBar
-	assert(meter != null and not meter.visible)
+	assert(meter != null and not meter.visible and game._cartridges.visible)
 	var seated_position := magazine.position
 	var arm_rig := model.arms.get_meta("arm_rig") as Skeleton3D
 	assert(arm_rig != null)
@@ -368,6 +398,7 @@ func _check_shooter_reload(game: Shooter, pointer: Vector2, native_mouse: bool) 
 	assert(await _wait_shooter(func(): return model.aim_weight > 0.98, "Could not aim before manual reload"))
 	_press_shooter_reload()
 	assert(game.reload_left > 0.0 and game.rounds == Shooter.MAGAZINE_CAPACITY - 1 and game.aiming)
+	assert(meter.visible and not game._cartridges.visible)
 	_mouse_button(pointer, MOUSE_BUTTON_LEFT, true)
 	assert(await _wait_shooter(func(): return game.reload_left <= Shooter.RELOAD_TIME * 0.65,
 		"Manual reload did not reach the magazine removal phase"))
@@ -728,6 +759,29 @@ func _motion(point: Vector2) -> void:
 	event.global_position = point
 	root.push_input(event, true)
 
+func _check_lobby_navigation(lobby: Control, native_mouse: bool) -> void:
+	var previous := lobby.find_child("PreviousGames", true, false) as Button
+	var next := lobby.find_child("MoreGames", true, false) as Button
+	var page := lobby.find_child("GamePage", true, false) as Label
+	assert(previous.disabled and not next.disabled and page.text == "1 / 2")
+	next.pressed.emit()
+	await process_frame
+	assert(not previous.disabled and next.disabled and page.text == "2 / 2")
+	var courier := lobby.find_child("PlayCourier", true, false) as Button
+	assert(_hover_cursor(courier, Input.CURSOR_POINTING_HAND, native_mouse))
+	previous.pressed.emit()
+	await process_frame
+	assert(previous.disabled and not next.disabled and page.text == "1 / 2")
+	var settings := lobby.find_child("DisplaySettings", true, false) as Button
+	settings.pressed.emit()
+	var dialog := lobby.find_child("LobbySettings", true, false) as AcceptDialog
+	assert(dialog.visible and dialog.has_focus() and dialog.exclusive)
+	assert(dialog.find_child("LobbyFullscreen", true, false) != null)
+	assert(dialog.find_child("LobbyQuitGame", true, false) != null)
+	dialog.get_ok_button().pressed.emit()
+	await process_frame
+	assert(not lobby.has_node("LobbySettingsOverlay"))
+
 func _hover_cursor(control: Control, shape: Input.CursorShape, native_mouse: bool) -> bool:
 	assert(is_instance_valid(control) and control.is_visible_in_tree())
 	var point := control.get_global_rect().get_center()
@@ -749,6 +803,7 @@ func _mouse_button(point: Vector2, button: MouseButton, pressed: bool) -> void:
 	root.push_input(event, true)
 
 func _clean_fixture() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(save_path)
 	for file: String in [save_path, preferences_path, progress_path]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
@@ -761,9 +816,13 @@ func _check_cultivation_settings(game: Cultivation) -> bool:
 	assert(bus >= 0)
 	var slider := game.journal.find_child("SettingsVolume", true, false) as HSlider
 	assert(slider.value == 100)
+	var apply := game.journal.find_child("SettingsApply", true, false) as Button
 	slider.value = 0
+	assert(not AudioServer.is_bus_mute(bus) and not apply.disabled)
+	apply.pressed.emit()
 	assert(AudioServer.is_bus_mute(bus))
 	slider.value = 37
+	apply.pressed.emit()
 	assert(not AudioServer.is_bus_mute(bus))
 	assert(is_equal_approx(AudioServer.get_bus_volume_db(bus), linear_to_db(0.37)))
 	assert(AudioServer.get_bus_volume_db(master) == previous_master)
@@ -772,6 +831,7 @@ func _check_cultivation_settings(game: Cultivation) -> bool:
 	assert(preview.playing and preview.stream is AudioStreamWAV and preview.bus == &"Cultivation")
 	(game.journal.find_child("SettingsFPS_120", true, false) as Button).pressed.emit()
 	(game.journal.find_child("SettingsRenderScale_85", true, false) as Button).pressed.emit()
+	apply.pressed.emit()
 	assert(Engine.max_fps == 120 and is_equal_approx(game.viewport.scaling_3d_scale, 0.85))
 	(game.journal.find_child("SettingsPartyButton", true, false) as Button).pressed.emit()
 	assert(game.journal.active_page == "party")

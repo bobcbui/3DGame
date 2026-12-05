@@ -1,4 +1,5 @@
 extends SceneTree
+const Inventory := preload("res://scripts/lobby_inventory.gd")
 
 const Hub := preload("res://game.tscn")
 const Profile := preload("res://scripts/character_profile.gd")
@@ -21,7 +22,8 @@ func _run() -> void:
 	root.add_child(hub)
 	await process_frame
 	var start := hub.screen.find_child("PlayHarbor", true, false) as Button
-	assert(is_instance_valid(start) and start.text == "进入潮汐港")
+	assert(is_instance_valid(start) and start.find_children("*", "Label", true, false).any(
+		func(child: Node) -> bool: return child is Label and child.text == "潮汐港"))
 	start.pressed.emit()
 	var meter := hub.find_child("LoadingProgress", true, false) as ProgressBar
 	assert(hub.screen.name == "Lobby" and is_instance_valid(meter))
@@ -32,6 +34,7 @@ func _run() -> void:
 	assert(is_instance_valid(city) and city.player.is_on_floor() and city.character.settings == Profile.validate(saved))
 	assert(values.size() >= 5 and values.back() == 100 and not city.is_loading())
 	assert(city.cars.size() == 2 and city.rivals.size() == 2 and city._radar.visible)
+	assert(not city._radar.buildings.is_empty() and city._radar.buildings == city.harbor.buildings)
 	print("MORPH_HARBOR_ENTRY_OK")
 
 	await _drive(city)
@@ -46,6 +49,14 @@ func _run() -> void:
 	exit.pressed.emit()
 	await process_frame
 	assert(hub.screen.name == "Lobby" and hub.lobby_avatar.settings == Profile.validate(saved))
+	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
+	tabs.current_tab = 1
+	var bag := hub.screen.find_child("Inventory", true, false) as Inventory
+	bag.find_child("BagItem_cargo", true, false).pressed.emit()
+	bag.action.pressed.emit()
+	assert(tabs.current_tab == 2 and hub.lobby_avatar.settings.wardrobe.pants == "cargo")
+	tabs.current_tab = 0
+	assert(Profile.read(_profile_path).wardrobe.pants == "cargo")
 	_clean()
 	print("MORPH_HARBOR_CHECKS_OK")
 	quit()
@@ -56,6 +67,7 @@ func _drive(city: City) -> void:
 	await _frames(4)
 	var car = city.driving
 	assert(is_instance_valid(car) and not city.character.visible and city.player.collision_layer == 0)
+	assert(car.front_wheels.size() == 2 and car.rollers.size() == 4 and car.brake_lamps.size() == 2)
 	var origin: Vector3 = car.position
 	_key(KEY_W, true)
 	await _frames(68)
@@ -71,7 +83,12 @@ func _drive(city: City) -> void:
 	assert(car.rotation.y < heading - 0.34)
 	_key(KEY_SPACE, true)
 	await _frames(42)
+	for lamp: MeshInstance3D in car.brake_lamps:
+		assert(lamp.material_override == car._stop_lamp)
 	_key(KEY_SPACE, false)
+	await _frames(2)
+	for lamp: MeshInstance3D in car.brake_lamps:
+		assert(lamp.material_override == car._tail_lamp)
 	assert(absf(car.speed) < 0.2)
 	var stopped: Vector3 = car.position
 	_key(KEY_S, true)
@@ -106,6 +123,7 @@ func _swim(city: City) -> void:
 	assert(passed_shallows and city.swimming and city.player.position.z > 33.25 and city._splash.visible,
 		"swim: player=%s swim=%s shallow=%s drive=%s" % [city.player.position, city.swimming, passed_shallows, city.driving != null])
 	assert(city.camera.position.y > City.World.WATER_LEVEL)
+	assert(Profile.Collection.owned(_profile_path, {}).has_all(["cargo", "oval_teal"]))
 	city.yaw = 0.0
 	_click()
 	await _frames(4)
@@ -168,5 +186,6 @@ func _key(code: Key, down: bool) -> void:
 	Input.flush_buffered_events()
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(_profile_path)
 	if FileAccess.file_exists(_profile_path):
 		DirAccess.remove_absolute(_profile_path)

@@ -1,5 +1,6 @@
 extends Node3D
 
+signal cosmetic_earned(id: String)
 signal content_ready
 signal exit_requested
 
@@ -275,6 +276,7 @@ func _interact() -> void:
 		sound.hear("pickup")
 	else:
 		delivered += 1
+		cosmetic_earned.emit("sand_pack")
 		_new_order(false)
 		if delivered * ORDER_POINTS == REQUIRED_SCORE:
 			_message("已满 60 分，可以收工领钱了", 5.0)
@@ -298,6 +300,7 @@ func _settle() -> void:
 	var payout: int = story.amount if success else 0
 	var note := "今天的送餐时间到了。歇一会儿，可以重新挑战这一天。"
 	if success:
+		cosmetic_earned.emit("ink_shoes")
 		total += payout
 		life.credit_pay(day, payout)
 		note = story.letters[(day - 1) % story.letters.size()]
@@ -451,7 +454,7 @@ func handle_key(event: InputEventKey) -> bool:
 func _physics_process(delta: float) -> void:
 	if phase != Phase.PLAY or cursor_released:
 		return
-	var motion := ride_mouse.sample_window_motion(get_window())
+	var motion := ride_mouse.sample_window_motion(get_window(), delta)
 	if not motion.is_zero_approx():
 		camera.move_view(motion)
 	var turn := int(_key(KEY_A, KEY_LEFT)) - int(_key(KEY_D, KEY_RIGHT))
@@ -497,14 +500,16 @@ func _update_hud() -> void:
 		distance += path[i - 1].distance_to(path[i])
 		if waypoint == target and path[i].distance_to(player) > 5.0:
 			waypoint = path[i]
-	var task := "送到%s" % stop.name if carrying else "到%s取餐" % stop.name
+	var near := _metres_to(stop) <= INTERACTION_RADIUS
 	ui.update_play({
 		"day": day, "score": delivered * ORDER_POINTS, "seconds": ceili(seconds_left),
 		"player_name": player_name, "unread": unread,
-		"task": task, "distance": roundi(distance), "near": _metres_to(stop) <= INTERACTION_RADIUS,
+		"task": stop.name, "distance": roundi(distance), "near": near,
 		"carrying": carrying, "delivered": delivered, "amount": Book.STORIES[story_index].amount,
 		"feedback": feedback if feedback_time > 0.0 else ""
 	})
+	district.update_beacon_view(camera.global_position, near)
+	arrow.visible = phase == Phase.PLAY and not near
 	arrow.point_to(camera, Vector3(waypoint.x, 0.0, waypoint.y), roundi(distance), carrying)
 	map.update_route(player, rider.rotation.y, target, path, carrying)
 

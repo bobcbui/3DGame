@@ -14,9 +14,9 @@ float cloud_noise(vec2 p) {
 
 void sky() {
 	float height = EYEDIR.y;
-	vec3 horizon = vec3(0.81, 0.52, 0.46);
-	vec3 zenith = vec3(0.16, 0.26, 0.44);
-	vec3 dusk = mix(horizon, zenith, smoothstep(-0.02, 0.62, height));
+	vec3 horizon = vec3(0.92, 0.57, 0.49);
+	vec3 zenith = vec3(0.32, 0.23, 0.51);
+	vec3 dusk = mix(horizon, zenith, smoothstep(-0.045, 0.39, height));
 	dusk = mix(dusk, vec3(0.33, 0.27, 0.43), smoothstep(0.01, 0.42, -height));
 	vec3 sun_direction = normalize(vec3(0.25, 0.15, -0.96));
 	float alignment = max(dot(EYEDIR, sun_direction), 0.0);
@@ -24,8 +24,8 @@ void sky() {
 	float sun = smoothstep(0.9976, 0.9982, alignment);
 	vec2 film = EYEDIR.xz / (0.28 + abs(height)) * vec2(2.3, 4.5);
 	float mist = cloud_noise(film) * 0.69 + cloud_noise(film * 2.1 + vec2(7.4, -3.0)) * 0.31;
-	float cloud = smoothstep(0.47, 0.71, mist) * smoothstep(0.012, 0.12, height)
+	float cloud = smoothstep(0.42, 0.65, mist) * smoothstep(-0.014, 0.08, height)
 		* (1.0 - smoothstep(0.37, 0.62, height));
-	COLOR = mix(dusk, vec3(0.98, 0.76, 0.67), cloud * 0.48);
+	COLOR = mix(dusk, vec3(0.98, 0.76, 0.67), cloud * 0.67);
 	COLOR = mix(COLOR, vec3(1.0, 0.91, 0.73), sun);
 }

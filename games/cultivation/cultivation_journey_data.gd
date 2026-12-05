@@ -4,6 +4,13 @@ const FERRY_SOUTH := Vector2(-12.5, -10.4)
 const FERRY_NORTH := Vector2(-12.5, -23.0)
 const FERRY_SECONDS := 4.2
 const WATER_Y := -2.1
+const SECT_SPRING := preload("res://games/cultivation/assets/sect_spring.json")
+static var spring_center := Vector2(SECT_SPRING.data.pool.center[0], SECT_SPRING.data.pool.center[1])
+static var spring_radii := Vector2(SECT_SPRING.data.pool.radii[0], SECT_SPRING.data.pool.radii[1])
+static var brook_bounds := _brook_bounds(SECT_SPRING.data.brook)
+static var seep_bounds := _brook_bounds(SECT_SPRING.data.seep)
+static var spring_level := float(SECT_SPRING.data.pool.level)
+
 const SWIM_LIMIT := 108.0
 const SHALLOW_LIMIT := 0.68
 const SWIM_DRAFT := 1.34
@@ -121,9 +128,42 @@ static func coast_outline() -> PackedVector2Array:
 static func _coast_radius(angle: float) -> float:
 	return COAST_RADIUS + sin(angle * 3.0 + 0.16) * 2.90 + cos(angle * 6.0 - 0.52) * 2.30 + sin(angle * 11.0) * 0.68
 
+static func in_spring_pool(point: Vector2) -> bool:
+	return ((point - spring_center) / spring_radii).length_squared() <= 1.12 * 1.12
+
+static func _brook_bounds(rows: Array) -> Rect2:
+	var bounds := Rect2(Vector2(rows[0][0],rows[0][1]),Vector2.ZERO)
+	for row: Array in rows:
+		bounds = bounds.expand(Vector2(row[0] - row[3],row[1])).expand(Vector2(row[0] + row[3],row[1]))
+	return bounds.grow(.01)
+
+static func water_level(point: Vector2) -> float:
+	const W := preload("res://games/cultivation/cultivation_waterworks.gd")
+	if point.distance_squared_to(W.POND)<110 and W.basin(point)<1.12: return W.WATER
+	if in_spring_pool(point):
+		return spring_level
+	if point.y < -194.0 and point.y > -200.0 and absf(point.x+94.0) < 3.0:
+		# The eastern lip of the brook turns diagonally before the free fall.
+		point.y -= .88*clampf(point.x+94.0,-2.0,2.0)*(1.0-smoothstep(-198.0,-194.0,point.y))
+	var rows: Array
+	if brook_bounds.has_point(point):
+		rows = SECT_SPRING.data.brook
+	elif seep_bounds.has_point(point):
+		rows = SECT_SPRING.data.seep
+	else:
+		return WATER_Y
+	for i in range(1,rows.size()):
+		var a: Array = rows[i-1]
+		var b: Array = rows[i]
+		var t := inverse_lerp(a[1],b[1],point.y)
+		if t >= 0.0 and t <= 1.0 and absf(point.x-lerpf(a[0],b[0],t)) <= lerpf(a[3],b[3],t):
+			return lerpf(a[2],b[2],t)
+	return WATER_Y
+
 static func water_depth_at_height(point: Vector3, bed: float, swimming := false) -> float:
-	if bed < WATER_Y - 0.035 and point.y < WATER_Y + (0.20 if swimming else 0.13):
-		return WATER_Y - bed
+	var level := water_level(Vector2(point.x, point.z))
+	if bed < level - 0.035 and point.y < level + (0.20 if swimming else 0.13):
+		return level - bed
 	return 0.0
 
 static func is_water_bank(point: Vector2) -> bool:

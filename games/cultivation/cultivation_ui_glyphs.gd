@@ -17,6 +17,8 @@ static var _icons: Dictionary[String, Texture2D] = {}
 
 static func get_icon(id: String) -> Texture2D:
 	var key := str(Data.SKILLS[id].effect) if Data.SKILLS.has(id) else str(ALIASES.get(id, id))
+	if id in ["ember_shot", "scatter_shot", "wisp_orb", "flare_burst", "astral_burst"]:
+		key = id
 	if key.is_empty():
 		key = "empty"
 	if _icons.has(key):
@@ -31,6 +33,38 @@ static func get_icon(id: String) -> Texture2D:
 
 static func _draw(ink: Ink, key: String) -> void:
 	match key:
+		"farm_bow":
+			ink.path([5,5, 11,5, 18,10, 22,17, 23,23],2.2)
+			ink.path([5,5, 10,18, 23,23],1.15)
+			ink.path([6,22, 21,7],1.65)
+			ink.face([18,7, 24,4, 21,10])
+		"farm_staff":
+			ink.path([8,24, 16,11, 15,8, 18,4, 23,7, 22,11, 18,13, 16,11],1.9)
+			ink.star(19,8.5,2.6,1.1)
+		"farm_tower":
+			ink.path([3,11, 9,9, 14,4, 19,9, 25,11, 21,13, 7,13, 3,11],1.6)
+			ink.path([9,13, 8,22, 20,22, 19,13],1.9)
+			ink.path([6,24, 22,24],1.8)
+			ink.path([14,15, 14,19],2.0)
+		"farm_factory":
+			ink.path([3,13, 11,7, 20,13, 18,15, 5,15, 3,13],1.65)
+			ink.path([7,15, 7,23, 22,23, 22,5, 19,5, 19,11],1.7)
+			ink.path([10,22, 10,18, 14,18, 14,22],1.6)
+		"ember_shot", "scatter_shot":
+			ink.face([5, 21, 16, 9, 22, 6, 19, 12])
+			if key == "scatter_shot":
+				ink.path([5, 17, 13, 5], 1.8)
+				ink.path([11, 23, 24, 16], 1.8)
+			else:
+				ink.path([5, 14, 10, 9], 1.6)
+		"wisp_orb", "astral_burst":
+			ink.arc(14, 14, 8, 0, TAU, 1.6)
+			ink.star(14, 14, 6, 2.2)
+			if key == "astral_burst":
+				ink.star(23, 6, 3, 1.2)
+				ink.star(5, 22, 2.5, 1.0)
+		"flare_burst":
+			ink.face([5, 20, 9, 12, 11, 15, 16, 4, 17, 12, 22, 9, 21, 18, 15, 24])
 		"dash":
 			ink.face([4, 18, 13, 8, 23, 8, 19, 12, 14, 12, 8, 18])
 			ink.path([8, 21, 15, 15, 22, 15])

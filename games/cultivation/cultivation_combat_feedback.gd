@@ -14,6 +14,7 @@ const STYLES := {
 	"heal": {"tint": Color("a5ecc0"), "height": PLAYER_LABEL_HEIGHT, "lifetime": 0.86, "pattern": "+%d"},
 	"absorb": {"tint": Color("9ee7e6"), "height": PLAYER_LABEL_HEIGHT, "lifetime": 0.86, "pattern": "吸收 %d"},
 	"shield_break": {"tint": Color("b9e2ec"), "height": PLAYER_LABEL_HEIGHT, "lifetime": 0.94, "caption": "护印破裂", "broken": true},
+	"interrupt": {"tint": Color("b5e6b8"), "height": 2.5, "lifetime": 0.86, "caption": "识破 · 破招"},
 	"talisman": {"tint": Color("ffe0a0"), "height": PLAYER_LABEL_HEIGHT, "lifetime": 0.94, "caption": "护符触发"},
 	"lantern_out": {"tint": Color("e2bae8"), "height": PLAYER_LABEL_HEIGHT, "lifetime": 0.94, "caption": "护灯熄灭", "broken": true},
 }

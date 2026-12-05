@@ -3,7 +3,7 @@ extends Node
 
 signal changed
 
-const DEFAULTS := {"volume": 100, "fullscreen": false, "render_scale": 100, "fps_limit": 60}
+const DEFAULTS := {"volume": 100, "fullscreen": false, "render_scale": 100, "fps_limit": 60, "sensitivity": 100, "invert_y": false}
 const SCALES := [70, 85, 100]
 const FPS_LIMITS := [30, 60, 120]
 const AUDIO_BUS: StringName = &"Cultivation"
@@ -31,6 +31,8 @@ func _ready() -> void:
 	_previous_fps = Engine.max_fps
 	_prepare_audio_bus()
 	_load_options()
+	if _previous_mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		values.fullscreen = true
 	_apply_audio()
 	Engine.max_fps = int(values.fps_limit)
 	apply_display()
@@ -105,8 +107,10 @@ static func cleaned(id: String, value: Variant) -> Variant:
 	match id:
 		"volume":
 			return clampi(value, 0, 100) if value is int else DEFAULTS.volume
-		"fullscreen":
-			return value if value is bool else DEFAULTS.fullscreen
+		"sensitivity":
+			return clampi(value, 25, 200) if value is int else DEFAULTS.sensitivity
+		"fullscreen", "invert_y":
+			return value if value is bool else DEFAULTS[id]
 		"render_scale":
 			return value if value is int and value in SCALES else DEFAULTS.render_scale
 		"fps_limit":
@@ -158,4 +162,4 @@ func _save_options() -> void:
 	if result != OK:
 		if FileAccess.file_exists(temporary):
 			DirAccess.remove_absolute(temporary)
-		push_warning("萝莉岛设置未能保存（%s）" % error_string(result))
+		push_warning("萝莉修仙传设置未能保存（%s）" % error_string(result))

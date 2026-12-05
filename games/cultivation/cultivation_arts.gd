@@ -3,6 +3,7 @@ extends RefCounted
 const Fields := preload("res://games/cultivation/cultivation_field_arts.gd")
 
 const SKILLS := {
+	"vine_pull": {"name":"引藤诀","type":"行术","description":"唤出青藤牵住八米内绑绿绳的木车、悬梯或分水闸；在检修木道可以牵动挡木。到断松岭找守林人学习，可在术法页更换快捷键。","aliases":"探索 守林人 断松岭 木车 悬梯","effect":"vine_pull","reach":8.0,"cooldown":1.8,"cost":4,"color":Color("9ee3a4")},
 	"starfall": Fields.STARFALL,
 	"tide_echo": Fields.TIDE_ECHO,
 	"fold": {

@@ -197,6 +197,8 @@ func _loadout_fields(build: Dictionary, include_rank := true) -> Dictionary:
 		"slots": build.get("slots"), "levels": build.get("levels"),
 		"max_health": build.get("max_health"), "mastery": build.get("mastery"), "star_form": build.get("star_form", ""),
 		"tide_rune": build.get("tide_rune", "")}
+	if include_rank and build.has("weapon_upgrades"):
+		loadout["weapon_upgrades"] = build.weapon_upgrades
 	if include_rank and build.has("cultivation_rank"):
 		loadout["cultivation_rank"] = build.cultivation_rank
 	if build.has("passive_levels"):

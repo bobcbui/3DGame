@@ -24,6 +24,7 @@ static func create(parent: Node3D, field: Dictionary) -> Node3D:
 	var ink := _paint(tint, 0.62)
 	var fill := _paint(tint, 0.12)
 	var disk := CylinderMesh.new()
+	disk.rings = 0
 	disk.bottom_radius = radius * 0.99
 	disk.top_radius = radius * 0.99
 	disk.height = 0.016
@@ -112,6 +113,7 @@ static func _create_sandseal(root: Node3D, field: Dictionary) -> void:
 	var knot := _paint(tint.lerp(Color("fff3cf"), 0.7), 0.82)
 	var shadow := _paint(Color("352719").lerp(tint, 0.12), 0.27)
 	var disk := CylinderMesh.new()
+	disk.rings = 0
 	disk.top_radius = radius * 0.985
 	disk.bottom_radius = disk.top_radius
 	disk.height = 0.012
@@ -176,6 +178,7 @@ static func _create_springwell(root: Node3D, field: Dictionary) -> void:
 	var basin := _paint(tint.lerp(Color("2d6359"), 0.53), 0.14)
 	var drop := _paint(tint.lerp(Color("c9f9db"), 0.42), 0.8)
 	var disk := CylinderMesh.new()
+	disk.rings = 0
 	disk.top_radius = radius * 0.99
 	disk.bottom_radius = disk.top_radius
 	disk.height = 0.014

@@ -70,6 +70,7 @@ func configure(profile: Dictionary, outfit: Dictionary, weapon_id: String, muted
 			avatar.build(next_profile)
 		else:
 			avatar = Avatar.spawn_in_world(self, next_profile)
+			avatar.enable_outdoor_fabric()
 		dresser.bind(avatar, next_profile)
 		_make_name_tag()
 		name_tag.text = next_profile.name
@@ -180,7 +181,7 @@ func _update_weapon(id: String) -> void:
 func _make_name_tag() -> void:
 	if is_instance_valid(name_tag):
 		return
-	name_tag = Label3D.new()
+	name_tag = CultivationNearbyCaption.new()
 	name_tag.name = "NameTag"
 	name_tag.font = FONT
 	name_tag.font_size = 42

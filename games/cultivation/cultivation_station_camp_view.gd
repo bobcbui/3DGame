@@ -50,7 +50,7 @@ static func build(parent: Node3D, ground: Vector3, title: String, behavior: Stri
 	var lamp := _mesh(rig, _lamp, Vector3(0.61, 1.69, -0.74), _idle_glows[behavior], 84.0)
 	lamp.name = "Signal"
 	lamp.rotation.z = PI * 0.25
-	var sign := Label3D.new()
+	var sign := CultivationNearbyCaption.new()
 	sign.name = "Sign"
 	sign.font = FONT
 	sign.text = title

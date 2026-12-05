@@ -33,7 +33,7 @@ func _check() -> void:
 	assert(_check_open_arts_and_empty_manuals())
 	assert(_clear_original_frost())
 	assert(_check_unrecovered_medicine_rack())
-	assert(_accept_catalog())
+	assert(await _accept_catalog())
 	assert(_claim("first_bandit"))
 	assert(await _read_manual("first_bandit"))
 	assert(await _check_wolf_trail())
@@ -49,6 +49,15 @@ func _check() -> void:
 	assert(_claim("ink_trail"))
 	for id: String in ["summit_challenge", "temple", "night_tide"]:
 		var target := game.progress.commission_book.current(id, game.progress.commission_facts())
+		if target.event == "learn":
+			_travel_current(id)
+			var site := Data.teacher_for(target.id)
+			game._show_lessons(site)
+			_action(Data.SKILLS[target.id].name)
+			_action("学习" + str(Data.SKILLS[target.id].name))
+			assert(game.progress.learned(target.id))
+			_close_page()
+			target = game.progress.commission_book.current(id, game.progress.commission_facts())
 		assert(target.event == "clear", "Unexpected target before realm for " + id)
 		_travel_current(id)
 		_clear_and_claim_realm(target.id)
@@ -141,7 +150,8 @@ func _check_open_arts_and_empty_manuals() -> bool:
 		search.text = Data.SKILLS[art].name
 		search.text_changed.emit(search.text)
 		assert(game.journal.page_content.find_child("Skill_" + art, true, false) != null)
-		assert(not _button("Slot_%s_0" % art).disabled, "An unopened manual gated art " + art)
+		var assign := game.journal.page_content.find_child("Slot_%s_0" % art, true, false) as Button
+		assert(not game.progress.learned(art) and (assign == null or assign.disabled))
 	_close_page()
 	return true
 
@@ -187,6 +197,7 @@ func _read_manual(id: String) -> bool:
 	var manual: String = reward[0]
 	var art: String = reward[1]
 	assert(game.progress.count(manual) == 1)
+	var already_known := game.progress.learned(art)
 	var file_before := FileAccess.get_file_as_string(save_path)
 	var items_before := game.progress.items.duplicate(true)
 	var shortcuts_before := game.progress.slots.duplicate()
@@ -214,7 +225,7 @@ func _read_manual(id: String) -> bool:
 	assert(art_label != null and str(Data.SKILLS[art].name) in art_label.text)
 	assert(reading != null and reading.text == Catalog.MANUALS[manual].description)
 	var read := _button("ReadManual_" + manual)
-	assert(not read.disabled and "翻阅" in read.text)
+	assert(not read.disabled and read.text == ("查看术法" if already_known else "研读并习得"))
 	if DisplayServer.get_name() == "headless":
 		read.pressed.emit()
 	else:
@@ -229,16 +240,18 @@ func _read_manual(id: String) -> bool:
 	for frame in 8:
 		await process_frame
 		var focused := root.gui_get_focus_owner()
-		if is_instance_valid(focused) and card.is_ancestor_of(focused) and game.journal.scroll.get_global_rect().intersects(card.get_global_rect()):
+		if focused == game.journal.skill_select_buttons.get(art) and game.journal.scroll.get_global_rect().intersects(card.get_global_rect()):
 			break
 	var focus := root.gui_get_focus_owner()
-	assert(is_instance_valid(focus) and card.is_ancestor_of(focus), "Manual did not focus " + art)
+	assert(focus == game.journal.skill_select_buttons.get(art), "Manual did not focus " + art)
 	assert(game.journal.scroll.get_global_rect().intersects(card.get_global_rect()),
 		"%s did not scroll into view: card %s, scroll %s, offset %d" % [
 			art, card.get_global_rect(), game.journal.scroll.get_global_rect(), game.journal.scroll.scroll_vertical])
 	assert(game.progress.items == items_before and game.progress.slots == shortcuts_before)
 	assert(game.progress.xp == xp_before and game.progress.spirit_stones == stones_before)
-	assert(FileAccess.get_file_as_string(save_path) == file_before, "Reading a named manual wrote the save")
+	assert(Progress.new(save_path).learned(art))
+	if already_known:
+		assert(FileAccess.get_file_as_string(save_path) == file_before)
 	_close_page()
 	return true
 
@@ -261,6 +274,13 @@ func _accept_catalog() -> bool:
 	_button("ChapterTravelButton").pressed.emit()
 	_press(KEY_F)
 	_action(Data.Chapters.CHAPTERS.echo_01.steps[0].label)
+	_close_page()
+	game._ground_teleport(game._destination(),0)
+	_press(KEY_F)
+	for clip: String in ["听第一段","听第二段"]:
+		_action(clip)
+		await create_timer(2.7).timeout
+	_action("选第二段")
 	assert(game.progress.chapter_book.step_index("echo_01") == 1)
 	_close_page()
 	_commission_page()
@@ -313,6 +333,11 @@ func _check_wolf_trail() -> bool:
 	_open_session()
 	assert(game.progress.commission_book.tracked == "wolf_trail" and game.progress.chapter_book.step_index("echo_01") == 1)
 	assert(game.progress.realm_clears.frost == 1 and game.progress.commission_book.wolf_target().id == "prints")
+	_press(KEY_L)
+	assert(_has_text(game.journal.page_content,"断轮下"))
+	_caption_button(game.journal.page_content,"在地图上看最后一处线索").pressed.emit()
+	assert(game.journal._atlas_point == Catalog.WHEEL_POINT and game.journal.target_map == Catalog.PRINTS_POINT)
+	_close_page()
 	assert(game.wolf_clue_view.get_meta("clue_id") == "prints")
 	game._ground_teleport(Catalog.WHEEL_POINT, 0.0)
 	_press(KEY_F)
@@ -529,12 +554,14 @@ func _claim(id: String) -> bool:
 	assert(not _has_text(game.journal.page_content, job.ending))
 	var coins := game.progress.spirit_stones
 	var xp := game.progress.xp
+	var ore := game.progress.count(Data.Equipment.ORE)
 	var manual := ""
 	if NAMED_MANUALS.has(id):
 		manual = NAMED_MANUALS[id][0]
 		assert(game.progress.count(manual) == 0 and _check_manual_preview(id))
 	_button("CommissionClaimButton").pressed.emit()
 	assert(game.progress.spirit_stones == coins + int(job.stones) and game.progress.xp == xp + int(job.xp))
+	assert(game.progress.count(Data.Equipment.ORE) == ore + Data.COMMISSION_ORE)
 	if not manual.is_empty():
 		assert(game.progress.count(manual) == 1)
 	assert(game.progress.commission_book.status(id, game.progress.commission_facts()) == "claimed")

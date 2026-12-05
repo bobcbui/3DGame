@@ -24,7 +24,8 @@ func _check() -> void:
 	hub.profile_path = save
 	root.add_child(hub)
 	var button := hub.screen.find_child("PlayCourier", true, false) as Button
-	assert(button.text == "进入超级小妹")
+	assert(is_instance_valid(button) and button.find_children("*", "Label", true, false).any(
+		func(child: Node) -> bool: return child is Label and child.text == "超级小妹"))
 	button.pressed.emit()
 	var meter := hub.find_child("LoadingProgress", true, false) as ProgressBar
 	assert(is_instance_valid(meter) and hub.screen.name == "Lobby")
@@ -63,10 +64,23 @@ func _check() -> void:
 	_key(KEY_ESCAPE)
 	assert(delivery.phase == Delivery.Phase.PLAY)
 
+	delivery.rider.position = delivery._target().pos
+	delivery.rider.rotation.y = 0.0
+	delivery.rider.reset_physics_interpolation()
+	delivery.camera.reset(delivery.rider)
+	delivery._update_hud()
+	assert(delivery.camera._length < 2.1 and delivery.camera._length > 1.0, "面馆雨棚前应留出镜头空间")
+	assert(delivery.ui.interact.visible and delivery.ui.action_text.text == "领取餐品")
+	assert(not delivery.arrow.visible and not delivery.district._floating.visible and delivery.district._ring.is_visible_in_tree())
+	delivery.camera.turn(PI)
+	delivery.camera.follow(delivery.rider, 1.0)
+	assert(delivery.camera._length > 4.8, "镜头转向街道后应恢复跟随距离")
 	for order in 3:
 		var shop_profile := delivery.neighbor.avatar.settings.duplicate()
 		delivery.rider.position = delivery.district.stops[delivery.origin].pos
 		_key(KEY_E)
+		delivery._update_hud()
+		assert(delivery.ui.hud_phase.text == "送达顾客" and delivery.district._floating.visible and delivery.arrow.visible)
 		assert(delivery.carrying and not delivery.neighbor.avatar.settings == shop_profile)
 		assert(delivery.neighbor.avatar.settings.name.ends_with("住户"))
 		delivery.rider.position = delivery.district.stops[delivery.destination].pos
@@ -75,6 +89,7 @@ func _check() -> void:
 	_key(KEY_ENTER)
 	assert(delivery.phase == Delivery.Phase.RESULT and delivery.result_data.success and delivery.result_data.score == 60)
 	assert(delivery.total == delivery.result_data.amount and delivery.total > 0)
+	assert(Profile.Collection.owned(save, {}).has_all(["ink_shoes", "sand_pack"]))
 	delivery.ui.life_pressed.emit()
 	assert(delivery.phase == Delivery.Phase.RECORDS and delivery.records_page == "life")
 	delivery.records.page_changed.emit("inbox")
@@ -152,6 +167,7 @@ func _event(code: Key, down: bool) -> InputEventKey:
 	return event
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(save)
 	for path in [save, progress_path, legacy, imported]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)

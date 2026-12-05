@@ -21,6 +21,9 @@ func _check() -> void:
 	assert(Profile.write_record({"format": Profile.FORMAT, "version": 1, "character": legacy}, save_path) == OK)
 	assert(Profile.read(save_path).wardrobe.is_empty())
 	assert(Profile.validate({"wardrobe": {"hat": "field_hat", "top": "denim", "shoes": 1, "invalid": "field_hat"}}).wardrobe == {"hat": "field_hat"})
+	# This fixture exercises every mesh and both rigs on a fully unlocked character.
+	for id: String in Profile.Collection.SOURCES:
+		assert(Profile.Collection.grant(save_path, id) == OK)
 	var hub := Hub.instantiate()
 	hub.profile_path = save_path
 	root.add_child(hub)
@@ -54,21 +57,25 @@ func _check() -> void:
 		hub.screen.exit_requested.emit()
 		assert(hub.screen.name == "Lobby")
 		await process_frame
+	hub.queue_free()
+	for frame in 8:
+		await process_frame
 	_clean()
-	print("MORPH_SHARED_WARDROBE_OK: legacy save, two rigs, 18 items, history, persistent outfit and all seven games")
+	print("MORPH_SHARED_WARDROBE_OK: legacy save, two rigs, all shared items, history, persistent outfit and all seven games")
 	quit()
 
 func _check_workshop(hub: Control) -> Dictionary:
-	_press(hub.screen, "OpenWardrobe")
-	var studio = hub.screen
+	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
+	tabs.current_tab = hub.LobbyTab.WARDROBE
+	var studio = hub.screen.find_child("RoomEditor", true, false)
 	assert(studio.wardrobe_tools.visible and not studio.face_tools.visible)
-	_press(studio, "AppearanceMode")
+	tabs.current_tab = hub.LobbyTab.FACE
 	assert(studio.face_tools.visible)
-	_press(studio, "WardrobeMode")
+	tabs.current_tab = hub.LobbyTab.WARDROBE
 	var outfit := {}
 	var avatar: Avatar = studio.avatar
 	for rig_style: int in [0, 1]:
-		studio._apply_preset(4 if rig_style == 1 else 0)
+		studio._set_bangs(rig_style)
 		assert(avatar.current_style == rig_style)
 		for slot_index in Wardrobe.SLOTS.size():
 			var slot: String = Wardrobe.SLOTS[slot_index]
@@ -77,7 +84,11 @@ func _check_workshop(hub: Control) -> Dictionary:
 				assert(studio.view_mode == 2 and is_equal_approx(studio.target_rotation, PI))
 			elif slot_index == 1:
 				assert(studio.view_mode == 1)
-			for choice in range(1, 4):
+			if slot == "top":
+				var jacket := Wardrobe.item(slot,"mint_jacket",rig_style)
+				assert(studio.wardrobe_titles[1].text == jacket[1])
+				assert(studio.wardrobe_thumbnails[1].texture.resource_path == Wardrobe.thumbnail_path(jacket[0],rig_style))
+			for choice in range(1, Wardrobe.ITEMS[slot].size()+1):
 				_press(studio, "WardrobeItem%d" % choice)
 				outfit[slot] = Wardrobe.ITEMS[slot][choice - 1][0]
 				_verify_outfit(avatar, outfit)
@@ -86,16 +97,17 @@ func _check_workshop(hub: Control) -> Dictionary:
 		assert(not avatar.wardrobe_nodes.has("original"))
 	_press(studio, "WardrobeItem0")
 	assert(not avatar.wardrobe_nodes.has("shoes"))
-	_press(studio, "WorkshopUndo")
+	studio.undo_button.pressed.emit()
 	_verify_outfit(avatar, outfit)
-	_press(studio, "WorkshopRedo")
+	studio.redo_button.pressed.emit()
 	assert(not avatar.wardrobe_nodes.has("shoes"))
-	_press(studio, "WorkshopUndo")
+	studio.undo_button.pressed.emit()
 	studio._reset_wardrobe()
 	assert(avatar.wardrobe_nodes.is_empty())
-	_press(studio, "WorkshopUndo")
+	studio.undo_button.pressed.emit()
 	_verify_outfit(avatar, outfit)
-	_press(studio, "FinishCharacter")
+	studio.save_button.pressed.emit()
+	tabs.current_tab = hub.LobbyTab.GAMES
 	assert(hub.screen.name == "Lobby" and Profile.read(save_path).wardrobe == outfit)
 	_verify_outfit(hub.lobby_avatar, outfit)
 	return outfit
@@ -115,7 +127,8 @@ func _verify_outfit(avatar: Avatar, outfit: Dictionary) -> void:
 				if String(source.roles[i]).contains("_Tops_"):
 					var material: ShaderMaterial = source.materials[i]
 					assert(material.get_shader_parameter("wardrobe_hidden"))
-					assert(material.next_pass.get_shader_parameter("wardrobe_hidden"))
+					if material.next_pass:
+						assert(material.next_pass.get_shader_parameter("wardrobe_hidden"))
 
 func _press(screen: Control, button_name: String) -> void:
 	var button := screen.find_child(button_name, true, false) as Button
@@ -123,5 +136,6 @@ func _press(screen: Control, button_name: String) -> void:
 	button.pressed.emit()
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(save_path)
 	for extension in [".json", ".cultivation.json", ".cultivation.settings.cfg", ".runner.cfg", ".racing.cfg", ".courier.cfg"]:
 		DirAccess.remove_absolute(save_path.get_basename() + extension)

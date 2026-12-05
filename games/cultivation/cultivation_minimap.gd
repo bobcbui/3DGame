@@ -11,15 +11,12 @@ const VIEW_WIDTH := 54.0
 const GRID_SPACING := 10.0
 const FRAME_INSET := 4.0
 const FOOTER_HEIGHT := 33.0
-const MAP_INK := Color("355740")
 const MAP_GRID := Color("63795876")
 const PLAYER := Color("e4f6cf")
 const PARTY := Color("9dd8e9")
+const Relief := preload("res://games/cultivation/cultivation_map_relief.gd")
 const ROAD := Color("c5a676")
-const RIVER := Color("3d7474")
-const RIVER_BANK := Color("719f92")
-const SEA := Color("2d6681")
-const SHORE := Color("b6ad89")
+const SEA := Color("365d63")
 const SITE := Color("b7c8a9")
 const REALM := Color("c4b8de")
 const SHADOW := Color("101a16")
@@ -33,10 +30,6 @@ var _region := ""
 var _sites: Dictionary
 var _roads: Array[PackedVector2Array] = []
 var _road_bounds: Array[Rect2] = []
-var _river := Journey.river_outline(Journey.RIVER_LEFT, Journey.RIVER_RIGHT)
-var _river_bounds: Rect2
-var _coast := Journey.coast_outline()
-var _lake := Journey.lake_outline()
 var _normal_style: StyleBoxFlat
 var _hover_style: StyleBoxFlat
 var _key_style: StyleBoxFlat
@@ -55,9 +48,6 @@ func _init() -> void:
 	_hover_style.border_color = UiStyle.HUD_LIGHT
 	_key_style = UiStyle.surface(Color("14271ff0"), Color("a9956c"), 5, Vector2.ZERO)
 	configure(Data.atlas_sites(), Data.Waypoints.routes())
-	_river_bounds.position = _river[0]
-	for point: Vector2 in _river:
-		_river_bounds = _river_bounds.expand(point)
 	pressed.connect(map_requested.emit)
 	mouse_entered.connect(queue_redraw)
 	mouse_exited.connect(queue_redraw)
@@ -73,6 +63,11 @@ func configure(sites: Dictionary, roads: Array) -> void:
 		if first.is_empty() or last.is_empty():
 			continue
 		_cache_road(Journey.road_path(first.point, last.point, pair[0]))
+	if sites.has("way_snow_inn"):
+		_cache_road(Data.Yunling.approach(sites))
+	for trail: PackedVector2Array in Data.Yunling.trails:
+		_cache_road(trail)
+	_cache_road(Data.Yunling.garden_walk)
 	queue_redraw()
 
 func set_region(title: String) -> void:
@@ -118,20 +113,19 @@ func _draw() -> void:
 	if plot.size.x < 30.0 or plot.size.y < 30.0:
 		return
 	draw_style_box(_hover_style if is_hovered() else _normal_style, Rect2(Vector2.ZERO, size))
-	draw_rect(plot, MAP_INK)
-	if Journey.coast_distance(player_point) > -VIEW_WIDTH:
-		draw_rect(plot, SEA)
-		_draw_water_polygon(_coast, plot, MAP_INK)
-		var previous := project(_coast[-1])
-		for world_point: Vector2 in _coast:
-			var pixel := project(world_point)
-			_draw_clipped_line(plot, previous, pixel, SHORE, 2.0)
-			previous = pixel
+	draw_rect(plot, SEA)
+	var chart := Data.Yunling.CHART_BOUNDS
+	var corner := project(chart.position)
+	var bounds := Rect2(corner, project(chart.end) - corner)
+	var visible_chart := plot.intersection(bounds)
+	if visible_chart.has_area():
+		const Chart := preload("res://games/cultivation/cultivation_chart_survey.gd")
+		var relief := Chart.texture()
+		var pixels := Vector2(relief.get_size()) / bounds.size
+		draw_texture_rect_region(relief, visible_chart, Rect2((visible_chart.position - corner) * pixels, visible_chart.size * pixels))
+	_draw_frontier(plot)
 	_draw_grid(plot)
 	_draw_roads(plot)
-	_draw_river(plot)
-	if player_point.distance_squared_to(Journey.LAKE_CENTER) < VIEW_WIDTH * VIEW_WIDTH:
-		_draw_water_polygon(_lake, plot, RIVER)
 	_draw_bridges(plot)
 	var compass := _compass_position(plot)
 	_draw_sites(plot, compass)
@@ -142,14 +136,47 @@ func _draw() -> void:
 	_draw_footer(plot)
 	UiStyle.draw_hud_corners(self, size)
 
-func _draw_water_polygon(outline: PackedVector2Array, plot: Rect2, color: Color) -> void:
-	var border := PackedVector2Array([plot.position, Vector2(plot.end.x, plot.position.y),
-		plot.end, Vector2(plot.position.x, plot.end.y)])
-	var polygon := PackedVector2Array()
-	for point: Vector2 in outline:
-		polygon.append(project(point))
-	for visible: PackedVector2Array in Geometry2D.intersect_polygons(polygon, border):
-		draw_colored_polygon(visible, color)
+func _draw_frontier(plot: Rect2) -> void:
+	var radius := Vector2.ONE * VIEW_WIDTH
+	var from := Data.Frontier.cell_at(player_point - radius)
+	var to := Data.Frontier.cell_at(player_point + radius)
+	for y in range(from.y, to.y + 1):
+		for x in range(from.x, to.x + 1):
+			var c := Vector2i(x,y)
+			if c == Vector2i.ZERO:
+				continue
+			var region := Data.Frontier.site(c)
+			var p: Vector2 = region.point
+			var half := Data.Frontier.CELL * 0.5
+			var rect := Rect2(project(p - half), project(p + half) - project(p - half)).intersection(plot)
+			if not rect.has_area():
+				continue
+			var tint: Color = region.color
+			draw_rect(rect,tint.darkened(0.44))
+			var lake := Data.Frontier.pond_shape(region)
+			var water := PackedVector2Array()
+			for n in 24:
+				var edge := Vector2(lake.x,lake.y) + Vector2.from_angle(n*TAU/24.0) * Vector2(lake.z,lake.w)*0.72
+				water.append(project(edge))
+			var corners := PackedVector2Array([plot.position,Vector2(plot.end.x,plot.position.y),plot.end,Vector2(plot.position.x,plot.end.y)])
+			for clipped in Geometry2D.intersect_polygons(water,corners):
+				if clipped.size() >= 3:
+					draw_colored_polygon(clipped, SEA)
+			for axis in 2:
+				var span := Data.Frontier.CELL[axis]
+				var prev := Vector2.ZERO
+				for n in 21:
+					var advance := span * (n / 20.0 - 0.5)
+					var bend := Data.Frontier.road_curve(advance,span)
+					var here := p + (Vector2(advance,bend) if axis == 0 else Vector2(bend,advance))
+					if n > 0:
+						_draw_clipped_line(plot, project(prev), project(here), ROAD, 2)
+					prev = here
+			for camp: Vector2 in region.camps:
+				if plot.grow(-4).has_point(project(camp)):
+					draw_circle(project(camp), 3.0, Color("ec9d83"))
+			if plot.grow(-5).has_point(project(p)):
+				draw_circle(project(p), 4.5, Color("f9dba0"))
 
 func _draw_grid(plot: Rect2) -> void:
 	var scale := plot.size.x / VIEW_WIDTH
@@ -163,29 +190,6 @@ func _draw_grid(plot: Rect2) -> void:
 	for y: int in range(ceili((plot.end.y - start.y) / step)):
 		var row := start.y + y * step
 		draw_line(Vector2(plot.position.x, row), Vector2(plot.end.x, row), MAP_GRID)
-
-func _draw_river(plot: Rect2) -> void:
-	var a := project(_river_bounds.position)
-	var b := project(_river_bounds.end)
-	if not plot.intersects(Rect2(a, b - a)):
-		return
-	var intervals := (_river.size() >> 1) - 1
-	var rate := intervals / (Journey.RIVER_RIGHT - Journey.RIVER_LEFT)
-	var relative_x := player_point.x - Journey.RIVER_LEFT
-	var margin := VIEW_WIDTH * 0.5 + 1.0
-	var start := clampi(floori((relative_x - margin) * rate), 0, intervals)
-	var finish := clampi(ceili((relative_x + margin) * rate), 0, intervals)
-	var river := PackedVector2Array()
-	for index in range(start, finish + 1):
-		river.append(project(_river[index]))
-	for index in range(finish, start - 1, -1):
-		river.append(project(_river[_river.size() - 1 - index]))
-	var border := PackedVector2Array([plot.position, Vector2(plot.end.x, plot.position.y),
-		plot.end, Vector2(plot.position.x, plot.end.y)])
-	for polygon: PackedVector2Array in Geometry2D.intersect_polygons(river, border):
-		draw_colored_polygon(polygon, RIVER)
-	for i: int in range(river.size() - 1):
-		_draw_clipped_line(plot, river[i], river[i + 1], RIVER_BANK, 0.7)
 
 func _cache_road(road: PackedVector2Array) -> void:
 	var bounds := Rect2(road[0], Vector2.ZERO)
@@ -202,14 +206,22 @@ func _draw_roads(plot: Rect2) -> void:
 		if not visible_area.intersects(_road_bounds[i]):
 			continue
 		var road := _roads[i]
+		var ink := Relief.TRAIL if road == Data.Yunling.descent or road == Data.Yunling.garden_walk else ROAD
 		var previous := project(road[0])
 		for j: int in range(1, road.size()):
 			var pixel := project(road[j])
-			_draw_clipped_line(plot, previous, pixel, ROAD, 1.15)
+			_draw_clipped_line(plot, previous, pixel, ink, 1.35)
 			previous = pixel
 
 func _draw_bridges(plot: Rect2) -> void:
 	var inside := plot.grow(-3.0)
+	var a := project(Data.Yunling.bridge_start)
+	var b := project(Data.Yunling.bridge_end)
+	_draw_clipped_line(inside, a, b, SHADOW, 4.1)
+	_draw_clipped_line(inside, a, b, UiStyle.GOLD, 2.25)
+	Relief.suspension(self,a,b,plot,UiStyle.GOLD)
+	for fall in Data.Yunling.cascades:
+		Relief.waterfall(self,project(fall[0]),project(fall[-1]),plot)
 	for bridge: Dictionary in Journey.BRIDGES:
 		var bridge_start := project(Vector2(bridge.x, bridge.south_z))
 		var bridge_end := project(Vector2(bridge.x, bridge.north_z))

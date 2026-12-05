@@ -6,6 +6,10 @@ const DURATIONS := Motion.DURATIONS
 
 static func basic(weapon_family: String) -> String:
 	match weapon_family:
+		"staff":
+			return "lantern"
+		"firearm":
+			return "finch"
 		"spear":
 			return "thrust"
 		"saber":

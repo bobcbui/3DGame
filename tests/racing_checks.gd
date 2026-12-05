@@ -21,7 +21,8 @@ func _play() -> void:
 	hub.profile_path = _path
 	root.add_child(hub)
 	var entry := hub.screen.find_child("PlayRacing", true, false) as Button
-	assert(is_instance_valid(entry) and entry.text == "进入速度与萝莉")
+	assert(is_instance_valid(entry) and entry.find_children("*", "Label", true, false).any(
+		func(child: Node) -> bool: return child is Label and child.text == "速度与萝莉"))
 	entry.pressed.emit()
 	var meter := hub.find_child("LoadingProgress", true, false) as ProgressBar
 	assert(is_instance_valid(meter) and hub.screen.name == "Lobby")
@@ -38,6 +39,7 @@ func _play() -> void:
 	_tap(KEY_ENTER)
 	await _frames(10)
 	_tap(KEY_ESCAPE)
+	assert(race.track._signal_lamps.size() == 3 and race.track._signal_phase == 3)
 	var count := race._count_left
 	await _frames(12)
 	assert(race.phase == Racing.Phase.PAUSED and count == race._count_left)
@@ -45,6 +47,8 @@ func _play() -> void:
 	while race.phase == Racing.Phase.COUNTDOWN:
 		await physics_frame
 	assert(race.phase == Racing.Phase.RUNNING and race.reserve < Racing.BOOST_COST)
+	for lamp in race.track._signal_lamps:
+		assert(lamp.material_override == race.track._signal_green)
 	_key(KEY_W, true)
 	await _frames(87)
 	assert(race.race_speed > 13.0 and race.rivals[0].progress > 1.0)
@@ -103,6 +107,8 @@ func _play() -> void:
 	assert(race.elapsed > 36.0 and race.elapsed < 90.0 and race.quickest_lap > 10.0)
 	assert(race.earned_place in [1, 2, 3, 4] and race.racing_hud.modal.visible and is_equal_approx(race.elapsed, race.best_time))
 	var best := race.best_time
+	assert(Profile.Collection.owned(_path, {}).has("mint_jacket"))
+	assert(Profile.Collection.owned(_path, {}).has("round_gold") == (race.earned_place == 1))
 	print("MORPH_RACING_FINISH_OK")
 
 	_tap(KEY_R)
@@ -152,6 +158,7 @@ func _key(code: Key, pressed: bool) -> void:
 	Input.flush_buffered_events()
 
 func _clean() -> void:
+	preload("res://tests/cosmetic_fixture.gd").clear(_path)
 	for path in [_path, _path.get_basename() + ".racing.cfg"]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)

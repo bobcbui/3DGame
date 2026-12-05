@@ -24,12 +24,12 @@ const JOBS := {
 	"wolf_trail": {
 		"title": "寒辙寻车",
 		"category": "追踪",
-		"description": "青岚山门东边的猎户桑砚秋在等一车给渡工换季用的药材。赶车人已回到山门，车却空了。河岸只有一截折断的辕绳和几道白痕。",
+		"description": "回钟渡东边的猎户桑砚秋在等一车给渡工换季用的药材。赶车人已回到渡口，车却空了。河岸只有一截折断的辕绳和几道白痕。",
 		"stones": 36,
 		"xp": 24,
 		"targets": [
-			{"event": "wolf_trail", "id": "hunter", "site": "home", "point": HUNTER_POINT, "goal": 1,
-				"label": "去青岚山门东边找桑砚秋", "prompt": "问桑砚秋药车的去向",
+			{"event": "wolf_trail", "id": "hunter", "site": "way_start", "point": HUNTER_POINT, "goal": 1,
+				"label": "去回钟渡东边找桑砚秋", "prompt": "问桑砚秋药车的去向",
 				"reveal": "桑砚秋说赶车人跑散时，车轮还在回钟渡南岸转。她用一根红绳补过其中一根轮辐，见着它就找对了车。"},
 			{"event": "wolf_trail", "id": "wheel", "site": "way_start", "point": WHEEL_POINT, "goal": 1,
 				"label": "到回钟渡南岸查看缠着红绳的车轮", "prompt": "翻看缠红绳的车轮",

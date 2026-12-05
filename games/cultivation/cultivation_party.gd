@@ -44,6 +44,7 @@ var _medicine_receipts: Dictionary[int, Array] = {}
 # Keep confirmed levels when a member moves between world and realm fighters.
 var _proficiency: Dictionary[int, Dictionary] = {}
 var _sent_proficiency_rank := -1
+var _sent_lessons: Dictionary = {}
 var _endpoints: Array[String] = []
 var _api: SceneMultiplayer
 var _transport: ENetMultiplayerPeer
@@ -387,12 +388,19 @@ func remember_proficiency_rank(peer_id: int, rank: int) -> void:
 		record.rank = maxi(int(record.rank), rank)
 
 func sync_proficiency(rank: int, levels: Dictionary) -> void:
-	if mode not in ["host", "guest"] or rank == _sent_proficiency_rank:
+	if mode not in ["host", "guest"]:
+		return
+	var lessons := {}
+	for id: String in levels:
+		if id not in Data.STARTER_ARTS:
+			lessons[id] = 1
+	if rank == _sent_proficiency_rank and lessons == _sent_lessons:
 		return
 	if mode == "host":
 		_remember_proficiency(1, rank, levels)
-	elif rpc_id(1, &"_proficiency_build", rank, levels if _sent_proficiency_rank < 0 else {}) != OK:
+	elif rpc_id(1, &"_proficiency_build", rank, levels if _sent_proficiency_rank < 0 else lessons) != OK:
 		return
+	_sent_lessons = lessons
 	_sent_proficiency_rank = rank
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -406,6 +414,15 @@ func _remember_proficiency(peer_id: int, rank: int, levels: Variant) -> void:
 		_proficiency[peer_id] = {"rank": rank, "ticket": 0, "levels": Data.normal_skill_levels(levels, rank)}
 	else:
 		remember_proficiency_rank(peer_id, rank)
+		var record := _proficiency[peer_id]
+		var changed := false
+		if levels is Dictionary:
+			for id: String in Data.SKILLS:
+				if id not in Data.STARTER_ARTS and levels.get(id) == 1 and not record.levels.has(id):
+					record.levels[id] = 1
+					changed = true
+		if changed:
+			proficiency_applied.emit(peer_id, record.levels)
 
 func request_proficiency(ticket: int, id: String, expected: int, invest: bool) -> bool:
 	if mode == "host":
@@ -548,6 +565,7 @@ func _end(detail: String, restore_guest: bool) -> void:
 	_medicine_receipts.clear()
 	_proficiency.clear()
 	_sent_proficiency_rank = -1
+	_sent_lessons.clear()
 	medicine_revision = 0
 	members.clear()
 	_poses.clear()
@@ -627,7 +645,7 @@ func _peer_gone(id: int) -> void:
 func _connected() -> void:
 	if mode == "connecting":
 		_last_server = _time
-		_hello.rpc_id(1, _local_identity)
+		_hello.rpc_id(1, _local_identity.merged({"world_seed": Data.Frontier.Landform.world_seed}))
 
 func _connection_failed() -> void:
 	if mode == "connecting":
@@ -642,6 +660,9 @@ func _hello(raw: Dictionary) -> void:
 	var id := _api.get_remote_sender_id()
 	if mode != "host" or not _pending.has(id):
 		return
+	if int(raw.get("world_seed", Data.Frontier.Landform.DEFAULT_SEED)) != Data.Frontier.Landform.world_seed:
+		_seed_mismatch.rpc_id(id, Data.Frontier.Landform.world_seed)
+		return
 	_pending.erase(id)
 	var identity := _clean_identity(raw)
 	if identity.is_empty() or members.size() >= CAPACITY:
@@ -650,11 +671,17 @@ func _hello(raw: Dictionary) -> void:
 	members[id] = identity
 	var angle := TAU * float(members.size() - 2) / float(CAPACITY - 1)
 	var point := _last_world + Vector3(cos(angle) * 1.35, 0.0, sin(angle) * 1.35)
-	point.x = clampf(point.x, -Data.MAP_LIMIT, Data.MAP_LIMIT)
-	point.z = clampf(point.z, -Data.MAP_LIMIT, Data.MAP_LIMIT)
+	var arrival := Data.Yunling.clamp_ground(Vector2(point.x, point.z), Data.MAP_LIMIT)
+	point.x = arrival.x
+	point.z = arrival.y
 	_poses[id] = _pose(point, _last_facing, true, 0, 0)
 	_welcome.rpc_id(id, members, point, _last_facing)
 	_publish_members()
+
+@rpc("authority", "call_remote", "reliable")
+func _seed_mismatch(host_seed: int) -> void:
+	if mode == "connecting":
+		_end("地形种子不同。房主的世界种子为 %d。" % host_seed, false)
 
 @rpc("authority", "call_remote", "reliable")
 func _welcome(roster: Dictionary, point: Vector3, facing: float) -> void:
@@ -916,12 +943,16 @@ func _pose(point: Vector3, facing: float, world: bool, sequence: int, jump: int)
 	return {"point": point, "facing": wrapf(facing, -PI, PI), "world": world, "sequence": sequence, "jump": jump, "received": _time}
 
 func _valid_pose(point: Vector3, facing: float) -> bool:
-	var limit := Journey.SWIM_LIMIT + 0.25
-	return point.is_finite() and is_finite(facing) and absf(point.x) <= limit and absf(point.z) <= limit and point.y >= -8.0 and point.y <= 22.0
+	if not point.is_finite() or not is_finite(facing):
+		return false
+	var flat := Vector2(point.x, point.z)
+	var ground := Data.Frontier.height(flat) if Data.Frontier.exterior(flat) else Data.Yunling.floor_at(flat)
+	var ceiling := maxf(maxf(0.0, ground), Data.Yunling.bridge_floor(flat)) + 22.0
+	return flat.distance_to(Data.Yunling.clamp_travel(flat, Journey.SWIM_LIMIT)) <= 0.25 and point.y >= -8.0 and point.y <= ceiling
 
 func _clean_identity(raw: Dictionary) -> Dictionary:
 	var profile: Variant = raw.get("profile")
-	if not profile is Dictionary or profile.size() > 32 or not profile.get("name") is String or str(profile.name).length() > 64:
+	if not profile is Dictionary or profile.size() > Profile.defaults().size() or not profile.get("name") is String or str(profile.name).length() > 64:
 		return {}
 	var outfit := {}
 	var worn: Variant = raw.get("outfit")

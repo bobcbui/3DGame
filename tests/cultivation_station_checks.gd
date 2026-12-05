@@ -47,9 +47,9 @@ func _check_actor_grounding() -> bool:
 	return true
 
 func _check_catalog() -> bool:
-	assert(Stations.STATIONS.size() == 15 and Stations.RUBBINGS.size() == 16 and Stations.CAMPS.size() == 135)
+	assert(Stations.STATIONS.size() == 15 and Stations.RUBBINGS.size() == 20 and Stations.CAMPS.size() == 135)
 	for id: String in Stations.STATIONS + Stations.RUBBINGS:
-		assert((Data.site(id).has("actor") or id == "home") and Data.site(id).point is Vector2)
+		assert((Data.site(id).has("actor") or id == "home" or Data.Yunling.SITES.has(id)) and Data.site(id).point is Vector2)
 		assert(not (id in Stations.STATIONS and id in Stations.RUBBINGS))
 	var camps_by_species := {}
 	for camp: Dictionary in Stations.CAMPS.values():
@@ -57,7 +57,7 @@ func _check_catalog() -> bool:
 		for entry: Dictionary in camp.enemies:
 			assert(entry.species == camp.species and entry.health > 0 and not entry.display_name.is_empty())
 		camps_by_species[camp.species] = camps_by_species.get(camp.species, 0) + 1
-	return camps_by_species.size() == 5
+	return camps_by_species.size() == 4 and camps_by_species.has_all(["wolf", "crane", "stag", "serpent"])
 
 func _check_legacy() -> bool:
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 11, "travel_marker": "way_watch",
@@ -85,6 +85,7 @@ func _check_directory() -> bool:
 	for id: String in Stations.RUBBINGS:
 		assert(_named("AtlasDestination_" + id) == null)
 	_named("AtlasDestination_home").pressed.emit()
+	_named("AtlasDetailTravel").pressed.emit()
 	_press(KEY_F)
 	assert(game.journal.active_page == "dialogue")
 	assert(_choice("接取驿路传书") != null and _choice("揭下巡猎悬赏") != null)
@@ -218,11 +219,11 @@ func _check_rubbings() -> bool:
 		_close_page()
 		await process_frame
 	_press(KEY_L)
-	assert(_has_text(game.journal.page_content, "拓印 16 / 16"))
+	assert(_has_text(game.journal.page_content, "拓印 20 / 20"))
 	assert("已收录" in _named("RubbingDestination_way_watch").text)
 	_close_page()
 	var saved := Progress.new(save_path)
-	assert(saved.field_rubbings.size() == 16 and saved.count("rubbing") == 1 and saved.count("route_rubbing") == 15)
+	assert(saved.field_rubbings.size() == 20 and saved.count("rubbing") == 1 and saved.count("route_rubbing") == 19)
 	assert(saved.station_book.deliveries == 2 and saved.station_book.bounties == 1)
 	return true
 
@@ -235,18 +236,13 @@ func _check_cast() -> bool:
 		_move_to_camp(id)
 		var members := _members(id)
 		assert(members.size() == 2)
-		if species == "human":
-			for member in members:
-				assert(member.fighter_avatar is Avatar and member.fighter_avatar.skeleton != null)
-			assert(members[0].fighter_avatar.settings != members[1].fighter_avatar.settings)
-		else:
-			for member in members:
-				assert(_has_species(member, species), "Missing beast model for " + species)
+		for member in members:
+			assert(_has_species(member, species), "Missing beast model for " + species)
 		found_species[species] = true
 		await process_frame
-		if found_species.size() == 5:
+		if found_species.size() == 4:
 			break
-	assert(found_species.size() == 5)
+	assert(found_species.size() == 4)
 	return true
 
 func _nearest_camp(site: String) -> String:
@@ -343,10 +339,7 @@ func _has_text(parent: Node, caption: String) -> bool:
 	return false
 
 func _map() -> Atlas:
-	for child in game.journal.page_content.get_children():
-		if child is Atlas:
-			return child
-	return null
+	return game.journal.page_content.find_child("AtlasChart", true, false) as Atlas
 
 func _has_species(root_node: Node, species: String) -> bool:
 	if root_node.has_meta("species") and root_node.get_meta("species") == species:
