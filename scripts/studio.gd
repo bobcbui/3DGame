@@ -10,23 +10,23 @@ const Cursor := preload("res://scripts/game_cursor.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const EDITOR_TERRACE := preload("res://assets/terrace/editor-terrace.png")
 const HALO := preload("res://assets/terrace/portrait-halo.png")
+enum Pane { FACE, HAIR, COLORS, BODY }
 const CATEGORIES := [
-	["face", "脸型轮廓", "脸型"],
-	["eye", "眼睛眉毛", "眼眉"],
-	["nose", "鼻子嘴唇", "鼻唇"],
-	["hair", "发型设计", "发型"],
-	["makeup", "妆容服饰", "妆饰"],
-	["body", "体型比例", "体型"]
+	["脸型预设", "脸型"],
+	["发型预设", "发型"],
+	["角色配色", "配色"],
+	["体型比例", "体型"],
 ]
 const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
-	["face_width", "face_length", "jaw", "chin", "cheek_fullness", "skin_color"],
-	["eye_size", "eye_space", "eye_tilt", "eye_height", "brow", "eyelid_open", "brow_arch", "pupil_size", "brow_density", "iris_gloss", "eye_color"],
-	["nose_height", "nose_size", "nose_width", "mouth_width", "lip_fullness", "smile"],
-	["hair_length", "hair_volume", "bangs", "hair_color", "hair_sheen"],
-	["blush", "freckles", "lip_tint", "lip_color", "outfit_color"],
-	Profile.BODY_FEATURES
+	Profile.FACE_STYLE_KEYS,
+	Profile.HAIR_STYLE_KEYS + ["hair_color"],
+	["skin_color", "eye_color"],
+	Profile.BODY_FEATURES,
 ]
+const SKIN_COLORS := ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b"]
+const EYE_COLORS := ["#549dca", "#8a9e80", "#a87645", "#a285bf", "#677f9e", "#574438"]
+const HAIR_COLORS := ["#e7d3a7", "#8b685d", "#392c2b", "#514e68", "#d3a0ad", "#b4bbbe"]
 
 @export var movement_preview: PackedScene
 
@@ -351,9 +351,9 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_theme_constant_override("separation", 5)
 	for i in CATEGORIES.size():
-		var tab := workshop_button(CATEGORIES[i][2], "", _select_category.bind(i))
+		var tab := workshop_button(CATEGORIES[i][1], "", _select_category.bind(i))
 		tab.name = "AppearanceTab%d" % i
-		tab.tooltip_text = CATEGORIES[i][1]
+		tab.tooltip_text = CATEGORIES[i][0]
 		tab.add_theme_font_override("font", _terrace_display)
 		tab.add_theme_font_size_override("font_size", 19)
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -659,11 +659,8 @@ func _build_world() -> void:
 	avatar = preview.avatar
 	avatar.rotation.y = target_rotation
 
-func _section(text: String) -> void:
-	parameters.add_child(workshop_title(text, 23))
-
 func _rebuild_parameters() -> void:
-	category_heading.text = CATEGORIES[category][1]
+	category_heading.text = CATEGORIES[category][0]
 	if parameters:
 		parameters.hide()
 	var values := [data.gender]
@@ -683,61 +680,43 @@ func _rebuild_parameters() -> void:
 	category_panels[category] = parameters
 	panel_values[category] = values
 	match category:
-		0:
-			_slider("脸部宽度", "face_width", "窄", "宽")
-			_slider("脸部长度", "face_length", "短", "长")
-			_slider("下颌饱满", "jaw", "柔和", "饱满")
-			_slider("下巴长度", "chin", "圆润", "修长")
-			_slider("脸颊饱满度", "cheek_fullness", "清瘦", "丰盈")
-			parameters.add_child(rule())
-			_swatches("skin_color", ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b"], "肤色")
-		1:
-			_slider("眼睛大小", "eye_size", "精致", "灵动")
-			_slider("眼睑开合", "eyelid_open", "微垂", "舒展")
-			_slider("瞳孔大小", "pupil_size", "小", "大")
-			_slider("虹膜光泽", "iris_gloss", "柔和", "明亮")
-			_slider("眼睛间距", "eye_space", "近", "远")
-			_slider("眼尾倾斜", "eye_tilt", "下垂", "上扬")
-			_slider("眼睛高度", "eye_height", "低", "高")
-			_slider("眉毛高度", "brow", "低", "高")
-			_slider("眉弓姿态", "brow_arch", "微蹙", "轻扬")
-			_slider("眉色浓淡", "brow_density", "清淡", "浓郁")
-			var iris := [MALE_PRESETS[0][1].eye_color, "#927450", "#7f8d65", "#6c8fa8", "#8a78a4", "#574438"] if data.gender == "male" else ["#6a9d91", "#697fbe", "#a285bf", "#a76c8d", "#ad8954", "#705c50"]
-			_swatches("eye_color", iris, "虹膜颜色")
-		2:
-			_slider("鼻子高度", "nose_height", "低", "高")
-			_slider("鼻尖大小", "nose_size", "小", "大")
-			_slider("鼻翼宽度", "nose_width", "窄", "宽")
-			_slider("嘴唇宽度", "mouth_width", "窄", "宽")
-			_slider("嘴唇厚度", "lip_fullness", "薄", "厚")
-			_slider("微笑弧度", "smile", "平静", "微笑")
-		3:
-			_section("发型")
-			var selected_hair := int(data.bangs)
+		Pane.FACE:
+			var choices := GridContainer.new()
+			choices.columns = 2
+			choices.add_theme_constant_override("h_separation", 8)
+			choices.add_theme_constant_override("v_separation", 8)
+			for i in Profile.face_styles(data.gender).size():
+				var settings := Profile.face_choice(data.gender, i)
+				var selected := true
+				for key: String in settings:
+					if not is_equal_approx(float(data[key]), float(settings[key])):
+						selected = false
+						break
+				var choice := workshop_button(Profile.face_styles(data.gender)[i][0], "", _set_face_style.bind(i))
+				choice.name = "FaceChoice%d" % i
+				choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				choice.custom_minimum_size.y = 54
+				_style_choice(choice, selected)
+				choices.add_child(choice)
+			parameters.add_child(choices)
+		Pane.HAIR:
 			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 6)
-			var cuts := Profile.MALE_HAIR_STYLES if data.gender == "male" else ["长卷发","长直发","短卷发"]
-			for i in 3:
-				var b := workshop_button(cuts[i], "", _set_bangs.bind(i))
-				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.add_theme_font_size_override("font_size", 13)
-				_style_choice(b, selected_hair == i)
-				row.add_child(b)
+			row.add_theme_constant_override("separation", 7)
+			var cuts := Profile.hair_styles(data.gender)
+			for i in cuts.size():
+				var choice := workshop_button(cuts[i], "", _set_bangs.bind(i))
+				choice.name = "HairChoice%d" % i
+				choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				choice.custom_minimum_size.y = 54
+				_style_choice(choice, int(data.bangs) == i)
+				row.add_child(choice)
 			parameters.add_child(row)
-			_slider("头发长度", "hair_length", "轻盈", "飘逸")
-			_slider("发型蓬松", "hair_volume", "服帖", "蓬松")
-			_slider("发丝光泽", "hair_sheen", "柔雾", "莹亮")
 			parameters.add_child(rule())
-			var hair := [MALE_PRESETS[0][1].hair_color, "#795243", "#664b3d", "#b4bbbe", "#414a67", "#36343a"] if data.gender == "male" else ["#b1a1c6", "#d3a0ad", "#8b685d", "#94acbe", "#514e68", "#e0cdab"]
-			_swatches("hair_color", hair, "头发颜色")
-		4:
-			_section("面部妆容")
-			_slider("腮红浓度", "blush", "自然", "浓郁")
-			_slider("雀斑深浅", "freckles", "无", "明显")
-			_slider("唇色浓度", "lip_tint", "清透", "浓郁")
-			_swatches("lip_color", ["#c58d82", "#bb747e", "#ce829a", "#ad626e", "#a76680", "#b47265"], "唇色")
-			_swatches("outfit_color", ["#443e59", "#3d5357", "#70515c", "#53657d", "#786d60", "#34343c"], "服饰颜色")
-		5:
+			_swatches("hair_color", HAIR_COLORS, "发色")
+		Pane.COLORS:
+			_swatches("skin_color", SKIN_COLORS, "肤色")
+			_swatches("eye_color", EYE_COLORS, "瞳色")
+		Pane.BODY:
 			_slider("身高", "body_height", "矮", "高")
 			if data.gender == "male":
 				_slider("胸廓", "chest_size", "平直", "宽厚")
@@ -775,7 +754,7 @@ func _slider(title: String, key: String, low: String, high: String) -> HSlider:
 	reset.name = key + "Reset"
 	reset.custom_minimum_size = Vector2(32, 31)
 	reset.add_theme_constant_override("icon_max_width", 15)
-	var default_value := float(Profile.defaults()[key])
+	var default_value := float(Profile.defaults(data.gender)[key])
 	reset.tooltip_text = "恢复%s默认值 %d" % [title, default_value]
 	reset.disabled = is_equal_approx(data[key], default_value)
 	row.add_child(reset)
@@ -869,36 +848,12 @@ func _swatches(key: String, colors: Array, caption: String) -> void:
 	color_row.add_child(workshop_title(caption, 19))
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	color_row.add_child(row)
-	var color_picker := ColorPickerButton.new()
-	var picker_category := category
-	color_picker.color = Color(data[key])
-	color_picker.edit_alpha = false
-	color_picker.custom_minimum_size = Vector2(40, 28)
-	color_picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	color_picker.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	color_picker.tooltip_text = "打开颜色选择器"
-	color_picker.add_theme_stylebox_override("normal", workshop_box(TILE, 7, EDGE, 5))
-	color_picker.add_theme_stylebox_override("hover", workshop_box(TILE.lightened(0.12), 7, MINT, 5))
-	color_picker.popup_closed.connect(func():
-		color_picker.set_meta("edited", false)
-		panel_values.erase(picker_category)
-		_rebuild_parameters()
-	)
-	color_picker.color_changed.connect(func(color: Color):
-		if not color_picker.get_meta("edited", false):
-			_push_undo()
-			color_picker.set_meta("edited", true)
-		data[key] = "#" + color.to_html(false)
-		panel_values.erase(picker_category)
-		_queue_preview()
-	)
-	color_row.add_child(color_picker)
 	parameters.add_child(color_row)
 
 func _category_view(index: int) -> int:
-	if index == 5:
+	if index == Pane.BODY:
 		return 2
-	return 0 if index == 3 else 1
+	return 0 if index == Pane.HAIR else 1
 
 func _select_category(index: int) -> void:
 	if category != index:
@@ -1143,18 +1098,30 @@ func _apply_preset(index: int) -> void:
 		_refresh_wardrobe()
 	_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
 
+func _set_face_style(index: int) -> void:
+	_apply_appearance_choice(Profile.face_choice(data.gender, index))
+
 func _set_bangs(index: int) -> void:
+	_apply_appearance_choice(Profile.hair_choice(data.gender, index))
+
+func _apply_appearance_choice(choice: Dictionary) -> void:
+	var next := data.merged(choice, true)
+	if next == data:
+		return
 	_push_undo()
-	data.bangs = index
+	data = next
+	data.preset = -1
 	_update_avatar()
 	_rebuild_parameters()
 
 func _randomize_character() -> void:
-	_push_undo()
-	data = Profile.randomize_appearance(data, rng)
-	_update_avatar()
-	_rebuild_parameters()
-	_toast("已随机调整外观")
+	var look := Profile.face_choice(data.gender, rng.randi_range(0, Profile.face_styles(data.gender).size() - 1))
+	look.merge(Profile.hair_choice(data.gender, rng.randi_range(0, Profile.hair_styles(data.gender).size() - 1)))
+	look.hair_color = HAIR_COLORS[rng.randi_range(0, HAIR_COLORS.size() - 1)]
+	look.skin_color = SKIN_COLORS[rng.randi_range(0, SKIN_COLORS.size() - 1)]
+	look.eye_color = EYE_COLORS[rng.randi_range(0, EYE_COLORS.size() - 1)]
+	_apply_appearance_choice(look)
+	_toast("已随机搭配预设")
 
 func _reset_category() -> void:
 	_push_undo()
@@ -1365,16 +1332,18 @@ func _smoke_test() -> void:
 	for i in CATEGORIES.size():
 		_select_category(i)
 		assert(parameters.get_child_count() > 0)
-	_select_category(0)
-	var initial_width := float(data.face_width)
-	var slider := parameters.find_child("face_width", true, false) as HSlider
-	slider.value = 71.0 if initial_width != 71.0 else 48.0
-	_select_category(1)
+	_select_category(Pane.FACE)
+	var original := data.duplicate(true)
+	(parameters.find_child("FaceChoice1", true, false) as Button).pressed.emit()
+	assert(data.face_width != original.face_width and data.bangs == original.bangs)
+	var face_width: float = data.face_width
+	_select_category(Pane.HAIR)
+	(parameters.find_child("HairChoice2", true, false) as Button).pressed.emit()
+	assert(data.bangs == 2 and data.face_width == face_width)
 	_undo()
-	_select_category(0)
-	assert(parameters.find_child("face_width", true, false).value == initial_width)
+	assert(data.bangs == original.bangs and data.face_width == face_width)
 	_redo()
-	assert(parameters.find_child("face_width", true, false).value == data.face_width)
+	assert(data.bangs == 2 and data.face_width == face_width)
 	for i in PRESETS.size():
 		_apply_preset(i)
 		assert(data.preset == i)

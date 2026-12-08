@@ -16,7 +16,7 @@ func _render() -> void:
 	await _settle()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://artifacts"))
 	assert(root.get_texture().get_image().save_png("res://artifacts/studio-preview.png") == OK)
-	studio._select_category(3)
+	studio._select_category(studio.Pane.HAIR)
 	studio._set_bangs(1)
 	studio._toggle_portrait()
 	studio._set_view(-0.15)

@@ -18,81 +18,52 @@ func _check() -> void:
 	var original := studio.data.duplicate(true)
 	assert(studio.view_mode == 1 and studio.reference_face == original)
 	assert(original.cheek_fullness == 50.0 and original.nose_width == 50.0 and original.lip_fullness == 50.0)
-	var slider := studio.parameters.find_child("cheek_fullness", true, false) as HSlider
-	slider.drag_started.emit()
-	slider.value = 67
-	slider.value = 79
-	slider.drag_ended.emit(true)
-	assert(studio.undo_stack.size() == 1 and studio.data.cheek_fullness == 79.0)
-	var number := studio.parameters.find_child("cheek_fullnessNumber", true, false) as SpinBox
-	assert(number.value == 79 and studio.preview_pending)
-	studio._process(0.016)
-	assert(studio.avatar.settings == studio.data)
-	studio.compare_button.button_down.emit()
-	assert(studio.avatar.settings == original and studio.data.cheek_fullness == 79.0)
-	studio.compare_button.button_up.emit()
+	assert(not studio.parameters.find_child("face_width", true, false))
+	var round_face := studio.parameters.find_child("FaceChoice1", true, false) as Button
+	assert(round_face.text == "柔圆")
+	round_face.pressed.emit()
+	var shape := Profile.face_choice("female",1)
+	assert(studio.data.cheek_fullness == shape.cheek_fullness and studio.data.bangs == original.bangs)
+	assert(studio.data.wardrobe == original.wardrobe and studio.data.name == original.name)
 	assert(studio.avatar.settings == studio.data and studio.undo_stack.size() == 1)
-	var reset := studio.parameters.find_child("cheek_fullnessReset", true, false) as Button
-	reset.pressed.emit()
-	assert(reset.disabled and number.value == 50 and studio.data.face_width == 57.0)
+	studio.compare_button.button_down.emit()
+	assert(studio.avatar.settings == original)
+	studio.compare_button.button_up.emit()
+	assert(studio.avatar.settings == studio.data)
+	studio._select_category(Studio.Pane.HAIR)
+	assert(not studio.parameters.find_child("hair_length", true, false))
+	var hair := studio.parameters.find_child("HairChoice1", true, false) as Button
+	hair.pressed.emit()
+	assert(studio.avatar.current_style == 1 and studio.data.hair_length == Profile.hair_choice("female",1).hair_length)
+	assert(studio.data.cheek_fullness == shape.cheek_fullness and studio.data.hair_color == original.hair_color)
 	studio._undo()
-	assert(studio.data.cheek_fullness == 79.0)
+	assert(studio.data.bangs == original.bangs and studio.data.cheek_fullness == shape.cheek_fullness)
 	studio._redo()
-	assert(studio.data.cheek_fullness == 50.0)
-	await process_frame
-	var width := studio.parameters.find_child("face_width", true, false) as HSlider
-	var history := studio.undo_stack.size()
-	var rect := width.get_global_rect()
-	var from := Vector2(rect.position.x + rect.size.x * 0.59, rect.get_center().y)
-	var to := Vector2(rect.position.x + rect.size.x * 0.82, from.y)
-	_mouse_button(from, true)
-	var motion := InputEventMouseMotion.new()
-	motion.position = to
-	motion.relative = to - from
-	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	root.push_input(motion, true)
-	_mouse_button(to, false)
-	assert(studio.data.face_width > 75 and studio.undo_stack.size() == history + 1)
-	studio._undo()
-	assert(studio.data.face_width == 57.0)
-	studio._apply_preset(4)
-	assert(studio.avatar.current_style == 1 and studio.data.preset == 4 and studio.data.name == original.name)
-	assert(studio.data.wardrobe == original.wardrobe and studio.target_focus == studio._face_focus())
-	studio._select_category(2)
-	number = studio.parameters.find_child("nose_widthNumber", true, false) as SpinBox
-	number.get_line_edit().grab_focus()
-	number.get_line_edit().text = "84"
+	assert(studio.data.bangs == 1)
+	studio._select_category(Studio.Pane.COLORS)
+	assert(studio.parameters.find_children("*", "ColorPickerButton", true, false).is_empty())
 	var save_key := InputEventKey.new()
 	save_key.keycode = KEY_S
 	save_key.ctrl_pressed = true
 	save_key.pressed = true
 	root.push_input(save_key, true)
-	assert(Profile.read(studio.save_path) == studio.data and studio.data.nose_width == 84)
-	assert(studio.reference_face == studio.data)
-	# Switch to a preset on the other rig before comparing with the saved portrait.
-	studio._apply_preset(2)
-	_mouse_button(studio.compare_button.get_global_rect().get_center(), true)
-	assert(studio.avatar.current_style == 1)
-	root.focus_exited.emit()
-	assert(not studio.comparing and studio.avatar.current_style == 0)
-	_mouse_button(studio.compare_button.get_global_rect().get_center(), false)
+	assert(Profile.read(studio.save_path) == studio.data and studio.reference_face == studio.data)
+	studio._set_gender("male")
+	studio._select_category(Studio.Pane.FACE)
+	assert((studio.parameters.find_child("FaceChoice1",true,false) as Button).text == "硬朗")
+	(studio.parameters.find_child("FaceChoice1",true,false) as Button).pressed.emit()
+	assert(studio.data.jaw == Profile.face_choice("male",1).jaw and studio.avatar.masculine)
+	studio._select_category(Studio.Pane.HAIR)
+	(studio.parameters.find_child("HairChoice2",true,false) as Button).pressed.emit()
+	assert(studio.data.bangs == 2 and studio.data.jaw == Profile.face_choice("male",1).jaw)
+	studio._set_gender("female")
+	assert(studio.data == studio.reference_face and not studio.avatar.masculine)
 	for style in [0, 1]:
 		var profile := Profile.defaults()
 		profile.bangs = style
 		_check_landmarks(studio.avatar, profile)
 		_check_expressions(studio.avatar, profile)
-	studio._select_category(1)
-	for key in ["eyelid_open", "pupil_size", "brow_arch"]:
-		var eye_control := studio.parameters.find_child(key + "Number", true, false) as SpinBox
-		assert(eye_control != null)
-		eye_control.value = 64
-	studio._process(0.016)
-	assert(studio.avatar.settings.pupil_size == 64.0)
-	studio._reset_category()
-	assert(studio.data.brow_arch == 50.0 and studio.data.pupil_size == 50.0)
-	studio._undo()
-	assert(studio.data.pupil_size == 64.0)
-	studio._select_category(5)
+	studio._select_category(Studio.Pane.BODY)
 	assert(studio.view_mode == 2)
 	var chest := studio.parameters.find_child("chest_size", true, false) as HSlider
 	assert(chest.max_value == Profile.CHEST_CUPS.E and chest.tick_count == 5)
@@ -132,16 +103,8 @@ func _check() -> void:
 	preload("res://tests/cosmetic_fixture.gd").clear(studio.save_path)
 	DirAccess.remove_absolute(studio.save_path)
 	studio.free()
-	print("MORPH_FACE_WORKSHOP_OK: typed values, undo, baseline comparison, legacy save, both facial rigs")
+	print("MORPH_FACE_WORKSHOP_OK: face and hair presets, gender drafts, undo, legacy save, facial rigs and body controls")
 	quit()
-
-func _mouse_button(position: Vector2, pressed: bool) -> void:
-	var button := InputEventMouseButton.new()
-	button.button_index = MOUSE_BUTTON_LEFT
-	button.pressed = pressed
-	button.position = position
-	button.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
-	root.push_input(button, true)
 
 func _check_landmarks(avatar: MorphAvatar, profile: Dictionary) -> void:
 	avatar.build(profile)

@@ -10,6 +10,30 @@ const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
 const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss"]
 const FINE_FEATURES := ["cheek_fullness", "nose_width", "lip_fullness"]
+const FACE_STYLE_KEYS := [
+	"face_width", "face_length", "jaw", "chin", "cheek_fullness", "eye_size", "eye_space",
+	"eye_tilt", "eye_height", "eyelid_open", "brow", "brow_arch", "brow_density",
+	"nose_height", "nose_size", "nose_width", "mouth_width", "lip_fullness", "smile",
+]
+const HAIR_STYLE_KEYS := ["bangs", "hair_length", "hair_volume", "hair_sheen"]
+const FEMALE_FACE_STYLES := [
+	["清秀", {}],
+	["柔圆", {"face_width": 57.0, "face_length": 43.0, "jaw": 33.0, "chin": 35.0, "cheek_fullness": 68.0,
+		"eye_size": 61.0, "eyelid_open": 57.0, "nose_size": 35.0, "smile": 59.0}],
+	["明朗", {"face_width": 48.0, "face_length": 54.0, "jaw": 48.0, "chin": 48.0, "eye_size": 57.0,
+		"eye_tilt": 67.0, "brow": 55.0, "nose_height": 55.0, "lip_fullness": 45.0}],
+	["英气", {"face_width": 44.0, "face_length": 60.0, "jaw": 53.0, "chin": 57.0, "cheek_fullness": 35.0,
+		"eye_size": 49.0, "eyelid_open": 39.0, "eye_tilt": 70.0, "brow_density": 61.0, "smile": 55.0}],
+]
+const MALE_FACE_STYLES := [
+	["儒雅", {}],
+	["硬朗", {"face_width": 58.0, "face_length": 53.0, "jaw": 72.0, "chin": 46.0, "cheek_fullness": 42.0,
+		"eye_size": 41.0, "brow_density": 80.0, "nose_width": 58.0, "smile": 56.0}],
+	["清秀", {"face_width": 45.0, "face_length": 54.0, "jaw": 44.0, "chin": 44.0, "cheek_fullness": 54.0,
+		"eye_size": 53.0, "eyelid_open": 50.0, "brow_density": 62.0, "lip_fullness": 44.0}],
+	["锐利", {"face_width": 47.0, "face_length": 67.0, "jaw": 57.0, "chin": 60.0, "cheek_fullness": 37.0,
+		"eye_size": 43.0, "eyelid_open": 34.0, "eye_tilt": 73.0, "nose_height": 66.0, "smile": 55.0}],
+]
 const PRESETS := [
 	["晴岚", "DAYBREAK", "#edce9a", "#549dca", "#f9dacb"],
 	["樱时", "SAKURA", "#d3a0ad", "#a76c8d", "#fce0d3"],
@@ -27,6 +51,7 @@ const PRESET_FEATURES := [
 	{"face_length": 59.0, "jaw": 48.0, "cheek_fullness": 43.0, "brow": 58.0, "lip_fullness": 62.0, "eyelid_open": 40.0, "brow_arch": 61.0, "lip_color": "#a76680"},
 ]
 const MALE_HAIR_STYLES := ["侧梳层尾", "纹理短发", "轻卷碎发"]
+const FEMALE_HAIR_STYLES := ["长卷发", "长直发", "短卷发"]
 const MALE_PRESETS := [
 	["远舟", {"hair_color":"#392c2b", "eye_color":"#a87645", "skin_color":"#efd0ba",
 		"face_width":50.0, "face_length":64.0, "jaw":61.0, "chin":53.0, "eye_size":44.0,
@@ -75,6 +100,26 @@ static func defaults(gender := "female") -> Dictionary:
 		}, true)
 		data.merge(MALE_PRESETS[0][1], true)
 	return data
+
+static func face_styles(gender: String) -> Array:
+	return MALE_FACE_STYLES if gender == "male" else FEMALE_FACE_STYLES
+
+static func face_choice(gender: String, index: int) -> Dictionary:
+	var base := defaults(gender)
+	var edits: Dictionary = face_styles(gender)[index][1]
+	var result := {}
+	for key: String in FACE_STYLE_KEYS:
+		result[key] = edits.get(key,base[key])
+	return result
+
+static func hair_styles(gender: String) -> Array:
+	return MALE_HAIR_STYLES if gender == "male" else FEMALE_HAIR_STYLES
+
+static func hair_choice(gender: String, index: int) -> Dictionary:
+	var cuts := [[59.0,45.0,52.0],[35.0,53.0,47.0],[55.0,58.0,50.0]] if gender == "male" \
+		else [[78.0,55.0,51.0],[86.0,45.0,57.0],[36.0,55.0,49.0]]
+	var cut: Array = cuts[index]
+	return {"bangs":index,"hair_length":cut[0],"hair_volume":cut[1],"hair_sheen":cut[2]}
 
 static func fit_style(character: Dictionary) -> int:
 	return 1 if character.get("gender") == "male" else int(character.get("bangs",0))
