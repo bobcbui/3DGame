@@ -71,10 +71,12 @@ func build(tint: Color) -> void:
 		headlight.name = "Headlight_%s" % ("L" if side < 0.0 else "R")
 		headlight.light_color = Color("#dff8ff")
 		headlight.light_energy = 0.0
-		headlight.spot_range = 38.0
-		headlight.spot_angle = 34.0
+		headlight.spot_range = 44.0
+		headlight.spot_angle = 30.0
 		headlight.shadow_enabled = false
 		headlight.position = Vector3(side * .59, .91, -1.94)
+		headlight.rotation_degrees.x = -4.5
+		headlight.hide()
 		add_child(headlight)
 		_headlights.append(headlight)
 
@@ -83,9 +85,10 @@ func enable_damage_fx() -> void:
 		_smoke = FX.attach_smoke(self, Vector3(0.0, 0.64, 1.72), 0.14)
 
 func set_environment_night(night_factor: float, distance_to_focus: float) -> void:
-	var intensity := clampf(night_factor, 0.0, 1.0) * (1.15 if distance_to_focus < 95.0 else 0.0)
+	var intensity := clampf(night_factor, 0.0, 1.0) * 1.65 * (1.0 - smoothstep(65.0, 95.0, distance_to_focus))
 	for headlight in _headlights:
 		headlight.light_energy = intensity
+		headlight.visible = intensity > .01
 
 func show_occupants(occupied: bool) -> void:
 	if occupied == _cabin_occupied:

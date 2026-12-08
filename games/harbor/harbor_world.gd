@@ -28,6 +28,11 @@ const WINDOW_LIT := Color("#82aaa8")
 const GRASS := Color("#63846f")
 const SAND := Color("#c5a581")
 const TEAL := Color("#308c8a")
+const LANTERN_GLASS := Color("#ecb36b")
+const LANTERN_EMISSION := .62
+const WINDOW_EMISSION := .65
+const PATH_LIGHT_COUNT := 5
+const PATH_LIGHT_REACH := 28.0
 
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _boxes: Dictionary[Color, Array] = {}
@@ -35,6 +40,9 @@ var _environment: Environment
 var _sun: DirectionalLight3D
 var _rain: GPUParticles3D
 var _water_sheen: ShaderMaterial
+var _lantern_sockets := PackedVector3Array()
+var _path_lights: Array[OmniLight3D] = []
+var _path_lights_due := 0.0
 var _airfield_lights: Array[OmniLight3D] = []
 var _lighthouse_beam: SpotLight3D
 var _lighthouse_glow: OmniLight3D
@@ -88,11 +96,12 @@ func advance_environment(delta: float, focus: Vector3) -> void:
 	if is_instance_valid(_rain):
 		_rain.global_position = focus + Vector3.UP * 10.0
 	_update_daylight()
+	_path_lights_due -= delta
+	if _path_lights_due <= 0.0:
+		_path_lights_due = 0.16
+		_update_path_lights(to_local(focus))
 	for vehicle: Node in get_tree().get_nodes_in_group("harbor_headlight_vehicles"):
 		vehicle.call("set_environment_night", _night_factor, focus.distance_to(vehicle.global_position))
-	var lit_windows: StandardMaterial3D = _materials.get(WINDOW_LIT)
-	if lit_windows:
-		lit_windows.emission_energy_multiplier = _night_factor * 1.25
 	if is_instance_valid(_lighthouse_beam):
 		_lighthouse_phase = fposmod(_lighthouse_phase + delta * 0.42, TAU)
 		_lighthouse_beam.rotation.y = _lighthouse_phase
@@ -107,18 +116,29 @@ func weather_label() -> String:
 func _update_daylight() -> void:
 	if not _environment or not _sun:
 		return
-	var sunlight := maxf(0.0, sin((_clock_minutes - 360.0) / 720.0 * PI))
-	_night_factor = 1.0 - sunlight
-	_environment.ambient_light_color = Color("30455f").lerp(Color("d3e8ed"), sunlight)
-	_environment.ambient_light_energy = lerpf(.24, .62, sunlight)
-	_environment.background_energy_multiplier = lerpf(.24, 1.0, sunlight)
-	_environment.fog_light_color = Color("43586d").lerp(Color("a3bbb7"), sunlight)
-	_environment.fog_density = lerpf(.0018, .00125, sunlight) + (.00035 if _is_raining else 0.0)
-	_sun.rotation_degrees = Vector3(lerpf(7.0, -55.0, sunlight), _clock_minutes * .25 - 90.0, 0.0)
-	_sun.light_color = Color("445b7a").lerp(Color("ffdfad"), sunlight)
-	_sun.light_energy = lerpf(.045, .88, sunlight)
+	var solar_altitude := sin((_clock_minutes - 360.0) / 720.0 * PI)
+	var sunlight := maxf(0.0, solar_altitude)
+	var moonlight := smoothstep(-.03, .24, -solar_altitude)
+	_night_factor = 1.0 - smoothstep(-.20, .36, solar_altitude)
+	_environment.ambient_light_color = Color("91a5c1").lerp(Color("d3e8ed"), sunlight)
+	_environment.ambient_light_energy = lerpf(.38, .62, sunlight)
+	_environment.background_energy_multiplier = lerpf(.22, 1.0, sunlight)
+	_environment.fog_light_color = Color("556c8c").lerp(Color("a3bbb7"), sunlight)
+	_environment.fog_density = lerpf(.0010, .00125, sunlight) + (.00030 if _is_raining else 0.0)
+	# Keep a single shadow-casting directional light through the day/night cycle.
+	_sun.rotation_degrees = Vector3(-55.0 * sunlight - 32.0 * moonlight, _clock_minutes * .25 - 90.0, 0.0)
+	_sun.light_color = Color("abc4ea").lerp(Color("ffdfad"), smoothstep(-.12, .30, solar_altitude))
+	_sun.light_energy = lerpf(.045, .88, sunlight) + .15 * moonlight
+	_sun.shadow_opacity = lerpf(1.0, .48, moonlight)
 	for lamp in _airfield_lights:
-		lamp.light_energy = _night_factor * .42
+		lamp.light_energy = _night_factor * .90
+		lamp.visible = _night_factor > .01
+	var lit_windows: StandardMaterial3D = _materials.get(WINDOW_LIT)
+	if lit_windows:
+		lit_windows.emission_energy_multiplier = _night_factor * WINDOW_EMISSION
+	var lantern_glass: StandardMaterial3D = _materials.get(LANTERN_GLASS)
+	if lantern_glass:
+		lantern_glass.emission_energy_multiplier = _night_factor * LANTERN_EMISSION
 	if is_instance_valid(_lighthouse_beam):
 		_lighthouse_beam.light_energy = _night_factor * 3.2
 	if is_instance_valid(_lighthouse_glow):
@@ -127,6 +147,30 @@ func _update_daylight() -> void:
 		_lighthouse_lens_material.emission_energy_multiplier = _night_factor * 2.2
 	if _water_sheen:
 		_water_sheen.set_shader_parameter("rain_intensity", 1.0 if _is_raining else 0.0)
+		_water_sheen.set_shader_parameter("night_amount", moonlight)
+
+func _update_path_lights(focus: Vector3) -> void:
+	var nearby: Array[Vector3] = []
+	if _night_factor > .01:
+		for socket in _lantern_sockets:
+			if focus.distance_squared_to(socket) < PATH_LIGHT_REACH * PATH_LIGHT_REACH:
+				nearby.append(socket)
+		nearby.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+			return focus.distance_squared_to(a) < focus.distance_squared_to(b))
+	var cutoff := PATH_LIGHT_REACH
+	if nearby.size() > _path_lights.size():
+		cutoff = clampf(focus.distance_to(nearby[_path_lights.size()]), 13.0, PATH_LIGHT_REACH)
+	for i in _path_lights.size():
+		var light := _path_lights[i]
+		light.visible = i < nearby.size()
+		if light.visible:
+			light.position = nearby[i]
+			var fade := 1.0 - smoothstep(cutoff - 5.0, cutoff, focus.distance_to(light.position))
+			light.light_energy = _night_factor * fade * 1.15
+
+func _night_fixture(point: Vector3, size: Vector3) -> void:
+	_box(point, size, LANTERN_GLASS)
+	_lantern_sockets.append(point - Vector3.UP * size.y * .75)
 
 func _update_weather() -> void:
 	if is_instance_valid(_rain):
@@ -352,6 +396,7 @@ func _airfield() -> void:
 			flood.light_energy = .0
 			flood.omni_range = 24.0
 			flood.shadow_enabled = false
+			flood.hide()
 			add_child(flood)
 			_airfield_lights.append(flood)
 
@@ -476,6 +521,10 @@ func _build_bridge() -> void:
 	rail_cap.mesh = rail.commit()
 	rail_cap.material_override = _vertex_surface()
 	add_child(rail_cap)
+	for z in range(20, 103, 14):
+		for side in [-1.0, 1.0]:
+			var point := Vector3(Map.BRIDGE_X + side * (Map.BRIDGE_WIDTH * .5 - .38), Map.deck(z) + .83, z)
+			_night_fixture(point, Vector3(.20, .14, .55))
 	_sign("潮湾跨海桥", Vector3(Map.BRIDGE_X - 3.95, 2.35, 16.1), 44, PAINT, PI)
 
 func _outer_districts() -> void:
@@ -749,6 +798,7 @@ func _build_island_quay() -> void:
 	for x: float in [45.5,51.5,57.5]:
 		_box(Vector3(x, -.79, 103.95), Vector3(.26, 2.5, .26), DARK, 0, true)
 		_box(Vector3(x, .16, 108.65), Vector3(.30, .54, .30), DARK)
+		_night_fixture(Vector3(x, .54, 103.95), Vector3(.23, .16, .23))
 
 func _lighthouse(point: Vector2) -> void:
 	var foot := _road_point(point, 0)
@@ -831,6 +881,7 @@ func _plaza() -> void:
 	_box(Vector3(-23, 2.25, -6.5), Vector3(4.8, 0.78, 0.16), DARK)
 	for x in [-25.0, -21.0]:
 		_box(Vector3(x, 1.1, -6.5), Vector3(0.09, 2.2, 0.09), DARK)
+		_night_fixture(Vector3(x, 1.79, -6.38), Vector3(.18, .23, .14))
 
 func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> void:
 	var footprint := Vector2(dimension.x, dimension.z)
@@ -848,6 +899,7 @@ func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> 
 		_facade(origin, dimension.z, dimension.x, level, PI * 0.5, floor_number)
 	_box(origin + Vector3(0, 1.12, dimension.z * 0.5 + 0.034), Vector3(2.4, 2.23, 0.09), DARK)
 	_box(origin + Vector3(0, 2.49, dimension.z * 0.5 + 0.71), Vector3(3.65, 0.17, 1.48), TEAL)
+	_night_fixture(origin + Vector3(0, 2.35, dimension.z * .5 + 1.11), Vector3(.94, .11, .18))
 	for side in [-1.0, 1.0]:
 		_box(origin + Vector3(side * (dimension.x * 0.5 - 0.35), 0.20, dimension.z * 0.5 + 0.46),
 			Vector3(0.64, 0.40, 0.85), DARK)
@@ -919,6 +971,8 @@ func _pier(point: Vector2) -> void:
 			var x: float = point.x + side * 2.08
 			_box(Vector3(x, -2.08, point.y + z), Vector3(0.23, 6.0, 0.23), DARK, 0.0, true)
 			_box(Vector3(x, 0.96, point.y + z), Vector3(0.30, 0.13, 0.30), PAINT)
+			if z == -10.0 or z == 0.0 or z == 10.0:
+				_night_fixture(Vector3(x, 1.08, point.y + z), Vector3(.23, .14, .23))
 
 func _waterfront_details() -> void:
 	# Openings between the short rail sections lead to the beach and both piers.
@@ -978,6 +1032,16 @@ func _sky() -> void:
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_max_distance = 120.0
 	add_child(_sun)
+	for i in PATH_LIGHT_COUNT:
+		var light := OmniLight3D.new()
+		light.name = "HarborPathLight%d" % i
+		light.light_color = Color("ffd6a3")
+		light.omni_range = 13.0
+		light.omni_attenuation = 1.35
+		light.shadow_enabled = false
+		light.hide()
+		add_child(light)
+		_path_lights.append(light)
 	_create_rain()
 
 func _create_rain() -> void:
@@ -1064,7 +1128,11 @@ func _material(tint: Color) -> StandardMaterial3D:
 		surface.roughness = 0.82
 		if tint == WINDOW_LIT:
 			surface.emission_enabled = true
-			surface.emission = tint.lightened(.12)
-			surface.emission_energy_multiplier = _night_factor * 1.25
+			surface.emission = Color("ffe0bb")
+			surface.emission_energy_multiplier = _night_factor * WINDOW_EMISSION
+		elif tint == LANTERN_GLASS:
+			surface.emission_enabled = true
+			surface.emission = tint
+			surface.emission_energy_multiplier = _night_factor * LANTERN_EMISSION
 		_materials[tint] = surface
 	return _materials[tint]
