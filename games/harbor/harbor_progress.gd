@@ -35,6 +35,7 @@ var landmarks := {}
 var best := {}
 var vehicle_conditions := {}
 var vehicle_classes := {}
+var claimed_vehicles := {}
 var safe := "port"
 var coastal_patrol := 0
 var streetcar_errand := 0
@@ -78,8 +79,14 @@ func _init(profile_path: String) -> void:
 	if saved_classes is Dictionary:
 		for id: String in saved_classes:
 			var saved_class: Variant = saved_classes[id]
-			if id in ["HarborCar1", "HarborCar2"] and saved_class in ["city", "sport", "touring"]:
+			if _valid_car_id(id) and saved_class in ["city", "sport", "touring"]:
 				vehicle_classes[id] = String(saved_class)
+	var saved_claims: Variant = data.get("claimed_vehicles", {})
+	if saved_claims is Dictionary:
+		for id: String in saved_claims:
+			var record: Variant = saved_claims[id]
+			if _valid_traffic_vehicle_id(id) and _valid_claim_record(record):
+				claimed_vehicles[id] = record.duplicate()
 	var saved := str(data.get("safe", "port"))
 	if Map.SAFE_POINTS.has(saved):
 		safe = saved
@@ -116,7 +123,8 @@ func save() -> Error:
 	if not _usable:
 		return ERR_FILE_CORRUPT
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
-		"vehicles":vehicle_conditions, "vehicle_classes":vehicle_classes, "safe":safe, "coastal_patrol":coastal_patrol,
+		"vehicles":vehicle_conditions, "vehicle_classes":vehicle_classes, "claimed_vehicles":claimed_vehicles,
+		"safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
 		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "foot_trial_ready":foot_trial_ready,
 		"freight_delivery":freight_delivery, "credits":credits, "health":player_health}, path)
@@ -171,7 +179,7 @@ func vehicle_class_for(id: String) -> String:
 	return String(vehicle_classes.get(id, "sport" if id == "HarborCar2" else "city"))
 
 func remember_vehicle_class(id: String, class_id: String) -> void:
-	if id not in ["HarborCar1", "HarborCar2"] or class_id not in ["city", "sport", "touring"]:
+	if not _valid_car_id(id) or class_id not in ["city", "sport", "touring"]:
 		return
 	var previous: Variant = vehicle_classes.get(id)
 	vehicle_classes[id] = class_id
@@ -192,9 +200,82 @@ func remember_vehicle_condition(id: String, condition: float) -> void:
 	if save() != OK:
 		vehicle_conditions[id] = previous
 
+func claimed_vehicle_ids() -> Array[String]:
+	var result: Array[String] = []
+	for id: String in claimed_vehicles:
+		result.append(id)
+	return result
+
+func claimed_vehicle_for(id: String) -> Dictionary:
+	var record: Variant = claimed_vehicles.get(id, {})
+	return record.duplicate() if record is Dictionary else {}
+
+func is_claimed_vehicle(id: String) -> bool:
+	return claimed_vehicles.has(id)
+
+func claim_vehicle(id: String, position: Vector3, heading: float) -> bool:
+	if not _valid_traffic_vehicle_id(id) or not _valid_claim_position(position) or not is_finite(heading):
+		return false
+	var previous: Variant = claimed_vehicles.get(id)
+	claimed_vehicles[id] = {"x":position.x, "z":position.z, "yaw":wrapf(heading, -PI, PI)}
+	if save() != OK:
+		if previous == null:
+			claimed_vehicles.erase(id)
+		else:
+			claimed_vehicles[id] = previous
+		return false
+	return true
+
+func remember_claimed_vehicle_states(states: Dictionary) -> void:
+	var previous := claimed_vehicles.duplicate(true)
+	for id: String in states:
+		var record: Variant = states[id]
+		if not _valid_traffic_vehicle_id(id) or not claimed_vehicles.has(id) or not _valid_claim_record(record):
+			continue
+		var point := Vector2(float(record.x), float(record.z))
+		if not _is_safe_claim_point(point):
+			continue
+		claimed_vehicles[id] = {"x":point.x, "z":point.y, "yaw":wrapf(float(record.yaw), -PI, PI)}
+	if claimed_vehicles != previous and save() != OK:
+		claimed_vehicles = previous
+
+func _valid_claim_record(value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	var x: Variant = value.get("x")
+	var z: Variant = value.get("z")
+	var heading: Variant = value.get("yaw")
+	if not ((x is float or x is int) and (z is float or z is int) and (heading is float or heading is int)):
+		return false
+	if not is_finite(float(x)) or not is_finite(float(z)) or not is_finite(float(heading)):
+		return false
+	var point := Vector2(float(x), float(z))
+	return _is_safe_claim_point(point)
+
+func _valid_claim_position(position: Vector3) -> bool:
+	if not position.is_finite():
+		return false
+	var point := Vector2(position.x, position.z)
+	return _is_safe_claim_point(point)
+
+func _is_safe_claim_point(point: Vector2) -> bool:
+	return Map.BOUNDS.has_point(point) and (Map.ground(point) > Map.WATER_LEVEL + 0.25 or Map.on_bridge(point))
+
 func _valid_vehicle_id(id: String) -> bool:
 	return id == "Tidewing" or id in ["Tidefin_harbor", "Tidefin_cargo", "Tidefin_island"] \
-		or id in ["HarborCar1", "HarborCar2"]
+		or _valid_car_id(id)
+
+func _valid_car_id(id: String) -> bool:
+	return id in ["HarborCar1", "HarborCar2"] or _valid_traffic_vehicle_id(id)
+
+func _valid_traffic_vehicle_id(id: String) -> bool:
+	if not id.begins_with("HarborTraffic"):
+		return false
+	var suffix := id.trim_prefix("HarborTraffic")
+	if suffix.is_empty() or not suffix.is_valid_int():
+		return false
+	var index := suffix.to_int()
+	return index >= 1 and index <= 14 and str(index) == suffix
 
 func set_coastal_patrol(stage: int) -> bool:
 	if stage <= coastal_patrol or stage > 3:

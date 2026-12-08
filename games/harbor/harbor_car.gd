@@ -46,7 +46,7 @@ func build(tint: Color) -> void:
 	var scene: PackedScene = load("res://games/harbor/assets/models/car.scn")
 	var visual := Paint.mount(self, scene, tint, 0.24)
 	if not String(name).begins_with("HarborTraffic"):
-		_smoke = FX.attach_smoke(self, Vector3(0.0, 0.64, 1.72), 0.14)
+		enable_damage_fx()
 	var shell_mesh := visual.get_node("Geometry") as MeshInstance3D
 	for surface in shell_mesh.mesh.get_surface_count():
 		var source := shell_mesh.get_active_material(surface) as StandardMaterial3D
@@ -73,6 +73,10 @@ func build(tint: Color) -> void:
 		headlight.position = Vector3(side * .59, .91, -1.94)
 		add_child(headlight)
 		_headlights.append(headlight)
+
+func enable_damage_fx() -> void:
+	if not is_instance_valid(_smoke):
+		_smoke = FX.attach_smoke(self, Vector3(0.0, 0.64, 1.72), 0.14)
 
 func set_environment_night(night_factor: float, distance_to_focus: float) -> void:
 	var intensity := clampf(night_factor, 0.0, 1.0) * (1.15 if distance_to_focus < 95.0 else 0.0)

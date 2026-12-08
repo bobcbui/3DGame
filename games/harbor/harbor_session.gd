@@ -36,6 +36,7 @@ var citizens: Array[Citizen] = []
 var _citizen_catalog: Array[Dictionary] = []
 var _citizen_nodes: Dictionary = {}
 var _crowd_refresh_left := 0.0
+var _claimed_vehicle_save_left := 0.0
 var traffic: Traffic
 var driving: Car
 var boating: Boat
@@ -121,6 +122,14 @@ func _create_world() -> Node3D:
 func _save_vehicle_condition(value: float, id: String) -> void:
 	progress.remember_vehicle_condition(id, value)
 
+func _save_claimed_vehicle_states() -> void:
+	var states := {}
+	for car in cars:
+		var id := String(car.name)
+		if progress.is_claimed_vehicle(id):
+			states[id] = {"x":car.position.x, "z":car.position.z, "yaw":car.rotation.y}
+	progress.remember_claimed_vehicle_states(states)
+
 func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(34, "正在铺设街道和海岸")
 	viewport.add_child(world)
@@ -181,6 +190,28 @@ func _attach_initial_world(world: Node3D) -> void:
 	traffic.name = "HarborTraffic"
 	harbor.add_child(traffic)
 	traffic.setup()
+
+func _restore_claimed_vehicles() -> void:
+	for id: String in progress.claimed_vehicle_ids():
+		var record := progress.claimed_vehicle_for(id)
+		var point := Vector2(float(record.x), float(record.z))
+		if not World.Map.BOUNDS.has_point(point):
+			continue
+		traffic.discard_vehicle(id)
+		var car := Car.new()
+		car.name = id
+		car.position = Vector3(point.x, World.Map.road_height(point) + 0.025, point.y)
+		car.rotation.y = float(record.yaw)
+		harbor.add_child(car)
+		var paint_index := posmod(int(id.trim_prefix("HarborTraffic")) - 1, Traffic.PAINTS.size())
+		car.build(Traffic.PAINTS[paint_index])
+		car.enable_damage_fx()
+		car.set_class(progress.vehicle_class_for(id))
+		car.condition = progress.condition_for(id)
+		car.integrity_changed.connect(_save_vehicle_condition.bind(id))
+		cars.append(car)
+		_fleet[id] = car
+		traffic.register_owned_vehicle(car)
 
 func _build_citizen_catalog() -> void:
 	var districts: Array[Dictionary] = [
@@ -315,6 +346,8 @@ func _finish_session_setup() -> void:
 	player.collision_mask |= Car.BODY_LAYER | Boat.BODY_LAYER | Plane.BODY_LAYER
 	_build_feedback()
 	_setup_room()
+	if room.mode == Room.Mode.SOLO:
+		_restore_claimed_vehicles()
 	activities.install(self)
 	_stream_citizens()
 	_radar.buildings = harbor.buildings
@@ -493,6 +526,7 @@ func _set_menu(open: bool) -> void:
 	_menu.visible = open
 	_sync_pointer()
 	if open:
+		_save_claimed_vehicle_states()
 		_resume.grab_focus()
 	else:
 		_resume.release_focus()
@@ -521,6 +555,10 @@ func _physics_process(delta: float) -> void:
 		if person:
 			_talk_to_citizen(person)
 	_step_vehicles(delta)
+	_claimed_vehicle_save_left -= delta
+	if _claimed_vehicle_save_left <= 0.0:
+		_claimed_vehicle_save_left = 4.0
+		_save_claimed_vehicle_states()
 	var vehicle := _ridden_vehicle()
 	if vehicle:
 		player.position = vehicle.position
@@ -770,7 +808,7 @@ func _available_car() -> Car:
 
 func _cycle_car_class(car: Car) -> void:
 	var title := car.cycle_class()
-	if not String(car.name).begins_with("HarborTraffic"):
+	if not String(car.name).begins_with("HarborTraffic") or progress.is_claimed_vehicle(String(car.name)):
 		progress.remember_vehicle_class(String(car.name), car.class_id)
 	_message("车型已调整：%s" % title)
 
@@ -1092,6 +1130,7 @@ func _interact() -> void:
 		player.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER | Plane.BODY_LAYER
 		character.rotation.y = driving.rotation.y + PI
 		character.visible = not _first_person_view
+		_save_claimed_vehicle_states()
 		driving = null
 		return
 	var boat := _available_boat()
@@ -1110,9 +1149,15 @@ func _interact() -> void:
 		if String(car.name).begins_with("HarborTraffic"):
 			if room.mode != Room.Mode.SOLO or not traffic.release_vehicle(car):
 				return
+			var id := String(car.name)
+			var saved := progress.claim_vehicle(id, car.position, car.rotation.y)
+			car.enable_damage_fx()
 			cars.append(car)
-			_fleet[String(car.name)] = car
-			_message("已接管红灯前停稳的车辆")
+			_fleet[id] = car
+			car.integrity_changed.connect(_save_vehicle_condition.bind(id))
+			progress.remember_vehicle_class(id, car.class_id)
+			progress.remember_vehicle_condition(id, car.condition)
+			_message("已接管红灯前停稳的车辆" if saved else "已接管车辆，但档案暂时无法保存")
 		driving = car
 		cosmetic_earned.emit("cargo")
 		if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
@@ -1795,7 +1840,8 @@ func _refresh_readout() -> void:
 			key = "E"
 			if room.driver_of(String(nearby.name)) != 0:
 				prompt = "坐入副座"
-			elif nearby is Car and String(nearby.name).begins_with("HarborTraffic"):
+			elif nearby is Car and String(nearby.name).begins_with("HarborTraffic") \
+					and not progress.is_claimed_vehicle(String(nearby.name)):
 				prompt = "接管停靠车辆"
 			else:
 				prompt = "驾驶水上飞机" if nearby is Plane else ("驾驶快艇" if nearby is Boat else "驾驶车辆")

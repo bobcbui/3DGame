@@ -14,6 +14,7 @@ const PAINTS := [Color("#d97749"), Color("#708a91"), Color("#c6a45f"), Color("#e
 const ROUTE_SPEEDS := [7.7, 8.5, 6.8, 9.1, 7.2, 8.0, 6.9, 8.8, 7.5, 8.2, 6.7, 8.4, 7.0, 8.6]
 
 var vehicles: Array[Car] = []
+var _owned_vehicles: Array[Car] = []
 var _targets: Array[int] = []
 var _signal_lights: Array[Dictionary] = []
 var _clock := 0.0
@@ -49,6 +50,9 @@ func setup() -> void:
 func step(delta: float) -> void:
 	_clock = fposmod(_clock + delta, 46.0)
 	_update_signals()
+	var obstacles: Array[Car] = []
+	obstacles.append_array(vehicles)
+	obstacles.append_array(_owned_vehicles)
 	for i in vehicles.size():
 		var car := vehicles[i]
 		var target_index := _targets[i]
@@ -75,7 +79,7 @@ func step(delta: float) -> void:
 		var forward := Vector2(-sin(car.rotation.y), -cos(car.rotation.y))
 		var lateral := Vector2(forward.y, -forward.x)
 		var must_brake := false
-		for other in vehicles:
+		for other in obstacles:
 			if other == car:
 				continue
 			var separation := Vector2(other.position.x - car.position.x, other.position.z - car.position.z)
@@ -107,7 +111,22 @@ func release_vehicle(car: Car) -> bool:
 		return false
 	vehicles.remove_at(index)
 	_targets.remove_at(index)
+	register_owned_vehicle(car)
 	return true
+
+func register_owned_vehicle(car: Car) -> void:
+	if is_instance_valid(car) and not _owned_vehicles.has(car):
+		_owned_vehicles.append(car)
+
+func discard_vehicle(id: String) -> void:
+	for index in range(vehicles.size() - 1, -1, -1):
+		if String(vehicles[index].name) != id:
+			continue
+		var car := vehicles[index]
+		vehicles.remove_at(index)
+		_targets.remove_at(index)
+		car.queue_free()
+		return
 
 func _build_signals() -> void:
 	var crossings := [Vector2(0,-24), Vector2(0,-94)]
