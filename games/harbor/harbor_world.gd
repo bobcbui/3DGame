@@ -283,7 +283,7 @@ func _build_lookout(point: Vector2) -> void:
 	for index in range(16):
 		var x := point.x - 3.75 + float(index) * .50
 		_box(Vector3(x, deck_y + .025, point.y), Vector3(.46, .055, 6.20), bright_timber if index % 3 == 0 else timber)
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var edge_x := point.x + side * 3.94
 		for z_offset in [-1.4, 0.0, 1.4, 2.8]:
 			_box(Vector3(edge_x, deck_y + .66, point.y + z_offset), Vector3(.15, 1.28, .15), timber)
@@ -325,7 +325,7 @@ func _airfield() -> void:
 	add_child(tarmac)
 	tarmac.create_trimesh_collision()
 
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var edge_x := 146.0 + side * 7.35
 		for z in range(-133, -65, 8):
 			var at := Vector2(edge_x, float(z))
@@ -544,7 +544,7 @@ func _hotel_shell(point: Vector2, dimensions: Vector3, tint: Color, floors: int,
 		_box(origin + Vector3(side * (width * .5 - wall * .5), height * .5, 0),
 			Vector3(wall, height, depth), tint, 0.0, true)
 	var front_width := (width - door_width) * .5
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var section_width := front_width
 		var section_x := side * (door_width * .5 + section_width * .5)
 		_box(origin + Vector3(section_x, 1.675, depth * .5 - wall * .5),
@@ -695,7 +695,7 @@ func _port_azure() -> void:
 	_box(Vector3(-187, .10, 32.8), Vector3(8.2, .34, 20.0), Color("967b60"))
 	for z in range(23, 43):
 		_box(Vector3(-187, .275, float(z)), Vector3(8.0, .025, .075), Color("b89b78" if z % 2 == 0 else "a98a69"))
-	for pier_side in [-1.0, 1.0]:
+	for pier_side: float in [-1.0, 1.0]:
 		var pier_x := -187.0 + pier_side * 3.82
 		for pile_z in range(24, 44, 4):
 			_box(Vector3(pier_x, -.98, float(pile_z)), Vector3(.27, 2.5, .27), DARK, 0.0, true)
@@ -714,7 +714,7 @@ func _freight_container(ground_point: Vector3, tint: Color) -> void:
 	var height := 2.58
 	var length := 6.1
 	_box(base + Vector3.UP * (height * .5), Vector3(width, height, length), tint, 0.0, true)
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var side_x := base.x + side * (width * .5 + .035)
 		for z_offset in range(-27, 28, 6):
 			_box(Vector3(side_x, base.y + 1.3, base.z + float(z_offset) * .1), Vector3(.075, 2.34, .095), tint.lightened(.12))
