@@ -32,6 +32,23 @@ func install(game) -> void:
 	_beacon.material_override = light
 	_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.harbor.add_child(_beacon)
+	var beam := MeshInstance3D.new()
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = .055
+	beam_mesh.bottom_radius = .18
+	beam_mesh.height = 12.0
+	beam.mesh = beam_mesh
+	beam.position.y = 6.0
+	var beam_material := StandardMaterial3D.new()
+	beam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_material.albedo_color = Color("b8e9c5", .24)
+	beam_material.emission_enabled = true
+	beam_material.emission = Color("9bddad")
+	beam_material.emission_energy_multiplier = .65
+	beam.material_override = beam_material
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beacon.add_child(beam)
 	_sign = Label3D.new()
 	_sign.font = preload("res://assets/ui_font.ttc")
 	_sign.font_size = 27
@@ -116,7 +133,7 @@ func step(game, delta: float) -> void:
 	if _last_check <= 0.0:
 		_last_check = .4
 		_explore(game)
-	_show_gate()
+	_show_gate(game)
 
 func _send(game, peer: int, kind: String, values: Dictionary) -> void:
 	if peer == 1:
@@ -151,17 +168,25 @@ func _explore(game) -> void:
 		if point.distance_squared_to(site.point) < 100.0 and game.progress.discover(id):
 			game._message("发现地标 · %s" % site.title)
 
-func _show_gate() -> void:
+func _show_gate(game) -> void:
 	if not _beacon:
 		return
-	_beacon.visible = not local_run.is_empty()
-	if _beacon.visible:
+	if not local_run.is_empty():
+		_beacon.visible = true
 		var course: Dictionary = Progress.CHALLENGES[local_run.id]
 		var point: Vector2 = course.gates[local_run.gate]
 		var h := Map.WATER_LEVEL if course.mode == "boat" else Map.ground(point)
 		_beacon.position = Vector3(point.x, h + .13, point.y)
 		_sign.position.y = 1.58
 		_sign.text = "检查点 %d / %d" % [local_run.gate, course.gates.size() - 1]
+		return
+	var site: Dictionary = game.navigation.destination()
+	_beacon.visible = not site.is_empty()
+	if _beacon.visible:
+		var point: Vector2 = site.point
+		_beacon.position = Vector3(point.x, Map.ground(point) + .13, point.y)
+		_sign.position.y = 1.58
+		_sign.text = "目标 · " + str(site.title)
 
 func status(game) -> String:
 	if not local_run.is_empty():
