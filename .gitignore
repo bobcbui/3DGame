@@ -5,3 +5,8 @@ build/
 __pycache__/
 *.pyc
 *.pyo
+/artifacts/**/*.import
+/artifacts/studio-preview.png
+/artifacts/fringe-review.png
+/artifacts/layered-review.png
+/artifacts/meadow-preview.png
