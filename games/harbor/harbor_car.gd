@@ -9,7 +9,10 @@ const WINDOW_COLOR := Color("#314b54")
 const DRIVER := Vector3(-.34, .52, .07)
 const PASSENGER := Vector3(.34, .52, .07)
 
+signal integrity_changed(value: float)
+
 var speed := 0.0
+var condition := 100.0
 var front_wheels: Array[Node3D] = []
 var rollers: Array[Node3D] = []
 var brake_lamps: Array[MeshInstance3D] = []
@@ -17,6 +20,7 @@ var _stop_lamp: StandardMaterial3D
 var _tail_lamp: StandardMaterial3D
 var _windows: Array[StandardMaterial3D] = []
 var _cabin_occupied := false
+var _damage_cooldown := 0.0
 
 func build(tint: Color) -> void:
 	collision_layer = BODY_LAYER
@@ -57,15 +61,17 @@ func show_occupants(occupied: bool) -> void:
 		pane.albedo_color = Color(.50, .70, .75, .24) if occupied else WINDOW_COLOR
 
 func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
+	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
 	var previous := speed
+	var performance := lerpf(.48, 1.0, condition / 100.0)
 	if brake:
 		speed = move_toward(speed, 0.0, 23.0 * delta)
 	elif is_zero_approx(pedal):
 		speed = move_toward(speed, 0.0, 3.7 * delta)
 	else:
 		var reverse_input := not is_zero_approx(speed) and signf(pedal) != signf(speed)
-		var desired := 0.0 if reverse_input else (TOP_SPEED if pedal > 0.0 else -REVERSE_SPEED)
-		speed = move_toward(speed, desired, (15.0 if reverse_input else 8.1) * delta)
+		var desired := 0.0 if reverse_input else (TOP_SPEED * performance if pedal > 0.0 else -REVERSE_SPEED * performance)
+		speed = move_toward(speed, desired, (15.0 if reverse_input else 8.1 * performance) * delta)
 	var turn := lerpf(2.05, 0.83, absf(speed) / TOP_SPEED) * minf(absf(speed) / 2.4, 1.0)
 	rotate_y(steering * signf(speed) * turn * delta)
 	var forward := -global_basis.z
@@ -75,9 +81,16 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	else:
 		velocity = forward * speed + Vector3.DOWN * 3.0
 	move_and_slide()
+	var impact_speed := absf(speed)
 	var projected := maxf(0.0, get_real_velocity().dot(forward) * signf(speed))
 	if projected < absf(speed) * 0.63:
 		speed = projected * signf(speed)
+	if _damage_cooldown <= 0.0 and impact_speed > 6.0:
+		for collision_index in get_slide_collision_count():
+			if get_slide_collision(collision_index).get_normal().y < .70:
+				apply_damage(clampf((impact_speed - projected) * 2.6, 7.0, 32.0))
+				_damage_cooldown = 1.0
+				break
 	for wheel in front_wheels:
 		wheel.rotation.y = lerpf(wheel.rotation.y, steering * 0.45, minf(delta * 10.0, 1.0))
 	for roller in rollers:
@@ -85,6 +98,16 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	var stopping := brake or absf(previous) > absf(speed) + delta * 6.0
 	for lamp in brake_lamps:
 		lamp.material_override = _stop_lamp if stopping else _tail_lamp
+
+func apply_damage(amount: float) -> void:
+	var previous := condition
+	condition = maxf(15.0, condition - maxf(0.0, amount))
+	if condition != previous:
+		integrity_changed.emit(condition)
+
+func repair() -> void:
+	condition = 100.0
+	integrity_changed.emit(condition)
 
 func _material(tint: Color, roughness: float) -> StandardMaterial3D:
 	var surface := StandardMaterial3D.new()

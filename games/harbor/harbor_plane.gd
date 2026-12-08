@@ -10,6 +10,7 @@ const PILOT_SEAT := Vector3(0.0, 1.10, -0.60)
 signal took_off
 signal landed
 signal recovered(condition: float)
+signal integrity_changed(value: float)
 
 var speed := 0.0
 var airborne := false
@@ -52,8 +53,9 @@ func build() -> void:
 	last_safe_heading = rotation.y
 
 func fly(delta: float, throttle: float, steering: float, lift: bool, descend: bool) -> void:
+	var performance := lerpf(.55, 1.0, condition / 100.0)
 	if throttle > .01:
-		speed = move_toward(speed, CRUISE_SPEED, 5.1 * delta)
+		speed = move_toward(speed, CRUISE_SPEED * performance, 5.1 * performance * delta)
 	elif throttle < -.01:
 		speed = move_toward(speed, 0.0, 8.0 * absf(throttle) * delta)
 	else:
@@ -113,7 +115,10 @@ func _check_airborne_contact() -> void:
 			_recover_from_crash()
 
 func _recover_from_crash() -> void:
+	var previous_condition := condition
 	condition = maxf(22.0, condition - 38.0)
+	if condition != previous_condition:
+		integrity_changed.emit(condition)
 	airborne = false
 	vertical_speed = 0.0
 	flight_pitch = 0.0
@@ -148,6 +153,10 @@ func can_exit() -> bool:
 
 func can_board() -> bool:
 	return not airborne and absf(speed) <= 1.5 and Map.on_airfield_runway(Map.xz(global_position), 6.0)
+
+func repair() -> void:
+	condition = 100.0
+	integrity_changed.emit(condition)
 
 func exit_position() -> Vector3:
 	var side := global_basis.x * 6.1

@@ -22,6 +22,7 @@ const FADED := Color("#b6c9c7")
 const GOLD := Color("#f1cc8d")
 const SWIM_WALK_DEPTH := 0.82
 const PUNCH_REACH := 2.02
+const CAR_SERVICE_POINT := Vector2(-42.0, 6.0)
 
 var harbor: World
 var cars: Array[Car] = []
@@ -97,6 +98,9 @@ func _create_world() -> Node3D:
 	harbor = World.new()
 	return harbor
 
+func _save_vehicle_condition(value: float, id: String) -> void:
+	progress.remember_vehicle_condition(id, value)
+
 func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(34, "正在铺设街道和海岸")
 	viewport.add_child(world)
@@ -111,6 +115,8 @@ func _attach_initial_world(world: Node3D) -> void:
 		car.position = World.CAR_SPOTS[i]
 		harbor.add_child(car)
 		car.build(paint[i])
+		car.condition = progress.condition_for(String(car.name))
+		car.integrity_changed.connect(_save_vehicle_condition.bind(String(car.name)))
 		cars.append(car)
 		_fleet[String(car.name)] = car
 	for dock: String in World.Map.DOCKS:
@@ -121,6 +127,8 @@ func _attach_initial_world(world: Node3D) -> void:
 		boat.rotation.y = row.heading
 		harbor.add_child(boat)
 		boat.build()
+		boat.condition = progress.condition_for(String(boat.name))
+		boat.integrity_changed.connect(_save_vehicle_condition.bind(String(boat.name)))
 		boats.append(boat)
 		_fleet[String(boat.name)] = boat
 	plane = Plane.new()
@@ -131,6 +139,8 @@ func _attach_initial_world(world: Node3D) -> void:
 	plane.rotation.y = 0.0
 	harbor.add_child(plane)
 	plane.build()
+	plane.condition = progress.condition_for(String(plane.name))
+	plane.integrity_changed.connect(_save_vehicle_condition.bind(String(plane.name)))
 	_fleet[String(plane.name)] = plane
 	plane.took_off.connect(func(): _message("已起飞 · W 加速，空格爬升，X 下降"))
 	plane.landed.connect(func(): _message("已在北湾飞行场平稳降落"))
@@ -305,6 +315,11 @@ func _input(event: InputEvent) -> void:
 					activities.request(self)
 					get_viewport().set_input_as_handled()
 				return
+			KEY_R:
+				if event.pressed and _captured and _ridden_vehicle():
+					_repair_ridden_vehicle()
+					get_viewport().set_input_as_handled()
+				return
 			KEY_V:
 				if event.pressed and _captured and not _map_screen.visible and not _lan_panel.visible:
 					_set_view_mode(not _first_person_view)
@@ -461,7 +476,15 @@ func _step_vehicles(delta: float) -> void:
 			if body is Boat:
 				body.animate_wake(delta)
 			elif body is Plane:
+				var previous_condition := body.condition
 				body.apply_remote(frame)
+				if absf(body.condition - previous_condition) >= .5:
+					_save_vehicle_condition(body.condition, String(body.name))
+			elif frame.size() > 3:
+				var condition := float(frame[3])
+				if absf(_vehicle_condition(body) - condition) >= .5:
+					body.set("condition", condition)
+					_save_vehicle_condition(condition, String(body.name))
 	else:
 		for id: String in _fleet:
 			var body: CharacterBody3D = _fleet[id]
@@ -736,6 +759,52 @@ func _interact() -> void:
 	if person:
 		_talk_to_citizen(person)
 
+func _repair_ridden_vehicle() -> void:
+	var vehicle := _ridden_vehicle()
+	if not vehicle:
+		return
+	if room.mode == Room.Mode.SOLO:
+		_message(repair_vehicle(1, String(vehicle.name)))
+	else:
+		room.request_vehicle_repair(String(vehicle.name))
+
+func repair_vehicle(peer: int, id: String) -> String:
+	var vehicle := vehicle_named(id)
+	if not is_instance_valid(vehicle) or not vehicle.has_method("repair"):
+		return "找不到需要维修的载具"
+	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
+		var assigned := room.assignment(peer)
+		if not assigned.get("driver", false) or String(assigned.get("vehicle", "")) != id:
+			return "只有驾驶员可以维修当前载具"
+	var at := player.position
+	if peer != 1:
+		var state: Array = room.positions.get(peer, [])
+		if state.is_empty():
+			return "无法确认驾驶员位置"
+		at = state[0]
+	if at.distance_to(vehicle.position) > 6.0:
+		return "请先回到载具驾驶位"
+	if absf(vehicle.speed) > 1.5:
+		return "停稳后才能维修"
+	if not _vehicle_at_service(vehicle, at):
+		return "汽车到港湾车库、快艇到码头、飞机回跑道后可按 R 维修"
+	if float(vehicle.get("condition")) >= 99.9:
+		return "载具状态良好，无需维修"
+	vehicle.call("repair")
+	return "载具维修完成 · 性能已恢复"
+
+func _vehicle_at_service(vehicle: CharacterBody3D, at: Vector3) -> bool:
+	if vehicle is Car:
+		return World.Map.xz(at).distance_to(CAR_SERVICE_POINT) < 9.0
+	if vehicle is Boat:
+		return _dock_for(vehicle, at, 6.0).is_finite()
+	if vehicle is Plane:
+		return vehicle.can_exit()
+	return false
+
+func _vehicle_condition(vehicle: CharacterBody3D) -> float:
+	return float(vehicle.get("condition")) if vehicle and vehicle.get("condition") != null else 100.0
+
 func _exit_landing(car: Car) -> Vector3:
 	var space := harbor.get_world_3d().direct_space_state
 	var excluded: Array[RID] = [player.get_rid(), car.get_rid()]
@@ -946,7 +1015,7 @@ func _update_presence(delta: float) -> void:
 					snapshot[id] = [vehicle.position, vehicle.rotation.y, vehicle.speed, vehicle.airborne,
 						vehicle.flight_pitch, vehicle.bank, vehicle.vertical_speed, vehicle.condition]
 				else:
-					snapshot[id] = [vehicle.position, vehicle.rotation.y, vehicle.speed]
+					snapshot[id] = [vehicle.position, vehicle.rotation.y, vehicle.speed, float(vehicle.get("condition"))]
 		room.presence(player.position, character.rotation.y, swimming, snapshot)
 	for id: int in room.members:
 		if id == room.local_peer():
@@ -1085,13 +1154,14 @@ func _refresh_readout() -> void:
 	_activity_label.text = activities.status(self)
 	_activity_label.visible = not _activity_label.text.is_empty()
 	if _passenger:
-		_status.text = "同乘 · 副座"
+		var condition_label := "船体" if _passenger is Boat else ("机体" if _passenger is Plane else "车况")
+		_status.text = "同乘 · 副座 · %s %d%%" % [condition_label, roundi(_vehicle_condition(_passenger))]
 	elif flying:
-		_status.text = "%d km/h · 高度 %d m" % [roundi(absf(flying.speed) * 3.6), roundi(flying.altitude())]
+		_status.text = "%d km/h · 高度 %d m · 机体 %d%%" % [roundi(absf(flying.speed) * 3.6), roundi(flying.altitude()), roundi(flying.condition)]
 	elif boating:
-		_status.text = "%.1f 节" % (absf(boating.speed) * 1.944)
+		_status.text = "%.1f 节 · 船体 %d%%" % [absf(boating.speed) * 1.944, roundi(boating.condition)]
 	elif driving:
-		_status.text = "%d km/h" % roundi(absf(driving.speed) * 3.6)
+		_status.text = "%d km/h · 车况 %d%%" % [roundi(absf(driving.speed) * 3.6), roundi(driving.condition)]
 	elif swimming:
 		_status.text = "游泳"
 	else:
@@ -1110,6 +1180,9 @@ func _refresh_readout() -> void:
 		control_help = "WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸"
 	elif not _passenger:
 		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标"
+	var ridden := _ridden_vehicle()
+	if ridden and not _passenger and _vehicle_condition(ridden) < 99.9 and _vehicle_at_service(ridden, player.position):
+		control_help += "\nR 在维修点修理"
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _coastal_patrol_status()
 	_mission_label.visible = not _mission_label.text.is_empty()

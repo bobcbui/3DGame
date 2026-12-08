@@ -150,6 +150,12 @@ func pilot_for(peer: int, fallback := Vector3(0,0,1)) -> Vector3:
 		return fallback
 	return input.axes
 
+func request_vehicle_repair(id: String) -> void:
+	if mode == Mode.HOST:
+		_reply(1, _game.repair_vehicle(1, id))
+	elif mode == Mode.GUEST:
+		_repair_request.rpc_id(1, id)
+
 func presence(at: Vector3, heading: float, swimming: bool, vehicle_frames: Dictionary) -> void:
 	if mode == Mode.HOST:
 		positions[1] = [at, heading, swimming]
@@ -331,6 +337,12 @@ func _request_seat(id: String) -> void:
 	if id.length() <= 48:
 		_change_seat(_scene.get_remote_sender_id(), id)
 
+@rpc("any_peer", "reliable")
+func _repair_request(id: String) -> void:
+	var peer := _scene.get_remote_sender_id()
+	if mode == Mode.HOST and id.length() <= 48 and members.has(peer):
+		_reply(peer, _game.repair_vehicle(peer, id))
+
 @rpc("authority", "reliable")
 func _land(at: Vector3, text: String) -> void:
 	if mode == Mode.GUEST:
@@ -346,7 +358,7 @@ func _status(text: String) -> void:
 func _pilot(input: Vector3) -> void:
 	var peer := _scene.get_remote_sender_id()
 	if mode == Mode.HOST and bool(assignment(peer).get("driver", false)) and input.is_finite():
-		_controls[peer] = {"axes": input.clamp(Vector3(-1,-1,0), Vector3.ONE), "time": Time.get_ticks_msec()}
+		_controls[peer] = {"axes": input.clamp(Vector3(-1,-1,-1), Vector3.ONE), "time": Time.get_ticks_msec()}
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _walk(at: Vector3, heading: float, swimming: bool) -> void:

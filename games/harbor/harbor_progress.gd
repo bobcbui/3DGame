@@ -27,6 +27,7 @@ const CHALLENGES := {
 var path := ""
 var landmarks := {}
 var best := {}
+var vehicle_conditions := {}
 var safe := "port"
 var coastal_patrol := 0
 var _usable := true
@@ -52,6 +53,12 @@ func _init(profile_path: String) -> void:
 			var elapsed: Variant = scores.get(id)
 			if (elapsed is float or elapsed is int) and elapsed >= 1 and elapsed <= 7200000:
 				best[id] = int(elapsed)
+	var saved_vehicles: Variant = data.get("vehicles", {})
+	if saved_vehicles is Dictionary:
+		for id: String in saved_vehicles:
+			var condition: Variant = saved_vehicles[id]
+			if _valid_vehicle_id(id) and (condition is float or condition is int) and is_finite(float(condition)):
+				vehicle_conditions[id] = clampf(float(condition), 15.0, 100.0)
 	var saved := str(data.get("safe", "port"))
 	if Map.SAFE_POINTS.has(saved):
 		safe = saved
@@ -64,8 +71,26 @@ func save() -> Error:
 		return OK
 	if not _usable:
 		return ERR_FILE_CORRUPT
-	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best, "safe":safe,
-		"coastal_patrol":coastal_patrol}, path)
+	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
+		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol}, path)
+
+func condition_for(id: String) -> float:
+	return float(vehicle_conditions.get(id, 100.0))
+
+func remember_vehicle_condition(id: String, condition: float) -> void:
+	if not _valid_vehicle_id(id) or not is_finite(condition):
+		return
+	var previous := condition_for(id)
+	var next := clampf(condition, 15.0, 100.0)
+	if absf(previous - next) < .1:
+		return
+	vehicle_conditions[id] = next
+	if save() != OK:
+		vehicle_conditions[id] = previous
+
+func _valid_vehicle_id(id: String) -> bool:
+	return id == "Tidewing" or id in ["Tidefin_harbor", "Tidefin_cargo", "Tidefin_island"] \
+		or id in ["HarborCar1", "HarborCar2"]
 
 func set_coastal_patrol(stage: int) -> bool:
 	if stage <= coastal_patrol or stage > 3:

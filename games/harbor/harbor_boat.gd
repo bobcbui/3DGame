@@ -8,11 +8,15 @@ const DRIVER := Vector3(-.44, .57, .62)
 const PASSENGER := Vector3(.44, .57, .62)
 const WATERLINE := .14
 
+signal integrity_changed(value: float)
+
 var speed := 0.0
+var condition := 100.0
 var _hull: Node3D
 var _wake: MeshInstance3D
 var _foam: StandardMaterial3D
 var _phase := 0.0
+var _damage_cooldown := 0.0
 
 func build() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
@@ -53,7 +57,9 @@ func build() -> void:
 	add_child(_wake)
 
 func drive(delta: float, pedal: float, steer: float, brake: bool) -> void:
-	var target := 0.0 if brake else (MAX_SPEED * pedal if pedal >= 0.0 else pedal * 3.5)
+	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
+	var performance := lerpf(.50, 1.0, condition / 100.0)
+	var target := 0.0 if brake else (MAX_SPEED * performance * pedal if pedal >= 0.0 else pedal * 3.5 * performance)
 	var effort := 8.0 if brake else (2.4 if is_zero_approx(pedal) else 4.8)
 	speed = move_toward(speed, target, effort * delta)
 	var turn := (1.04 + .36 * (1.0 - absf(speed) / MAX_SPEED)) * clampf(absf(speed) / .95, 0.0, 1.0)
@@ -62,14 +68,30 @@ func drive(delta: float, pedal: float, steer: float, brake: bool) -> void:
 	var forward := -global_basis.z
 	var destination := global_position + forward * speed * delta
 	if absf(speed) > .001 and not can_float(destination, rotation.y):
+		if _damage_cooldown <= 0.0 and absf(speed) > 5.0:
+			apply_damage(clampf((absf(speed) - 4.0) * 1.7, 6.0, 26.0))
+			_damage_cooldown = 1.0
 		speed = 0.0
 		rotation.y = previous_heading
 	velocity = forward * speed
 	position.y = Map.WATER_LEVEL + WATERLINE
 	move_and_slide()
 	if get_slide_collision_count() > 0:
+		if _damage_cooldown <= 0.0 and absf(speed) > 5.0:
+			apply_damage(clampf(absf(speed) * 1.4, 7.0, 28.0))
+			_damage_cooldown = 1.0
 		speed *= .32
 	animate_wake(delta, steer)
+
+func apply_damage(amount: float) -> void:
+	var previous := condition
+	condition = maxf(15.0, condition - maxf(0.0, amount))
+	if condition != previous:
+		integrity_changed.emit(condition)
+
+func repair() -> void:
+	condition = 100.0
+	integrity_changed.emit(condition)
 
 func animate_wake(delta: float, steer := 0.0) -> void:
 	_phase += delta * 3.8
