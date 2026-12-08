@@ -14,8 +14,8 @@ const SUPPLY_PRICE := 300
 const WEAPON_UPGRADE_PRICES := [700, 1200, 1800]
 const WEAPON_BOX_PRICE := 950
 const WEAPON_BOX_COOLDOWN := 28.0
-const PERK_NAMES := ["坚韧饮剂", "快速装填", "守护护符"]
-const PERK_PRICES := [1500, 1300, 1600]
+const PERK_NAMES := ["疾行饮剂", "快速装填", "双发药剂"]
+const PERK_PRICES := [1500, 1500, 1500]
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -216,7 +216,7 @@ func _movement_direction(axis: Vector2, delta: float) -> Vector3:
 func _can_sprint() -> bool: return not mounted and not _wading and super()
 
 func _movement_speed(running: bool) -> float:
-	return super(running)*(.62 if _wading else 1.0)
+	return super(running)*(.62 if _wading else 1.0)*(1.35 if _perks_owned[0] else 1.0)
 
 func _sight_exclusions() -> Array[RID]:
 	var excluded:=super()
@@ -281,7 +281,7 @@ func _step_round(delta: float) -> void:
 		for enemy in enemies:
 			var damage:=enemy.step(delta,player,district)
 			if damage>0:
-				var taken := maxi(1, roundi(damage * (.72 if _perks_owned[2] else 1.0)))
+				var taken := maxi(1, roundi(damage))
 				health=maxi(0,health-taken)
 				_danger=.72
 		if health==0: _finish(false)
@@ -441,14 +441,8 @@ func _buy_perk() -> void:
 		_message("购买%s需要 %d 积分 · 当前 %d" % [PERK_NAMES[index], price, points])
 		return
 	_perks_owned[index] = true
-	match index:
-		0:
-			max_health = 140
-			health = mini(max_health, health + 40)
-		1:
-			_equip_weapon(weapon_id, rounds)
-		2:
-			pass
+	if index in [1, 2]:
+		_equip_weapon(weapon_id, rounds)
 	_refresh_round()
 	_message("获得局内增益：%s" % PERK_NAMES[index])
 
@@ -543,9 +537,12 @@ func _reset_loadout() -> void:
 
 func _equip_weapon(id: String, loaded: int) -> void:
 	super(id, loaded)
-	if _perks_owned[1]:
+	if _perks_owned[1] or _perks_owned[2]:
 		weapon_stats = weapon_stats.duplicate()
-		weapon_stats["reload"] = float(weapon_stats.reload) * .75
+		if _perks_owned[1]:
+			weapon_stats["reload"] = float(weapon_stats.reload) * .5
+		if _perks_owned[2]:
+			weapon_stats["interval"] = float(weapon_stats.interval) / 1.5
 		_update_ammo()
 
 func _update_ammo() -> void:
