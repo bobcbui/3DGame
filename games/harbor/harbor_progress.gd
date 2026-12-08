@@ -38,6 +38,7 @@ var streetcar_errand := 0
 var lighthouse_visit := 0
 var mountain_outlook := 0
 var air_mail := 0
+var freight_delivery := 0
 var credits := 0
 var _usable := true
 
@@ -89,6 +90,9 @@ func _init(profile_path: String) -> void:
 	var saved_credits: Variant = data.get("credits", 0)
 	if (saved_credits is float or saved_credits is int) and is_finite(float(saved_credits)):
 		credits = clampi(int(saved_credits), 0, MAX_CREDITS)
+	var freight: Variant = data.get("freight_delivery", 0)
+	if (freight is float or freight is int) and is_finite(float(freight)):
+		freight_delivery = clampi(int(freight), 0, 2)
 
 func save() -> Error:
 	if path.is_empty():
@@ -98,7 +102,8 @@ func save() -> Error:
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
-		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "credits":credits}, path)
+		"mountain_outlook":mountain_outlook, "air_mail":air_mail,
+		"freight_delivery":freight_delivery, "credits":credits}, path)
 
 func grant_credits(amount: int) -> bool:
 	if amount <= 0 or credits >= MAX_CREDITS:
@@ -175,6 +180,16 @@ func set_air_mail(stage: int) -> bool:
 	air_mail = stage
 	if save() != OK:
 		air_mail = previous
+		return false
+	return true
+
+func set_freight_delivery(stage: int) -> bool:
+	if stage <= freight_delivery or stage > 2:
+		return false
+	var previous := freight_delivery
+	freight_delivery = stage
+	if save() != OK:
+		freight_delivery = previous
 		return false
 	return true
 

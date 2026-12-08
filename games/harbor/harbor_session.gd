@@ -247,6 +247,13 @@ func _build_citizen_catalog() -> void:
 		"lines":PackedStringArray(["北湾航线有一封急件要送到海滨大道。", "先从跑道起飞并爬升到 80 米，随后按导航飞往邮亭。"]),
 		"appearance":Profile.seeded_character(asha_id, {"name":"阿莎·科尔", "outfit_color":"#718b91"}),
 		"anchor":airfield_point})
+	var felipe_id := "harbor_citizen_felipe_navarro"
+	var harbor_office := Vector2(-5, 13)
+	var felipe_route := PackedVector3Array([Vector3(harbor_office.x, World.Map.ground(harbor_office) + .045, harbor_office.y)])
+	_citizen_catalog.append({"id":felipe_id, "name":"费利佩·纳瓦罗", "route":felipe_route,
+		"lines":PackedStringArray(["这份货运单要送到碧湾港西栈桥。", "送达后我会给你一笔辛苦费，沿导航就能找到栈桥入口。"]),
+		"appearance":Profile.seeded_character(felipe_id, {"name":"费利佩·纳瓦罗", "outfit_color":"#8a714f"}),
+		"anchor":harbor_office})
 
 func _stream_citizens() -> void:
 	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
@@ -530,6 +537,7 @@ func _physics_process(delta: float) -> void:
 	_advance_lighthouse_visit()
 	_advance_mountain_outlook()
 	_advance_air_mail()
+	_advance_freight_delivery()
 	_update_presence(delta)
 	_update_engine_audio(delta)
 	_update_feedback(delta)
@@ -762,6 +770,20 @@ func _available_damaged_vehicle() -> CharacterBody3D:
 	return best
 
 func _talk_to_citizen(person: Citizen) -> void:
+	if person.name == "harbor_citizen_felipe_navarro":
+		if progress.freight_delivery == 0:
+			if progress.set_freight_delivery(1):
+				navigation.target = "port_azure_west_pier"
+				_update_route(World.Map.xz(player.position))
+				_message("碧湾港货运委托已接取 · 将货运单送到西栈桥")
+			else:
+				_message("委托记录暂时无法保存")
+		elif progress.freight_delivery == 1:
+			_message("货运单还没送到。前往碧湾港西栈桥入口完成交接。")
+		else:
+			_message("货运单已经送达，港口最近恢复了正常周转。")
+		_open_dialogue(person)
+		return
 	if person.name == "harbor_citizen_asha_cole":
 		if progress.air_mail == 0:
 			if progress.set_air_mail(1):
@@ -940,6 +962,20 @@ func _advance_air_mail() -> void:
 	else:
 		_message("海岸邮递完成 · 急件已送达海滨大道%s" % (" · 港币 +200" if earned else ""))
 
+func _advance_freight_delivery() -> void:
+	if progress.freight_delivery != 1 or swimming or boating or (flying and flying.airborne):
+		return
+	var destination: Dictionary = World.Map.LANDMARKS.port_azure_west_pier
+	if World.Map.xz(player.position).distance_to(destination.point) > 8.0:
+		return
+	if not progress.set_freight_delivery(2):
+		return
+	if navigation.target == "port_azure_west_pier":
+		navigation.target = ""
+	_update_route(World.Map.xz(player.position))
+	var earned := progress.grant_credits(180)
+	_message("碧湾港货运单已交付%s" % (" · 港币 +180" if earned else ""))
+
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
 		0:
@@ -952,7 +988,9 @@ func _coastal_patrol_status() -> String:
 
 func _mission_status() -> String:
 	var status := ""
-	if progress.air_mail == 1:
+	if progress.freight_delivery == 1:
+		status = "碧湾港货运 · 将货运单送到西栈桥"
+	elif progress.air_mail == 1:
 		status = "海岸邮递 · 驾驶水上飞机爬升至 80 米"
 	elif progress.air_mail == 2:
 		status = "海岸邮递 · 携急件飞往海滨大道"
