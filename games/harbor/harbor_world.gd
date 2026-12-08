@@ -32,6 +32,13 @@ const TEAL := Color("#308c8a")
 
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _boxes: Dictionary[Color, Array] = {}
+var _environment: Environment
+var _sun: DirectionalLight3D
+var _rain: GPUParticles3D
+var _water_sheen: ShaderMaterial
+var _clock_minutes := 15.0 * 60.0 + 35.0
+var _night_factor := 0.0
+var _is_raining := false
 
 var buildings: Array[Rect2] = []
 
@@ -55,6 +62,7 @@ func prepare_ground() -> void:
 	sheen.set_shader_parameter("depth_survey", Map.depth_texture())
 	sheen.set_shader_parameter("survey_origin", Map.BOUNDS.position)
 	sheen.set_shader_parameter("survey_extent", Map.BOUNDS.size)
+	_water_sheen = sheen
 	water.material_override = sheen
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -64,6 +72,47 @@ func prepare_ground() -> void:
 	_barrier(Vector3(center.x, 5, SOUTH + .5), Vector3(Map.BOUNDS.size.x + 2, 40, 1))
 	_barrier(Vector3(-2, -.25, 24), Vector3(123, 2, .6), DRIVING_LIMIT)
 	_build_bridge()
+	_update_daylight()
+
+func advance_environment(delta: float, focus: Vector3) -> void:
+	_clock_minutes = fposmod(_clock_minutes + delta * 1.5, 1440.0)
+	var rain_now := _clock_minutes >= 19.0 * 60.0 and _clock_minutes < 19.0 * 60.0 + 18.0
+	if rain_now != _is_raining:
+		_is_raining = rain_now
+		_update_weather()
+	if is_instance_valid(_rain):
+		_rain.global_position = focus + Vector3.UP * 10.0
+	_update_daylight()
+	var lit_windows: StandardMaterial3D = _materials.get(WINDOW_LIT)
+	if lit_windows:
+		lit_windows.emission_energy_multiplier = _night_factor * 1.25
+
+func time_label() -> String:
+	var total := int(_clock_minutes)
+	return "%02d:%02d" % [floori(float(total) / 60.0), posmod(total, 60)]
+
+func weather_label() -> String:
+	return "夜间阵雨" if _is_raining else ("夜色" if _night_factor > .68 else ("黄昏" if _night_factor > .25 else "晴朗"))
+
+func _update_daylight() -> void:
+	if not _environment or not _sun:
+		return
+	var sunlight := maxf(0.0, sin((_clock_minutes - 360.0) / 720.0 * PI))
+	_night_factor = 1.0 - sunlight
+	_environment.ambient_light_color = Color("30455f").lerp(Color("d3e8ed"), sunlight)
+	_environment.ambient_light_energy = lerpf(.24, .62, sunlight)
+	_environment.background_energy_multiplier = lerpf(.24, 1.0, sunlight)
+	_environment.fog_light_color = Color("43586d").lerp(Color("a3bbb7"), sunlight)
+	_environment.fog_density = lerpf(.0018, .00125, sunlight) + (.00035 if _is_raining else 0.0)
+	_sun.rotation_degrees = Vector3(lerpf(7.0, -55.0, sunlight), _clock_minutes * .25 - 90.0, 0.0)
+	_sun.light_color = Color("445b7a").lerp(Color("ffdfad"), sunlight)
+	_sun.light_energy = lerpf(.045, .88, sunlight)
+	if _water_sheen:
+		_water_sheen.set_shader_parameter("rain_intensity", 1.0 if _is_raining else 0.0)
+
+func _update_weather() -> void:
+	if is_instance_valid(_rain):
+		_rain.emitting = _is_raining
 
 func _terrain_tile(origin: Vector2, cells: Vector2i) -> void:
 	var vertices := PackedVector3Array()
@@ -613,29 +662,58 @@ func _waterfront_details() -> void:
 
 func _sky() -> void:
 	var daylight := WorldEnvironment.new()
-	var scenery := Environment.new()
+	_environment = Environment.new()
 	var sky := Sky.new()
 	var horizon := ShaderMaterial.new()
 	horizon.shader = preload("res://assets/illustrated_clouds.gdshader")
 	sky.sky_material = horizon
-	scenery.background_mode = Environment.BG_SKY
-	scenery.sky = sky
-	scenery.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	scenery.ambient_light_color = Color("#d3e8ed")
-	scenery.ambient_light_energy = 0.56
-	scenery.fog_enabled = true
-	scenery.fog_light_color = Color("#a3bbb7")
-	scenery.fog_density = 0.0015
-	scenery.fog_sky_affect = 0.12
-	daylight.environment = scenery
+	_environment.background_mode = Environment.BG_SKY
+	_environment.sky = sky
+	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_environment.ambient_light_color = Color("#d3e8ed")
+	_environment.ambient_light_energy = 0.56
+	_environment.fog_enabled = true
+	_environment.fog_light_color = Color("#a3bbb7")
+	_environment.fog_density = 0.0015
+	_environment.fog_sky_affect = 0.12
+	daylight.environment = _environment
 	add_child(daylight)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-39, -51, 0)
-	sun.light_color = Color("#ffdfad")
-	sun.light_energy = 0.86
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-39, -51, 0)
+	_sun.light_color = Color("#ffdfad")
+	_sun.light_energy = 0.86
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 120.0
+	add_child(_sun)
+	_create_rain()
+
+func _create_rain() -> void:
+	_rain = GPUParticles3D.new()
+	_rain.name = "EveningRain"
+	_rain.amount = 420
+	_rain.lifetime = 1.15
+	_rain.emitting = false
+	_rain.visibility_aabb = AABB(Vector3(-28, -16, -28), Vector3(56, 36, 56))
+	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var process := ParticleProcessMaterial.new()
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process.emission_box_extents = Vector3(24, 7, 24)
+	process.direction = Vector3(.12, -1.0, .04)
+	process.spread = 7.0
+	process.initial_velocity_min = 18.0
+	process.initial_velocity_max = 22.0
+	process.gravity = Vector3(0, -2.0, 0)
+	_rain.process_material = process
+	var drops := QuadMesh.new()
+	drops.size = Vector2(.022, .68)
+	var rain_material := StandardMaterial3D.new()
+	rain_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rain_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rain_material.albedo_color = Color(.57, .77, .88, .55)
+	rain_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	drops.material = rain_material
+	_rain.draw_pass_1 = drops
+	add_child(_rain)
 
 func _sign(caption: String, point: Vector3, points: int, tint: Color, angle := 0.0) -> void:
 	var text := Label3D.new()
@@ -691,5 +769,9 @@ func _material(tint: Color) -> StandardMaterial3D:
 		var surface := StandardMaterial3D.new()
 		surface.albedo_color = tint
 		surface.roughness = 0.82
+		if tint == WINDOW_LIT:
+			surface.emission_enabled = true
+			surface.emission = tint.lightened(.12)
+			surface.emission_energy_multiplier = _night_factor * 1.25
 		_materials[tint] = surface
 	return _materials[tint]

@@ -43,6 +43,7 @@ var _route_target := ""
 
 var _controls: Label
 var _district: Label
+var _time_weather: Label
 var _activity_label: Label
 var _action_key: Label
 var _hint: Label
@@ -280,6 +281,7 @@ func _physics_process(delta: float) -> void:
 	activities.step(self, delta)
 	_update_presence(delta)
 	_update_feedback(delta)
+	harbor.advance_environment(delta, player.global_position)
 	_refresh_readout()
 
 func _drive_axis(positive: Key, negative: Key) -> float:
@@ -792,6 +794,7 @@ func _refresh_readout() -> void:
 	elif World.Map.on_bridge(World.Map.xz(point)) and point.y > World.WATER_LEVEL + .6:
 		zone = "潮湾跨海桥"
 	_district.text = zone
+	_time_weather.text = "%s · %s" % [harbor.time_label(), harbor.weather_label()]
 	_activity_label.text = activities.status(self)
 	_activity_label.visible = not _activity_label.text.is_empty()
 	if _passenger:
@@ -948,6 +951,8 @@ func _hud() -> void:
 	info.add_child(label(world_title, 29, IVORY))
 	_district = label("", 14, MINT)
 	info.add_child(_district)
+	_time_weather = label("", 12, FADED)
+	info.add_child(_time_weather)
 	_activity_label = label("", 13, GOLD)
 	info.add_child(_activity_label)
 	_place(_card(info), Control.PRESET_TOP_LEFT, Vector2(24, 23), Vector2(175, 0))
