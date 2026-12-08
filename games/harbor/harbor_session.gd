@@ -25,6 +25,7 @@ const SWIM_WALK_DEPTH := 0.82
 const PUNCH_REACH := 2.02
 const PULSE_SPEED := 62.0
 const CAR_SERVICE_POINT := Vector2(-42.0, 6.0)
+const HEALTH_KIT_PRICE := 60
 const PULSE_CHARGE_MAX := 8
 
 var harbor: World
@@ -107,6 +108,7 @@ var _first_person_view := false
 
 func _prepare_session() -> void:
 	progress = Progress.new(profile_path)
+	health = progress.player_health
 	yaw = -2.03
 	pitch = 0.29
 	distance = 6.4
@@ -404,8 +406,11 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 				return
 			KEY_H:
-				if event.pressed and _captured and driving:
-					_honk()
+				if event.pressed and _captured:
+					if driving:
+						_honk()
+					elif not _ridden_vehicle() and not swimming and _near_first_aid_station():
+						_buy_health_kit()
 					get_viewport().set_input_as_handled()
 				return
 			KEY_V:
@@ -499,8 +504,6 @@ func _physics_process(delta: float) -> void:
 		if _pulse_recharge_left <= 0.0:
 			_pulse_charge = PULSE_CHARGE_MAX
 			_message("脉冲器已充满")
-	if _safe_time <= 0.0:
-		health = minf(100.0, health + 10.0 * delta)
 	if _interact_requested:
 		_interact_requested = false
 		_interact()
@@ -597,10 +600,16 @@ func _step_vehicles(delta: float) -> void:
 			var body: CharacterBody3D = _fleet[id]
 			var driver := room.driver_of(id) if room.mode == Room.Mode.HOST else (1 if body in [driving, boating, flying] else 0)
 			var axes := control if driver == 1 else (room.pilot_for(driver, Vector3.ZERO if body is Plane else Vector3(0,0,1)) if driver > 1 else (Vector3.ZERO if body is Plane else Vector3(0,0,1)))
+			var previous_condition := _vehicle_condition(body)
+			var previous_speed := absf(float(body.get("speed")))
 			if body is Plane:
 				body.fly(delta, axes.x, axes.y, axes.z > .5, axes.z < -.5)
 			else:
 				body.drive(delta, axes.x, axes.y, axes.z > .5)
+			if body is Car and body == driving and previous_condition > body.condition:
+				var impact_damage := mini(35, roundi((previous_speed - 6.0) * 1.8)) if previous_speed > 8.0 else 0
+				if impact_damage > 0:
+					_apply_player_injury(impact_damage, 1.35)
 	var vehicle := _ridden_vehicle()
 	if vehicle:
 		_camera_hold = maxf(0.0, _camera_hold - delta)
@@ -1211,12 +1220,8 @@ func _process_fight(delta: float) -> void:
 			_land_punch()
 	for rival in rivals:
 		if rival.tick(delta, player, not _ridden_vehicle() and not swimming):
-			_safe_time = 4.0
-			health = maxf(0.0, health - 15.0)
-			character.play_combat_pose("flinch")
-			_show_impact(player.position, "−15", Color("#ff9d88"))
+			_apply_player_injury(15.0, 4.0)
 			if health <= 0.0:
-				_recover_player()
 				break
 
 func _land_punch() -> void:
@@ -1468,7 +1473,8 @@ func _update_presence(delta: float) -> void:
 				avatar.animate(delta, minf(gap * 8, 7), true)
 
 func _recover_player() -> void:
-	health = 100.0
+	progress.set_player_health(100.0)
+	health = progress.player_health
 	stamina = 100.0
 	sprint_exhausted = false
 	player.position = World.SPAWN + Vector3.UP * 0.2
@@ -1617,6 +1623,37 @@ func _show_impact(point: Vector3, caption: String, color: Color) -> void:
 	_impact_time = 0.68
 	_impact.show()
 
+func _apply_player_injury(amount: float, protection_time := 2.0) -> void:
+	if amount <= 0.0 or _safe_time > 0.0:
+		return
+	var next_health := maxf(0.0, health - amount)
+	if not progress.set_player_health(next_health):
+		return
+	health = progress.player_health
+	_safe_time = protection_time
+	character.play_combat_pose("flinch")
+	_show_impact(player.position, "−%d" % roundi(amount), Color("#ff9d88"))
+	if health <= 0.0:
+		_recover_player()
+
+func _near_first_aid_station() -> bool:
+	var site: Dictionary = World.Map.LANDMARKS.first_aid_station
+	return World.Map.xz(player.position).distance_to(site.point) <= 8.0
+
+func _buy_health_kit() -> void:
+	if health >= 100.0:
+		_message("生命值已满，无需急救")
+		return
+	if progress.credits < HEALTH_KIT_PRICE:
+		_message("急救包需要港币 %d · 当前余额 %d" % [HEALTH_KIT_PRICE, progress.credits])
+		return
+	if not progress.purchase_health_kit(HEALTH_KIT_PRICE):
+		_message("急救包购买失败，余额未扣除")
+		return
+	health = progress.player_health
+	_safe_time = 2.0
+	_message("急救完成 · 生命恢复至 100 · 港币 -%d" % HEALTH_KIT_PRICE)
+
 func _update_feedback(delta: float) -> void:
 	_splash.visible = swimming
 	if swimming:
@@ -1682,6 +1719,8 @@ func _refresh_readout() -> void:
 				control_help += "\nG 靠近损坏载具维修 · 港币 %d" % service_price
 			else:
 				control_help += "\nG 靠近损坏载具维修"
+		if health < 100.0 and _near_first_aid_station():
+			control_help += "\nH 急救包 · 港币 %d" % HEALTH_KIT_PRICE
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _mission_status()
 	_mission_label.visible = not _mission_label.text.is_empty()

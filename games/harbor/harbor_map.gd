@@ -87,6 +87,7 @@ const LANDMARKS := {
 	"east_channel_buoy": {"title": "东航道浮标", "point": Vector2(192,130), "road": "e_coast", "dock": "east_channel_buoy"},
 	"ocean_drive_pier": {"title": "海滨大道邮亭", "point": Vector2(-2,-130), "road": "main", "dock": "harbor"},
 	"port_azure_west_pier": {"title": "碧湾港西栈桥", "point": Vector2(-187,21), "road": "cargo_quay", "dock": "cargo"},
+	"first_aid_station": {"title": "海滨急救站", "point": Vector2(-26,-69), "road": "market", "dock": "harbor"},
 }
 const SAFE_POINTS := {
 	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),

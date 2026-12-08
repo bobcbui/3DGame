@@ -490,6 +490,7 @@ func _outer_districts() -> void:
 		[Vector2(88,137),Vector3(9,6,10),Color("d9b994"),2],
 	]:
 		_building(detail[0],detail[1],detail[2],detail[3])
+	_sign("海滨急救站", Vector3(-26, Map.ground(Vector2(-26,-69)) + 3.4, -69.0), 34, Color("#e8d7b3"))
 	_art_deco_hotel()
 	for point: Vector2 in [Vector2(-158,13),Vector2(-143,11),Vector2(-117,13),Vector2(-102,16),
 		Vector2(82,151),Vector2(99,165),Vector2(123,148),Vector2(133,137),Vector2(112,99),

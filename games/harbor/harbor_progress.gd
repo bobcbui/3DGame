@@ -43,6 +43,7 @@ var air_mail := 0
 var freight_delivery := 0
 var foot_trial_ready := false
 var credits := 0
+var player_health := 100.0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -93,6 +94,9 @@ func _init(profile_path: String) -> void:
 	var saved_credits: Variant = data.get("credits", 0)
 	if (saved_credits is float or saved_credits is int) and is_finite(float(saved_credits)):
 		credits = clampi(int(saved_credits), 0, MAX_CREDITS)
+	var saved_health: Variant = data.get("health", 100.0)
+	if (saved_health is float or saved_health is int) and is_finite(float(saved_health)):
+		player_health = clampf(float(saved_health), 0.0, 100.0)
 	var freight: Variant = data.get("freight_delivery", 0)
 	if (freight is float or freight is int) and is_finite(float(freight)):
 		freight_delivery = clampi(int(freight), 0, 2)
@@ -108,7 +112,7 @@ func save() -> Error:
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
 		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "foot_trial_ready":foot_trial_ready,
-		"freight_delivery":freight_delivery, "credits":credits}, path)
+		"freight_delivery":freight_delivery, "credits":credits, "health":player_health}, path)
 
 func grant_credits(amount: int) -> bool:
 	if amount <= 0 or credits >= MAX_CREDITS:
@@ -127,6 +131,29 @@ func spend_credits(amount: int) -> bool:
 	credits -= amount
 	if save() != OK:
 		credits = previous
+		return false
+	return true
+
+func set_player_health(value: float) -> bool:
+	if not is_finite(value):
+		return false
+	var previous := player_health
+	player_health = clampf(value, 0.0, 100.0)
+	if save() != OK:
+		player_health = previous
+		return false
+	return true
+
+func purchase_health_kit(price: int) -> bool:
+	if price <= 0 or player_health >= 100.0 or credits < price:
+		return false
+	var previous_credits := credits
+	var previous_health := player_health
+	credits -= price
+	player_health = 100.0
+	if save() != OK:
+		credits = previous_credits
+		player_health = previous_health
 		return false
 	return true
 
