@@ -1127,8 +1127,14 @@ func repair_vehicle(peer: int, id: String) -> String:
 		return "停稳后才能维修"
 	if float(vehicle.get("condition")) >= 99.9:
 		return "载具状态良好，无需维修"
+	var service_price := ceili((100.0 - clampf(float(vehicle.get("condition")), 0.0, 100.0)) * 1.25)
+	if room.mode == Room.Mode.SOLO:
+		if progress.credits < service_price:
+			return "维修需要港币 %d · 当前余额 %d" % [service_price, progress.credits]
+		if not progress.spend_credits(service_price):
+			return "港币余额保存失败，载具未维修"
 	vehicle.call("repair")
-	return "载具维修完成 · 性能已恢复"
+	return "载具维修完成 · 性能已恢复%s" % (" · 港币 -%d" % service_price if room.mode == Room.Mode.SOLO else "")
 
 func _vehicle_condition(vehicle: CharacterBody3D) -> float:
 	return float(vehicle.get("condition")) if vehicle and vehicle.get("condition") != null else 100.0
@@ -1670,7 +1676,12 @@ func _refresh_readout() -> void:
 	elif not _passenger:
 		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈\nQ 脉冲 %d/%d  ·  R 充能  ·  Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
 		if _available_damaged_vehicle():
-			control_help += "\nG 靠近损坏载具维修"
+			var damaged := _available_damaged_vehicle()
+			var service_price := ceili((100.0 - clampf(_vehicle_condition(damaged), 0.0, 100.0)) * 1.25)
+			if room.mode == Room.Mode.SOLO:
+				control_help += "\nG 靠近损坏载具维修 · 港币 %d" % service_price
+			else:
+				control_help += "\nG 靠近损坏载具维修"
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _mission_status()
 	_mission_label.visible = not _mission_label.text.is_empty()

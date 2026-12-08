@@ -120,6 +120,16 @@ func grant_credits(amount: int) -> bool:
 		return false
 	return credits > previous
 
+func spend_credits(amount: int) -> bool:
+	if amount <= 0 or credits < amount:
+		return false
+	var previous := credits
+	credits -= amount
+	if save() != OK:
+		credits = previous
+		return false
+	return true
+
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
 
