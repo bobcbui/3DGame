@@ -28,6 +28,9 @@ var cars: Array[Car] = []
 var boats: Array[Boat] = []
 var rivals: Array[Rival] = []
 var citizens: Array[Citizen] = []
+var _citizen_catalog: Array[Dictionary] = []
+var _citizen_nodes: Dictionary = {}
+var _crowd_refresh_left := 0.0
 var traffic: Traffic
 var driving: Car
 var boating: Boat
@@ -142,26 +145,92 @@ func _attach_initial_world(world: Node3D) -> void:
 		harbor.add_child(rival)
 		rival.setup(presets[i], World.RIVAL_SPOTS[i])
 		rivals.append(rival)
-	_create_citizen("harbor_citizen_plaza", {"name": "小唐", "outfit_color": "#497483"},
-		[Vector2(-34.0, 3.4), Vector2(-29.0, 3.4), Vector2(-15.0, 3.4), Vector2(-12.0, 3.4)],
-		["沿着海岸往西走，就能到金沙湾步道。", "港口广场的长椅边，傍晚看海很舒服。"])
-	_create_citizen("harbor_citizen_station", {"name": "阿岑", "outfit_color": "#a56052", "hair_color": "#806350"},
-		[Vector2(-9.0, -103.5), Vector2(-14.0, -103.5), Vector2(-16.0, -101.0), Vector2(-10.0, -101.0)],
-		["跨海桥通往近海岛，桥下的码头也能搭快艇。", "听潮灯塔在岛上的高处，开车或乘船都能去。"])
+	_build_citizen_catalog()
 	traffic = Traffic.new()
 	traffic.name = "HarborTraffic"
 	harbor.add_child(traffic)
 	traffic.setup()
 
-func _create_citizen(id: String, overrides: Dictionary, points: Array[Vector2], lines: Array[String]) -> void:
-	var route := PackedVector3Array()
-	for point in points:
-		route.append(Vector3(point.x, World.Map.ground(point) + 0.045, point.y))
-	var citizen := Citizen.new()
-	citizen.name = id
-	harbor.add_child(citizen)
-	citizen.setup(Profile.seeded_character(id, overrides), route, PackedStringArray(lines))
-	citizens.append(citizen)
+func _build_citizen_catalog() -> void:
+	var districts: Array[Dictionary] = [
+		{"id":"plaza", "points":[Vector2(-34,3.4),Vector2(-29,3.4),Vector2(-15,3.4),Vector2(-12,3.4)],
+			"lines":PackedStringArray(["沿着海岸往西走，就能到金沙湾步道。","港口广场的长椅边，傍晚看海很舒服。","海岛渔村最近新开了几家小店。"] )},
+		{"id":"station", "points":[Vector2(-9,-103.5),Vector2(-14,-103.5),Vector2(-16,-101),Vector2(-10,-101)],
+			"lines":PackedStringArray(["跨海桥通往近海岛，桥下的码头也能搭快艇。","听潮灯塔在岛上的高处，开车或乘船都能去。","潮汐大酒店的露台能看见日落。"] )},
+		{"id":"boardwalk", "points":[Vector2(-145,5),Vector2(-140,8),Vector2(-135,8),Vector2(-131,4)],
+			"lines":PackedStringArray(["金沙湾的木栈道沿着海岸一直向北。","退潮的时候能看见礁石上的小水洼。"] )},
+		{"id":"cargo", "points":[Vector2(-179,-12),Vector2(-174,-12),Vector2(-174,-4),Vector2(-181,-4)],
+			"lines":PackedStringArray(["货运港白天很忙，傍晚吊机就停工了。","沿货场外侧的路可以回到海湾主城。"] )},
+		{"id":"wetland", "points":[Vector2(143,-54),Vector2(149,-50),Vector2(157,-50),Vector2(161,-54)],
+			"lines":PackedStringArray(["芦汀湿地的水道很浅，快艇别开得太靠岸。","观测站那边能看到迁徙的海鸟。"] )},
+		{"id":"village", "points":[Vector2(79,111),Vector2(80,117),Vector2(80,124),Vector2(83,127)],
+			"lines":PackedStringArray(["渔村的船每天清早出港。","从村子沿山路走一小段就能到听潮灯塔。"] )},
+		{"id":"lighthouse", "points":[Vector2(101,143),Vector2(106,145),Vector2(111,143),Vector2(109,148)],
+			"lines":PackedStringArray(["灯塔的光每隔几秒就会扫过整片海面。","天气好的时候能从山顶看到整座港城。"] )},
+		{"id":"hotel", "points":[Vector2(14,-121),Vector2(16,-121),Vector2(16,-108),Vector2(14,-108)],
+			"lines":PackedStringArray(["酒店旁边的滨海路夜景很漂亮。","晚风起来以后，海面会有一层金色的光。"] )},
+		{"id":"airfield", "points":[Vector2(156,-111),Vector2(157,-109),Vector2(157,-106),Vector2(155,-108)],
+			"lines":PackedStringArray(["北湾飞行场可以租一架水上飞机。","起飞前记得沿着跑道加速，再拉起机头。"] )},
+	]
+	var names := PackedStringArray(["小唐", "阿岑"])
+	for surname in ["林","顾","沈","苏","周","许","唐","陆","叶","白","江","程","谢","温","何","宋","秦","夏","安"]:
+		for given in ["宁","晴","月"]:
+			names.append(surname + given)
+	names.resize(59)
+	for i in names.size():
+		var district: Dictionary = districts[i % districts.size()]
+		var points: Array = district["points"]
+		var shift := floori(float(i) / districts.size()) % points.size()
+		var drift := Vector2.from_angle(float(i) * 2.399963) * 1.1
+		var route := PackedVector3Array()
+		for step in points.size():
+			var point: Vector2 = points[(step + shift) % points.size()] + drift
+			route.append(Vector3(point.x, World.Map.ground(point) + .045, point.y))
+		var id := "harbor_citizen_plaza" if i == 0 else ("harbor_citizen_station" if i == 1 else "harbor_citizen_%02d" % i)
+		var overrides := {"name":names[i]}
+		if i == 0:
+			overrides.merge({"outfit_color":"#497483"}, true)
+		elif i == 1:
+			overrides.merge({"outfit_color":"#a56052", "hair_color":"#806350"}, true)
+		_citizen_catalog.append({"id":id, "name":names[i], "route":route,
+			"lines":district["lines"], "appearance":Profile.seeded_character(id, overrides),
+			"anchor":World.Map.xz(route[0])})
+
+func _stream_citizens() -> void:
+	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
+		return
+	var focus := World.Map.xz(player.global_position)
+	var candidates: Array[Dictionary] = []
+	for record: Dictionary in _citizen_catalog:
+		var id: String = record["id"]
+		var gap: float = focus.distance_to(record["anchor"])
+		var limit := 60.0 if _citizen_nodes.has(id) else 44.0
+		if gap <= limit:
+			candidates.append({"id":id, "gap":gap, "record":record})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["gap"]) < float(b["gap"]))
+	if candidates.size() > 14:
+		candidates.resize(14)
+	var wanted := {}
+	for item: Dictionary in candidates:
+		var record: Dictionary = item["record"]
+		var id: String = record["id"]
+		wanted[id] = true
+		if _citizen_nodes.has(id):
+			continue
+		var resident := Citizen.new()
+		resident.name = id
+		harbor.add_child(resident)
+		resident.setup(record["appearance"], record["route"], record["lines"])
+		_citizen_nodes[id] = resident
+		citizens.append(resident)
+	for id: String in _citizen_nodes.keys():
+		if wanted.has(id):
+			continue
+		var resident: Citizen = _citizen_nodes[id]
+		citizens.erase(resident)
+		resident.queue_free()
+		_citizen_nodes.erase(id)
 
 func _spawn_position() -> Vector3:
 	return World.Map.safe_position(progress.safe) if progress and progress.safe != "port" else World.SPAWN
@@ -178,6 +247,7 @@ func _finish_session_setup() -> void:
 	_build_feedback()
 	_setup_room()
 	activities.install(self)
+	_stream_citizens()
 	_radar.buildings = harbor.buildings
 	_chart.buildings = harbor.buildings
 	_refresh_readout()
@@ -347,6 +417,10 @@ func _physics_process(delta: float) -> void:
 	_process_fight(delta)
 	for citizen in citizens:
 		citizen.tick(delta, player.global_position)
+	_crowd_refresh_left -= delta
+	if _crowd_refresh_left <= 0.0:
+		_crowd_refresh_left = 1.0
+		_stream_citizens()
 	traffic.step(delta)
 	activities.step(self, delta)
 	_advance_coastal_patrol()
