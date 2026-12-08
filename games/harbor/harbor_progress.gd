@@ -31,6 +31,7 @@ var vehicle_conditions := {}
 var safe := "port"
 var coastal_patrol := 0
 var streetcar_errand := 0
+var lighthouse_visit := 0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -69,6 +70,9 @@ func _init(profile_path: String) -> void:
 	var errand: Variant = data.get("streetcar_errand", 0)
 	if (errand is float or errand is int) and is_finite(float(errand)):
 		streetcar_errand = clampi(int(errand), 0, 2)
+	var lighthouse: Variant = data.get("lighthouse_visit", 0)
+	if (lighthouse is float or lighthouse is int) and is_finite(float(lighthouse)):
+		lighthouse_visit = clampi(int(lighthouse), 0, 2)
 
 func save() -> Error:
 	if path.is_empty():
@@ -77,7 +81,7 @@ func save() -> Error:
 		return ERR_FILE_CORRUPT
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
-		"streetcar_errand":streetcar_errand}, path)
+		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit}, path)
 
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
@@ -114,6 +118,16 @@ func set_streetcar_errand(stage: int) -> bool:
 	streetcar_errand = stage
 	if save() != OK:
 		streetcar_errand = previous
+		return false
+	return true
+
+func set_lighthouse_visit(stage: int) -> bool:
+	if stage <= lighthouse_visit or stage > 2:
+		return false
+	var previous := lighthouse_visit
+	lighthouse_visit = stage
+	if save() != OK:
+		lighthouse_visit = previous
 		return false
 	return true
 

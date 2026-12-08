@@ -214,6 +214,9 @@ func _build_citizen_catalog() -> void:
 			route = PackedVector3Array()
 			for point in [Vector2(-27,-60), Vector2(-25,-62), Vector2(-23,-62), Vector2(-22,-59)]:
 				route.append(Vector3(point.x, World.Map.ground(point) + .045, point.y))
+		elif i == 5:
+			names[i] = "莫妮卡·卡布雷拉"
+			dialogue = PackedStringArray(["海岛的灯塔最近重新亮起来了。","有空的话，替我去山顶看看信标是否正常转动。"])
 		var id := "harbor_citizen_plaza" if i == 0 else ("harbor_citizen_station" if i == 1 else "harbor_citizen_%02d" % i)
 		var overrides := {"name":names[i]}
 		if i == 0:
@@ -489,6 +492,7 @@ func _physics_process(delta: float) -> void:
 	activities.step(self, delta)
 	_advance_coastal_patrol()
 	_advance_streetcar_errand()
+	_advance_lighthouse_visit()
 	_update_presence(delta)
 	_update_engine_audio(delta)
 	_update_feedback(delta)
@@ -740,6 +744,18 @@ func _talk_to_citizen(person: Citizen) -> void:
 		if progress.streetcar_errand == 1:
 			_message("请沿主城北路前往霓光站，确认站棚和轨道已经修好。")
 			return
+	if person.name == "harbor_citizen_05":
+		if progress.lighthouse_visit == 0:
+			if progress.set_lighthouse_visit(1):
+				navigation.target = "island_light"
+				_update_route(World.Map.xz(player.position))
+				_message("莫妮卡的托付 · 前往听潮灯塔查看旋转信标")
+			else:
+				_message("委托记录暂时无法保存")
+			return
+		if progress.lighthouse_visit == 1:
+			_message("请到海岛山顶的听潮灯塔，近距离确认信标正在工作。")
+			return
 	_message("%s：%s" % [person.display_name, person.next_line()])
 
 func _advance_coastal_patrol() -> void:
@@ -767,6 +783,16 @@ func _advance_streetcar_errand() -> void:
 	_update_route(World.Map.xz(player.position))
 	_message("霓光站勘察完成 · 新站棚与轨道已经开放")
 
+func _advance_lighthouse_visit() -> void:
+	if progress.lighthouse_visit != 1 or not progress.landmarks.has("island_light"):
+		return
+	if not progress.set_lighthouse_visit(2):
+		return
+	if navigation.target == "island_light":
+		navigation.target = ""
+	_update_route(World.Map.xz(player.position))
+	_message("灯塔信标巡查完成 · 听潮灯塔已记录到航海图")
+
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
 		0:
@@ -780,10 +806,14 @@ func _coastal_patrol_status() -> String:
 func _mission_status() -> String:
 	if progress.streetcar_errand == 1:
 		return "旧电车站委托 · 前往霓光站查看新站棚"
+	if progress.lighthouse_visit == 1:
+		return "莫妮卡的托付 · 前往听潮灯塔查看信标"
 	if progress.coastal_patrol < 3:
 		return _coastal_patrol_status()
 	if progress.streetcar_errand == 0:
 		return "霓光站委托 · 与维多利亚交谈"
+	if progress.lighthouse_visit == 0:
+		return "灯塔巡查 · 与莫妮卡交谈"
 	return ""
 
 func _interact() -> void:
