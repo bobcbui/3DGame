@@ -11,6 +11,8 @@ var route: PackedVector3Array = []
 var route_index := 0
 var _pause_left := 0.0
 var _line_index := 0
+var _startled_left := 0.0
+var _startle_direction := Vector3.ZERO
 
 func setup(profile: Dictionary, waypoints: PackedVector3Array, lines: PackedStringArray) -> void:
 	display_name = str(profile.get("name", "港口居民"))
@@ -45,6 +47,15 @@ func tick(delta: float, focus: Vector3) -> void:
 	var to_focus := focus - global_position
 	var distance := Vector2(to_focus.x, to_focus.z).length()
 	caption.visible = distance < 15.0
+	if _startled_left > 0.0:
+		_startled_left = maxf(0.0, _startled_left - delta)
+		velocity.x = _startle_direction.x * 1.85
+		velocity.z = _startle_direction.z * 1.85
+		velocity.y = -3.0
+		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(_startle_direction.x, _startle_direction.z), minf(delta * 10.0, 1.0))
+		move_and_slide()
+		avatar.animate(delta, 1.85, is_on_floor())
+		return
 	var pace := 0.0
 	if route.size() > 1:
 		_pause_left = maxf(0.0, _pause_left - delta)
@@ -72,6 +83,15 @@ func tick(delta: float, focus: Vector3) -> void:
 	velocity.y = -3.0
 	move_and_slide()
 	avatar.animate(delta, pace, is_on_floor())
+
+func react_to_horn(source: Vector3) -> void:
+	var away := global_position - source
+	away.y = 0.0
+	if away.length_squared() < 0.01:
+		away = Vector3.RIGHT.rotated(Vector3.UP, avatar.rotation.y)
+	_startle_direction = away.normalized()
+	_startled_left = maxf(_startled_left, 1.15)
+	avatar.play_combat_pose("flinch")
 
 func next_line() -> String:
 	if dialogue.is_empty():

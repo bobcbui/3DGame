@@ -74,6 +74,7 @@ var _menu: Control
 var _resume: Button
 var _splash: MeshInstance3D
 var _splash_material: StandardMaterial3D
+var _horn_audio: AudioStreamPlayer3D
 var _impact: Label3D
 var _impact_time := 0.0
 var _wake_phase := 0.0
@@ -342,6 +343,11 @@ func _input(event: InputEvent) -> void:
 			KEY_R:
 				if event.pressed and _captured:
 					_recharge_pulse()
+					get_viewport().set_input_as_handled()
+				return
+			KEY_H:
+				if event.pressed and _captured and driving:
+					_honk()
 					get_viewport().set_input_as_handled()
 				return
 			KEY_V:
@@ -999,6 +1005,18 @@ func _show_pulse_tracer(origin: Vector3, endpoint: Vector3) -> void:
 	fade.tween_property(tracer, "transparency", 1.0, 0.13)
 	fade.tween_callback(tracer.queue_free)
 
+func _honk() -> void:
+	if not driving:
+		return
+	_horn_audio.global_position = driving.global_position + Vector3.UP * 0.62
+	_horn_audio.play()
+	var startled := 0
+	for person in citizens:
+		if Vector2(person.position.x - driving.position.x, person.position.z - driving.position.z).length() <= 17.0:
+			person.react_to_horn(driving.position)
+			startled += 1
+	_message("车辆鸣笛 · 附近 %d 位居民受惊" % startled if startled > 0 else "车辆鸣笛")
+
 func _route_clear(from: Vector3, to: Vector3, excluded: Array[RID]) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1 | Car.BODY_LAYER | Plane.BODY_LAYER, excluded)
 	return harbor.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
@@ -1205,6 +1223,13 @@ func _build_feedback() -> void:
 	_splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_splash.hide()
 	harbor.add_child(_splash)
+	_horn_audio = AudioStreamPlayer3D.new()
+	_horn_audio.name = "OriginalHarborHorn"
+	_horn_audio.stream = _make_horn_stream()
+	_horn_audio.volume_db = -3.0
+	_horn_audio.unit_size = 2.6
+	_horn_audio.max_distance = 52.0
+	harbor.add_child(_horn_audio)
 	_impact = Label3D.new()
 	_impact.font = preload("res://assets/ui_font.ttc")
 	_impact.font_size = 54
@@ -1213,6 +1238,24 @@ func _build_feedback() -> void:
 	_impact.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_impact.hide()
 	harbor.add_child(_impact)
+
+func _make_horn_stream() -> AudioStreamWAV:
+	const RATE := 24000
+	const DURATION := 0.44
+	var frames := roundi(RATE * DURATION)
+	var samples := PackedByteArray()
+	samples.resize(frames * 2)
+	for i in frames:
+		var seconds := float(i) / RATE
+		var envelope := minf(1.0, seconds * 24.0) * clampf((DURATION - seconds) * 7.0, 0.0, 1.0)
+		var tone := (sin(TAU * 370.0 * seconds) + sin(TAU * 465.0 * seconds) * 0.58) * 0.18 * envelope
+		samples.encode_s16(i * 2, roundi(clampf(tone, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.stereo = false
+	stream.data = samples
+	return stream
 
 func _show_impact(point: Vector3, caption: String, color: Color) -> void:
 	_impact.position = point + Vector3.UP * 1.86
@@ -1271,7 +1314,7 @@ func _refresh_readout() -> void:
 	elif boating:
 		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  E 靠泊离艇  ·  Alt 显示鼠标"
 	elif driving:
-		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  E 下车  ·  Alt 显示鼠标"
+		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  E 下车  ·  H 鸣笛\nAlt 显示鼠标"
 	elif swimming:
 		control_help = "WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸"
 	elif not _passenger:
@@ -1471,7 +1514,7 @@ func _hud() -> void:
 	_controls.add_theme_constant_override("line_spacing", 6)
 	keys.add_child(_controls)
 	keys.add_child(label("M 地图   E 载具   F 对话   Q/R 脉冲", 12, FADED))
-	keys.add_child(label("G 活动/维修   V 视角   F6 同游   Esc 菜单", 12, FADED))
+	keys.add_child(label("G 活动/维修   H 鸣笛   V 视角   F6 同游   Esc 菜单", 12, FADED))
 	_place(_card(keys), Control.PRESET_BOTTOM_LEFT, Vector2(24, -120), Vector2(338, 0))
 
 	var player_panel := VBoxContainer.new()
