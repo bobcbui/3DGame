@@ -239,6 +239,13 @@
       "b": "east_ramp",
       "price": 1750,
       "label": "开放上层甲板"
+    },
+    {
+      "id": "south_roof",
+      "a": "east_roof",
+      "b": "south_roof",
+      "price": 2500,
+      "label": "开放南侧高台"
     }
   ],
   "supports": [
