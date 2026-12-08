@@ -13,7 +13,7 @@ const Profile := preload("res://scripts/character_profile.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
-const Plane := preload("res://games/harbor/harbor_plane.gd")
+const Aircraft := preload("res://games/harbor/harbor_plane.gd")
 const DEFAULT_PORT := 29763
 const MAX_GUESTS := 3
 const PROTOCOL := 1
@@ -258,7 +258,7 @@ func _change_seat(peer: int, id: String) -> void:
 	var candidate: CharacterBody3D = _game.vehicle_named(id)
 	if not is_instance_valid(candidate):
 		return
-	if candidate is Plane and not candidate.can_board():
+	if candidate is Aircraft and not candidate.can_board():
 		_reply(peer, "请先将飞机停回北湾飞行场")
 		return
 	var previous: Array = positions.get(peer, [])

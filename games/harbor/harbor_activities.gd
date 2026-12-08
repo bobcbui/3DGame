@@ -5,7 +5,7 @@ const Progress := preload("res://games/harbor/harbor_progress.gd")
 const Room := preload("res://games/harbor/harbor_room.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Car := preload("res://games/harbor/harbor_car.gd")
-const Plane := preload("res://games/harbor/harbor_plane.gd")
+const Aircraft := preload("res://games/harbor/harbor_plane.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 
 var running := {}
@@ -62,7 +62,7 @@ func install(game) -> void:
 func available(vehicle: CharacterBody3D) -> String:
 	if not is_instance_valid(vehicle):
 		return ""
-	var mode := "plane" if vehicle is Plane else ("boat" if vehicle is Boat else "car")
+	var mode := "plane" if vehicle is Aircraft else ("boat" if vehicle is Boat else "car")
 	for id: String in Progress.CHALLENGES:
 		var course: Dictionary = Progress.CHALLENGES[id]
 		if course.mode == mode and Map.xz(vehicle.position).distance_to(course.gates[0]) < 6.0:
@@ -79,7 +79,7 @@ func available_foot(position: Vector2) -> String:
 func request(game) -> void:
 	var key := ""
 	if local_run.is_empty():
-		var vehicle := game._ridden_vehicle()
+		var vehicle: CharacterBody3D = game._ridden_vehicle()
 		if vehicle:
 			key = available(vehicle)
 		elif game.room.mode == Room.Mode.SOLO and game.progress.foot_trial_ready:
@@ -139,7 +139,7 @@ func step(game, delta: float) -> void:
 			var route: Array = Progress.CHALLENGES[row.id].gates
 			var position := Map.xz(vehicle.position)
 			if position.distance_to(route[row.gate]) < 4.25:
-				if vehicle is Plane and row.gate == route.size() - 1 \
+				if vehicle is Aircraft and row.gate == route.size() - 1 \
 					and (vehicle.airborne or vehicle.speed > 2.0):
 					continue
 				row.gate += 1
@@ -187,7 +187,7 @@ func _explore(game) -> void:
 	var point := Map.xz(game.player.position)
 	var is_water: bool = game.swimming or game._ridden_vehicle() is Boat
 	var aircraft: CharacterBody3D = game._ridden_vehicle()
-	if not (aircraft is Plane and aircraft.airborne):
+	if not (aircraft is Aircraft and aircraft.airborne):
 		game.progress.remember(Map.nearest_safe(game.player.position, is_water))
 	for id: String in Map.LANDMARKS:
 		if is_water and id != "east_channel_buoy":

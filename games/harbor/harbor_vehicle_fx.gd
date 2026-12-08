@@ -11,14 +11,13 @@ static func attach_smoke(parent: Node3D, origin: Vector3, radius := 0.16) -> CPU
 	emitter.local_coords = false
 	emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	emitter.emission_sphere_radius = radius
-	var process := ParticleProcessMaterial.new()
-	process.direction = Vector3(0.0, 0.86, 0.50)
-	process.spread = 36.0
-	process.initial_velocity_min = 0.28
-	process.initial_velocity_max = 0.92
-	process.gravity = Vector3(0.0, 0.32, 0.0)
-	process.scale_min = 0.42
-	process.scale_max = 1.18
+	emitter.direction = Vector3(0.0, 0.86, 0.50)
+	emitter.spread = 36.0
+	emitter.initial_velocity_min = 0.28
+	emitter.initial_velocity_max = 0.92
+	emitter.gravity = Vector3(0.0, 0.32, 0.0)
+	emitter.scale_amount_min = 0.42
+	emitter.scale_amount_max = 1.18
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0, 0.20, 0.68, 1.0])
 	gradient.colors = PackedColorArray([
@@ -27,10 +26,7 @@ static func attach_smoke(parent: Node3D, origin: Vector3, radius := 0.16) -> CPU
 		Color(0.35, 0.38, 0.40, 0.25),
 		Color(0.40, 0.43, 0.45, 0.0),
 	])
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = gradient
-	process.color_ramp = ramp
-	emitter.process_material = process
+	emitter.color_ramp = gradient
 	var puff := SphereMesh.new()
 	puff.radius = 0.48
 	puff.height = 0.96
@@ -51,7 +47,7 @@ static func attach_smoke(parent: Node3D, origin: Vector3, radius := 0.16) -> CPU
 	surface.albedo_texture = soft_mask
 	surface.albedo_color = Color(0.64, 0.69, 0.71, 0.72)
 	puff.material = surface
-	emitter.draw_pass_1 = puff
+	emitter.mesh = puff
 	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(emitter)
 	return emitter

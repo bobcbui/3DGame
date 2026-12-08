@@ -131,7 +131,7 @@ func discard_vehicle(id: String) -> void:
 func _build_signals() -> void:
 	var crossings := [Vector2(0,-24), Vector2(0,-94)]
 	for center: Vector2 in crossings:
-		for corner in [Vector2(-7,-7), Vector2(7,-7), Vector2(-7,7), Vector2(7,7)]:
+		for corner: Vector2 in [Vector2(-7,-7), Vector2(7,-7), Vector2(-7,7), Vector2(7,7)]:
 			var base := center + corner
 			var axis := "east_west" if corner.x * corner.y > 0.0 else "north_south"
 			var signal_node := Node3D.new()
@@ -161,7 +161,7 @@ func _build_signals() -> void:
 			var lamps := {}
 			var lamp_colors := {"red":Color("#df5946"), "yellow":Color("#efc45f"), "green":Color("#65c994")}
 			for lamp_index in 3:
-				var lamp_name := ["red", "yellow", "green"][lamp_index]
+				var lamp_name: String = ["red", "yellow", "green"][lamp_index]
 				var tint: Color = lamp_colors[lamp_name]
 				var ball := SphereMesh.new()
 				ball.radius = .145

@@ -3,7 +3,7 @@ extends Node3D
 const Rival := preload("res://games/harbor/harbor_rival.gd")
 const Car := preload("res://games/harbor/harbor_car.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
-const Plane := preload("res://games/harbor/harbor_plane.gd")
+const Aircraft := preload("res://games/harbor/harbor_plane.gd")
 
 signal rival_hit(target: Rival, point: Vector3)
 
@@ -34,7 +34,7 @@ func _physics_process(delta: float) -> void:
 	var excluded: Array[RID] = []
 	if is_instance_valid(_owner_player):
 		excluded.append(_owner_player.get_rid())
-	var mask := 1 | Car.BODY_LAYER | Boat.BODY_LAYER | Plane.BODY_LAYER
+	var mask := 1 | Car.BODY_LAYER | Boat.BODY_LAYER | Aircraft.BODY_LAYER
 	var query := PhysicsRayQueryParameters3D.create(start, finish, mask, excluded)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
