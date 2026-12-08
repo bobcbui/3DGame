@@ -8,6 +8,8 @@ const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 13, 15, 16, 17, 18, 19, 2
 const BOSS_STAGES := {10: "sentinel", 20: "titan"}
 const REST := 14.0
 const BEST_ROUND_SAVE := "user://giant_ruins.cfg"
+const HEALTH_REGEN_DELAY := 5.0
+const HEALTH_REGEN_RATE := 25.0
 const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
@@ -26,6 +28,8 @@ var boss: Enemy
 var wave := 0
 var best_round := 0
 var health := 100
+var _health_regen_wait := 0.0
+var _health_regen_fraction := 0.0
 var kills := 0
 var phase := Round.RESTING
 var until := REST
@@ -295,6 +299,7 @@ func _step_round(delta: float) -> void:
 			_message("军械箱武器已收回")
 	_danger=maxf(0.0,_danger-delta*1.8)
 	_banner_left=maxf(0.0,_banner_left-delta)
+	_health_regen_wait = maxf(0.0, _health_regen_wait - delta)
 	_damage_flash.color=Color(.73,.11,.08,_danger*.33)
 	if phase==Round.RESTING:
 		until=maxf(0.0,until-delta)
@@ -308,9 +313,19 @@ func _step_round(delta: float) -> void:
 			if damage>0:
 				var taken := maxi(1, roundi(damage))
 				health=maxi(0,health-taken)
+				_health_regen_wait = HEALTH_REGEN_DELAY
+				_health_regen_fraction = 0.0
 				_danger=.72
 		if health==0: _finish(false)
 		elif spawned==WAVE_COUNTS[wave-1] and enemies.is_empty(): _clear_wave()
+	if health < max_health and _health_regen_wait <= 0.0:
+		_health_regen_fraction += HEALTH_REGEN_RATE * delta
+		var restored := floori(_health_regen_fraction)
+		if restored > 0:
+			health = mini(max_health, health + restored)
+			_health_regen_fraction -= restored
+	elif health >= max_health:
+		_health_regen_fraction = 0.0
 	_display_left-=delta
 	if _display_left<=0:
 		_display_left=.11
@@ -552,6 +567,8 @@ func _reset_round() -> void:
 	max_health=100
 	_perks_owned.fill(false)
 	health=100
+	_health_regen_wait=0.0
+	_health_regen_fraction=0.0
 	spawned=0
 	next_spawn=0.0
 	_banner_left=0.0
