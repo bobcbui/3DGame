@@ -219,8 +219,13 @@ func _show_gate(game) -> void:
 func status(game) -> String:
 	if not local_run.is_empty():
 		var course: Dictionary = Progress.CHALLENGES[local_run.id]
-		return "%s · %d / %d · %.1f 秒" % [course.title, local_run.gate - 1,
-			course.gates.size() - 1, float(local_run.elapsed)]
+		var actor: CharacterBody3D = game._ridden_vehicle() if game._ridden_vehicle() else game.player
+		var delta: Vector2 = course.gates[local_run.gate] - Map.xz(actor.position)
+		var bearing := roundi(rad_to_deg(atan2(delta.x, -delta.y))) % 360
+		if bearing < 0:
+			bearing += 360
+		return "%s · %d / %d · %.0f 米 · 方位 %03d° · %.1f 秒" % [course.title,
+			local_run.gate - 1, course.gates.size() - 1, delta.length(), bearing, float(local_run.elapsed)]
 	if game._passenger:
 		return ""
 	var id := available(game._ridden_vehicle())
