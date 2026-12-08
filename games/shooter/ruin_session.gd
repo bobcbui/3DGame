@@ -7,6 +7,7 @@ const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
 const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 19]
 const BOSS_STAGES := {10: "sentinel", 20: "titan"}
 const REST := 14.0
+const BEST_ROUND_SAVE := "user://giant_ruins.cfg"
 const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
@@ -23,6 +24,7 @@ var district: District
 var enemies: Array[Enemy] = []
 var boss: Enemy
 var wave := 0
+var best_round := 0
 var health := 100
 var kills := 0
 var phase := Round.RESTING
@@ -48,6 +50,7 @@ var _wave_text: Label
 var _health_text: Label
 var _health_bar: ProgressBar
 var _points_text: Label
+var _record_text: Label
 var _boss_panel: PanelContainer
 var _boss_bar: ProgressBar
 var _boss_title: Label
@@ -82,11 +85,14 @@ func _make_chart() -> Control:
 
 func _hud() -> void:
 	super()
+	best_round = _load_best_round()
 	var group:=_card()
 	var contents:=VBoxContainer.new()
 	contents.add_child(label("巨人废墟  ·  单人 PVE",20,HUD_GOLD))
 	_wave_text=label("",16,HUD_TEAL)
 	contents.add_child(_wave_text)
+	_record_text = label("最高纪录  %d 关" % best_round, 13, HUD_GOLD)
+	contents.add_child(_record_text)
 	_points_text=label("战区积分  %d" % points,15,HUD_GOLD)
 	_points_text.name="RuinPoints"
 	contents.add_child(_points_text)
@@ -511,13 +517,30 @@ func _use_weapon_box() -> void:
 
 func _finish(won: bool) -> void:
 	phase=Round.WON if won else Round.LOST
+	var new_record := wave > best_round
+	if new_record:
+		best_round = wave
+		_save_best_round()
 	if mounted: _leave_emplacement()
 	_result_title.text="巨人废墟通关" if won else "防线失守"
-	_result_details.text="关卡 %d / %d    击倒 %d" % [wave,WAVE_COUNTS.size(),kills]
+	_result_details.text="关卡 %d / %d    击倒 %d\n%s · 最高纪录 %d 关\n战区积分 %d" % [wave, WAVE_COUNTS.size(), kills, "新纪录" if new_record else "本局结束", best_round, points]
 	_result.show()
 	_set_pointer_capture(false)
 	_damage_flash.color=Color.TRANSPARENT
 	_refresh_round()
+
+func _load_best_round() -> int:
+	var save := ConfigFile.new()
+	if save.load(BEST_ROUND_SAVE) != OK:
+		return 0
+	return maxi(0, int(save.get_value("ruins", "best_round", 0)))
+
+func _save_best_round() -> void:
+	var save := ConfigFile.new()
+	save.set_value("ruins", "best_round", best_round)
+	var error := save.save(BEST_ROUND_SAVE)
+	if error != OK:
+		push_warning("Could not save Giant Ruins record: %s" % error_string(error))
 
 func _reset_round() -> void:
 	for enemy in enemies: enemy.queue_free()
@@ -605,6 +628,7 @@ func _refresh_round() -> void:
 		Round.FIGHTING: _wave_text.text = "第 %d / %d 关  ·  剩余 %d" % [wave,WAVE_COUNTS.size(),WAVE_COUNTS[wave-1]-spawned+enemies.size()]
 		Round.WON: _wave_text.text="全部 20 关已通过"
 		Round.LOST: _wave_text.text="战斗结束"
+	_record_text.text = "最高纪录  %d 关" % best_round
 	_health_text.text="生命   %d / %d" % [health, max_health]
 	_health_bar.max_value=max_health
 	_health_bar.value=health
