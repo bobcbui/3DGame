@@ -55,6 +55,17 @@ func take_hit(power: int, direction: Vector3) -> bool:
 		hostile = false
 	return true
 
+func pulse_stun(seconds: float, direction: Vector3) -> bool:
+	if health <= 0:
+		return false
+	_strike_left = 0.0
+	_stun_left = maxf(_stun_left, seconds)
+	velocity.x = direction.x * 4.2
+	velocity.z = direction.z * 4.2
+	hostile = true
+	avatar.play_combat_pose("flinch")
+	return true
+
 func tick(delta: float, opponent: CharacterBody3D, available: bool) -> bool:
 	var offset := opponent.position - position
 	var distance := Vector2(offset.x, offset.z).length()

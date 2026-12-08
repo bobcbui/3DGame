@@ -23,6 +23,7 @@ const GOLD := Color("#f1cc8d")
 const SWIM_WALK_DEPTH := 0.82
 const PUNCH_REACH := 2.02
 const CAR_SERVICE_POINT := Vector2(-42.0, 6.0)
+const PULSE_CHARGE_MAX := 8
 
 var harbor: World
 var cars: Array[Car] = []
@@ -81,6 +82,9 @@ var _camera_hold := 0.0
 var _punch_left := 0.0
 var _punch_cooldown := 0.0
 var _safe_time := 0.0
+var _pulse_charge := PULSE_CHARGE_MAX
+var _pulse_cooldown := 0.0
+var _pulse_recharge_left := 0.0
 var _interact_requested := false
 var _talk_requested := false
 var _captured := false
@@ -330,6 +334,16 @@ func _input(event: InputEvent) -> void:
 					_talk_requested = true
 					get_viewport().set_input_as_handled()
 				return
+			KEY_Q:
+				if event.pressed and _captured:
+					_fire_pulse()
+					get_viewport().set_input_as_handled()
+				return
+			KEY_R:
+				if event.pressed and _captured:
+					_recharge_pulse()
+					get_viewport().set_input_as_handled()
+				return
 			KEY_V:
 				if event.pressed and _captured and not _map_screen.visible and not _lan_panel.visible:
 					_set_view_mode(not _first_person_view)
@@ -413,6 +427,12 @@ func _physics_process(delta: float) -> void:
 	_notice_time = maxf(0.0, _notice_time - delta)
 	_punch_cooldown = maxf(0.0, _punch_cooldown - delta)
 	_safe_time = maxf(0.0, _safe_time - delta)
+	_pulse_cooldown = maxf(0.0, _pulse_cooldown - delta)
+	if _pulse_recharge_left > 0.0:
+		_pulse_recharge_left = maxf(0.0, _pulse_recharge_left - delta)
+		if _pulse_recharge_left <= 0.0:
+			_pulse_charge = PULSE_CHARGE_MAX
+			_message("脉冲器已充满")
 	if _safe_time <= 0.0:
 		health = minf(100.0, health + 10.0 * delta)
 	if _interact_requested:
@@ -913,6 +933,72 @@ func _land_punch() -> void:
 		else:
 			_message("%s  ·  %d / %d" % [target.display_name, target.health, Rival.MAX_HEALTH])
 
+func _fire_pulse() -> void:
+	if _ridden_vehicle() or swimming:
+		_message("请先下车并站在岸上使用脉冲器")
+		return
+	if _pulse_recharge_left > 0.0:
+		_message("脉冲器正在充能")
+		return
+	if _pulse_cooldown > 0.0:
+		return
+	if _pulse_charge <= 0:
+		_message("脉冲能量耗尽 · 按 R 充能")
+		return
+	_pulse_charge -= 1
+	_pulse_cooldown = 0.24
+	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	var origin := camera.project_ray_origin(screen_center)
+	var direction := camera.project_ray_normal(screen_center).normalized()
+	var endpoint := origin + direction * 48.0
+	var query := PhysicsRayQueryParameters3D.create(origin, endpoint, 1, [player.get_rid()])
+	var hit := harbor.get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		endpoint = hit.position
+		var target := hit.collider as Rival
+		if target and target.pulse_stun(2.6, direction):
+			_show_impact(endpoint, "脉冲命中", MINT)
+	_show_pulse_tracer(origin, endpoint)
+
+func _recharge_pulse() -> void:
+	if _ridden_vehicle() or swimming:
+		_message("请先下车并站在岸上充能")
+		return
+	if _pulse_recharge_left > 0.0:
+		return
+	if _pulse_charge >= PULSE_CHARGE_MAX:
+		_message("脉冲器能量充足")
+		return
+	_pulse_recharge_left = 1.45
+	_message("脉冲器充能中")
+
+func _show_pulse_tracer(origin: Vector3, endpoint: Vector3) -> void:
+	var axis := endpoint - origin
+	if axis.length_squared() < 0.01:
+		return
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.018
+	beam.bottom_radius = 0.035
+	beam.height = axis.length()
+	beam.radial_segments = 6
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.42, 1.0, 0.90, 0.92)
+	material.emission_enabled = true
+	material.emission = Color(0.12, 0.95, 0.86)
+	material.emission_energy_multiplier = 1.8
+	var tracer := MeshInstance3D.new()
+	tracer.mesh = beam
+	tracer.material_override = material
+	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tracer.position = origin + axis * 0.5
+	tracer.quaternion = Quaternion(Vector3.UP, axis.normalized())
+	harbor.add_child(tracer)
+	var fade := create_tween()
+	fade.tween_property(tracer, "transparency", 1.0, 0.13)
+	fade.tween_callback(tracer.queue_free)
+
 func _route_clear(from: Vector3, to: Vector3, excluded: Array[RID]) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1 | Car.BODY_LAYER | Plane.BODY_LAYER, excluded)
 	return harbor.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
@@ -1189,7 +1275,7 @@ func _refresh_readout() -> void:
 	elif swimming:
 		control_help = "WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸"
 	elif not _passenger:
-		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈  ·  Alt 显示鼠标"
+		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈\nQ 脉冲 %d/%d  ·  R 充能  ·  Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
 		if _available_damaged_vehicle():
 			control_help += "\nG 靠近损坏载具维修"
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
@@ -1384,7 +1470,8 @@ func _hud() -> void:
 	_controls = label("", 14, IVORY)
 	_controls.add_theme_constant_override("line_spacing", 6)
 	keys.add_child(_controls)
-	keys.add_child(label("M 地图   G 计时   V 视角   F6 同游   Esc 菜单", 12, FADED))
+	keys.add_child(label("M 地图   E 载具   F 对话   Q/R 脉冲", 12, FADED))
+	keys.add_child(label("G 活动/维修   V 视角   F6 同游   Esc 菜单", 12, FADED))
 	_place(_card(keys), Control.PRESET_BOTTOM_LEFT, Vector2(24, -120), Vector2(338, 0))
 
 	var player_panel := VBoxContainer.new()
