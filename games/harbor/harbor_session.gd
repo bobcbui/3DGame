@@ -77,6 +77,7 @@ var _interact_requested := false
 var _captured := false
 var _alt_pressed := false
 var _window_focused := true
+var _first_person_view := false
 
 func _prepare_session() -> void:
 	progress = Progress.new(profile_path)
@@ -218,6 +219,11 @@ func _input(event: InputEvent) -> void:
 					activities.request(self)
 					get_viewport().set_input_as_handled()
 				return
+			KEY_V:
+				if event.pressed and _captured and not _map_screen.visible and not _lan_panel.visible:
+					_set_view_mode(not _first_person_view)
+					get_viewport().set_input_as_handled()
+				return
 			KEY_F:
 				if event.pressed and _captured:
 					_interact_requested = true
@@ -234,9 +240,11 @@ func _input(event: InputEvent) -> void:
 				_start_punch()
 				get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				distance = maxf(3.4, distance - 0.42)
+				if not _first_person_view:
+					distance = maxf(3.4, distance - 0.42)
 			MOUSE_BUTTON_WHEEL_DOWN:
-				distance = minf(9.2, distance + 0.42)
+				if not _first_person_view:
+					distance = minf(9.2, distance + 0.42)
 	elif not _ridden_vehicle() and not swimming:
 		super._input(event)
 
@@ -246,8 +254,24 @@ func _world_camera_input(_event: InputEvent) -> void:
 func _apply_mouse_look(motion: Vector2) -> void:
 	if not motion.is_zero_approx():
 		yaw = wrapf(yaw - motion.x * 0.0036, -PI, PI)
-		pitch = clampf(pitch + motion.y * 0.0035, -0.12, 0.76)
+		pitch = clampf(pitch + motion.y * 0.0035, -1.10, 1.15) if _first_person_view else clampf(pitch + motion.y * 0.0035, -0.12, 0.76)
 		_camera_hold = 1.55
+
+func _set_view_mode(first_person_mode: bool) -> void:
+	_first_person_view = first_person_mode
+	first_person = first_person_mode
+	camera.fov = 72.0 if first_person_mode else 55.0
+	if first_person_mode:
+		pitch = clampf(pitch, -1.10, 1.15)
+		character.hide()
+	else:
+		pitch = clampf(pitch, -0.12, 0.76)
+		character.show()
+		if driving and room.mode == Room.Mode.SOLO:
+			character.hide()
+	_camera_hold = 0.0
+	_update_camera(0.2)
+	_message("第一人称视角" if first_person_mode else "第三人称视角")
 
 func _movement_axis() -> Vector2:
 	return super._movement_axis() if _captured else Vector2.ZERO
@@ -524,7 +548,7 @@ func _interact() -> void:
 		player.collision_layer = 1
 		player.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER
 		character.rotation.y = driving.rotation.y + PI
-		character.show()
+		character.visible = not _first_person_view
 		driving = null
 		return
 	var boat := _available_boat()
@@ -695,7 +719,7 @@ func _room_landing(at: Vector3) -> void:
 	_passenger = null
 	swimming = false
 	character.position = Vector3.ZERO
-	character.show()
+	character.visible = not _first_person_view
 	player.position = at
 	player.velocity = Vector3.ZERO
 	player.floor_snap_length = .2
@@ -721,7 +745,7 @@ func _update_room() -> void:
 			_room_landing(World.Map.safe_position(World.Map.nearest_safe(player.position, _ridden_vehicle() is Boat)))
 		return
 	var vehicle := vehicle_named(occupied.vehicle)
-	character.show()
+	character.visible = not _first_person_view
 	if _ridden_vehicle() == vehicle and is_instance_valid(_passenger) == (not occupied.driver):
 		return
 	driving = vehicle if occupied.driver and vehicle is Car else null
@@ -805,6 +829,17 @@ func _recover_player() -> void:
 
 func _update_camera(delta: float) -> void:
 	var vehicle := _ridden_vehicle()
+	if _first_person_view:
+		if vehicle:
+			var forward := -vehicle.global_basis.z
+			var height := 1.32 if vehicle is Car else 1.48
+			var cockpit := vehicle.global_position + Vector3.UP * height + forward * 0.20
+			camera.global_position = camera.global_position.lerp(cockpit, 1.0 - exp(-12.0 * delta))
+		else:
+			var eye_height := character.eye_y * character.model.scale.y * character.scale.y
+			camera.global_position = player.global_position + Vector3.UP * eye_height
+		camera.global_rotation = Vector3(pitch, yaw, 0.0)
+		return
 	if not vehicle:
 		super._update_camera(delta)
 		if swimming and camera.position.y < World.WATER_LEVEL + 0.38:
@@ -894,11 +929,12 @@ func _refresh_readout() -> void:
 		_status.text = "奔跑" if ground_speed > _movement_speed(false) + 0.1 else "步行"
 	_health_bar.value = health
 	_meters.visible = not _ridden_vehicle()
-	_controls.text = "鼠标 转动视角  ·  F 安全下车或离艇" if _passenger else (
+	var control_help := "鼠标 转动视角  ·  F 安全下车或离艇" if _passenger else (
 		"W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  F 靠泊离艇  ·  Alt 显示鼠标" if boating else (
 		"W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标" if driving else (
 		"WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸" if swimming else
 		"WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标")))
+	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _coastal_patrol_status()
 	_mission_label.visible = not _mission_label.text.is_empty()
 	var key := ""
@@ -934,7 +970,7 @@ func _refresh_readout() -> void:
 	_hint.text = prompt
 	_prompt_panel.visible = not prompt.is_empty()
 	_notice.visible = _notice_time > 0.0
-	aim_reticle.visible = _captured and not _ridden_vehicle() and not swimming and zone == "码头广场"
+	aim_reticle.visible = _captured and not _first_person_view and not _ridden_vehicle() and not swimming and zone == "码头广场"
 	_radar.point = Vector2(point.x, point.z)
 	var vehicle := _ridden_vehicle()
 	var heading := vehicle.rotation.y if vehicle else yaw
@@ -1067,7 +1103,7 @@ func _hud() -> void:
 	_controls = label("", 14, IVORY)
 	_controls.add_theme_constant_override("line_spacing", 6)
 	keys.add_child(_controls)
-	keys.add_child(label("M 地图   G 计时   F6 同游   Esc 菜单", 12, FADED))
+	keys.add_child(label("M 地图   G 计时   V 视角   F6 同游   Esc 菜单", 12, FADED))
 	_place(_card(keys), Control.PRESET_BOTTOM_LEFT, Vector2(24, -120), Vector2(338, 0))
 
 	var player_panel := VBoxContainer.new()
