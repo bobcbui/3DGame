@@ -346,6 +346,10 @@ func _spawn_next() -> void:
 	if kind.is_empty():
 		var stone_interval := maxi(3, 6 - floori(wave / 6.0))
 		kind = "stone" if wave > 1 and (spawned + wave) % stone_interval == 0 else "runner"
+		if wave >= 5 and randf() < .10:
+			kind = "brute"
+		elif wave >= 3 and randf() < .20:
+			kind = "shaman"
 	var point:=district.gate_points[lane]
 	var enemy:=Enemy.new()
 	enemy.position=point+Vector3(((spawned%3)-1)*.58,.10,0)
@@ -384,6 +388,8 @@ func _on_shot(hit: Dictionary) -> bool:
 		var kill_reward := 60
 		match enemy.kind:
 			"stone": kill_reward = 90
+			"shaman": kill_reward = 90
+			"brute": kill_reward = 120
 			"sentinel": kill_reward = 300
 			"titan": kill_reward = 600
 		_award_points(kill_reward)
