@@ -5,6 +5,7 @@ const Car := preload("res://games/harbor/harbor_car.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Plane := preload("res://games/harbor/harbor_plane.gd")
 const Rival := preload("res://games/harbor/harbor_rival.gd")
+const Pulse := preload("res://games/harbor/harbor_pulse_projectile.gd")
 const Citizen := preload("res://games/harbor/harbor_citizen.gd")
 const Traffic := preload("res://games/harbor/harbor_traffic.gd")
 const Radar := preload("res://games/harbor/harbor_radar.gd")
@@ -22,6 +23,7 @@ const FADED := Color("#b6c9c7")
 const GOLD := Color("#f1cc8d")
 const SWIM_WALK_DEPTH := 0.82
 const PUNCH_REACH := 2.02
+const PULSE_SPEED := 62.0
 const CAR_SERVICE_POINT := Vector2(-42.0, 6.0)
 const PULSE_CHARGE_MAX := 8
 
@@ -956,15 +958,41 @@ func _fire_pulse() -> void:
 	var screen_center := get_viewport().get_visible_rect().size * 0.5
 	var origin := camera.project_ray_origin(screen_center)
 	var direction := camera.project_ray_normal(screen_center).normalized()
-	var endpoint := origin + direction * 48.0
-	var query := PhysicsRayQueryParameters3D.create(origin, endpoint, 1, [player.get_rid()])
-	var hit := harbor.get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		endpoint = hit.position
-		var target := hit.collider as Rival
-		if target and target.pulse_stun(2.6, direction):
-			_show_impact(endpoint, "脉冲命中", MINT)
-	_show_pulse_tracer(origin, endpoint)
+	var assisted := _pulse_assist_target(origin, direction)
+	if assisted:
+		var aim_point := assisted.global_position + Vector3.UP * 1.04
+		var target_velocity := assisted.velocity
+		target_velocity.y = 0.0
+		aim_point += target_velocity * minf(origin.distance_to(aim_point) / PULSE_SPEED, 0.42)
+		direction = (aim_point - origin).normalized()
+	var projectile := Pulse.new()
+	projectile.rival_hit.connect(_on_pulse_rival_hit)
+	harbor.add_child(projectile)
+	projectile.launch(player, origin, direction)
+
+func _pulse_assist_target(origin: Vector3, direction: Vector3) -> Rival:
+	var best: Rival
+	var best_alignment := 0.975
+	for rival in rivals:
+		if rival.health <= 0:
+			continue
+		var target_point := rival.global_position + Vector3.UP * 1.04
+		var offset := target_point - origin
+		var distance := offset.length()
+		if distance > 38.0:
+			continue
+		var alignment := direction.dot(offset.normalized())
+		if alignment <= best_alignment:
+			continue
+		if not _route_clear(origin, target_point, [player.get_rid(), rival.get_rid()]):
+			continue
+		best_alignment = alignment
+		best = rival
+	return best
+
+func _on_pulse_rival_hit(target: Rival, point: Vector3) -> void:
+	if is_instance_valid(target):
+		_show_impact(point, "脉冲命中", MINT)
 
 func _recharge_pulse() -> void:
 	if _ridden_vehicle() or swimming:
@@ -977,33 +1005,6 @@ func _recharge_pulse() -> void:
 		return
 	_pulse_recharge_left = 1.45
 	_message("脉冲器充能中")
-
-func _show_pulse_tracer(origin: Vector3, endpoint: Vector3) -> void:
-	var axis := endpoint - origin
-	if axis.length_squared() < 0.01:
-		return
-	var beam := CylinderMesh.new()
-	beam.top_radius = 0.018
-	beam.bottom_radius = 0.035
-	beam.height = axis.length()
-	beam.radial_segments = 6
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(0.42, 1.0, 0.90, 0.92)
-	material.emission_enabled = true
-	material.emission = Color(0.12, 0.95, 0.86)
-	material.emission_energy_multiplier = 1.8
-	var tracer := MeshInstance3D.new()
-	tracer.mesh = beam
-	tracer.material_override = material
-	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tracer.position = origin + axis * 0.5
-	tracer.quaternion = Quaternion(Vector3.UP, axis.normalized())
-	harbor.add_child(tracer)
-	var fade := create_tween()
-	fade.tween_property(tracer, "transparency", 1.0, 0.13)
-	fade.tween_callback(tracer.queue_free)
 
 func _honk() -> void:
 	if not driving:
