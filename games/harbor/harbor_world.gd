@@ -194,6 +194,7 @@ static func ground_height(z: float, x := 0.0) -> float:
 func build_districts() -> void:
 	_streets()
 	_plaza()
+	_streetcar_stop()
 	_building(Vector2(-19, -38), Vector3(16, 16, 19), Color("#b38368"), 5)
 	_building(Vector2(-37, -47), Vector3(15, 11, 12), Color("#e5ba88"), 3)
 	_building(Vector2(-67, -9), Vector3(17, 13, 18), Color("#ad8f89"), 4)
@@ -229,6 +230,31 @@ func build_districts() -> void:
 	_airfield()
 	_build_northern_range()
 	_flush_boxes()
+
+func _streetcar_stop() -> void:
+	var point := Vector2(-9.5, -59.0)
+	var base := Map.road_height(point)
+	_box(Vector3(point.x, base + .13, point.y), Vector3(4.6, .24, 8.6), Color("9c8b77"), 0.0, true)
+	_box(Vector3(point.x, base + 2.91, point.y), Vector3(4.8, .20, 3.15), Color("52746f"))
+	for x in [point.x - 2.12, point.x + 2.12]:
+		for z in [point.y - 1.28, point.y + 1.28]:
+			_box(Vector3(x, base + 1.48, z), Vector3(.13, 2.75, .13), DARK, 0.0, true)
+	_box(Vector3(point.x, base + 1.70, point.y - 1.25), Vector3(3.95, 1.75, .055), Color("426a70"))
+	_box(Vector3(point.x, base + .75, point.y + .58), Vector3(2.3, .16, .43), Color("765d4b"))
+	for x in [point.x - 1.02, point.x + 1.02]:
+		_box(Vector3(x, base + .96, point.y + .58), Vector3(.11, .40, .45), DARK)
+	_box(Vector3(point.x, base + 2.11, point.y + 1.55), Vector3(1.18, .94, .12), Color("274b52"))
+	_sign("霓光电车站", Vector3(point.x, base + 2.21, point.y + 1.47), 22, PAINT)
+	for rail_x in [-.86, .86]:
+		for segment in 16:
+			var z := -69.0 + float(segment) * 1.25
+			var rail_point := Vector2(rail_x, z)
+			_box(Vector3(rail_x, Map.road_height(rail_point) + .083, z),
+				Vector3(.105, .035, 1.32), Color("78827c"))
+	for sleeper in 10:
+		var z := -68.0 + float(sleeper) * 1.85
+		_box(Vector3(0.0, Map.road_height(Vector2(0.0, z)) + .069, z),
+			Vector3(2.25, .025, .13), Color("80664f"))
 
 func _build_northern_range() -> void:
 	_trail_sign(Map.FOOTHILL_TRAIL[0], "北岭步道 · 徒步入口")

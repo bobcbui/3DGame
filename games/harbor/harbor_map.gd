@@ -75,6 +75,7 @@ const LANDMARKS := {
 	"boardwalk": {"title": "金沙湾步道", "point": Vector2(-137,12), "road": "bay_s", "dock": "harbor"},
 	"port_azure": {"title": "碧湾货运港", "point": Vector2(-198,-4), "road": "cargo_yard", "dock": "cargo"},
 	"civic": {"title": "观潮车站", "point": Vector2(-11,-98), "road": "main", "dock": "harbor"},
+	"neon_streetcar_stop": {"title": "霓光电车站", "point": Vector2(-9.5,-59.0), "road": "c_north", "dock": "harbor"},
 	"island_light": {"title": "听潮灯塔", "point": Vector2(108,151), "road": "island_hill", "dock": "island"},
 	"reed_watch": {"title": "芦汀观测站", "point": Vector2(153,-8), "road": "reed_s", "dock": "harbor"},
 	"airfield": {"title": "北湾飞行场", "point": Vector2(165,-104), "road": "airfield_apron", "dock": "harbor"},
