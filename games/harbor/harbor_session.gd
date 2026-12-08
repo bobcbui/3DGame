@@ -239,6 +239,13 @@ func _build_citizen_catalog() -> void:
 		"lines":PackedStringArray(["北面的木岭步道通往山脊观景台。", "沿着步道走到尽头，那里能俯瞰整座潮汐港。"]),
 		"appearance":Profile.seeded_character(mark_id, {"name":"马克·贝尔", "outfit_color":"#526b79"}),
 		"anchor":trailhead})
+	var asha_id := "harbor_citizen_asha_cole"
+	var airfield_point := Vector2(158, -100)
+	var asha_route := PackedVector3Array([Vector3(airfield_point.x, World.Map.ground(airfield_point) + .045, airfield_point.y)])
+	_citizen_catalog.append({"id":asha_id, "name":"阿莎·科尔", "route":asha_route,
+		"lines":PackedStringArray(["北湾航线有一封急件要送到海滨大道。", "先从跑道起飞并爬升到 80 米，随后按导航飞往邮亭。"]),
+		"appearance":Profile.seeded_character(asha_id, {"name":"阿莎·科尔", "outfit_color":"#718b91"}),
+		"anchor":airfield_point})
 
 func _stream_citizens() -> void:
 	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
@@ -521,6 +528,7 @@ func _physics_process(delta: float) -> void:
 	_advance_streetcar_errand()
 	_advance_lighthouse_visit()
 	_advance_mountain_outlook()
+	_advance_air_mail()
 	_update_presence(delta)
 	_update_engine_audio(delta)
 	_update_feedback(delta)
@@ -753,6 +761,20 @@ func _available_damaged_vehicle() -> CharacterBody3D:
 	return best
 
 func _talk_to_citizen(person: Citizen) -> void:
+	if person.name == "harbor_citizen_asha_cole":
+		if progress.air_mail == 0:
+			if progress.set_air_mail(1):
+				_message("海岸邮递委托已接取 · 驾驶水上飞机起飞并爬升至 80 米")
+			else:
+				_message("委托记录暂时无法保存")
+		elif progress.air_mail == 1:
+			_message("急件还在机库待命。请驾驶跑道上的水上飞机起飞，升至 80 米。")
+		elif progress.air_mail == 2:
+			_message("急件已装载 · 沿导航飞往海滨大道邮亭。")
+		else:
+			_message("急件准时送达了。感谢你帮北湾航线恢复邮递。")
+		_open_dialogue(person)
+		return
 	if person.name == "harbor_citizen_mark_bell":
 		if progress.mountain_outlook == 0:
 			if progress.set_mountain_outlook(1):
@@ -887,6 +909,31 @@ func _advance_mountain_outlook() -> void:
 	else:
 		_message("山脊远眺完成 · 港城全景已记录")
 
+func _advance_air_mail() -> void:
+	if progress.air_mail == 1:
+		if not flying or not flying.airborne or flying.altitude() < 80.0:
+			return
+		if progress.set_air_mail(2):
+			navigation.target = "ocean_drive_pier"
+			_update_route(World.Map.xz(player.position))
+			_message("已爬升至 80 米 · 急件装载完成，飞往海滨大道")
+		return
+	if progress.air_mail != 2 or not flying or not flying.airborne:
+		return
+	var delivery: Dictionary = World.Map.LANDMARKS.ocean_drive_pier
+	if World.Map.xz(flying.position).distance_to(delivery.point) > 12.0:
+		return
+	if not progress.set_air_mail(3):
+		return
+	if navigation.target == "ocean_drive_pier":
+		navigation.target = ""
+	_update_route(World.Map.xz(player.position))
+	var inventory := SpaceInventory.new(profile_path)
+	if inventory.award_once("harbor_air_mail", {SpaceInventory.LAMP: 1}):
+		_message("海岸邮递完成 · 获得石灯，可放入我的空间")
+	else:
+		_message("海岸邮递完成 · 急件已送达海滨大道")
+
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
 		0:
@@ -899,7 +946,11 @@ func _coastal_patrol_status() -> String:
 
 func _mission_status() -> String:
 	var status := ""
-	if progress.streetcar_errand == 1:
+	if progress.air_mail == 1:
+		status = "海岸邮递 · 驾驶水上飞机爬升至 80 米"
+	elif progress.air_mail == 2:
+		status = "海岸邮递 · 携急件飞往海滨大道"
+	elif progress.streetcar_errand == 1:
 		status = "旧电车站委托 · 前往霓光站查看新站棚"
 	elif progress.lighthouse_visit == 1:
 		status = "莫妮卡的托付 · 前往听潮灯塔查看信标"

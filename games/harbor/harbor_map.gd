@@ -85,6 +85,7 @@ const LANDMARKS := {
 	"reed_sanctuary": {"title": "芦苇湿地栈道", "point": Vector2(187,-24), "road": "reed_bend", "dock": "wetland_mouth"},
 	"north_lookout": {"title": "木岭观景台", "point": Vector2(-28,-209), "road": "airfield_apron", "dock": "harbor", "footpath": true},
 	"east_channel_buoy": {"title": "东航道浮标", "point": Vector2(192,130), "road": "e_coast", "dock": "east_channel_buoy"},
+	"ocean_drive_pier": {"title": "海滨大道邮亭", "point": Vector2(-2,-130), "road": "main", "dock": "harbor"},
 }
 const SAFE_POINTS := {
 	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),

@@ -36,6 +36,7 @@ var coastal_patrol := 0
 var streetcar_errand := 0
 var lighthouse_visit := 0
 var mountain_outlook := 0
+var air_mail := 0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -80,6 +81,9 @@ func _init(profile_path: String) -> void:
 	var outlook: Variant = data.get("mountain_outlook", 0)
 	if (outlook is float or outlook is int) and is_finite(float(outlook)):
 		mountain_outlook = clampi(int(outlook), 0, 2)
+	var mail: Variant = data.get("air_mail", 0)
+	if (mail is float or mail is int) and is_finite(float(mail)):
+		air_mail = clampi(int(mail), 0, 3)
 
 func save() -> Error:
 	if path.is_empty():
@@ -89,7 +93,7 @@ func save() -> Error:
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
-		"mountain_outlook":mountain_outlook}, path)
+		"mountain_outlook":mountain_outlook, "air_mail":air_mail}, path)
 
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
@@ -146,6 +150,16 @@ func set_mountain_outlook(stage: int) -> bool:
 	mountain_outlook = stage
 	if save() != OK:
 		mountain_outlook = previous
+		return false
+	return true
+
+func set_air_mail(stage: int) -> bool:
+	if stage <= air_mail or stage > 3:
+		return false
+	var previous := air_mail
+	air_mail = stage
+	if save() != OK:
+		air_mail = previous
 		return false
 	return true
 
