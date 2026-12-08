@@ -639,7 +639,6 @@ func _equip_weapon(id: String, loaded: int) -> void:
 
 func _update_ammo() -> void:
 	super()
-	if is_instance_valid(_weapon_label) and not mounted and _selected_portable < _weapon_upgrade_levels.size():
 
 func _message(caption: String) -> void:
 	_banner_left=2.15
