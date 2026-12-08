@@ -416,6 +416,13 @@ func _create_locked_gate(spec: Dictionary, point: Vector3, a: Rect2, b: Rect2) -
 	shimmer.emission_energy_multiplier = 1.4
 	panel.material_override = shimmer
 	gate.add_child(panel)
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color("c59c55")
+	metal.metallic = .72
+	metal.roughness = .31
+	metal.emission_enabled = true
+	metal.emission = Color("60441e")
+	metal.emission_energy_multiplier = .45
 	for side in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
 		post.name = "Post0" if side < 0.0 else "Post1"
@@ -424,13 +431,6 @@ func _create_locked_gate(spec: Dictionary, point: Vector3, a: Rect2, b: Rect2) -
 		post.mesh = post_mesh
 		post.position = point + Vector3.UP * 1.98 + (Vector3.BACK if across_x else Vector3.RIGHT) * span * .5 * side
 		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var metal := StandardMaterial3D.new()
-		metal.albedo_color = Color("c59c55")
-		metal.metallic = .72
-		metal.roughness = .31
-		metal.emission_enabled = true
-		metal.emission = Color("60441e")
-		metal.emission_energy_multiplier = .45
 		post.material_override = metal
 		gate.add_child(post)
 	var header := MeshInstance3D.new()
@@ -440,7 +440,7 @@ func _create_locked_gate(spec: Dictionary, point: Vector3, a: Rect2, b: Rect2) -
 	header.mesh = header_mesh
 	header.position = point + Vector3.UP * 3.92
 	header.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	header.material_override = post.material_override
+	header.material_override = metal
 	gate.add_child(header)
 	var sign := Label3D.new()
 	sign.name = "PurchaseLabel"
