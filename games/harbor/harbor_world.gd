@@ -39,6 +39,7 @@ var _airfield_lights: Array[OmniLight3D] = []
 var _lighthouse_beam: SpotLight3D
 var _lighthouse_glow: OmniLight3D
 var _lighthouse_lens_material: StandardMaterial3D
+var _hotel_door_pivots: Array[Node3D] = []
 var _clock_minutes := 15.0 * 60.0 + 35.0
 var _night_factor := 0.0
 var _is_raining := false
@@ -514,7 +515,9 @@ func _art_deco_hotel() -> void:
 	var height := 32.0
 	var width := 17.0
 	var depth := 20.0
-	_building(point, Vector3(width, height, depth), tint, 9)
+	var dimensions := Vector3(width, height, depth)
+	_hotel_shell(point, dimensions, tint, 9, 3.5)
+	_hotel_lobby(point, ground, dimensions)
 	for x_offset in [-7.25, -4.8, -2.4, 0.0, 2.4, 4.8, 7.25]:
 		for side in [-1.0, 1.0]:
 			_box(Vector3(point.x + x_offset, ground + 16.2, point.y + side * (depth * .5 + .10)),
@@ -526,7 +529,123 @@ func _art_deco_hotel() -> void:
 	_box(Vector3(point.x, ground + 37.2, point.y), Vector3(9.2, 3.6, 11.2), Color("c1b99f"))
 	_box(Vector3(point.x, ground + 40.1, point.y), Vector3(5.2, 2.2, 6.0), Color("a6a79e"))
 	_box(Vector3(point.x, ground + 42.0, point.y), Vector3(.38, 2.2, .38), Color("c8a76c"))
+	_hotel_doors(point, ground, depth, 3.5, 3.15)
 	_sign("潮汐大酒店", Vector3(point.x, ground + 7.5, point.y + depth * .5 + .25), 34, Color("f0d8a3"))
+
+func _hotel_shell(point: Vector2, dimensions: Vector3, tint: Color, floors: int, door_width: float) -> void:
+	var width := dimensions.x
+	var height := dimensions.y
+	var depth := dimensions.z
+	var wall := 0.42
+	var origin := Vector3(point.x, Map.ground(point), point.y)
+	buildings.append(Rect2(point - Vector2(width, depth) * .5, Vector2(width, depth)))
+	_box(origin + Vector3(0, height * .5, -depth * .5 + wall * .5), Vector3(width, height, wall), tint, 0.0, true)
+	for side in [-1.0, 1.0]:
+		_box(origin + Vector3(side * (width * .5 - wall * .5), height * .5, 0),
+			Vector3(wall, height, depth), tint, 0.0, true)
+	var front_width := (width - door_width) * .5
+	for side in [-1.0, 1.0]:
+		var section_width := front_width
+		var section_x := side * (door_width * .5 + section_width * .5)
+		_box(origin + Vector3(section_x, 1.675, depth * .5 - wall * .5),
+			Vector3(section_width, 3.35, wall), tint, 0.0, true)
+	_box(origin + Vector3(0, (height + 3.35) * .5, depth * .5 - wall * .5),
+		Vector3(width, height - 3.35, wall), tint, 0.0, true)
+	for floor_number in floors:
+		var level := (floor_number + .66) * (height / floors)
+		for side in [-1.0, 1.0]:
+			_hotel_facade_face(origin, width, depth, level, 0.0, side, floor_number, door_width)
+			_hotel_facade_face(origin, depth, width, level, PI * .5, side, floor_number, 0.0)
+	_box(origin + Vector3.UP * (height + .05), Vector3(width + .46, .25, depth + .46), tint.lightened(.18))
+	_box(origin + Vector3.UP * (height + .34), Vector3(width * .86, .25, depth * .86), DARK)
+	_box(origin + Vector3(width * .19, height + .70, -depth * .18), Vector3(2.95, 1.1, 2.04), tint.darkened(.16))
+	_box(origin + Vector3(width * .22, height + 1.64, -depth * .18), Vector3(.09, 1.8, .09), DARK)
+
+func _hotel_facade_face(origin: Vector3, width: float, depth: float, level: float, angle: float,
+		facing_side: float, floor_number: int, door_width: float) -> void:
+	var count := maxi(3, floori(width / 2.15))
+	for cell in count:
+		var x := (float(cell) + .5) * (width / count) - width * .5
+		if angle == 0.0 and facing_side > 0.0 and floor_number == 0 and absf(x) < door_width * .5 + width / count * .32:
+			continue
+		var center := origin + Vector3(x, level, facing_side * (depth * .5 + .03)).rotated(Vector3.UP, angle)
+		var glass := WINDOW_LIT if (cell + floor_number * 2) % 5 == 0 else WINDOW
+		_box(center, Vector3(width / count * .62, 1.42, .08), glass, angle)
+		_box(center - Vector3.UP * .62, Vector3(width / count * .72, .10, .18), DARK, angle)
+	var strip := origin + Vector3(0, level + 1.03, facing_side * (depth * .5 + .07)).rotated(Vector3.UP, angle)
+	_box(strip, Vector3(width, .07, .16), CURB, angle)
+
+func _hotel_lobby(point: Vector2, ground: float, dimensions: Vector3) -> void:
+	_box(Vector3(point.x, ground + .14, point.y), Vector3(dimensions.x - .8, .28, dimensions.z - .8), Color("d7c9ad"), 0.0, true)
+	var lobby_light := OmniLight3D.new()
+	lobby_light.light_color = Color("#ffe2b5")
+	lobby_light.light_energy = 1.15
+	lobby_light.omni_range = 13.0
+	lobby_light.shadow_enabled = false
+	lobby_light.position = Vector3(point.x, ground + 3.15, point.y - 1.0)
+	add_child(lobby_light)
+	for x in range(-7, 8, 2):
+		_box(Vector3(point.x + x, ground + .286, point.y), Vector3(.035, .012, dimensions.z - 1.2), Color("b4a68f"))
+	for z in range(-8, 9, 2):
+		_box(Vector3(point.x, ground + .288, point.y + z), Vector3(dimensions.x - 1.2, .012, .035), Color("b4a68f"))
+	_box(Vector3(point.x, ground + 1.04, point.y - 4.4), Vector3(5.2, 1.36, .82), Color("725849"), 0.0, true)
+	_box(Vector3(point.x, ground + 1.75, point.y - 4.4), Vector3(5.5, .12, .98), Color("d0b783"))
+	_box(Vector3(point.x, ground + 2.2, point.y - 4.4), Vector3(1.6, .46, .06), Color("41656a"))
+	_sign("潮汐大酒店 · 前台", Vector3(point.x, ground + 2.18, point.y - 4.45), 20, Color("f5e1bb"))
+	for side in [-1.0, 1.0]:
+		var seat := Vector3(point.x + side * 5.5, ground + .52, point.y + 1.8)
+		_box(seat, Vector3(2.4, .26, .88), Color("637b77"), side * .12, true)
+		_box(seat + Vector3.UP * .48, Vector3(2.4, .72, .18), Color("8c9b89"), side * .12, true)
+		_box(Vector3(point.x + side * 7.0, ground + .65, point.y - 6.5), Vector3(.74, 1.3, .74), Color("a67e5c"), 0.0, true)
+		_box(Vector3(point.x + side * 7.0, ground + 1.45, point.y - 6.5), Vector3(1.18, .38, 1.18), GRASS)
+	for x in [-4.6, 0.0, 4.6]:
+		_box(Vector3(point.x + x, ground + 3.12, point.y - 1.0), Vector3(.10, .48, .10), Color("a68053"))
+		_box(Vector3(point.x + x, ground + 2.82, point.y - 1.0), Vector3(.72, .18, .72), Color("f3d494"))
+
+func _hotel_doors(point: Vector2, ground: float, depth: float, width: float, height: float) -> void:
+	var front_z := point.y + depth * .5 + .035
+	for side in [-1.0, 1.0]:
+		var pivot := Node3D.new()
+		pivot.position = Vector3(point.x + side * width * .5, ground + height * .5, front_z)
+		add_child(pivot)
+		var leaf_width := width * .5
+		var leaf := MeshInstance3D.new()
+		var panel := BoxMesh.new()
+		panel.size = Vector3(leaf_width, height, .16)
+		leaf.mesh = panel
+		leaf.position.x = -side * leaf_width * .5
+		leaf.material_override = _material(Color("#674b3f"))
+		pivot.add_child(leaf)
+		var inset := MeshInstance3D.new()
+		var inset_mesh := BoxMesh.new()
+		inset_mesh.size = Vector3(leaf_width * .62, height * .66, .035)
+		inset.mesh = inset_mesh
+		inset.position = leaf.position + Vector3(0, .02, -.095)
+		inset.material_override = _material(Color("#9c7354"))
+		pivot.add_child(inset)
+		var body := StaticBody3D.new()
+		body.position = leaf.position
+		var shape := BoxShape3D.new()
+		shape.size = panel.size
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		body.add_child(collision)
+		pivot.add_child(body)
+		_hotel_door_pivots.append(pivot)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(point.x + side * (width * .5 + .24), ground + height * .5, front_z),
+			Vector3(.34, height + .4, .38), Color("#d5c2a2"), 0.0, true)
+	_box(Vector3(point.x, ground + height + .18, front_z), Vector3(width + .82, .34, .4), Color("#d5c2a2"), 0.0, true)
+
+func set_hotel_door_open(open: bool) -> void:
+	for index in _hotel_door_pivots.size():
+		var pivot := _hotel_door_pivots[index]
+		if not is_instance_valid(pivot):
+			continue
+		var side := -1.0 if index == 0 else 1.0
+		var target := -side * 1.28 if open else 0.0
+		var tween := create_tween()
+		tween.tween_property(pivot, "rotation:y", target, .34).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func _port_azure() -> void:
 	# A compact working harbor district: freight yard, warehouse, crane and a walkable sea pier.

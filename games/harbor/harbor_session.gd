@@ -106,6 +106,8 @@ var _captured := false
 var _alt_pressed := false
 var _window_focused := true
 var _first_person_view := false
+var _inside_hotel := false
+var _hotel_transition := false
 
 func _prepare_session() -> void:
 	progress = Progress.new(profile_path)
@@ -1104,6 +1106,8 @@ func _mission_status() -> String:
 	return (status + "\n" if not status.is_empty() else "导航 · ") + guidance
 
 func _interact() -> void:
+	if _hotel_transition:
+		return
 	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
 		var candidate := _ridden_vehicle()
 		if not candidate:
@@ -1114,6 +1118,15 @@ func _interact() -> void:
 			candidate = _available_car()
 		if candidate:
 			room.interact(String(candidate.name))
+		return
+	if _inside_hotel:
+		if _near_hotel_door():
+			_leave_hotel()
+		else:
+			_message("走到酒店正门按 E 离开")
+		return
+	if _near_hotel_door():
+		_enter_hotel()
 		return
 	if boating:
 		_leave_boat()
@@ -1573,6 +1586,9 @@ func _recover_from_stuck() -> void:
 	if boating:
 		_recover_boat(boating)
 		return
+	if _inside_hotel:
+		_inside_hotel = false
+		harbor.set_hotel_door_open(false)
 	var safe := World.Map.safe_position(World.Map.nearest_safe(player.position))
 	_room_landing(safe)
 	_message("已返回最近安全地点")
@@ -1653,6 +1669,51 @@ func _recover_boat(boat: Boat) -> void:
 	boat.speed = 0.0
 	yaw = boat.rotation.y
 	_message("快艇已返回最近泊位")
+
+func _near_hotel_door() -> bool:
+	if _inside_hotel:
+		return Vector2(player.position.x - 27.0, player.position.z + 109.0).length() <= 6.0
+	if room.mode != Room.Mode.SOLO or _ridden_vehicle() or swimming:
+		return false
+	return Vector2(player.position.x - 27.0, player.position.z + 105.0).length() <= 4.0
+
+func _enter_hotel() -> void:
+	if _hotel_transition or _ridden_vehicle() or swimming:
+		return
+	_hotel_transition = true
+	harbor.set_hotel_door_open(true)
+	await get_tree().create_timer(.34).timeout
+	if not is_inside_tree():
+		return
+	_inside_hotel = true
+	var ground := World.Map.ground(Vector2(27.0, -115.0))
+	_room_landing(Vector3(27.0, ground + .29, -111.0))
+	yaw = 0.0
+	character.rotation.y = yaw
+	_message("已进入潮汐大酒店 · E 返回港城")
+	await get_tree().create_timer(.55).timeout
+	if is_instance_valid(harbor):
+		harbor.set_hotel_door_open(false)
+	_hotel_transition = false
+
+func _leave_hotel() -> void:
+	if _hotel_transition:
+		return
+	_hotel_transition = true
+	harbor.set_hotel_door_open(true)
+	await get_tree().create_timer(.34).timeout
+	if not is_inside_tree():
+		return
+	_inside_hotel = false
+	var outside := Vector2(27.0, -101.5)
+	_room_landing(Vector3(outside.x, World.Map.road_height(outside) + .085, outside.y))
+	yaw = PI
+	character.rotation.y = yaw
+	_message("已离开潮汐大酒店")
+	await get_tree().create_timer(.55).timeout
+	if is_instance_valid(harbor):
+		harbor.set_hotel_door_open(false)
+	_hotel_transition = false
 
 func _update_camera(delta: float) -> void:
 	var vehicle := _ridden_vehicle()
@@ -1953,6 +2014,12 @@ func _refresh_readout() -> void:
 		elif zone == "码头广场":
 			key = "左键"
 			prompt = "与对手切磋"
+	if room.mode == Room.Mode.SOLO and _inside_hotel:
+		key = "E" if _near_hotel_door() else ""
+		prompt = "离开潮汐大酒店" if not key.is_empty() else ""
+	elif _near_hotel_door():
+		key = "E"
+		prompt = "进入潮汐大酒店"
 	_action_key.text = key
 	_hint.text = prompt
 	_prompt_panel.visible = not prompt.is_empty() and not _dialogue_panel.visible
