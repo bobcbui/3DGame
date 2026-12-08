@@ -11,6 +11,7 @@ const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
 const SUPPLY_PRICE := 300
+const WEAPON_UPGRADE_PRICES := [700, 1200, 1800]
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -26,6 +27,7 @@ var next_spawn := 0.0
 var mounted := false
 var _selected_portable := 0
 var _loaded_mags: Array[int] = []
+var _weapon_upgrade_levels: Array[int] = []
 var _slot_labels: Array[Label] = []
 var _supply_left: Array[float] = []
 var _danger := 0.0
@@ -59,7 +61,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -143,9 +145,10 @@ func _build_result() -> void:
 func _first_person_input(event: InputEvent) -> void:
 	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
 		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if key in [KEY_F,KEY_G,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+		if key in [KEY_F,KEY_G,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
 			match key:
 				KEY_F: _interact_field()
+				KEY_U: _upgrade_weapon()
 				KEY_G:
 					if phase==Round.RESTING: _begin_wave()
 				KEY_1, KEY_2, KEY_3: _select_weapon(key-KEY_1)
@@ -322,7 +325,9 @@ func _on_shot(hit: Dictionary) -> bool:
 	if enemy==null or enemy.is_queued_for_deletion(): return false
 	var strike: Vector3=hit.position
 	var weakpoint:=strike.y-enemy.position.y>enemy.eye
-	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
+	var upgrade_level := 0 if mounted or _weapon_upgrade_levels.is_empty() else _weapon_upgrade_levels[_selected_portable]
+	var damage_multiplier := 1.0 + upgrade_level * .22
+	enemy.health-=int((weapon_stats.critical if weakpoint else weapon_stats.damage) * damage_multiplier)
 	target_hits+=1
 	_award_points(10)
 	if enemy.health<=0:
@@ -392,6 +397,24 @@ func _use_supply() -> void:
 	_update_ammo()
 	_message("已购买弹药与生命补给 · 积分 -%d" % SUPPLY_PRICE)
 
+func _upgrade_weapon() -> void:
+	if phase in [Round.WON, Round.LOST] or mounted:
+		return
+	if _nearest_supply() < 0:
+		_message("请前往补给站强化武器")
+		return
+	var level := _weapon_upgrade_levels[_selected_portable]
+	if level >= WEAPON_UPGRADE_PRICES.size():
+		_message("当前武器已强化至最高级")
+		return
+	var price: int = WEAPON_UPGRADE_PRICES[level]
+	if not _spend_points(price):
+		_message("强化需要 %d 积分 · 当前 %d" % [price, points])
+		return
+	_weapon_upgrade_levels[_selected_portable] += 1
+	_update_ammo()
+	_message("%s强化至 +%d · 伤害提升 22%%" % [weapon_stats.title, _weapon_upgrade_levels[_selected_portable]])
+
 func _finish(won: bool) -> void:
 	phase=Round.WON if won else Round.LOST
 	if mounted: _leave_emplacement()
@@ -445,9 +468,18 @@ func _reset_loadout() -> void:
 	district.emplacement.occupy(false)
 	_selected_portable=0
 	_loaded_mags.clear()
+	_weapon_upgrade_levels.clear()
 	for id: String in Arsenal.PORTABLE:
 		_loaded_mags.append(Arsenal.PROFILES[id].capacity)
+		_weapon_upgrade_levels.append(0)
 	_equip_weapon(Arsenal.CARBINE,_loaded_mags[0])
+
+func _update_ammo() -> void:
+	super()
+	if is_instance_valid(_weapon_label) and not mounted and _selected_portable < _weapon_upgrade_levels.size():
+		var level := _weapon_upgrade_levels[_selected_portable]
+		if level > 0:
+			_weapon_label.text += "  ·  强化 +%d" % level
 
 func _message(caption: String) -> void:
 	_banner_left=2.15
@@ -481,7 +513,9 @@ func _refresh_round() -> void:
 	elif player.position.distance_to(district.structure.jump_tip())<4.8:
 		prompt="三层跳水台   ·   朝水池方向跳下"
 	elif supply_index>=0:
-		prompt="F   购买补给 · %d 积分" % SUPPLY_PRICE if _supply_left[supply_index]==0 else "补给冷却  %d 秒" % ceili(_supply_left[supply_index])
+		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
+		var upgrade_hint := "枪械强化已满" if upgrade_level >= WEAPON_UPGRADE_PRICES.size() else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICES[upgrade_level]
+		prompt="F 补给 %d 积分  ·  %s" % [SUPPLY_PRICE, upgrade_hint] if _supply_left[supply_index]==0 else "补给冷却 %d 秒  ·  %s" % [ceili(_supply_left[supply_index]), upgrade_hint]
 	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   补给站购买物资"
 	_prompt.text=_banner_text if _banner_left>0 else prompt
 	_prompt.visible=phase in [Round.RESTING,Round.FIGHTING]
