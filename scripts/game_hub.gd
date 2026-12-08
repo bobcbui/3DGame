@@ -44,6 +44,7 @@ const GALLERY_ART := {
 signal game_entered
 const GAMES: Array[Entry] = [
 	preload("res://games/cultivation/game.tres"),
+	preload("res://games/town/game.tres"),
 	preload("res://games/shooter/game.tres"),
 	preload("res://games/harbor/game.tres"),
 	preload("res://games/runner/game.tres"),
