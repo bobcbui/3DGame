@@ -7,7 +7,7 @@
 script = ExtResource("1")
 title = "潮汐港"
 genre = "第三人称 · 城市沙盒"
-description = "在海滨街区自由驾驶，下水沿海岸游泳，到码头广场切磋拳脚。"
+description = "驾车穿过主城、碧湾货运港与滨海湾，再经跨海桥或驾驶快艇登岛、探访湿地。可以邀请局域网好友同乘，也可以挑战陆海计时路线。"
 button_text = "进入潮汐港"
 button_name = &"PlayHarbor"
 accent = Color(0.51, 0.86, 0.83, 1)

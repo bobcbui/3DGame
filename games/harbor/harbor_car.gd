@@ -5,6 +5,9 @@ const BODY_LAYER := 1 << 3
 const Harbor := preload("res://games/harbor/harbor_world.gd")
 const TOP_SPEED := 19.5
 const REVERSE_SPEED := 5.2
+const WINDOW_COLOR := Color("#314b54")
+const DRIVER := Vector3(-.34, .52, .07)
+const PASSENGER := Vector3(.34, .52, .07)
 
 var speed := 0.0
 var front_wheels: Array[Node3D] = []
@@ -12,6 +15,8 @@ var rollers: Array[Node3D] = []
 var brake_lamps: Array[MeshInstance3D] = []
 var _stop_lamp: StandardMaterial3D
 var _tail_lamp: StandardMaterial3D
+var _windows: Array[StandardMaterial3D] = []
+var _cabin_occupied := false
 
 func build(tint: Color) -> void:
 	collision_layer = BODY_LAYER
@@ -27,6 +32,13 @@ func build(tint: Color) -> void:
 
 	var scene: PackedScene = load("res://games/harbor/assets/models/car.scn")
 	var visual := Paint.mount(self, scene, tint, 0.24)
+	var shell_mesh := visual.get_node("Geometry") as MeshInstance3D
+	for surface in shell_mesh.mesh.get_surface_count():
+		var source := shell_mesh.get_active_material(surface) as StandardMaterial3D
+		if source and source.resource_name == "CabinGlass":
+			var pane := source.duplicate() as StandardMaterial3D
+			shell_mesh.set_surface_override_material(surface, pane)
+			_windows.append(pane)
 	front_wheels.assign(visual.find_children("Steer*", "Node3D", true, false))
 	rollers.assign(visual.find_children("Roll*", "Node3D", true, false))
 	brake_lamps.assign(visual.find_children("Brake*", "MeshInstance3D", true, false))
@@ -35,6 +47,14 @@ func build(tint: Color) -> void:
 	_stop_lamp.emission_enabled = true
 	_stop_lamp.emission = Color("#ed3d29")
 	_stop_lamp.emission_energy_multiplier = 0.48
+
+func show_occupants(occupied: bool) -> void:
+	if occupied == _cabin_occupied:
+		return
+	_cabin_occupied = occupied
+	for pane in _windows:
+		pane.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if occupied else BaseMaterial3D.TRANSPARENCY_DISABLED
+		pane.albedo_color = Color(.50, .70, .75, .24) if occupied else WINDOW_COLOR
 
 func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	var previous := speed
@@ -49,7 +69,11 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	var turn := lerpf(2.05, 0.83, absf(speed) / TOP_SPEED) * minf(absf(speed) / 2.4, 1.0)
 	rotate_y(steering * signf(speed) * turn * delta)
 	var forward := -global_basis.z
-	velocity = forward * speed + Vector3.DOWN * 3.0
+	if is_on_floor():
+		var normal := get_floor_normal()
+		velocity = forward.slide(normal).normalized() * speed - normal * .68
+	else:
+		velocity = forward * speed + Vector3.DOWN * 3.0
 	move_and_slide()
 	var projected := maxf(0.0, get_real_velocity().dot(forward) * signf(speed))
 	if projected < absf(speed) * 0.63:

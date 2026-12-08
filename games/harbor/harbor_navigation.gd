@@ -1,0 +1,95 @@
+extends RefCounted
+
+const Map := preload("res://games/harbor/harbor_map.gd")
+const Progress := preload("res://games/harbor/harbor_progress.gd")
+const SEA_POINTS := {
+	"harbor": Vector2(29.5,42.5), "harbor_exit": Vector2(29.5,53), "bay_marker": Vector2(34,61), "offshore": Vector2(42,81),
+	"west_offshore": Vector2(-82,78), "west_bay": Vector2(-143,66), "cargo_approach": Vector2(-174,55), "cargo": Vector2(-187,45),
+	"island_approach": Vector2(43,93), "island": Vector2(44,101),
+	"bridge_west": Vector2(56,57), "bridge_east": Vector2(81,58), "wetland_mouth": Vector2(112,55),
+}
+const SEA_LINKS := [["harbor","harbor_exit"], ["harbor_exit","bay_marker"], ["bay_marker","offshore"], ["offshore","island_approach"],
+	["island_approach","island"], ["bay_marker","bridge_west"], ["bridge_west","bridge_east"],
+	["bridge_east","wetland_mouth"], ["bridge_west","offshore"], ["bay_marker","west_offshore"],
+	["west_offshore","west_bay"], ["west_bay","cargo_approach"], ["cargo_approach","cargo"]]
+const SNAP_ID := 1000
+
+var target := ""
+var _road_graph := AStar2D.new()
+var _sea_graph := AStar2D.new()
+var _road_ids := {}
+var _sea_ids := {}
+
+func _init() -> void:
+	_build(_road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS)
+	_build(_sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS)
+
+func choose(point: Vector2) -> String:
+	var gap := INF
+	var selected := ""
+	for id: String in Map.LANDMARKS:
+		var distance: float = point.distance_squared_to(Map.LANDMARKS[id].point)
+		if distance < gap:
+			selected = id
+			gap = distance
+	for id: String in Progress.CHALLENGES:
+		var start: Vector2 = Progress.CHALLENGES[id].gates[0]
+		var distance := point.distance_squared_to(start)
+		if distance < gap:
+			selected = id
+			gap = distance
+	if gap < 25.0 * 25.0:
+		target = selected
+	return target
+
+func destination() -> Dictionary:
+	if Progress.CHALLENGES.has(target):
+		var course: Dictionary = Progress.CHALLENGES[target]
+		return {"title": course.title, "point": course.gates[0], "road": course.road, "dock": course.dock}
+	return Map.LANDMARKS.get(target, {})
+
+func path(from: Vector2, afloat: bool) -> PackedVector2Array:
+	var site := destination()
+	if site.is_empty():
+		return PackedVector2Array()
+	if afloat:
+		return _route(from, _sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS, site.dock, true)
+	return _route(from, _road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS, site.road, false)
+
+func _build(graph: AStar2D, ids: Dictionary, points: Dictionary, edges: Array) -> void:
+	for name: String in points:
+		var id := graph.get_available_point_id()
+		ids[name] = id
+		graph.add_point(id, points[name])
+	for edge: Array in edges:
+		graph.connect_points(ids[edge[0]], ids[edge[1]])
+
+func _route(from: Vector2, graph: AStar2D, ids: Dictionary, points: Dictionary, edges: Array, finish: String, afloat: bool) -> PackedVector2Array:
+	var distance := INF
+	var start := Vector2.ZERO
+	var picked: Array = []
+	for edge: Array in edges:
+		var position := Geometry2D.get_closest_point_to_segment(from, points[edge[0]], points[edge[1]])
+		var gap := from.distance_squared_to(position)
+		if gap < distance and (not afloat or _open_water(from, position)):
+			distance = gap
+			start = position
+			picked = edge
+	if picked.is_empty():
+		return PackedVector2Array()
+	graph.add_point(SNAP_ID, start)
+	graph.connect_points(SNAP_ID, ids[picked[0]])
+	graph.connect_points(SNAP_ID, ids[picked[1]])
+	var result := graph.get_point_path(SNAP_ID, ids[finish])
+	graph.remove_point(SNAP_ID)
+	if not result.is_empty() and ((afloat and distance > .09) or (not afloat and distance < 9.0 and distance > .09)):
+		result.insert(0, from)
+	return result
+
+func _open_water(from: Vector2, to: Vector2) -> bool:
+	var steps := maxi(1, ceili(from.distance_to(to)))
+	for i in steps + 1:
+		var at := from.lerp(to, float(i) / steps)
+		if not Map.navigable_water(at):
+			return false
+	return true

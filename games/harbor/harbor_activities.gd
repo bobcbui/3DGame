@@ -1,0 +1,172 @@
+extends RefCounted
+## Timed routes advance through their geometric checkpoints on the authority.
+
+const Progress := preload("res://games/harbor/harbor_progress.gd")
+const Room := preload("res://games/harbor/harbor_room.gd")
+const Boat := preload("res://games/harbor/harbor_boat.gd")
+const Car := preload("res://games/harbor/harbor_car.gd")
+const Map := preload("res://games/harbor/harbor_map.gd")
+
+var running := {}
+var local_run := {}
+var _beacon: MeshInstance3D
+var _sign: Label3D
+var _trail := 0.0
+var _last_check := 0.0
+
+func install(game) -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 2.15
+	ring.outer_radius = 2.27
+	ring.rings = 44
+	ring.ring_segments = 7
+	var light := StandardMaterial3D.new()
+	light.albedo_color = Color("e5d887")
+	light.emission_enabled = true
+	light.emission = Color("e5b666")
+	light.emission_energy_multiplier = 1.1
+	_beacon = MeshInstance3D.new()
+	_beacon.name = "ChallengeGate"
+	_beacon.mesh = ring
+	_beacon.material_override = light
+	_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	game.harbor.add_child(_beacon)
+	_sign = Label3D.new()
+	_sign.font = preload("res://assets/ui_font.ttc")
+	_sign.font_size = 27
+	_sign.pixel_size = .006
+	_sign.modulate = Color("ffe3a1")
+	_sign.outline_size = 7
+	_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_beacon.add_child(_sign)
+	_beacon.hide()
+
+func available(vehicle: CharacterBody3D) -> String:
+	if not is_instance_valid(vehicle):
+		return ""
+	var mode := "boat" if vehicle is Boat else "car"
+	for id: String in Progress.CHALLENGES:
+		var course: Dictionary = Progress.CHALLENGES[id]
+		if course.mode == mode and Map.xz(vehicle.position).distance_to(course.gates[0]) < 6.0:
+			return id
+	return ""
+
+func request(game) -> void:
+	var key := available(game._ridden_vehicle()) if local_run.is_empty() else ""
+	if local_run.is_empty() and (key.is_empty() or game._passenger):
+		game._message("请在挑战起点驾驶对应载具")
+		return
+	var kind := "start" if local_run.is_empty() else "cancel"
+	if game.room.mode == Room.Mode.SOLO:
+		receive(game, 1, kind, key)
+	else:
+		game.room.submit_activity(kind, key)
+
+func receive(game, peer: int, kind: String, id: String) -> void:
+	if kind == "cancel":
+		stop(game, peer, "挑战已结束")
+		return
+	if kind != "start" or not Progress.CHALLENGES.has(id) or running.has(peer):
+		return
+	var driver := _driver(game, peer)
+	if available(driver) != id:
+		return
+	running[peer] = {"id": id, "gate":1, "elapsed":0.0, "vehicle":String(driver.name)}
+	_send(game, peer, "progress", running[peer])
+
+func stop(game, peer: int, caption := "驾驶已结束，计时取消") -> void:
+	if running.has(peer):
+		running.erase(peer)
+		_send(game, peer, "stop", {"text":caption})
+
+func _driver(game, peer: int) -> CharacterBody3D:
+	if game.room.mode == Room.Mode.SOLO:
+		return game._ridden_vehicle() if not game._passenger else null
+	var record: Dictionary = game.room.assignment(peer)
+	return game.vehicle_named(record.vehicle) if record.get("driver", false) else null
+
+func step(game, delta: float) -> void:
+	if game.room.mode in [Room.Mode.SOLO, Room.Mode.HOST]:
+		for peer: int in running.keys():
+			var row: Dictionary = running[peer]
+			var vehicle := _driver(game, peer)
+			if vehicle == null or String(vehicle.name) != row.vehicle:
+				stop(game, peer)
+				continue
+			row.elapsed += delta
+			var route: Array = Progress.CHALLENGES[row.id].gates
+			var position := Map.xz(vehicle.position)
+			if position.distance_to(route[row.gate]) < 4.25:
+				row.gate += 1
+				if row.gate == route.size():
+					running.erase(peer)
+					_send(game, peer, "finish", {"id":row.id, "millis":maxi(1,roundi(row.elapsed * 1000.0))})
+					continue
+				_send(game, peer, "progress", row)
+		_trail += delta
+		if _trail >= .22:
+			_trail = 0.0
+			for peer: int in running:
+				_send(game, peer, "progress", running[peer])
+	_last_check -= delta
+	if _last_check <= 0.0:
+		_last_check = .4
+		_explore(game)
+	_show_gate()
+
+func _send(game, peer: int, kind: String, values: Dictionary) -> void:
+	if peer == 1:
+		read(game, kind, values)
+	else:
+		game.room.send_activity(peer, kind, values)
+
+func read(game, kind: String, values: Dictionary) -> void:
+	match kind:
+		"progress":
+			local_run = values.duplicate()
+		"finish":
+			local_run.clear()
+			var time := int(values.millis)
+			var best: bool = game.progress.record(values.id, time)
+			var title: String = Progress.CHALLENGES[values.id].title
+			game._message("%s · %.2f 秒%s" % [title, time / 1000.0, " · 新纪录" if best else ""])
+		"stop":
+			local_run.clear()
+			game._message(str(values.text))
+
+func _explore(game) -> void:
+	var point := Map.xz(game.player.position)
+	var is_water: bool = game.swimming or game._ridden_vehicle() is Boat
+	game.progress.remember(Map.nearest_safe(game.player.position, is_water))
+	if is_water:
+		return
+	for id: String in Map.LANDMARKS:
+		var site: Dictionary = Map.LANDMARKS[id]
+		if point.distance_squared_to(site.point) < 100.0 and game.progress.discover(id):
+			game._message("发现地标 · %s" % site.title)
+
+func _show_gate() -> void:
+	if not _beacon:
+		return
+	_beacon.visible = not local_run.is_empty()
+	if _beacon.visible:
+		var course: Dictionary = Progress.CHALLENGES[local_run.id]
+		var point: Vector2 = course.gates[local_run.gate]
+		var h := Map.WATER_LEVEL if course.mode == "boat" else Map.road_height(point)
+		_beacon.position = Vector3(point.x, h + .13, point.y)
+		_sign.position.y = 1.58
+		_sign.text = "检查点 %d / %d" % [local_run.gate, course.gates.size() - 1]
+
+func status(game) -> String:
+	if not local_run.is_empty():
+		var course: Dictionary = Progress.CHALLENGES[local_run.id]
+		return "%s · %d / %d · %.1f 秒" % [course.title, local_run.gate - 1,
+			course.gates.size() - 1, float(local_run.elapsed)]
+	if game._passenger:
+		return ""
+	var id := available(game._ridden_vehicle())
+	if id.is_empty():
+		return ""
+	var best := int(game.progress.best.get(id,0))
+	var title: String = Progress.CHALLENGES[id].title
+	return "G 开始%s%s" % [title, " · 最快 %.2f 秒" % (best / 1000.0) if best > 0 else ""]

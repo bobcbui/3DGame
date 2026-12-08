@@ -2,8 +2,15 @@ extends "res://scripts/exploration.gd"
 
 const World := preload("res://games/harbor/harbor_world.gd")
 const Car := preload("res://games/harbor/harbor_car.gd")
+const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Rival := preload("res://games/harbor/harbor_rival.gd")
 const Radar := preload("res://games/harbor/harbor_radar.gd")
+const Navigation := preload("res://games/harbor/harbor_navigation.gd")
+const Room := preload("res://games/harbor/harbor_room.gd")
+const RoomPanel := preload("res://games/harbor/harbor_room_panel.gd")
+const Progress := preload("res://games/harbor/harbor_progress.gd")
+const Activities := preload("res://games/harbor/harbor_activities.gd")
+const SpaceInventory := preload("res://scripts/space_inventory.gd")
 
 const CARD_COLOR := Color("#14252de9")
 const MINT := Color("#92e4d7")
@@ -15,13 +22,28 @@ const PUNCH_REACH := 2.02
 
 var harbor: World
 var cars: Array[Car] = []
+var boats: Array[Boat] = []
 var rivals: Array[Rival] = []
 var driving: Car
+var boating: Boat
+var room: Room
+var _lan_panel: RoomPanel
+var _passenger: CharacterBody3D
+var _fleet := {}
+var _visitors: Dictionary[int, RiggedAvatar] = {}
+var _presence_left := 0.0
 var swimming := false
 var health := 100.0
+var navigation := Navigation.new()
+var progress: Progress
+var activities := Activities.new()
+var _route_origin := Vector2.INF
+var _route_is_sea := false
+var _route_target := ""
 
 var _controls: Label
 var _district: Label
+var _activity_label: Label
 var _action_key: Label
 var _hint: Label
 var _notice: Label
@@ -30,6 +52,9 @@ var _prompt_panel: PanelContainer
 var _health_bar: ProgressBar
 var _meters: VBoxContainer
 var _radar: Radar
+var _chart: Radar
+var _map_screen: ColorRect
+var _route_label: Label
 var _menu: Control
 var _resume: Button
 var _splash: MeshInstance3D
@@ -48,6 +73,7 @@ var _alt_pressed := false
 var _window_focused := true
 
 func _prepare_session() -> void:
+	progress = Progress.new(profile_path)
 	yaw = -2.03
 	pitch = 0.29
 	distance = 6.4
@@ -72,6 +98,17 @@ func _attach_initial_world(world: Node3D) -> void:
 		harbor.add_child(car)
 		car.build(paint[i])
 		cars.append(car)
+		_fleet[String(car.name)] = car
+	for dock: String in World.Map.DOCKS:
+		var row: Dictionary = World.Map.DOCKS[dock]
+		var boat := Boat.new()
+		boat.name = "Tidefin_" + dock
+		boat.position = Vector3(row.parking.x, World.WATER_LEVEL + Boat.WATERLINE, row.parking.y)
+		boat.rotation.y = row.heading
+		harbor.add_child(boat)
+		boat.build()
+		boats.append(boat)
+		_fleet[String(boat.name)] = boat
 	var presets := [
 		Profile.seeded_character("harbor_cen", {"name": "阿岑", "outfit_color": "#a56052", "hair_color": "#806350"}),
 		Profile.seeded_character("harbor_tang", {"name": "小唐", "outfit_color": "#497483"}),
@@ -84,18 +121,22 @@ func _attach_initial_world(world: Node3D) -> void:
 		rivals.append(rival)
 
 func _spawn_position() -> Vector3:
-	return World.SPAWN
+	return World.Map.safe_position(progress.safe) if progress and progress.safe != "port" else World.SPAWN
 
 func _movement_limit() -> float:
-	return 80.0
+	return 240.0
 
 func _movement_speed(running: bool) -> float:
 	return 6.4 if running else 3.35
 
 func _finish_session_setup() -> void:
-	player.collision_mask |= Car.BODY_LAYER
+	camera.far = 495.0
+	player.collision_mask |= Car.BODY_LAYER | Boat.BODY_LAYER
 	_build_feedback()
+	_setup_room()
+	activities.install(self)
 	_radar.buildings = harbor.buildings
+	_chart.buildings = harbor.buildings
 	_refresh_readout()
 	if not is_loading():
 		_loading_visibility_changed()
@@ -128,7 +169,27 @@ func _input(event: InputEvent) -> void:
 				return
 			KEY_ESCAPE:
 				if event.pressed:
-					_set_menu(not _menu.visible)
+					if _lan_panel.visible:
+						show_room(false)
+					elif _map_screen.visible:
+						_show_map(false)
+					else:
+						_set_menu(not _menu.visible)
+					get_viewport().set_input_as_handled()
+				return
+			KEY_M:
+				if event.pressed and not _menu.visible and not _lan_panel.visible:
+					_show_map(not _map_screen.visible)
+					get_viewport().set_input_as_handled()
+				return
+			KEY_F6:
+				if event.pressed and not _menu.visible and not _map_screen.visible:
+					show_room(not _lan_panel.visible)
+					get_viewport().set_input_as_handled()
+				return
+			KEY_G:
+				if event.pressed and _captured:
+					activities.request(self)
 					get_viewport().set_input_as_handled()
 				return
 			KEY_F:
@@ -150,7 +211,7 @@ func _input(event: InputEvent) -> void:
 				distance = maxf(3.4, distance - 0.42)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				distance = minf(9.2, distance + 0.42)
-	elif not driving and not swimming:
+	elif not _ridden_vehicle() and not swimming:
 		super._input(event)
 
 func _world_camera_input(_event: InputEvent) -> void:
@@ -166,7 +227,9 @@ func _movement_axis() -> Vector2:
 	return super._movement_axis() if _captured else Vector2.ZERO
 
 func _sync_pointer() -> void:
-	var lock := _window_focused and not _menu.visible and not _alt_pressed and not is_loading()
+	var dialog := is_instance_valid(_map_screen) and _map_screen.visible
+	dialog = dialog or (is_instance_valid(_lan_panel) and _lan_panel.visible)
+	var lock := _window_focused and not _menu.visible and not dialog and not _alt_pressed and not is_loading()
 	if lock != _captured or (lock and Input.mouse_mode != _pointer_capture_mode()):
 		_captured = lock
 		_set_pointer_capture(lock)
@@ -188,7 +251,7 @@ func _physics_process(delta: float) -> void:
 	if is_loading():
 		super._physics_process(delta)
 		return
-	if _menu.visible:
+	if _menu.visible and room.mode == Room.Mode.SOLO:
 		return
 	_notice_time = maxf(0.0, _notice_time - delta)
 	_punch_cooldown = maxf(0.0, _punch_cooldown - delta)
@@ -198,9 +261,14 @@ func _physics_process(delta: float) -> void:
 	if _interact_requested:
 		_interact_requested = false
 		_interact()
-	_step_cars(delta)
-	if driving:
-		player.position = driving.position
+	_step_vehicles(delta)
+	var vehicle := _ridden_vehicle()
+	if vehicle:
+		player.position = vehicle.position
+		if vehicle is Boat:
+			_pose_boat_rider(character, vehicle, _passenger == null, delta)
+		elif character.visible and vehicle is Car:
+			_pose_car_rider(character, vehicle, _passenger == null, delta)
 		_update_camera(delta)
 	else:
 		_update_water_state()
@@ -209,30 +277,136 @@ func _physics_process(delta: float) -> void:
 		else:
 			super._physics_process(delta)
 	_process_fight(delta)
+	activities.step(self, delta)
+	_update_presence(delta)
 	_update_feedback(delta)
 	_refresh_readout()
-
-func _step_cars(delta: float) -> void:
-	for car in cars:
-		if car == driving:
-			var pedal := _drive_axis(KEY_W, KEY_S)
-			var steer := _drive_axis(KEY_A, KEY_D)
-			car.drive(delta, pedal, steer, _captured and Input.is_physical_key_pressed(KEY_SPACE))
-			_camera_hold = maxf(0.0, _camera_hold - delta)
-			if _camera_hold <= 0.0 and absf(car.speed) > 1.0:
-				yaw = lerp_angle(yaw, car.rotation.y, 1.0 - exp(-2.65 * delta))
-		else:
-			car.drive(delta, 0.0, 0.0, true)
 
 func _drive_axis(positive: Key, negative: Key) -> float:
 	if not _captured:
 		return 0.0
 	return float(Input.is_physical_key_pressed(positive)) - float(Input.is_physical_key_pressed(negative))
 
+func _ridden_vehicle() -> CharacterBody3D:
+	return driving if driving else (boating if boating else _passenger)
+
+func _step_vehicles(delta: float) -> void:
+	var control := Vector3(_drive_axis(KEY_W, KEY_S), _drive_axis(KEY_A, KEY_D),
+		float(not _captured or Input.is_physical_key_pressed(KEY_SPACE)))
+	if room.mode == Room.Mode.GUEST:
+		if driving or boating:
+			room.report_pilot(control)
+		for key: String in room.frames:
+			var body := vehicle_named(key)
+			if body == null:
+				continue
+			var frame: Array = room.frames[key]
+			var gap := body.position.distance_to(frame[0])
+			var blend := 1.0 if gap > 12 else 1.0 - exp(-delta * 16)
+			body.position = body.position.lerp(frame[0], blend)
+			body.rotation.y = lerp_angle(body.rotation.y, float(frame[1]), blend)
+			body.speed = float(frame[2])
+			if body is Boat:
+				body.animate_wake(delta)
+	else:
+		for id: String in _fleet:
+			var body: CharacterBody3D = _fleet[id]
+			var driver := room.driver_of(id) if room.mode == Room.Mode.HOST else (1 if body in [driving, boating] else 0)
+			var axes := control if driver == 1 else (room.pilot_for(driver) if driver > 1 else Vector3(0,0,1))
+			body.drive(delta, axes.x, axes.y, axes.z > .5)
+	var vehicle := _ridden_vehicle()
+	if vehicle:
+		_camera_hold = maxf(0.0, _camera_hold - delta)
+		if not _passenger and _camera_hold <= 0.0 and absf(vehicle.speed) > 1.0:
+			yaw = lerp_angle(yaw, vehicle.rotation.y, 1.0 - exp(-2.65 * delta))
+
+func _pose_car_rider(avatar: RiggedAvatar, car: Car, driver: bool, delta: float) -> void:
+	var seat := Car.DRIVER if driver else Car.PASSENGER
+	var hands := Vector3(seat.x, .97, -.43) if driver else Vector3(seat.x, .79, -.19)
+	_seat_avatar(avatar, car, seat, hands + Vector3.LEFT * .15, hands + Vector3.RIGHT * .15, delta)
+
+func _pose_boat_rider(avatar: RiggedAvatar, vessel: Boat, driver: bool, delta: float) -> void:
+	var left := Vector3(-.59,.79,.13) if driver else Vector3(.23,.66,.32)
+	var right := Vector3(-.27,.79,.13) if driver else Vector3(.75,.46,.40)
+	_seat_avatar(avatar, vessel, Boat.DRIVER if driver else Boat.PASSENGER, left, right, delta)
+
+func _seat_avatar(avatar: RiggedAvatar, vehicle: Node3D, seat: Vector3, left: Vector3, right: Vector3, delta: float) -> void:
+	avatar.rotation.y = vehicle.rotation.y + PI
+	avatar.animate(delta, 0.0, true)
+	if not avatar.has_meta("harbor_seated_pelvis"):
+		avatar.motion.seat_driver(vehicle.to_global(left), vehicle.to_global(right))
+		var rig: Skeleton3D = avatar.motion.rig
+		var hips := rig.to_global(rig.get_bone_global_pose(avatar.motion.pelvis).origin)
+		avatar.set_meta("harbor_seated_pelvis", avatar.to_local(hips))
+		var head := rig.to_global(rig.get_bone_global_pose(avatar.motion.head).origin)
+		avatar.set_meta("harbor_seated_head", avatar.to_local(head))
+	var offset: Vector3 = avatar.get_meta("harbor_seated_pelvis")
+	avatar.global_position = vehicle.to_global(seat) - avatar.global_basis * offset
+	if vehicle is Car:
+		var head: Vector3 = avatar.get_meta("harbor_seated_head")
+		var ceiling := vehicle.global_position.y + 1.14
+		avatar.global_position.y -= maxf(0.0, avatar.to_global(head).y - ceiling)
+	avatar.motion.seat_driver(vehicle.to_global(left), vehicle.to_global(right))
+
+func _available_boat() -> Boat:
+	var nearest: Boat
+	var gap := INF
+	for boat in boats:
+		if absf(boat.speed) > 1.5 or (room.mode != Room.Mode.SOLO and not room.has_seat(String(boat.name))):
+			continue
+		var distance := player.position.distance_to(boat.position)
+		if distance < 4.05 and distance < gap and (swimming or _dock_for(boat, player.position, 3.3).is_finite()):
+			nearest = boat
+			gap = distance
+	return nearest
+
+func _dock_for(boat: Boat, walker := Vector3.INF, walking_reach := 0.0) -> Vector3:
+	var nearest := 5.1
+	var landing := Vector3.INF
+	for row: Dictionary in World.Map.DOCKS.values():
+		var distance: float = World.Map.xz(boat.position).distance_to(row.berth)
+		if distance < nearest and (not walker.is_finite() or walker.distance_to(row.landing) < walking_reach):
+			nearest = distance
+			landing = row.landing
+	return landing
+
+func _enter_boat(boat: Boat) -> void:
+	boating = boat
+	swimming = false
+	player.velocity = Vector3.ZERO
+	player.collision_layer = 0
+	player.collision_mask = 0
+	character.clear_combat_pose()
+	for mark in contact_marks:
+		mark.hide()
+	_punch_left = 0.0
+	yaw = boat.rotation.y
+	pitch = .29
+	_camera_hold = 0.0
+	_message("驶向码头，减速停稳后可离艇")
+
+func _leave_boat() -> void:
+	if absf(boating.speed) > 1.65:
+		_message("减速停稳后再离艇")
+		return
+	var landing := _dock_for(boating)
+	if not landing.is_finite():
+		_message("驶近标有泊位的码头即可离艇")
+		return
+	boating = null
+	character.position = Vector3.ZERO
+	player.position = landing
+	player.velocity = Vector3.ZERO
+	player.collision_layer = 1
+	player.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER
+	player.floor_snap_length = .2
+
 func _available_car() -> Car:
 	var best: Car
 	var nearest := 3.15
 	for car in cars:
+		if room.mode != Room.Mode.SOLO and not room.has_seat(String(car.name)):
+			continue
 		var offset := car.position - player.position
 		var local_offset := offset.rotated(Vector3.UP, -car.rotation.y)
 		var gap := Vector2(maxf(0.0, absf(local_offset.x) - 0.69), maxf(0.0, absf(local_offset.z) - 1.73)).length()
@@ -242,6 +416,18 @@ func _available_car() -> Car:
 	return best
 
 func _interact() -> void:
+	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
+		var candidate := _ridden_vehicle()
+		if not candidate:
+			candidate = _available_boat()
+		if not candidate and not swimming:
+			candidate = _available_car()
+		if candidate:
+			room.interact(String(candidate.name))
+		return
+	if boating:
+		_leave_boat()
+		return
 	if driving:
 		if absf(driving.speed) > 2.0:
 			_message("停车后再下车")
@@ -253,10 +439,14 @@ func _interact() -> void:
 		player.position = landing
 		player.velocity = Vector3.ZERO
 		player.collision_layer = 1
-		player.collision_mask = 1 | Car.BODY_LAYER
+		player.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER
 		character.rotation.y = driving.rotation.y + PI
 		character.show()
 		driving = null
+		return
+	var boat := _available_boat()
+	if boat:
+		_enter_boat(boat)
 		return
 	if swimming:
 		return
@@ -266,6 +456,8 @@ func _interact() -> void:
 		return
 	driving = car
 	cosmetic_earned.emit("cargo")
+	if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
+		_message("获得潮汐港旅行车 · 可在我的空间驾驶")
 	player.velocity = Vector3.ZERO
 	player.collision_layer = 0
 	player.collision_mask = 0
@@ -287,7 +479,7 @@ func _exit_landing(car: Car) -> Vector3:
 	capsule.height = 1.92
 	check.shape = capsule
 	check.exclude = excluded
-	check.collision_mask = 1 | Car.BODY_LAYER
+	check.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER
 	for local in [Vector3(-1.70, 0, 0), Vector3(1.70, 0, 0), Vector3(0, 0, 3.25)]:
 		var candidate: Vector3 = car.global_transform * local
 		var ray := PhysicsRayQueryParameters3D.create(candidate + Vector3.UP * 1.6, candidate - Vector3.UP * 1.2, 1, excluded)
@@ -302,7 +494,7 @@ func _exit_landing(car: Car) -> Vector3:
 	return Vector3.INF
 
 func _update_water_state() -> void:
-	var depth := World.WATER_LEVEL - World.ground_height(player.position.z)
+	var depth := World.Map.depth(World.Map.xz(player.position))
 	var afloat := player.position.y <= World.WATER_LEVEL + 0.12 and depth > SWIM_WALK_DEPTH - (0.19 if swimming else 0.0)
 	if afloat == swimming:
 		return
@@ -321,20 +513,20 @@ func _update_water_state() -> void:
 
 func _swim(delta: float) -> void:
 	var direction := _movement_direction(_movement_axis(), delta)
-	var ahead := World.ground_height(player.position.z + direction.z * 0.72) + 0.12
+	var ahead := World.Map.ground(World.Map.xz(player.position + direction * .72)) + .12
 	var surface := clampf(ahead, World.WATER_LEVEL - 0.98, World.WATER_LEVEL - 0.19)
 	var drift := Vector2(player.velocity.x, player.velocity.z).move_toward(Vector2(direction.x, direction.z) * 3.25, delta * 11.0)
 	player.velocity = Vector3(drift.x, clampf((surface - player.position.y) * 9.0, -3.6, 4.2), drift.y)
 	player.move_and_slide()
 	if drift.length_squared() > 0.016:
 		character.rotation.y = lerp_angle(character.rotation.y, atan2(drift.x, drift.y), 1.0 - exp(-12.0 * delta))
-	character.animate_swim(delta, drift.length(), World.WATER_LEVEL - World.ground_height(player.position.z))
+	character.animate_swim(delta, drift.length(), World.Map.depth(World.Map.xz(player.position)))
 	stamina = minf(100, stamina + 14.0 * delta)
 	stamina_bar.value = stamina
 	_update_camera(delta)
 
 func _start_punch() -> void:
-	if driving or swimming or _punch_cooldown > 0.0:
+	if _ridden_vehicle() or swimming or _punch_cooldown > 0.0:
 		return
 	_punch_cooldown = 0.53
 	_punch_left = 0.17
@@ -347,7 +539,7 @@ func _process_fight(delta: float) -> void:
 		if _punch_left <= 0.0:
 			_land_punch()
 	for rival in rivals:
-		if rival.tick(delta, player, not driving and not swimming):
+		if rival.tick(delta, player, not _ridden_vehicle() and not swimming):
 			_safe_time = 4.0
 			health = maxf(0.0, health - 15.0)
 			character.play_combat_pose("flinch")
@@ -380,6 +572,141 @@ func _route_clear(from: Vector3, to: Vector3, excluded: Array[RID]) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1 | Car.BODY_LAYER, excluded)
 	return harbor.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
+func _setup_room() -> void:
+	room = Room.new()
+	room.name = "TideharborRoom"
+	add_child(room)
+	room.setup(self, profile_path, character_data)
+	_lan_panel = RoomPanel.new()
+	add_child(_lan_panel)
+	_lan_panel.setup(self, room)
+	room.changed.connect(_update_room)
+	room.disembarked.connect(_room_landing)
+	room.driver_stopped.connect(func(peer: int): activities.stop(self, peer))
+	room.activity_received.connect(func(kind: String, values: Dictionary): activities.read(self, kind, values))
+	room.notice.connect(func(caption: String):
+		_lan_panel.show_status(caption)
+		_message(caption))
+
+func show_room(open: bool) -> void:
+	_lan_panel.visible = open
+	_sync_pointer()
+
+func receive_room_activity(peer: int, kind: String, id: String) -> void:
+	activities.receive(self, peer, kind, id)
+
+func vehicle_named(id: String) -> CharacterBody3D:
+	return _fleet.get(id)
+
+func vehicle_landing(vehicle: CharacterBody3D) -> Vector3:
+	if absf(vehicle.speed) > 1.5:
+		return Vector3.INF
+	return _dock_for(vehicle) if vehicle is Boat else _exit_landing(vehicle)
+
+func _room_landing(at: Vector3) -> void:
+	boating = null
+	driving = null
+	_passenger = null
+	swimming = false
+	character.position = Vector3.ZERO
+	character.show()
+	player.position = at
+	player.velocity = Vector3.ZERO
+	player.floor_snap_length = .2
+	player.collision_layer = 1
+	player.collision_mask = 1 | Car.BODY_LAYER | Boat.BODY_LAYER
+
+func _update_room() -> void:
+	_lan_panel.refresh(room)
+	for car in cars:
+		car.show_occupants(room.seats.has(String(car.name)))
+	for id: int in _visitors.keys():
+		if not room.members.has(id):
+			_visitors[id].queue_free()
+			_visitors.erase(id)
+	if room.mode not in [Room.Mode.HOST, Room.Mode.GUEST]:
+		if room.mode == Room.Mode.SOLO:
+			activities.local_run.clear()
+			activities.running.clear()
+		return
+	var occupied := room.assignment(room.local_peer())
+	if occupied.is_empty():
+		if _ridden_vehicle():
+			_room_landing(World.Map.safe_position(World.Map.nearest_safe(player.position, _ridden_vehicle() is Boat)))
+		return
+	var vehicle := vehicle_named(occupied.vehicle)
+	character.show()
+	if _ridden_vehicle() == vehicle and is_instance_valid(_passenger) == (not occupied.driver):
+		return
+	driving = vehicle if occupied.driver and vehicle is Car else null
+	boating = vehicle if occupied.driver and vehicle is Boat else null
+	_passenger = vehicle if not occupied.driver else null
+	player.position = vehicle.position
+	player.velocity = Vector3.ZERO
+	player.collision_layer = 0
+	player.collision_mask = 0
+	swimming = false
+	character.clear_combat_pose()
+	_punch_left = 0.0
+	for mark in contact_marks:
+		mark.hide()
+	yaw = vehicle.rotation.y
+	if _passenger:
+		_message("已坐入副座")
+	elif boating:
+		_message("已接掌船舵")
+	elif driving:
+		cosmetic_earned.emit("cargo")
+		if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
+			_message("获得潮汐港旅行车 · 可在我的空间驾驶")
+
+func _update_presence(delta: float) -> void:
+	if room.mode not in [Room.Mode.HOST, Room.Mode.GUEST]:
+		return
+	_presence_left -= delta
+	if _presence_left <= 0.0:
+		_presence_left = .066
+		var snapshot := {}
+		if room.mode == Room.Mode.HOST:
+			for id: String in _fleet:
+				var vehicle: CharacterBody3D = _fleet[id]
+				snapshot[id] = [vehicle.position, vehicle.rotation.y, vehicle.speed]
+		room.presence(player.position, character.rotation.y, swimming, snapshot)
+	for id: int in room.members:
+		if id == room.local_peer():
+			continue
+		var state: Array = room.positions.get(id, [])
+		if state.is_empty():
+			continue
+		var occupied := room.assignment(id)
+		var vehicle := vehicle_named(occupied.get("vehicle", ""))
+		if not _visitors.has(id):
+			var guest := RiggedAvatar.spawn_in_world(harbor, room.members[id].appearance) as RiggedAvatar
+			guest.position = state[0]
+			var tag := Label3D.new()
+			tag.text = room.members[id].appearance.name
+			tag.position.y = 2.27
+			tag.pixel_size = .0035
+			tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			tag.visibility_range_end = 36
+			guest.add_child(tag)
+			_visitors[id] = guest
+		var avatar := _visitors[id]
+		if vehicle is Boat:
+			_pose_boat_rider(avatar, vehicle, occupied.driver, delta)
+		elif vehicle is Car:
+			_pose_car_rider(avatar, vehicle, occupied.driver, delta)
+		elif not vehicle:
+			var at: Vector3 = state[0]
+			var gap := avatar.position.distance_to(at)
+			var factor := 1.0 if gap > 10 else 1.0 - exp(-delta * 14)
+			avatar.position = avatar.position.lerp(at, factor)
+			avatar.rotation.y = lerp_angle(avatar.rotation.y, float(state[1]), factor)
+			if state[2]:
+				avatar.animate_swim(delta, minf(gap * 8, 3.25), World.Map.depth(World.Map.xz(at)))
+			else:
+				avatar.animate(delta, minf(gap * 8, 7), true)
+
 func _recover_player() -> void:
 	health = 100.0
 	stamina = 100.0
@@ -391,16 +718,18 @@ func _recover_player() -> void:
 	_message("你已在海滨街道休整")
 
 func _update_camera(delta: float) -> void:
-	if not driving:
+	var vehicle := _ridden_vehicle()
+	if not vehicle:
 		super._update_camera(delta)
 		if swimming and camera.position.y < World.WATER_LEVEL + 0.38:
 			camera.position.y = World.WATER_LEVEL + 0.38
 			camera.look_at(player.position + Vector3.UP * 1.40)
 		return
-	var target := driving.position + Vector3.UP * 0.94
+	var target := vehicle.position + Vector3.UP * (1.04 if vehicle is Boat else .94)
 	var orbit := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var desired := target + orbit * (distance + 1.9 + absf(driving.speed) * 0.042)
-	var ray := PhysicsRayQueryParameters3D.create(target, desired, 1 | Car.BODY_LAYER, [driving.get_rid(), player.get_rid()])
+	var speed: float = vehicle.speed
+	var desired := target + orbit * (distance + 1.9 + absf(speed) * 0.042)
+	var ray := PhysicsRayQueryParameters3D.create(target, desired, 1 | Car.BODY_LAYER | Boat.BODY_LAYER, [vehicle.get_rid(), player.get_rid()])
 	var hit := harbor.get_world_3d().direct_space_state.intersect_ray(ray)
 	if not hit.is_empty():
 		desired = hit.position + hit.normal * 0.32
@@ -457,15 +786,19 @@ func _message(caption: String) -> void:
 
 func _refresh_readout() -> void:
 	var point := player.position
-	var zone := "海滨街道"
-	if point.z > 19.0:
-		zone = "港湾水域" if swimming else "海滨沙滩"
-	elif Rect2(-35, -7, 24, 14).has_point(Vector2(point.x, point.z)):
+	var zone := World.Map.region(World.Map.xz(point))
+	if Rect2(-35, -7, 24, 14).has_point(World.Map.xz(point)):
 		zone = "码头广场"
-	elif point.z < -23.0:
-		zone = "北街区"
+	elif World.Map.on_bridge(World.Map.xz(point)) and point.y > World.WATER_LEVEL + .6:
+		zone = "潮湾跨海桥"
 	_district.text = zone
-	if driving:
+	_activity_label.text = activities.status(self)
+	_activity_label.visible = not _activity_label.text.is_empty()
+	if _passenger:
+		_status.text = "同乘 · 副座"
+	elif boating:
+		_status.text = "%.1f 节" % (absf(boating.speed) * 1.944)
+	elif driving:
 		_status.text = "%d km/h" % roundi(absf(driving.speed) * 3.6)
 	elif swimming:
 		_status.text = "游泳"
@@ -473,31 +806,55 @@ func _refresh_readout() -> void:
 		var ground_speed := Vector2(player.velocity.x, player.velocity.z).length()
 		_status.text = "奔跑" if ground_speed > _movement_speed(false) + 0.1 else "步行"
 	_health_bar.value = health
-	_meters.visible = not driving
-	_controls.text = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标" if driving else (
+	_meters.visible = not _ridden_vehicle()
+	_controls.text = "鼠标 转动视角  ·  F 安全下车或离艇" if _passenger else (
+		"W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  F 靠泊离艇  ·  Alt 显示鼠标" if boating else (
+		"W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标" if driving else (
 		"WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸" if swimming else
-		"WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标")
+		"WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标")))
 	var key := ""
 	var prompt := ""
-	if driving:
+	if _passenger:
+		key = "F"
+		prompt = "离艇" if _passenger is Boat else "下车"
+	elif boating:
+		key = "F" if absf(boating.speed) <= 1.65 and _dock_for(boating).is_finite() else "空格"
+		prompt = "离艇" if key == "F" else "减速靠泊"
+	elif driving:
 		var parked := absf(driving.speed) <= 2.0
 		key = "F" if parked else "空格"
 		prompt = "下车" if parked else "手刹"
-	elif not swimming and _available_car() != null:
-		key = "F"
-		prompt = "驾驶车辆"
-	elif zone == "码头广场":
-		key = "左键"
-		prompt = "与对手切磋"
+	else:
+		var nearby: CharacterBody3D = _available_boat()
+		if nearby == null and not swimming:
+			nearby = _available_car()
+		if nearby:
+			key = "F"
+			if room.driver_of(String(nearby.name)) != 0:
+				prompt = "坐入副座"
+			else:
+				prompt = "驾驶快艇" if nearby is Boat else "驾驶车辆"
+		elif zone == "码头广场":
+			key = "左键"
+			prompt = "与对手切磋"
 	_action_key.text = key
 	_hint.text = prompt
 	_prompt_panel.visible = not prompt.is_empty()
 	_notice.visible = _notice_time > 0.0
-	aim_reticle.visible = _captured and not driving and not swimming and zone == "码头广场"
+	aim_reticle.visible = _captured and not _ridden_vehicle() and not swimming and zone == "码头广场"
 	_radar.point = Vector2(point.x, point.z)
-	var heading := driving.rotation.y if driving else yaw
+	var vehicle := _ridden_vehicle()
+	var heading := vehicle.rotation.y if vehicle else yaw
 	_radar.forward = Vector2(-sin(heading), -cos(heading))
-	_radar.driving = driving != null
+	_radar.driving = vehicle != null
+	_radar.boats.clear()
+	_radar.party.clear()
+	for peer: int in room.positions:
+		if peer != room.local_peer():
+			_radar.party.append(World.Map.xz(room.positions[peer][0]))
+	for boat in boats:
+		if boat != boating:
+			_radar.boats.append(World.Map.xz(boat.position))
 	_radar.cars.clear()
 	_radar.rivals.clear()
 	for car in cars:
@@ -507,6 +864,83 @@ func _refresh_readout() -> void:
 		if rival.health > 0:
 			_radar.rivals.append(Vector2(rival.position.x, rival.position.z))
 	_radar.queue_redraw()
+	_radar.discovered = progress.landmarks
+	_chart.discovered = progress.landmarks
+	_update_route(_radar.point)
+	if _map_screen.visible:
+		_chart.point = _radar.point
+		_chart.forward = _radar.forward
+		_chart.driving = _radar.driving
+		_chart.cars = _radar.cars
+		_chart.boats = _radar.boats
+		_chart.rivals = _radar.rivals
+		_chart.party = _radar.party
+		_chart.queue_redraw()
+
+func _update_route(point: Vector2) -> void:
+	var water := _ridden_vehicle() is Boat
+	if water == _route_is_sea and navigation.target == _route_target and point.distance_squared_to(_route_origin) < 32.0:
+		return
+	_route_origin = point
+	_route_is_sea = water
+	_route_target = navigation.target
+	var line := navigation.path(point, water)
+	var site := navigation.destination()
+	for chart: Radar in [_radar, _chart]:
+		chart.route = line
+		chart.sea_route = water
+		chart.destination = line[-1] if not line.is_empty() else site.get("point", Vector2.INF)
+		chart.queue_redraw()
+	if site.is_empty():
+		_route_label.text = "点击地标或计时起点设置路线"
+	elif line.is_empty():
+		_route_label.text = "%s · 请先前往附近可通行的%s" % [site.title, "水域" if water else "道路"]
+	else:
+		var length := 0.0
+		for i in range(1, line.size()):
+			length += line[i - 1].distance_to(line[i])
+		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, "快艇" if water else "公路", roundi(length)]
+		if progress.best.has(navigation.target):
+			_route_label.text += " · 最佳 %.2f 秒" % (float(progress.best[navigation.target]) / 1000.0)
+
+func _show_map(show_chart: bool) -> void:
+	_map_screen.visible = show_chart
+	_sync_pointer()
+	if show_chart:
+		_update_route(World.Map.xz(player.position))
+
+func _build_chart() -> void:
+	_map_screen = ColorRect.new()
+	_map_screen.name = "HarborMap"
+	_map_screen.color = Color("0b1c25c9")
+	_map_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_map_screen)
+	var panel := VBoxContainer.new()
+	panel.add_theme_constant_override("separation", 12)
+	panel.add_child(label("潮汐港地图", 26, IVORY))
+	_chart = Radar.new()
+	_chart.expanded = true
+	_chart.custom_minimum_size = Vector2(655, 428)
+	_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chart.location_chosen.connect(func(point: Vector2):
+		navigation.choose(point)
+		_update_route(World.Map.xz(player.position)))
+	panel.add_child(_chart)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	_route_label = label("点击地标或计时起点设置路线", 14, MINT)
+	_route_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(_route_label)
+	bar.add_child(button("清除路线", "", func():
+		navigation.target = ""
+		_update_route(World.Map.xz(player.position))))
+	bar.add_child(button("返回游戏 · M", "", _show_map.bind(false), true))
+	panel.add_child(bar)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map_screen.add_child(center)
+	center.add_child(_card(panel))
+	_map_screen.hide()
 
 func _hud() -> void:
 	var info := VBoxContainer.new()
@@ -514,12 +948,15 @@ func _hud() -> void:
 	info.add_child(label(world_title, 29, IVORY))
 	_district = label("", 14, MINT)
 	info.add_child(_district)
+	_activity_label = label("", 13, GOLD)
+	info.add_child(_activity_label)
 	_place(_card(info), Control.PRESET_TOP_LEFT, Vector2(24, 23), Vector2(175, 0))
 
 	var map_panel := VBoxContainer.new()
 	map_panel.add_theme_constant_override("separation", 7)
 	_radar = Radar.new()
 	map_panel.add_child(_radar)
+	map_panel.add_child(button("打开地图 · M", "", _show_map.bind(true)))
 	_place(_card(map_panel), Control.PRESET_TOP_RIGHT, Vector2(-222, 23), Vector2(198, 0))
 
 	var keys := VBoxContainer.new()
@@ -527,7 +964,7 @@ func _hud() -> void:
 	_controls = label("", 14, IVORY)
 	_controls.add_theme_constant_override("line_spacing", 6)
 	keys.add_child(_controls)
-	keys.add_child(label("Esc  菜单", 12, FADED))
+	keys.add_child(label("M 地图   G 计时   F6 同游   Esc 菜单", 12, FADED))
 	_place(_card(keys), Control.PRESET_BOTTOM_LEFT, Vector2(24, -120), Vector2(338, 0))
 
 	var player_panel := VBoxContainer.new()
@@ -593,6 +1030,7 @@ func _hud() -> void:
 	actions.add_child(leave)
 	center.add_child(_card(actions))
 	dim.hide()
+	_build_chart()
 
 func _place(control: Control, preset: int, offset: Vector2, dimensions: Vector2) -> void:
 	add_child(control)
@@ -641,3 +1079,8 @@ func _meter(tint: Color) -> ProgressBar:
 func _exit_tree() -> void:
 	if _captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _exit() -> void:
+	if is_instance_valid(player) and progress:
+		progress.remember(World.Map.nearest_safe(player.position, swimming or _ridden_vehicle() is Boat))
+	super._exit()

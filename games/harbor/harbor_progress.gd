@@ -1,0 +1,84 @@
+extends RefCounted
+
+const Profile := preload("res://scripts/character_profile.gd")
+const Map := preload("res://games/harbor/harbor_map.gd")
+const FORMAT := "morph-harbor-progress"
+const CHALLENGES := {
+	"bay_run": {"title":"海风公路计时", "mode":"car", "road":"bay_mid", "dock":"harbor", "gates":[
+		Vector2(-132,-24), Vector2(-97,-24), Vector2(-51,-24), Vector2(0,-24), Vector2(47,-24),
+		Vector2(67,-24), Vector2(67,11), Vector2(67,57), Vector2(67,105), Vector2(95,110)]},
+	"port_run": {"title":"碧湾港区巡航", "mode":"car", "road":"cargo_yard", "dock":"cargo", "gates":[
+		Vector2(-187,5), Vector2(-187,-12), Vector2(-175,-23), Vector2(-132,-24), Vector2(-97,-24),
+		Vector2(-51,-24), Vector2(-51,-60), Vector2(0,-60), Vector2(0,-94), Vector2(0,-124)]},
+	"tide_run": {"title":"潮汐快艇计时", "mode":"boat", "road":"e_coast", "dock":"harbor_exit", "gates":[
+		Vector2(29.5,53), Vector2(34,61), Vector2(40,75), Vector2(43,89), Vector2(44,99)]},
+	"cargo_sprint": {"title":"碧湾近海快艇赛", "mode":"boat", "road":"cargo_quay", "dock":"cargo", "gates":[
+		Vector2(-187,45), Vector2(-155,65), Vector2(-110,77), Vector2(-63,79), Vector2(-15,74), Vector2(34,61), Vector2(29.5,53)]},
+}
+
+var path := ""
+var landmarks := {}
+var best := {}
+var safe := "port"
+var _usable := true
+
+func _init(profile_path: String) -> void:
+	if profile_path.is_empty():
+		return
+	path = profile_path.get_basename() + ".harbor.json"
+	if not FileAccess.file_exists(path):
+		return
+	var data := Profile.read_record(path)
+	if data.get("format") != FORMAT or data.get("version") != 1:
+		_usable = false
+		return
+	var flags: Variant = data.get("landmarks", [])
+	if flags is Array:
+		for id: Variant in flags:
+			if id is String and Map.LANDMARKS.has(id):
+				landmarks[id] = true
+	var scores: Variant = data.get("best", {})
+	if scores is Dictionary:
+		for id: String in CHALLENGES:
+			var elapsed: Variant = scores.get(id)
+			if (elapsed is float or elapsed is int) and elapsed >= 1 and elapsed <= 7200000:
+				best[id] = int(elapsed)
+	var saved := str(data.get("safe", "port"))
+	if Map.SAFE_POINTS.has(saved):
+		safe = saved
+
+func save() -> Error:
+	if path.is_empty():
+		return OK
+	if not _usable:
+		return ERR_FILE_CORRUPT
+	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best, "safe":safe}, path)
+
+func discover(id: String) -> bool:
+	if not Map.LANDMARKS.has(id) or landmarks.has(id):
+		return false
+	landmarks[id] = true
+	if save() != OK:
+		landmarks.erase(id)
+		return false
+	return true
+
+func record(id: String, elapsed: int) -> bool:
+	if not CHALLENGES.has(id) or elapsed < 1 or elapsed >= int(best.get(id, 7200001)):
+		return false
+	var before := int(best.get(id, 0))
+	best[id] = elapsed
+	if save() != OK:
+		if before == 0:
+			best.erase(id)
+		else:
+			best[id] = before
+		return false
+	return true
+
+func remember(id: String) -> void:
+	if id != safe and Map.SAFE_POINTS.has(id):
+		var previous := safe
+		safe = id
+		if save() != OK:
+			safe = previous

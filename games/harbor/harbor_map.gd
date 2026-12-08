@@ -1,0 +1,210 @@
+extends RefCounted
+## Roads, terrain, survey and travel destinations use the same world coordinates.
+
+const BOUNDS := Rect2(-208, -144, 432, 360)
+const GRID := 2.0
+const WATER_LEVEL := -1.10
+const PROFILE := [Vector2(-144, 0), Vector2(19, 0), Vector2(24, -.46),
+	Vector2(28, -1.40), Vector2(34, -3.38), Vector2(43, -5.25), Vector2(216, -5.25)]
+const ISLAND_CENTER := Vector2(96, 124)
+const ISLAND_RADIUS := Vector2(57, 52)
+const BRIDGE_X := 67.0
+const BRIDGE_START := Vector2(BRIDGE_X, 11.0)
+const BRIDGE_END := Vector2(BRIDGE_X, 105.0)
+const BRIDGE_RAMP_START := 15.0
+const BRIDGE_WIDTH := 10.8
+const BRIDGE_HEIGHT := 4.4
+const BRIDGE_PIER_Z := [31.0, 47.0, 71.0, 91.0]
+const MAIN_PIERS := [Vector2(33,32), Vector2(-49,31.5)]
+const PIER_SIZE := Vector2(4.3,28)
+const ISLAND_QUAY := Rect2(45.2,103.85,14.6,4.9)
+const CARGO_PIER := Rect2(-190.6, 23.0, 8.2, 19.0)
+const WETLAND_POOLS := [Vector3(129, -5, 11), Vector3(153, -24, 15), Vector3(181, -44, 9)]
+const REGIONS := {
+	"city": {"title": "主城", "point": Vector2(3,-95)},
+	"bay": {"title": "滨海湾", "point": Vector2(-139,-24)},
+	"harbor": {"title": "港口", "point": Vector2(6,5)},
+	"cargo": {"title": "碧湾货运港", "point": Vector2(-195,-5)},
+	"island": {"title": "近海岛", "point": Vector2(105,124)},
+	"wetland": {"title": "湿地", "point": Vector2(154,-39)},
+}
+const JUNCTIONS := {
+	"gate": Vector2(0,-124), "market": Vector2(-35,-100), "main": Vector2(0,-94), "east_city": Vector2(46,-94),
+	"w_north": Vector2(-51,-60), "c_north": Vector2(0,-60), "e_north": Vector2(47,-60),
+	"w_mid": Vector2(-51,-24), "c_mid": Vector2(0,-24), "e_mid": Vector2(47,-24), "bridge_road": Vector2(BRIDGE_X,-24),
+	"w_coast": Vector2(-51,11), "c_coast": Vector2(0,11), "e_coast": Vector2(47,11), "bridge": BRIDGE_START,
+	"bay_w": Vector2(-175,-23), "bay_mid": Vector2(-132,-24), "bay_n": Vector2(-117,-67), "bay_s": Vector2(-126,4),
+	"cargo_gate": Vector2(-187,-12), "cargo_yard": Vector2(-187,5), "cargo_quay": Vector2(-187,21),
+	"reed_gate": Vector2(101,-24), "reed_n": Vector2(131,-61), "reed_e": Vector2(187,-62), "reed_bend": Vector2(203,-24),
+	"reed_s": Vector2(176,3), "reed_w": Vector2(112,9),
+	"island_entry": BRIDGE_END, "island_village": Vector2(95,110), "island_park": Vector2(128,122),
+	"island_hill": Vector2(108,154), "island_w": Vector2(75,143), "island_quay": Vector2(65,117),
+}
+# Widths include both traffic directions. The bridge shares these end nodes.
+const ROADS := [
+	["gate","main",13.0], ["market","main",10.0], ["market","w_north",10.0], ["main","east_city",10.0],
+	["main","c_north",13.0], ["east_city","e_north",10.0], ["w_north","w_mid",9.0],
+	["c_north","c_mid",12.0], ["e_north","e_mid",9.0], ["w_mid","c_mid",10.8], ["c_mid","e_mid",10.8],
+	["e_mid","bridge_road",10.8], ["w_mid","w_coast",9.0], ["c_mid","c_coast",12.0], ["e_mid","e_coast",9.0],
+	["w_coast","c_coast",10.8], ["c_coast","e_coast",10.8], ["e_coast","bridge",10.8], ["bridge_road","bridge",11.0],
+	["w_mid","bay_mid",10.0], ["bay_mid","bay_w",9.5], ["bay_w","bay_s",8.5], ["bay_s","w_coast",9.5],
+	["bay_w","cargo_gate",8.5], ["cargo_gate","cargo_yard",8.5], ["cargo_yard","cargo_quay",8.0],
+	["bay_mid","bay_n",8.5], ["bay_n","w_north",8.5],
+	["bridge_road","reed_gate",10.0], ["reed_gate","reed_n",8.5], ["reed_n","reed_e",8.0],
+	["reed_e","reed_bend",8.0], ["reed_bend","reed_s",8.0], ["reed_s","reed_w",8.0], ["reed_w","bridge",9.0],
+	["bridge","island_entry",BRIDGE_WIDTH], ["island_entry","island_village",9.2], ["island_village","island_park",8.0],
+	["island_park","island_hill",8.0], ["island_hill","island_w",7.2], ["island_w","island_quay",7.8],
+	["island_quay","island_entry",7.6], ["island_quay","island_village",7.3],
+]
+const DOCKS := {
+	"harbor": {"berth": Vector2(29.5, 42.5), "parking": Vector2(29.5, 42.5), "landing": Vector3(33, .08, 41), "heading": PI},
+	"cargo": {"berth": Vector2(-187.0, 45.0), "parking": Vector2(-187.0, 45.0), "landing": Vector3(-184.7, .27, 42.5), "heading": PI},
+	"island": {"berth": Vector2(44, 101), "parking": Vector2(48.9, 101.5), "landing": Vector3(47.2, .09, 104.1), "heading": PI},
+}
+const LANDMARKS := {
+	"harbor_square": {"title": "码头广场", "point": Vector2(-23,-.65), "road": "w_coast", "dock": "harbor"},
+	"boardwalk": {"title": "金沙湾步道", "point": Vector2(-137,12), "road": "bay_s", "dock": "harbor"},
+	"port_azure": {"title": "碧湾货运港", "point": Vector2(-198,-4), "road": "cargo_yard", "dock": "cargo"},
+	"civic": {"title": "观潮车站", "point": Vector2(-11,-98), "road": "main", "dock": "harbor"},
+	"island_light": {"title": "听潮灯塔", "point": Vector2(108,151), "road": "island_hill", "dock": "island"},
+	"reed_watch": {"title": "芦汀观测站", "point": Vector2(153,-8), "road": "reed_s", "dock": "harbor"},
+}
+const SAFE_POINTS := {
+	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),
+	"cargo": Vector2(-187,18),
+	"wetland": Vector2(150,-57), "bridge_north": Vector2(60,5),
+	"island": Vector2(93,117), "island_dock": Vector2(62,108), "port_dock": Vector2(36,15.5),
+}
+static var _chart: ImageTexture
+static var _depth_texture: ImageTexture
+
+static func xz(point: Vector3) -> Vector2:
+	return Vector2(point.x, point.z)
+
+static func _shore_profile(z: float) -> float:
+	for i in PROFILE.size() - 1:
+		var a: Vector2 = PROFILE[i]
+		var b: Vector2 = PROFILE[i + 1]
+		if z <= b.x:
+			return lerpf(a.y, b.y, clampf(inverse_lerp(a.x, b.x, z), 0.0, 1.0))
+	return PROFILE.back().y
+
+static func sample(point: Vector2) -> float:
+	var west := smoothstep(74.0, 172.0, -point.x)
+	var east := smoothstep(78.0, 182.0, point.x)
+	var shift := west * (11.0 + sin(point.x * .052) * 4.1) + east * (8.5 + sin(point.x * .051) * 5.4)
+	var coastal := _shore_profile(point.y - shift)
+	var island_radius := ((point - ISLAND_CENTER) / ISLAND_RADIUS).length()
+	var island := lerpf(.72, -5.45, smoothstep(.66, 1.19, island_radius))
+	island += sin(point.x * .099) * cos(point.y * .072) * .15
+	var mainland := coastal
+	for pool: Vector3 in WETLAND_POOLS:
+		var distance := point.distance_to(Vector2(pool.x, pool.y))
+		var cut := (1.0 - smoothstep(pool.z * .38, pool.z, distance)) * 2.65
+		mainland -= cut
+	return maxf(mainland, island)
+
+static func ground(point: Vector2) -> float:
+	var local := (point - BOUNDS.position) / GRID
+	var cell := local.floor()
+	var corner := BOUNDS.position + cell * GRID
+	var uv := local - cell
+	var east := sample(corner + Vector2.RIGHT * GRID)
+	var south := sample(corner + Vector2.DOWN * GRID)
+	if uv.x + uv.y <= 1.0:
+		var a := sample(corner)
+		return a + uv.x * (east - a) + uv.y * (south - a)
+	var b := sample(corner + Vector2.ONE * GRID)
+	return b + (1.0 - uv.x) * (south - b) + (1.0 - uv.y) * (east - b)
+
+static func on_bridge(point: Vector2, margin := 0.0) -> bool:
+	return absf(point.x - BRIDGE_X) <= BRIDGE_WIDTH * .5 + margin \
+		and point.y >= BRIDGE_START.y - margin and point.y <= BRIDGE_END.y + margin
+
+static func deck(z: float) -> float:
+	if z <= 36.0:
+		return lerpf(ground(BRIDGE_START), BRIDGE_HEIGHT, clampf(inverse_lerp(BRIDGE_RAMP_START, 36.0, z), 0.0, 1.0))
+	if z >= 77.0:
+		return lerpf(BRIDGE_HEIGHT, ground(BRIDGE_END), clampf(inverse_lerp(77.0, BRIDGE_END.y, z), 0.0, 1.0))
+	return BRIDGE_HEIGHT
+
+static func road_height(point: Vector2) -> float:
+	return maxf(ground(point), deck(point.y)) if on_bridge(point) else ground(point)
+
+static func depth(point: Vector2) -> float:
+	return WATER_LEVEL - ground(point)
+
+static func navigable_water(point: Vector2) -> bool:
+	if depth(point) < .69 or ISLAND_QUAY.grow(.74).has_point(point) or CARGO_PIER.grow(.74).has_point(point):
+		return false
+	for center: Vector2 in MAIN_PIERS:
+		if Rect2(center - PIER_SIZE * .5, PIER_SIZE).grow(.74).has_point(point):
+			return false
+	for z: float in BRIDGE_PIER_Z:
+		if absf(point.y - z) < 1.65 and absf(absf(point.x - BRIDGE_X) - 3.5) < 1.48:
+			return false
+	return true
+
+static func region(point: Vector2) -> String:
+	if point.x < -177.0 and point.y < 24.0:
+		return REGIONS.cargo.title
+	if point.y > 60.0 and ((point - ISLAND_CENTER) / ISLAND_RADIUS).length() < 1.2:
+		return REGIONS.island.title
+	if point.x > 98.0 and point.y < 24.0:
+		return REGIONS.wetland.title
+	if point.x < -81.0:
+		return REGIONS.bay.title
+	if point.y < -58.0:
+		return REGIONS.city.title
+	return REGIONS.harbor.title
+
+static func chart_texture() -> ImageTexture:
+	if _chart == null:
+		_bake_survey()
+	return _chart
+
+static func depth_texture() -> ImageTexture:
+	if _depth_texture == null:
+		_bake_survey()
+	return _depth_texture
+
+static func _bake_survey() -> void:
+	var size := Vector2i(BOUNDS.size / GRID) + Vector2i.ONE
+	var chart := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
+	var water := Image.create_empty(size.x, size.y, false, Image.FORMAT_RF)
+	for y in size.y:
+		for x in size.x:
+			var at := BOUNDS.position + Vector2(x, y) * GRID
+			var h := sample(at)
+			var tint := Color("537769").lerp(Color("bcc3a0"), clampf((h + .3) * .6, 0.0, 1.0))
+			if h < WATER_LEVEL:
+				tint = Color("4d8c91").lerp(Color("255663"), clampf((WATER_LEVEL - h) / 4.2, 0.0, 1.0))
+			chart.set_pixel(x, y, tint)
+			water.set_pixel(x, y, Color(WATER_LEVEL - h, 0, 0))
+	_chart = ImageTexture.create_from_image(chart)
+	_depth_texture = ImageTexture.create_from_image(water)
+
+static func nearest_safe(from: Vector3, water_arrival := false) -> String:
+	if water_arrival:
+		var water_points := {"island_dock": Vector3(55, 0, 108), "port_dock": Vector3(36, 0, 15.5),
+			"cargo": Vector3(DOCKS.cargo.berth.x, 0, DOCKS.cargo.berth.y)}
+		var water_best := INF
+		var water_picked := "port_dock"
+		for id: String in water_points:
+			var distance := from.distance_squared_to(water_points[id])
+			if distance < water_best:
+				water_best = distance
+				water_picked = id
+		return water_picked
+	var best := INF
+	var picked := "port"
+	for id: String in SAFE_POINTS:
+		var gap := xz(from).distance_squared_to(SAFE_POINTS[id])
+		if gap < best:
+			best = gap
+			picked = id
+	return picked
+
+static func safe_position(id: String) -> Vector3:
+	var point: Vector2 = SAFE_POINTS.get(id, SAFE_POINTS.port)
+	return Vector3(point.x, road_height(point) + .085, point.y)

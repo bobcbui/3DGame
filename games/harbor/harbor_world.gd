@@ -1,21 +1,22 @@
 extends Node3D
 
 const Landmark := preload("res://scripts/landmark.gd")
+const Map := preload("res://games/harbor/harbor_map.gd")
 const CURVED_LAMP := preload("res://games/harbor/assets/models/promenade_lamp.glb")
 const FLOWER_RAIL := preload("res://games/harbor/assets/models/flower_balustrade.glb")
 const SAILBOAT := preload("res://games/harbor/assets/models/lateen_boat.glb")
+const GANTRY_CRANE := preload("res://games/shooter/assets/models/deck_lattice_crane.glb")
+const FREIGHT_CASE := preload("res://games/shooter/assets/models/timber_freight_case.glb")
 
-const WEST := -74.0
-const EAST := 74.0
-const NORTH := -66.0
-const SOUTH := 68.0
-const WATER_LEVEL := -1.10
+const WEST := Map.BOUNDS.position.x
+const EAST := Map.BOUNDS.end.x
+const NORTH := Map.BOUNDS.position.y
+const SOUTH := Map.BOUNDS.end.y
+const WATER_LEVEL := Map.WATER_LEVEL
 const DRIVING_LIMIT := 1 << 4
 const SPAWN := Vector3(-11.0, 0.06, 3.2)
 const CAR_SPOTS := [Vector3(-3.6, 0.04, 4.8), Vector3(4.0, 0.04, -35.0)]
 const RIVAL_SPOTS := [Vector3(-20.0, 0.05, 1.0), Vector3(-25.0, 0.05, -4.8)]
-const PROFILE := [Vector2(-71, 0), Vector2(19, 0), Vector2(24, -0.46),
-	Vector2(28, -1.40), Vector2(34, -3.38), Vector2(43, -5.25), Vector2(72, -5.25)]
 
 const ASPHALT := Color("#414a50")
 const CONCRETE := Color("#b2a493")
@@ -37,65 +38,98 @@ var buildings: Array[Rect2] = []
 func prepare_ground() -> void:
 	name = "HarborWaterfront"
 	_sky()
-	var floor_body := StaticBody3D.new()
-	floor_body.name = "StreetAndSeabed"
-	add_child(floor_body)
-	for i in PROFILE.size() - 1:
-		var start: Vector2 = PROFILE[i]
-		var finish: Vector2 = PROFILE[i + 1]
-		var west_front := Vector3(WEST - 4.0, start.y, start.x)
-		var east_front := Vector3(EAST + 4.0, start.y, start.x)
-		var west_back := Vector3(WEST - 4.0, finish.y, finish.x)
-		var east_back := Vector3(EAST + 4.0, finish.y, finish.x)
-		var surface := SurfaceTool.new()
-		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for vertex: Vector3 in [west_front, east_front, west_back, east_front, east_back, west_back]:
-			surface.add_vertex(vertex)
-		surface.generate_normals()
-		var mesh := surface.commit()
-		var slab := MeshInstance3D.new()
-		slab.mesh = mesh
-		slab.material_override = _material(CONCRETE if i == 0 else SAND.darkened(float(i - 1) * 0.08))
-		add_child(slab)
-		var collision := CollisionShape3D.new()
-		collision.shape = mesh.create_trimesh_shape()
-		floor_body.add_child(collision)
+	var cells := Vector2i(Map.BOUNDS.size / Map.GRID)
+	for z in range(0, cells.y, 24):
+		for x in range(0, cells.x, 24):
+			var corner := Map.BOUNDS.position + Vector2(x, z) * Map.GRID
+			_terrain_tile(corner, Vector2i(mini(24, cells.x - x), mini(24, cells.y - z)))
 	var ocean := PlaneMesh.new()
-	ocean.size = Vector2(500, 232)
+	ocean.size = Map.BOUNDS.size + Vector2(700, 850)
 	var water := MeshInstance3D.new()
 	water.name = "HarborWater"
 	water.mesh = ocean
-	water.position = Vector3(0, WATER_LEVEL, 139)
+	var center := Map.BOUNDS.get_center()
+	water.position = Vector3(center.x, WATER_LEVEL, center.y)
 	var sheen := ShaderMaterial.new()
 	sheen.shader = preload("res://games/harbor/harbor_water.gdshader")
+	sheen.set_shader_parameter("depth_survey", Map.depth_texture())
+	sheen.set_shader_parameter("survey_origin", Map.BOUNDS.position)
+	sheen.set_shader_parameter("survey_extent", Map.BOUNDS.size)
 	water.material_override = sheen
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
-	_barrier(Vector3(WEST - 0.5, 1, 0), Vector3(1, 20, 144))
-	_barrier(Vector3(EAST + 0.5, 1, 0), Vector3(1, 20, 144))
-	_barrier(Vector3(0, 1, NORTH - 0.5), Vector3(150, 20, 1))
-	_barrier(Vector3(0, 1, SOUTH + 0.5), Vector3(150, 20, 1))
-	_barrier(Vector3(0, -0.25, 24.0), Vector3(150, 2, 0.6), DRIVING_LIMIT)
+	_barrier(Vector3(WEST - .5, 5, center.y), Vector3(1, 40, Map.BOUNDS.size.y + 2))
+	_barrier(Vector3(EAST + .5, 5, center.y), Vector3(1, 40, Map.BOUNDS.size.y + 2))
+	_barrier(Vector3(center.x, 5, NORTH - .5), Vector3(Map.BOUNDS.size.x + 2, 40, 1))
+	_barrier(Vector3(center.x, 5, SOUTH + .5), Vector3(Map.BOUNDS.size.x + 2, 40, 1))
+	_barrier(Vector3(-2, -.25, 24), Vector3(123, 2, .6), DRIVING_LIMIT)
+	_build_bridge()
 
-static func ground_height(z: float) -> float:
-	for i in PROFILE.size() - 1:
-		var start: Vector2 = PROFILE[i]
-		var finish: Vector2 = PROFILE[i + 1]
-		if z <= finish.x:
-			return lerpf(start.y, finish.y, clampf(inverse_lerp(start.x, finish.x, z), 0.0, 1.0))
-	return PROFILE.back().y
+func _terrain_tile(origin: Vector2, cells: Vector2i) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var triangles := PackedInt32Array()
+	for z in cells.y + 1:
+		for x in cells.x + 1:
+			var point := origin + Vector2(x, z) * Map.GRID
+			var h := Map.sample(point)
+			vertices.append(Vector3(point.x, h, point.y))
+			normals.append(Vector3(Map.sample(point - Vector2.RIGHT) - Map.sample(point + Vector2.RIGHT), 2,
+				Map.sample(point - Vector2.DOWN) - Map.sample(point + Vector2.DOWN)).normalized())
+			colors.append(_land_tint(point, h))
+	var stride := cells.x + 1
+	for z in cells.y:
+		for x in cells.x:
+			var i := z * stride + x
+			triangles.append_array(PackedInt32Array([i, i + 1, i + stride, i + 1, i + stride + 1, i + stride]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = triangles
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var tile := MeshInstance3D.new()
+	tile.name = "TerrainTile"
+	tile.mesh = mesh
+	tile.material_override = _vertex_surface()
+	add_child(tile)
+	tile.create_trimesh_collision()
+
+func _land_tint(point: Vector2, height: float) -> Color:
+	var shade := sin(point.x * .25 + point.y * .17) * cos(point.y * .41) * .05
+	if height < -.33:
+		return SAND.lerp(Color("8baca1"), smoothstep(-.33, -5.2, height)).darkened(maxf(0, shade))
+	if absf(point.x) < 77.0 and point.y < 18.9 and point.y > -70.0:
+		return CONCRETE.lerp(Color("d1c3b5"), .13 + shade)
+	var meadow := Color("60765c") if point.x > 98 and point.y < 24 else GRASS
+	return meadow.lerp(Color("9aa981"), .29 + shade * 2.5)
+
+func _vertex_surface() -> StandardMaterial3D:
+	if not _materials.has(Color.TRANSPARENT):
+		var surface := StandardMaterial3D.new()
+		surface.vertex_color_use_as_albedo = true
+		surface.vertex_color_is_srgb = true
+		surface.roughness = .91
+		_materials[Color.TRANSPARENT] = surface
+	return _materials[Color.TRANSPARENT]
+
+static func ground_height(z: float, x := 0.0) -> float:
+	return Map.ground(Vector2(x, z))
 
 func build_districts() -> void:
 	_streets()
 	_plaza()
 	_building(Vector2(-19, -38), Vector3(16, 16, 19), Color("#b38368"), 5)
 	_building(Vector2(-37, -47), Vector3(15, 11, 12), Color("#e5ba88"), 3)
-	_building(Vector2(-58, -21), Vector3(17, 13, 18), Color("#ad8f89"), 4)
+	_building(Vector2(-67, -9), Vector3(17, 13, 18), Color("#ad8f89"), 4)
 	_building(Vector2(-61, -46), Vector3(13, 20, 17), Color("#b49a80"), 6)
 	_building(Vector2(18, -38), Vector3(16, 19, 20), Color("#97a7a0"), 6)
 	_building(Vector2(36, -44), Vector3(12, 25, 13), Color("#a9968d"), 8)
 	_building(Vector2(63, -43), Vector3(15, 16, 18), Color("#8b9e9a"), 5)
-	_building(Vector2(59, -9), Vector3(19, 10, 11), Color("#d3ae7f"), 3)
+	_building(Vector2(56.4, -9), Vector3(8.2, 10, 11), Color("#d3ae7f"), 3)
 	_building(Vector2(25, -3), Vector3(20, 8, 12), Color("#d2b09b"), 2)
 	_building(Vector2(-42, -3), Vector3(12, 8, 13), Color("#e1bb93"), 2)
 	_sign("夜航咖啡", Vector3(24, 3.3, 3.09), 43, Color("#f5d6a1"))
@@ -115,35 +149,320 @@ func build_districts() -> void:
 	_bench(Vector3(-27, 0, 5.5))
 	_bench(Vector3(12, 0, 17.8))
 	_bench(Vector3(21, 0, 17.8))
-	_pier(Vector2(33.0, 32.0))
-	_pier(Vector2(-49.0, 31.5))
+	for center: Vector2 in Map.MAIN_PIERS:
+		_pier(center)
 	_waterfront_details()
+	_outer_districts()
+	_port_azure()
 	_flush_boxes()
 
 func _streets() -> void:
-	for x in [-51.0, 0.0, 47.0]:
-		var width := 12.0 if is_zero_approx(x) else 9.0
-		_box(Vector3(x, 0.008, -26), Vector3(width, 0.016, 80), ASPHALT)
-		for z in range(-64, 16, 5):
-			if (-31 <= z and z <= -17) or (7 <= z and z <= 17):
-				continue
-			_box(Vector3(x, 0.026, float(z)), Vector3(0.14, 0.015, 2.3), OCHRE)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for edge: Array in Map.ROADS:
+		var a: Vector2 = Map.JUNCTIONS[edge[0]]
+		var b: Vector2 = Map.JUNCTIONS[edge[1]]
+		var width: float = edge[2]
+		var span: bool = edge[0] == "bridge"
+		_ribbon(surface, a, b, width - .20 if span else width + 1.2, CURB.darkened(.12), .033, span)
+		_ribbon(surface, a, b, width - 1.1 if span else width, ASPHALT, .052, span)
+		var tone := OCHRE if width >= 9.5 else PAINT
+		var direction := a.direction_to(b)
+		for i in range(5, floori(a.distance_to(b)) - 5, 6):
+			var start := a + direction * i
+			_ribbon(surface, start, start + direction * 2.6, .15, tone, .069)
+	for key: String in Map.JUNCTIONS:
+		var center: Vector2 = Map.JUNCTIONS[key]
+		if key in ["bridge", "island_entry"]:
+			continue
+		var radius := 4.25
+		for n in 20:
+			surface.set_color(ASPHALT)
+			surface.add_vertex(_road_point(center, .056))
+			surface.set_color(ASPHALT)
+			surface.add_vertex(_road_point(center + Vector2.from_angle(n * TAU / 20.0) * radius, .056))
+			surface.set_color(ASPHALT)
+			surface.add_vertex(_road_point(center + Vector2.from_angle((n + 1) * TAU / 20.0) * radius, .056))
+	_crosswalk(surface, Map.JUNCTIONS.cargo_gate, 8.5, true)
+	_crosswalk(surface, Map.JUNCTIONS.c_mid + Vector2(0, -5.4), 10.8, true)
+	_crosswalk(surface, Map.JUNCTIONS.c_mid + Vector2(0, 5.4), 10.8, true)
+	_crosswalk(surface, Map.JUNCTIONS.c_mid + Vector2(-5.4, 0), 12.0, false)
+	_crosswalk(surface, Map.JUNCTIONS.c_mid + Vector2(5.4, 0), 12.0, false)
+	surface.generate_normals()
+	var streets := MeshInstance3D.new()
+	streets.name = "CityRoads"
+	streets.mesh = surface.commit()
+	streets.material_override = _vertex_surface()
+	streets.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(streets)
+	_box(Vector3(0, .03, 17.45), Vector3(123, .06, 3.55), Color("c0aa93"))
+
+func _crosswalk(surface: SurfaceTool, center: Vector2, road_width: float, across_x: bool) -> void:
+	for stripe in range(-3, 4):
+		var lane_offset := float(stripe) * .94
+		var start: Vector2
+		var finish: Vector2
+		if across_x:
+			start = Vector2(center.x - road_width * .5 + .6, center.y + lane_offset)
+			finish = Vector2(center.x + road_width * .5 - .6, center.y + lane_offset)
+		else:
+			start = Vector2(center.x + lane_offset, center.y - road_width * .5 + .6)
+			finish = Vector2(center.x + lane_offset, center.y + road_width * .5 - .6)
+		_ribbon(surface, start, finish, .43, Color("e8e2cf"), .088)
+
+func _road_point(point: Vector2, offset: float) -> Vector3:
+	return Vector3(point.x, Map.road_height(point) + offset, point.y)
+
+func _ribbon(surface: SurfaceTool, start: Vector2, finish: Vector2, width: float, tint: Color, offset: float, deck_surface := false) -> void:
+	var side := start.direction_to(finish).orthogonal()
+	var length_steps := maxi(1, ceili(start.distance_to(finish) / 1.5))
+	var width_steps := maxi(1, ceili(width / 1.7))
+	for i in length_steps:
+		for j in width_steps:
+			for corner: Vector2i in [Vector2i(0,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,1)]:
+				var center := start.lerp(finish, float(i + corner.x) / length_steps)
+				var point := center + side * ((float(j + corner.y) / width_steps - .5) * width)
+				surface.set_color(tint)
+				var h := Map.deck(point.y) if deck_surface else Map.road_height(point)
+				surface.add_vertex(Vector3(point.x, h + offset, point.y))
+
+func _build_bridge() -> void:
+	var top := SurfaceTool.new()
+	top.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ramp_start := Vector2(Map.BRIDGE_X, Map.BRIDGE_RAMP_START)
+	_ribbon(top, ramp_start, Map.BRIDGE_END, Map.BRIDGE_WIDTH, Color("aab4ad"), 0.0, true)
+	top.generate_normals()
+	var span := MeshInstance3D.new()
+	span.name = "TideBridgeDeck"
+	span.mesh = top.commit()
+	span.material_override = _vertex_surface()
+	add_child(span)
+	span.create_trimesh_collision()
+	var rail := SurfaceTool.new()
+	rail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [-1, 1]:
+		var edge := Vector2(side * (Map.BRIDGE_WIDTH * .5 - .31), 0)
+		_ribbon(rail, Map.BRIDGE_START + edge, Map.BRIDGE_END + edge, .37, Color("bad3cf"), .76, true)
+		var wall := StaticBody3D.new()
+		wall.name = "TideBridgeRail"
+		add_child(wall)
+		for z in range(15, 103, 3):
+			var h := Map.deck(z)
+			var x := Map.BRIDGE_X + edge.x
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(.30, 1.08, 3.1)
+			var block := CollisionShape3D.new()
+			block.shape = shape
+			block.position = Vector3(x, h + .49, z)
+			wall.add_child(block)
+			_box(Vector3(x, h + .47, z), Vector3(.13, .94, .19), Color("567678"))
+			if z % 12 == 0:
+				_lamp(Vector3(x, h, z))
+			var pitch := atan2(Map.deck(z + 1.5) - Map.deck(z - 1.5), 3.0)
+			var rim := MeshInstance3D.new()
+			var beam := BoxMesh.new()
+			beam.size = Vector3(.22, .40, 3.04)
+			rim.mesh = beam
+			rim.material_override = _material(Color("7c9697"))
+			rim.position = Vector3(Map.BRIDGE_X + side * (Map.BRIDGE_WIDTH * .5 - .11), h - .21, z)
+			rim.rotation.x = -pitch
+			add_child(rim)
+	for z: float in Map.BRIDGE_PIER_Z:
+		var upper := Map.deck(z)
+		var foot := ground_height(z, Map.BRIDGE_X)
+		for x: float in [Map.BRIDGE_X - 3.5, Map.BRIDGE_X + 3.5]:
+			_box(Vector3(x, (upper + foot) * .5 - .17, z), Vector3(1.05, upper - foot, 1.4), Color("859997"), 0.0, true)
+		_box(Vector3(Map.BRIDGE_X, upper - .59, z), Vector3(10.35, .42, 1.34), Color("6a8181"), 0.0, true)
+	rail.generate_normals()
+	var rail_cap := MeshInstance3D.new()
+	rail_cap.name = "TideBridgeCoping"
+	rail_cap.mesh = rail.commit()
+	rail_cap.material_override = _vertex_surface()
+	add_child(rail_cap)
+	_sign("潮湾跨海桥", Vector3(Map.BRIDGE_X - 3.95, 2.35, 16.1), 44, PAINT, PI)
+
+func _outer_districts() -> void:
+	for detail: Array in [
+		[Vector2(-26,-81),Vector3(16,21,20),Color("c7ac8a"),6],
+		[Vector2(23,-78),Vector3(16,26,19),Color("91a9aa"),8],
+		[Vector2(-20,-118),Vector3(17,17,20),Color("c38978"),5],
+		[Vector2(-98,-44),Vector3(18,9,12),Color("e0bc9a"),3],
+		[Vector2(-151,-39),Vector3(20,11,13),Color("9ab4ab"),3],
+		[Vector2(-170,-3),Vector3(13,8,12),Color("d9a890"),2],
+		[Vector2(107,132),Vector3(12,8,11),Color("ccaa93"),2],
+		[Vector2(91,125),Vector3(10,7,9),Color("94b3a8"),2],
+		[Vector2(88,137),Vector3(9,6,10),Color("d9b994"),2],
+	]:
+		_building(detail[0],detail[1],detail[2],detail[3])
+	_art_deco_hotel()
+	for point: Vector2 in [Vector2(-158,13),Vector2(-143,11),Vector2(-117,13),Vector2(-102,16),
+		Vector2(82,151),Vector2(99,165),Vector2(123,148),Vector2(133,137),Vector2(112,99),
+		Vector2(56,117),Vector2(70,133),Vector2(86,102),Vector2(90,142),Vector2(110,143),Vector2(117,129),
+		Vector2(138,141),Vector2(74,151),Vector2(130,151)]:
+		_palm(_road_point(point, 0))
+	_sign("观潮车站", Vector3(-20, 3.8, -107.8), 48, PAINT)
+	_sign("金沙湾", Vector3(-157, 2.5, 4.6), 43, PAINT, -.2)
+	_sign("芦汀湿地", Vector3(136, 2.5, -55.2), 43, PAINT, PI)
+	_sign("海岛码头", Vector3(53, 2.05, 108.4), 43, PAINT, -PI * .5)
+	_build_island_quay()
+	_lighthouse(Vector2(116, 152))
+	_wetland_shore()
+
+func _art_deco_hotel() -> void:
+	var point := Vector2(27, -115)
+	var ground := Map.ground(point)
+	var tint := Color("b9b8aa")
+	var height := 32.0
+	var width := 17.0
+	var depth := 20.0
+	_building(point, Vector3(width, height, depth), tint, 9)
+	for x_offset in [-7.25, -4.8, -2.4, 0.0, 2.4, 4.8, 7.25]:
 		for side in [-1.0, 1.0]:
-			_box(Vector3(x + side * (width * 0.5 + 0.26), 0.046, -48), Vector3(0.5, 0.09, 30), CURB)
-			_box(Vector3(x + side * (width * 0.5 + 0.26), 0.046, -7.5), Vector3(0.5, 0.09, 26), CURB)
-	for z in [-24.0, 11.0]:
-		_box(Vector3(0, 0.011, z), Vector3(148, 0.021, 11), ASPHALT)
-		for x in range(-71, 74, 5):
-			if absf(float(x)) < 9.0 or absf(float(x) - 47.0) < 8.0 or absf(float(x) + 51.0) < 8.0:
+			_box(Vector3(point.x + x_offset, ground + 16.2, point.y + side * (depth * .5 + .10)),
+				Vector3(.20, 28.4, .20), Color("d8c9a8"))
+	for level in [10.4, 20.7, 30.9]:
+		_box(Vector3(point.x, ground + level, point.y - depth * .5 - .17), Vector3(width + .26, .18, .16), Color("d9c7a2"))
+		_box(Vector3(point.x, ground + level, point.y + depth * .5 + .17), Vector3(width + .26, .18, .16), Color("d9c7a2"))
+	_box(Vector3(point.x, ground + 33.8, point.y), Vector3(14.2, 3.6, 16.8), Color("a8a99f"))
+	_box(Vector3(point.x, ground + 37.2, point.y), Vector3(9.2, 3.6, 11.2), Color("c1b99f"))
+	_box(Vector3(point.x, ground + 40.1, point.y), Vector3(5.2, 2.2, 6.0), Color("a6a79e"))
+	_box(Vector3(point.x, ground + 42.0, point.y), Vector3(.38, 2.2, .38), Color("c8a76c"))
+	_sign("潮汐大酒店", Vector3(point.x, ground + 7.5, point.y + depth * .5 + .25), 34, Color("f0d8a3"))
+
+func _port_azure() -> void:
+	# A compact working harbor district: freight yard, warehouse, crane and a walkable sea pier.
+	var warehouse_ground := Map.ground(Vector2(-199, -16))
+	_building(Vector2(-199, -16), Vector3(13, 10, 18), Color("9ba7a1"), 1)
+	for warehouse_door_z in [-21.0, -12.0]:
+		_box(Vector3(-192.37, warehouse_ground + 2.45, warehouse_door_z), Vector3(.12, 4.1, 3.35), Color("5c6866"))
+		_box(Vector3(-192.26, warehouse_ground + 2.50, warehouse_door_z), Vector3(.08, 3.72, 2.94), Color("bdc2b5"))
+		for rib_index in range(5):
+			_box(Vector3(-192.19, warehouse_ground + .78 + rib_index * .71, warehouse_door_z), Vector3(.035, .055, 2.84), Color("87938e"))
+	_box(Vector3(-192.19, warehouse_ground + 4.68, -16.5), Vector3(.05, .20, 7.3), Color("566568"))
+	_sign("碧湾货运港", Vector3(-191.85, warehouse_ground + 6.2, -16), 38, Color("f2d59c"), -PI * .5)
+
+	# A hardstand pad and marked loading bays make the area read as a port at driving height.
+	var yard_ground := Map.ground(Vector2(-198, 2))
+	_box(Vector3(-198, yard_ground + .025, 2), Vector3(13.2, .05, 22.0), Color("9b9b8e"))
+	for bay_z in [-7.0, -2.0, 3.0, 8.0]:
+		_box(Vector3(-192.25, yard_ground + .065, bay_z), Vector3(.09, .025, 3.5), Color("e6d6a9"))
+	for yard_line_x in [-203.4, -200.0, -196.6, -193.2]:
+		_box(Vector3(yard_line_x, yard_ground + .068, 1.4), Vector3(.065, .025, 12.8), Color("d9d1b8"))
+	_box(Vector3(-197.5, yard_ground + .084, -9.15), Vector3(8.6, .03, .20), Color("dcaa62"))
+	_sign("货柜堆场", Vector3(-194.1, yard_ground + 2.35, 11.2), 28, Color("f0dba9"), PI)
+
+	for container_row: Array in [
+		[Vector3(-201.0, 0, -3.0), Color("718b8b")],
+		[Vector3(-197.7, 0, -3.0), Color("b77b5e")],
+		[Vector3(-201.0, 0, 4.0), Color("c19a64")],
+		[Vector3(-197.7, 0, 4.0), Color("66888b")],
+	]:
+		_freight_container(container_row[0], container_row[1])
+
+	# The project crane and timber freight prop give the yard a recognizable skyline.
+	Landmark.place(self, GANTRY_CRANE, Vector3(-199.2, yard_ground + .02, 12.5), PI * .5, .88)
+	Landmark.place(self, FREIGHT_CASE, Vector3(-194.2, yard_ground + .08, 8.5), 0.0, 1.0)
+	Landmark.place(self, FREIGHT_CASE, Vector3(-194.0, yard_ground + 1.54, 8.5), .08, .88)
+
+	# Timber deck with a continuous collision surface joins the shore to the mooring berth.
+	var pier := StaticBody3D.new()
+	pier.name = "CargoBerthWalkway"
+	add_child(pier)
+	var deck_shape := BoxShape3D.new()
+	deck_shape.size = Vector3(8.2, .34, 20.0)
+	var deck_collision := CollisionShape3D.new()
+	deck_collision.shape = deck_shape
+	deck_collision.position = Vector3(-187, .10, 32.8)
+	pier.add_child(deck_collision)
+	_box(Vector3(-187, .10, 32.8), Vector3(8.2, .34, 20.0), Color("967b60"))
+	for z in range(23, 43):
+		_box(Vector3(-187, .275, float(z)), Vector3(8.0, .025, .075), Color("b89b78" if z % 2 == 0 else "a98a69"))
+	for pier_side in [-1.0, 1.0]:
+		var pier_x := -187.0 + pier_side * 3.82
+		for pile_z in range(24, 44, 4):
+			_box(Vector3(pier_x, -.98, float(pile_z)), Vector3(.27, 2.5, .27), DARK, 0.0, true)
+			_box(Vector3(pier_x, .75, float(pile_z)), Vector3(.19, 1.0, .19), Color("725f4e"), 0.0, true)
+		for rail_z in range(26, 43, 4):
+			_box(Vector3(pier_x, 1.08, float(rail_z) + 2), Vector3(.11, .12, 4.0), Color("6c7770"))
+	for bollard_x in [-190.25, -183.75]:
+		_box(Vector3(bollard_x, .47, 43.2), Vector3(.48, .45, .48), Color("a86f4e"), 0.0, true)
+	for shore_post_x in [-189.4, -184.6]:
+		_box(Vector3(shore_post_x, .20, 20.7), Vector3(.30, .40, .30), Color("586f70"), 0.0, true)
+	_sign("碧湾货运泊位", Vector3(-187, 3.4, 22.0), 29, Color("f2d59c"))
+
+func _freight_container(ground_point: Vector3, tint: Color) -> void:
+	var base := Vector3(ground_point.x, Map.ground(Vector2(ground_point.x, ground_point.z)), ground_point.z)
+	var width := 2.78
+	var height := 2.58
+	var length := 6.1
+	_box(base + Vector3.UP * (height * .5), Vector3(width, height, length), tint, 0.0, true)
+	for side in [-1.0, 1.0]:
+		var side_x := base.x + side * (width * .5 + .035)
+		for z_offset in range(-27, 28, 6):
+			_box(Vector3(side_x, base.y + 1.3, base.z + float(z_offset) * .1), Vector3(.075, 2.34, .095), tint.lightened(.12))
+		for y in [.22, 2.37]:
+			_box(Vector3(side_x, base.y + y, base.z), Vector3(.10, .09, length - .12), tint.darkened(.11))
+	for x_offset in [-1.27, 1.27]:
+		_box(Vector3(base.x + x_offset, base.y + 1.3, base.z + length * .5 + .055), Vector3(.12, 2.54, .15), tint.lightened(.16))
+	for rib in range(6):
+		var front_x := base.x - 1.02 + rib * .408
+		_box(Vector3(front_x, base.y + 1.3, base.z + length * .5 + .06), Vector3(.055, 2.26, .06), tint.lightened(.10))
+	_box(Vector3(base.x, base.y + .16, base.z + length * .5 + .09), Vector3(1.1, .10, .035), Color("e6d0a4"))
+
+func _build_island_quay() -> void:
+	var dock := StaticBody3D.new()
+	dock.name = "IslandQuay"
+	add_child(dock)
+	var center := Map.ISLAND_QUAY.get_center()
+	_box(Vector3(center.x, -.13, center.y), Vector3(Map.ISLAND_QUAY.size.x, .42, Map.ISLAND_QUAY.size.y), Color("957761"), 0.0, true)
+	for i in 20:
+		_box(Vector3(45.5 + i * .72, .091, 106.3), Vector3(.035, .014, 4.9), Color("665a4f"))
+	var ramp := SurfaceTool.new()
+	ramp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for point: Vector3 in [Vector3(59,.081,103.9),Vector3(64,.74,103.9),Vector3(59,.081,108.75),
+		Vector3(64,.74,103.9),Vector3(64,.74,108.75),Vector3(59,.081,108.75)]:
+		ramp.add_vertex(point)
+	ramp.generate_normals()
+	var walkway := MeshInstance3D.new()
+	walkway.mesh = ramp.commit()
+	walkway.material_override = _material(Color("997e64"))
+	dock.add_child(walkway)
+	walkway.create_trimesh_collision()
+	for x: float in [45.5,51.5,57.5]:
+		_box(Vector3(x, -.79, 103.95), Vector3(.26, 2.5, .26), DARK, 0, true)
+		_box(Vector3(x, .16, 108.65), Vector3(.30, .54, .30), DARK)
+
+func _lighthouse(point: Vector2) -> void:
+	var foot := _road_point(point, 0)
+	for i in 5:
+		var beacon := MeshInstance3D.new()
+		var ring := CylinderMesh.new()
+		ring.radial_segments = 24
+		ring.top_radius = 1.57 - i * .13
+		ring.bottom_radius = ring.top_radius + .16
+		ring.height = 1.68
+		beacon.mesh = ring
+		beacon.material_override = _material(Color("e5d6bb") if i % 2 == 0 else Color("8e5550"))
+		beacon.position = foot + Vector3.UP * (i * 1.65 + .84)
+		add_child(beacon)
+	_barrier(foot + Vector3.UP * 3.85, Vector3(2.7, 7.7, 2.7))
+	_box(foot + Vector3.UP * 8.96, Vector3(2.38, 1.45, 2.38), Color("90c0ba"))
+	_box(foot + Vector3.UP * 9.74, Vector3(2.95, .19, 2.95), DARK)
+	_box(foot + Vector3.UP * 10.15, Vector3(1.72, .70, 1.72), Color("a6584d"), PI * .25)
+
+func _wetland_shore() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 340211
+	for pool: Vector3 in Map.WETLAND_POOLS:
+		for j in 47:
+			var point := Vector2(pool.x, pool.y) + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(pool.z * .76, pool.z * 1.13)
+			var root := _road_point(point, 0)
+			if root.y < WATER_LEVEL - .25 or root.y > -.14:
 				continue
-			_box(Vector3(float(x), 0.029, z), Vector3(2.5, 0.016, 0.14), OCHRE)
-		for sx in [-51.0, 0.0, 47.0]:
-			for i in range(-4, 5):
-				for edge in [-1.0, 1.0]:
-					_box(Vector3(sx + i * 0.86, 0.032, z + edge * 4.4), Vector3(0.44, 0.016, 1.22), PAINT)
-	_box(Vector3(0, 0.035, 17.45), Vector3(148, 0.070, 3.75), Color("#ceb8a3"))
-	_box(Vector3(0, 0.079, 16.24), Vector3(148, 0.025, 0.12), OCHRE)
-	_box(Vector3(0, 0.079, 18.78), Vector3(148, 0.025, 0.12), CURB)
+			for i in 3:
+				var height := rng.randf_range(.38, .82)
+				_box(root + Vector3(rng.randf_range(-.23,.23), height * .48, rng.randf_range(-.23,.23)),
+					Vector3(.052, height, .052), Color("84915c"), rng.randf() * TAU)
 
 func _plaza() -> void:
 	_box(Vector3(-23, 0.02, -0.65), Vector3(24, 0.04, 12.0), Color("#9c9b84"))
@@ -169,7 +488,7 @@ func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> 
 	var footprint := Vector2(dimension.x, dimension.z)
 	buildings.append(Rect2(point - footprint * 0.5, footprint))
 	var height := dimension.y
-	var origin := Vector3(point.x, 0, point.y)
+	var origin := Vector3(point.x, Map.ground(point), point.y)
 	_box(origin + Vector3.UP * height * 0.5, dimension, tint, 0.0, true)
 	_box(origin + Vector3.UP * (height + 0.05), Vector3(dimension.x + 0.46, 0.25, dimension.z + 0.46), tint.lightened(0.18))
 	_box(origin + Vector3.UP * (height + 0.34), Vector3(dimension.x * 0.86, 0.25, dimension.z * 0.86), DARK)
@@ -250,7 +569,7 @@ func _palm_leaf() -> ArrayMesh:
 	return tool.commit()
 
 func _pier(point: Vector2) -> void:
-	_box(Vector3(point.x, -0.14, point.y), Vector3(4.3, 0.28, 28), Color("#8f7258"), 0.0, true)
+	_box(Vector3(point.x, -0.14, point.y), Vector3(Map.PIER_SIZE.x, 0.28, Map.PIER_SIZE.y), Color("#8f7258"), 0.0, true)
 	for i in 24:
 		_box(Vector3(point.x, 0.010, point.y - 13.4 + float(i) * 1.16), Vector3(4.3, 0.018, 0.035), Color("#6d5b4a"))
 	for side in [-1.0, 1.0]:
@@ -306,7 +625,7 @@ func _sky() -> void:
 	scenery.ambient_light_energy = 0.56
 	scenery.fog_enabled = true
 	scenery.fog_light_color = Color("#a3bbb7")
-	scenery.fog_density = 0.0026
+	scenery.fog_density = 0.0015
 	scenery.fog_sky_affect = 0.12
 	daylight.environment = scenery
 	add_child(daylight)
@@ -315,7 +634,7 @@ func _sky() -> void:
 	sun.light_color = Color("#ffdfad")
 	sun.light_energy = 0.86
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 86.0
+	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 
 func _sign(caption: String, point: Vector3, points: int, tint: Color, angle := 0.0) -> void:
