@@ -32,6 +32,7 @@ var safe := "port"
 var coastal_patrol := 0
 var streetcar_errand := 0
 var lighthouse_visit := 0
+var mountain_outlook := 0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -73,6 +74,9 @@ func _init(profile_path: String) -> void:
 	var lighthouse: Variant = data.get("lighthouse_visit", 0)
 	if (lighthouse is float or lighthouse is int) and is_finite(float(lighthouse)):
 		lighthouse_visit = clampi(int(lighthouse), 0, 2)
+	var outlook: Variant = data.get("mountain_outlook", 0)
+	if (outlook is float or outlook is int) and is_finite(float(outlook)):
+		mountain_outlook = clampi(int(outlook), 0, 2)
 
 func save() -> Error:
 	if path.is_empty():
@@ -81,7 +85,8 @@ func save() -> Error:
 		return ERR_FILE_CORRUPT
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
-		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit}, path)
+		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
+		"mountain_outlook":mountain_outlook}, path)
 
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
@@ -128,6 +133,16 @@ func set_lighthouse_visit(stage: int) -> bool:
 	lighthouse_visit = stage
 	if save() != OK:
 		lighthouse_visit = previous
+		return false
+	return true
+
+func set_mountain_outlook(stage: int) -> bool:
+	if stage <= mountain_outlook or stage > 2:
+		return false
+	var previous := mountain_outlook
+	mountain_outlook = stage
+	if save() != OK:
+		mountain_outlook = previous
 		return false
 	return true
 

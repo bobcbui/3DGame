@@ -232,6 +232,13 @@ func _build_citizen_catalog() -> void:
 		_citizen_catalog.append({"id":id, "name":names[i], "route":route,
 			"lines":dialogue, "appearance":Profile.seeded_character(id, overrides),
 			"anchor":World.Map.xz(route[0])})
+	var mark_id := "harbor_citizen_mark_bell"
+	var trailhead := Vector2(156, -151)
+	var mark_route := PackedVector3Array([Vector3(trailhead.x, World.Map.ground(trailhead) + .045, trailhead.y)])
+	_citizen_catalog.append({"id":mark_id, "name":"马克·贝尔", "route":mark_route,
+		"lines":PackedStringArray(["北面的木岭步道通往山脊观景台。", "沿着步道走到尽头，那里能俯瞰整座潮汐港。"]),
+		"appearance":Profile.seeded_character(mark_id, {"name":"马克·贝尔", "outfit_color":"#526b79"}),
+		"anchor":trailhead})
 
 func _stream_citizens() -> void:
 	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
@@ -513,6 +520,7 @@ func _physics_process(delta: float) -> void:
 	_advance_coastal_patrol()
 	_advance_streetcar_errand()
 	_advance_lighthouse_visit()
+	_advance_mountain_outlook()
 	_update_presence(delta)
 	_update_engine_audio(delta)
 	_update_feedback(delta)
@@ -745,6 +753,20 @@ func _available_damaged_vehicle() -> CharacterBody3D:
 	return best
 
 func _talk_to_citizen(person: Citizen) -> void:
+	if person.name == "harbor_citizen_mark_bell":
+		if progress.mountain_outlook == 0:
+			if progress.set_mountain_outlook(1):
+				navigation.target = "north_lookout"
+				_update_route(World.Map.xz(player.position))
+				_message("山脊远眺委托已接取 · 沿木岭步道前往观景台")
+			else:
+				_message("委托记录暂时无法保存")
+		elif progress.mountain_outlook == 1:
+			_message("沿山脚的木岭步道一直向北，抵达山脊观景台即可完成委托。")
+		else:
+			_message("天气晴朗时，站在山脊能看到整座港城和近海岛。")
+		_open_dialogue(person)
+		return
 	if person.name == "harbor_citizen_plaza" and progress.coastal_patrol == 0:
 		if progress.set_coastal_patrol(1):
 			navigation.target = "port_azure"
@@ -849,6 +871,22 @@ func _advance_lighthouse_visit() -> void:
 	_update_route(World.Map.xz(player.position))
 	_message("灯塔信标巡查完成 · 听潮灯塔已记录到航海图")
 
+func _advance_mountain_outlook() -> void:
+	if progress.mountain_outlook != 1 or _ridden_vehicle() or swimming:
+		return
+	if World.Map.xz(player.position).distance_to(World.Map.LANDMARKS.north_lookout.point) > 10.0:
+		return
+	if not progress.set_mountain_outlook(2):
+		return
+	if navigation.target == "north_lookout":
+		navigation.target = ""
+	_update_route(World.Map.xz(player.position))
+	var inventory := SpaceInventory.new(profile_path)
+	if inventory.award_once("harbor_mountain_outlook", {SpaceInventory.PAVILION: 1}):
+		_message("山脊远眺完成 · 获得观景亭，可放入我的空间")
+	else:
+		_message("山脊远眺完成 · 港城全景已记录")
+
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
 		0:
@@ -865,6 +903,8 @@ func _mission_status() -> String:
 		status = "旧电车站委托 · 前往霓光站查看新站棚"
 	elif progress.lighthouse_visit == 1:
 		status = "莫妮卡的托付 · 前往听潮灯塔查看信标"
+	elif progress.mountain_outlook == 1:
+		status = "山脊远眺 · 沿木岭步道前往观景台"
 	elif progress.coastal_patrol < 3:
 		status = _coastal_patrol_status()
 	elif progress.streetcar_errand == 0:
