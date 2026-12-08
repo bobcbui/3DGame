@@ -69,10 +69,23 @@ func available(vehicle: CharacterBody3D) -> String:
 			return id
 	return ""
 
+func available_foot(position: Vector2) -> String:
+	for id: String in Progress.CHALLENGES:
+		var course: Dictionary = Progress.CHALLENGES[id]
+		if course.mode == "foot" and position.distance_to(course.gates[0]) < 6.0:
+			return id
+	return ""
+
 func request(game) -> void:
-	var key := available(game._ridden_vehicle()) if local_run.is_empty() else ""
+	var key := ""
+	if local_run.is_empty():
+		var vehicle := game._ridden_vehicle()
+		if vehicle:
+			key = available(vehicle)
+		elif game.room.mode == Room.Mode.SOLO and game.progress.foot_trial_ready:
+			key = available_foot(Map.xz(game.player.position))
 	if local_run.is_empty() and (key.is_empty() or game._passenger):
-		game._message("请在挑战起点驾驶对应载具")
+		game._message("请步行到霓光站挑战起点" if not game._ridden_vehicle() else "请在挑战起点驾驶对应载具")
 		return
 	var kind := "start" if local_run.is_empty() else "cancel"
 	if game.room.mode == Room.Mode.SOLO:
@@ -86,9 +99,18 @@ func receive(game, peer: int, kind: String, id: String) -> void:
 		return
 	if kind != "start" or not Progress.CHALLENGES.has(id) or running.has(peer):
 		return
-	var driver := _driver(game, peer)
-	if available(driver) != id:
-		return
+	var course: Dictionary = Progress.CHALLENGES[id]
+	var driver: CharacterBody3D
+	if course.mode == "foot":
+		if game.room.mode != Room.Mode.SOLO or not game.progress.foot_trial_ready or game._ridden_vehicle():
+			return
+		if available_foot(Map.xz(game.player.position)) != id:
+			return
+		driver = game.player
+	else:
+		driver = _driver(game, peer, id)
+		if available(driver) != id:
+			return
 	running[peer] = {"id": id, "gate":1, "elapsed":0.0, "vehicle":String(driver.name)}
 	_send(game, peer, "progress", running[peer])
 
@@ -97,8 +119,10 @@ func stop(game, peer: int, caption := "驾驶已结束，计时取消") -> void:
 		running.erase(peer)
 		_send(game, peer, "stop", {"text":caption})
 
-func _driver(game, peer: int) -> CharacterBody3D:
+func _driver(game, peer: int, id: String) -> CharacterBody3D:
 	if game.room.mode == Room.Mode.SOLO:
+		if Progress.CHALLENGES[id].mode == "foot":
+			return game.player if not game._ridden_vehicle() else null
 		return game._ridden_vehicle() if not game._passenger else null
 	var record: Dictionary = game.room.assignment(peer)
 	return game.vehicle_named(record.vehicle) if record.get("driver", false) else null
@@ -107,7 +131,7 @@ func step(game, delta: float) -> void:
 	if game.room.mode in [Room.Mode.SOLO, Room.Mode.HOST]:
 		for peer: int in running.keys():
 			var row: Dictionary = running[peer]
-			var vehicle := _driver(game, peer)
+			var vehicle := _driver(game, peer, row.id)
 			if vehicle == null or String(vehicle.name) != row.vehicle:
 				stop(game, peer)
 				continue
@@ -151,7 +175,7 @@ func read(game, kind: String, values: Dictionary) -> void:
 			var best: bool = game.progress.record(values.id, time)
 			var title: String = Progress.CHALLENGES[values.id].title
 			var mode: String = Progress.CHALLENGES[values.id].mode
-			var reward := 180 if mode == "car" else (220 if mode == "boat" else 200)
+			var reward := 100 if mode == "foot" else (180 if mode == "car" else (220 if mode == "boat" else 200))
 			var earned: bool = game.progress.grant_credits(reward)
 			game._message("%s · %.2f 秒%s%s" % [title, time / 1000.0,
 				" · 新纪录" if best else "", " · 港币 +%d" % reward if earned else ""])
@@ -200,6 +224,8 @@ func status(game) -> String:
 	if game._passenger:
 		return ""
 	var id := available(game._ridden_vehicle())
+	if id.is_empty() and game.room.mode == Room.Mode.SOLO and game.progress.foot_trial_ready:
+		id = available_foot(Map.xz(game.player.position))
 	if id.is_empty():
 		return ""
 	var best := int(game.progress.best.get(id,0))

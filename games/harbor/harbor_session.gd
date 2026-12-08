@@ -254,6 +254,13 @@ func _build_citizen_catalog() -> void:
 		"lines":PackedStringArray(["这份货运单要送到碧湾港西栈桥。", "送达后我会给你一笔辛苦费，沿导航就能找到栈桥入口。"]),
 		"appearance":Profile.seeded_character(felipe_id, {"name":"费利佩·纳瓦罗", "outfit_color":"#8a714f"}),
 		"anchor":harbor_office})
+	var nico_id := "harbor_citizen_nico_flores"
+	var dash_start := Vector2(-55, 14)
+	var nico_route := PackedVector3Array([Vector3(dash_start.x, World.Map.ground(dash_start) + .045, dash_start.y)])
+	_citizen_catalog.append({"id":nico_id, "name":"尼科·弗洛雷斯", "route":nico_route,
+		"lines":PackedStringArray(["想试试从滨海湾一路跑到霓光站要多久吗？", "先到西侧海岸的起点，按 G 开始步行计时。"]),
+		"appearance":Profile.seeded_character(nico_id, {"name":"尼科·弗洛雷斯", "outfit_color":"#607b6a"}),
+		"anchor":dash_start})
 
 func _stream_citizens() -> void:
 	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
@@ -770,6 +777,15 @@ func _available_damaged_vehicle() -> CharacterBody3D:
 	return best
 
 func _talk_to_citizen(person: Citizen) -> void:
+	if person.name == "harbor_citizen_nico_flores":
+		if progress.unlock_foot_trial():
+			navigation.target = "neon_mile_dash"
+			_update_route(World.Map.xz(player.position))
+			_message("霓光站步行挑战已解锁 · 前往海岸起点准备冲刺")
+		else:
+			_message("挑战进度暂时无法保存")
+		_open_dialogue(person)
+		return
 	if person.name == "harbor_citizen_felipe_navarro":
 		if progress.freight_delivery == 0:
 			if progress.set_freight_delivery(1):

@@ -23,6 +23,8 @@ const CHALLENGES := {
 		Vector2(-51,-24), Vector2(-51,-60), Vector2(-35,-100), Vector2(0,-94)]},
 	"north_bay_skyloop": {"title":"北湾天际环游", "mode":"plane", "road":"airfield_apron", "dock":"harbor", "gates":[
 		Vector2(146,-68), Vector2(146,-101), Vector2(176,-112), Vector2(180,-78), Vector2(146,-68)]},
+	"neon_mile_dash": {"title":"霓光站步行冲刺", "mode":"foot", "road":"w_coast", "dock":"harbor", "gates":[
+		Vector2(-51,11), Vector2(-51,-7), Vector2(-51,-24), Vector2(-30,-24), Vector2(-18,-42), Vector2(-9.5,-59)]},
 	"island_skyway": {"title":"海岛跨湾航线", "mode":"plane", "road":"airfield_apron", "dock":"harbor", "gates":[
 		Vector2(146,-68), Vector2(146,-103), Vector2(112,-77), Vector2(97,-10), Vector2(96,113),
 		Vector2(116,152), Vector2(75,62), Vector2(146,-68)]},
@@ -39,6 +41,7 @@ var lighthouse_visit := 0
 var mountain_outlook := 0
 var air_mail := 0
 var freight_delivery := 0
+var foot_trial_ready := false
 var credits := 0
 var _usable := true
 
@@ -93,6 +96,8 @@ func _init(profile_path: String) -> void:
 	var freight: Variant = data.get("freight_delivery", 0)
 	if (freight is float or freight is int) and is_finite(float(freight)):
 		freight_delivery = clampi(int(freight), 0, 2)
+	var saved_foot_trial: Variant = data.get("foot_trial_ready", false)
+	foot_trial_ready = saved_foot_trial is bool and saved_foot_trial
 
 func save() -> Error:
 	if path.is_empty():
@@ -102,7 +107,7 @@ func save() -> Error:
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
-		"mountain_outlook":mountain_outlook, "air_mail":air_mail,
+		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "foot_trial_ready":foot_trial_ready,
 		"freight_delivery":freight_delivery, "credits":credits}, path)
 
 func grant_credits(amount: int) -> bool:
@@ -190,6 +195,15 @@ func set_freight_delivery(stage: int) -> bool:
 	freight_delivery = stage
 	if save() != OK:
 		freight_delivery = previous
+		return false
+	return true
+
+func unlock_foot_trial() -> bool:
+	if foot_trial_ready:
+		return true
+	foot_trial_ready = true
+	if save() != OK:
+		foot_trial_ready = false
 		return false
 	return true
 
