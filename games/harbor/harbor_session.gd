@@ -860,17 +860,27 @@ func _coastal_patrol_status() -> String:
 	return ""
 
 func _mission_status() -> String:
+	var status := ""
 	if progress.streetcar_errand == 1:
-		return "旧电车站委托 · 前往霓光站查看新站棚"
-	if progress.lighthouse_visit == 1:
-		return "莫妮卡的托付 · 前往听潮灯塔查看信标"
-	if progress.coastal_patrol < 3:
-		return _coastal_patrol_status()
-	if progress.streetcar_errand == 0:
-		return "霓光站委托 · 与维多利亚交谈"
-	if progress.lighthouse_visit == 0:
-		return "灯塔巡查 · 与莫妮卡交谈"
-	return ""
+		status = "旧电车站委托 · 前往霓光站查看新站棚"
+	elif progress.lighthouse_visit == 1:
+		status = "莫妮卡的托付 · 前往听潮灯塔查看信标"
+	elif progress.coastal_patrol < 3:
+		status = _coastal_patrol_status()
+	elif progress.streetcar_errand == 0:
+		status = "霓光站委托 · 与维多利亚交谈"
+	elif progress.lighthouse_visit == 0:
+		status = "灯塔巡查 · 与莫妮卡交谈"
+
+	var site := navigation.destination()
+	if site.is_empty():
+		return status
+	var delta: Vector2 = site.point - World.Map.xz(player.position)
+	var bearing := roundi(rad_to_deg(atan2(delta.x, -delta.y))) % 360
+	if bearing < 0:
+		bearing += 360
+	var guidance := "%s\n%.0f 米 · 方位 %03d°" % [site.title, delta.length(), bearing]
+	return (status + "\n" if not status.is_empty() else "导航 · ") + guidance
 
 func _interact() -> void:
 	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
