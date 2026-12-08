@@ -82,6 +82,7 @@ var _punch_left := 0.0
 var _punch_cooldown := 0.0
 var _safe_time := 0.0
 var _interact_requested := false
+var _talk_requested := false
 var _captured := false
 var _alt_pressed := false
 var _window_focused := true
@@ -312,22 +313,26 @@ func _input(event: InputEvent) -> void:
 				return
 			KEY_G:
 				if event.pressed and _captured:
-					activities.request(self)
+					var damaged := _available_damaged_vehicle() if not _ridden_vehicle() else null
+					if damaged:
+						_request_vehicle_repair(String(damaged.name))
+					else:
+						activities.request(self)
 					get_viewport().set_input_as_handled()
 				return
-			KEY_R:
-				if event.pressed and _captured and _ridden_vehicle():
-					_repair_ridden_vehicle()
+			KEY_E:
+				if event.pressed and _captured:
+					_interact_requested = true
+					get_viewport().set_input_as_handled()
+				return
+			KEY_F:
+				if event.pressed and _captured:
+					_talk_requested = true
 					get_viewport().set_input_as_handled()
 				return
 			KEY_V:
 				if event.pressed and _captured and not _map_screen.visible and not _lan_panel.visible:
 					_set_view_mode(not _first_person_view)
-					get_viewport().set_input_as_handled()
-				return
-			KEY_F:
-				if event.pressed and _captured:
-					_interact_requested = true
 					get_viewport().set_input_as_handled()
 				return
 	if not _captured:
@@ -386,6 +391,7 @@ func _sync_pointer() -> void:
 		_set_pointer_capture(lock)
 	if not lock:
 		_interact_requested = false
+		_talk_requested = false
 		jump_buffer = 0.0
 		windup_left = 0.0
 		jump_held = false
@@ -412,6 +418,11 @@ func _physics_process(delta: float) -> void:
 	if _interact_requested:
 		_interact_requested = false
 		_interact()
+	if _talk_requested:
+		_talk_requested = false
+		var person := _available_citizen()
+		if person:
+			_talk_to_citizen(person)
 	_step_vehicles(delta)
 	var vehicle := _ridden_vehicle()
 	if vehicle:
@@ -653,6 +664,22 @@ func _available_citizen() -> Citizen:
 			best = person
 	return best
 
+func _available_damaged_vehicle() -> CharacterBody3D:
+	if swimming or _ridden_vehicle():
+		return null
+	var best: CharacterBody3D
+	var nearest := 4.8
+	for value: Variant in _fleet.values():
+		var vehicle := value as CharacterBody3D
+		if not is_instance_valid(vehicle) or _vehicle_condition(vehicle) >= 99.9:
+			continue
+		var offset := vehicle.position - player.position
+		var gap := Vector2(offset.x, offset.z).length()
+		if gap < nearest and absf(offset.y) < 2.2:
+			nearest = gap
+			best = vehicle
+	return best
+
 func _talk_to_citizen(person: Citizen) -> void:
 	if person.name == "harbor_citizen_plaza" and progress.coastal_patrol == 0:
 		if progress.set_coastal_patrol(1):
@@ -699,10 +726,6 @@ func _interact() -> void:
 			candidate = _available_car()
 		if candidate:
 			room.interact(String(candidate.name))
-		else:
-			var person := _available_citizen()
-			if person:
-				_talk_to_citizen(person)
 		return
 	if boating:
 		_leave_boat()
@@ -755,18 +778,12 @@ func _interact() -> void:
 		pitch = 0.30
 		_camera_hold = 0.0
 		return
-	var person := _available_citizen()
-	if person:
-		_talk_to_citizen(person)
 
-func _repair_ridden_vehicle() -> void:
-	var vehicle := _ridden_vehicle()
-	if not vehicle:
-		return
+func _request_vehicle_repair(id: String) -> void:
 	if room.mode == Room.Mode.SOLO:
-		_message(repair_vehicle(1, String(vehicle.name)))
+		_message(repair_vehicle(1, id))
 	else:
-		room.request_vehicle_repair(String(vehicle.name))
+		room.request_vehicle_repair(id)
 
 func repair_vehicle(peer: int, id: String) -> String:
 	var vehicle := vehicle_named(id)
@@ -774,33 +791,26 @@ func repair_vehicle(peer: int, id: String) -> String:
 		return "找不到需要维修的载具"
 	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
 		var assigned := room.assignment(peer)
-		if not assigned.get("driver", false) or String(assigned.get("vehicle", "")) != id:
-			return "只有驾驶员可以维修当前载具"
+		if not assigned.is_empty():
+			return "请先下车，再靠近载具按 G 维修"
 	var at := player.position
+	var in_water := swimming
 	if peer != 1:
 		var state: Array = room.positions.get(peer, [])
 		if state.is_empty():
-			return "无法确认驾驶员位置"
+			return "无法确认维修者位置"
 		at = state[0]
-	if at.distance_to(vehicle.position) > 6.0:
-		return "请先回到载具驾驶位"
+		in_water = bool(state[2]) if state.size() > 2 else false
+	if in_water:
+		return "请先上岸再维修载具"
+	if Vector2(at.x - vehicle.position.x, at.z - vehicle.position.z).length() > 4.8 or absf(at.y - vehicle.position.y) > 2.2:
+		return "请下车并靠近需要维修的载具"
 	if absf(vehicle.speed) > 1.5:
 		return "停稳后才能维修"
-	if not _vehicle_at_service(vehicle, at):
-		return "汽车到港湾车库、快艇到码头、飞机回跑道后可按 R 维修"
 	if float(vehicle.get("condition")) >= 99.9:
 		return "载具状态良好，无需维修"
 	vehicle.call("repair")
 	return "载具维修完成 · 性能已恢复"
-
-func _vehicle_at_service(vehicle: CharacterBody3D, at: Vector3) -> bool:
-	if vehicle is Car:
-		return World.Map.xz(at).distance_to(CAR_SERVICE_POINT) < 9.0
-	if vehicle is Boat:
-		return _dock_for(vehicle, at, 6.0).is_finite()
-	if vehicle is Plane:
-		return vehicle.can_exit()
-	return false
 
 func _vehicle_condition(vehicle: CharacterBody3D) -> float:
 	return float(vehicle.get("condition")) if vehicle and vehicle.get("condition") != null else 100.0
@@ -1169,31 +1179,30 @@ func _refresh_readout() -> void:
 		_status.text = "奔跑" if ground_speed > _movement_speed(false) + 0.1 else "步行"
 	_health_bar.value = health
 	_meters.visible = not _ridden_vehicle()
-	var control_help := "鼠标 转动视角  ·  F 安全下车或离艇"
+	var control_help := "鼠标 转动视角  ·  E 安全下车或离艇"
 	if flying:
 		control_help = "W 加速  ·  S 制动  ·  A / D 转向\n空格 起飞 / 爬升  ·  X 下降  ·  Alt 显示鼠标"
 	elif boating:
-		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  F 靠泊离艇  ·  Alt 显示鼠标"
+		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  E 靠泊离艇  ·  Alt 显示鼠标"
 	elif driving:
-		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标"
+		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  E 下车  ·  Alt 显示鼠标"
 	elif swimming:
 		control_help = "WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸"
 	elif not _passenger:
-		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标"
-	var ridden := _ridden_vehicle()
-	if ridden and not _passenger and _vehicle_condition(ridden) < 99.9 and _vehicle_at_service(ridden, player.position):
-		control_help += "\nR 在维修点修理"
+		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈  ·  Alt 显示鼠标"
+		if _available_damaged_vehicle():
+			control_help += "\nG 靠近损坏载具维修"
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _coastal_patrol_status()
 	_mission_label.visible = not _mission_label.text.is_empty()
 	var key := ""
 	var prompt := ""
 	if _passenger:
-		key = "F"
+		key = "E"
 		prompt = "离艇" if _passenger is Boat else "下车"
 	elif flying:
 		if flying.can_exit():
-			key = "F"
+			key = "E"
 			prompt = "离开飞行器"
 		elif flying.airborne:
 			key = "X"
@@ -1205,11 +1214,11 @@ func _refresh_readout() -> void:
 			key = "空格"
 			prompt = "滑跑起飞"
 	elif boating:
-		key = "F" if absf(boating.speed) <= 1.65 and _dock_for(boating).is_finite() else "空格"
-		prompt = "离艇" if key == "F" else "减速靠泊"
+		key = "E" if absf(boating.speed) <= 1.65 and _dock_for(boating).is_finite() else "空格"
+		prompt = "离艇" if key == "E" else "减速靠泊"
 	elif driving:
 		var parked := absf(driving.speed) <= 2.0
-		key = "F" if parked else "空格"
+		key = "E" if parked else "空格"
 		prompt = "下车" if parked else "手刹"
 	else:
 		var nearby: CharacterBody3D = _available_plane()
@@ -1219,7 +1228,7 @@ func _refresh_readout() -> void:
 			nearby = _available_car()
 		var person := _available_citizen()
 		if nearby:
-			key = "F"
+			key = "E"
 			if room.driver_of(String(nearby.name)) != 0:
 				prompt = "坐入副座"
 			else:
