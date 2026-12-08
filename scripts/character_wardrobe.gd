@@ -2,6 +2,7 @@ extends RefCounted
 
 const SLOTS := ["backpack", "hat", "glasses", "top", "pants", "shoes"]
 const LABELS := ["背包", "帽子", "眼镜", "上衣", "裤子", "鞋子"]
+const MALE_DEFAULT_LABELS := {"top": "墨岩长衣", "pants": "墨灰长裤", "shoes": "深棕短靴"}
 const SHINO_JACKET := ["mint_jacket", "薄荷奶油运动夹克", Color("#45a987"), Color("#f1e3c6")]
 const ITEMS := {
 	"backpack": [

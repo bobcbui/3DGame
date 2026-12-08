@@ -42,6 +42,9 @@ var stage: SubViewportContainer
 var category := 0
 var side_buttons: Array[Button] = []
 var preset_buttons: Array[Button] = []
+var gender_buttons: Dictionary[String,Button] = {}
+var appearance_drafts := {}
+const MALE_PRESETS := Profile.MALE_PRESETS
 var framing_buttons: Array[Button] = []
 var undo_button: Button
 var redo_button: Button
@@ -107,6 +110,7 @@ func _ready() -> void:
 		get_window().title = "小妹宇宙 · 角色工坊"
 	rng.randomize()
 	data = Profile.validate(data)
+	appearance_drafts = Profile.appearances(save_path)
 	owned_cosmetics = Profile.Collection.owned(save_path, Profile.read(save_path).get("wardrobe", {}))
 	reference_face = data.duplicate(true)
 	_build_theme()
@@ -265,28 +269,31 @@ func _build_center(scene: Control) -> void:
 	preview_dock = workshop_paper(dock, false, 13, 24)
 	workshop_place(scene, preview_dock, Rect2(0.018, 0.729, 0.549, 0.227))
 
-func _build_presets(container: VBoxContainer) -> void:
-	var caption := HBoxContainer.new()
-	caption.add_theme_constant_override("separation", 8)
-	caption.add_child(workshop_title("外观预设", 22))
-	var flourish := workshop_laurel()
-	flourish.custom_minimum_size = Vector2(54, 23)
-	caption.add_child(flourish)
-	container.add_child(caption)
+func _build_presets(container: VBoxContainer, compact := false) -> void:
+	if not compact:
+		var caption := HBoxContainer.new()
+		caption.add_theme_constant_override("separation", 8)
+		caption.add_child(workshop_title("外观预设", 22))
+		var flourish := workshop_laurel()
+		flourish.custom_minimum_size = Vector2(54, 23)
+		caption.add_child(flourish)
+		container.add_child(caption)
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override("separation", 8)
 	container.add_child(cards)
+	if compact:
+		cards.add_child(workshop_title("外观预设", 17))
 	for i in PRESETS.size():
 		var pick := workshop_button(PRESETS[i][0], "", _apply_preset.bind(i))
 		pick.name = "Preset%d" % i
-		pick.custom_minimum_size = Vector2(82, 69)
+		pick.custom_minimum_size = Vector2(79, 43) if compact else Vector2(82, 69)
 		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pick.icon = load("res://assets/presets/%d.png" % i)
 		pick.expand_icon = true
-		pick.add_theme_constant_override("icon_max_width", 55)
+		pick.add_theme_constant_override("icon_max_width", 32 if compact else 55)
 		pick.add_theme_constant_override("h_separation", 6)
 		pick.add_theme_font_override("font", _terrace_display)
-		pick.add_theme_font_size_override("font_size", 18)
+		pick.add_theme_font_size_override("font_size", 14 if compact else 18)
 		cards.add_child(pick)
 		preset_buttons.append(pick)
 	_refresh_selection()
@@ -329,6 +336,17 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	face_tools.add_theme_constant_override("separation", 11)
 	face_tools.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(face_tools)
+	var gender_row := HBoxContainer.new()
+	gender_row.add_theme_constant_override("separation",8)
+	gender_row.add_child(workshop_title("角色性别",17))
+	for gender: String in Profile.GENDERS:
+		var choice := workshop_button("女性" if gender == "female" else "男性", "", _set_gender.bind(gender))
+		choice.name = "GenderFemale" if gender == "female" else "GenderMale"
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choice.custom_minimum_size.y = 36
+		gender_buttons[gender] = choice
+		gender_row.add_child(choice)
+	face_tools.add_child(gender_row)
 	var tabs := HBoxContainer.new()
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_theme_constant_override("separation", 5)
@@ -530,7 +548,7 @@ func _refresh_wardrobe() -> void:
 	var outfit: Dictionary = data.get("wardrobe", {})
 	var worn: String = outfit.get(slot, "")
 	var styles: Array = Wardrobe.ITEMS[slot]
-	var rig_style := int(data.bangs)
+	var rig_style := Profile.fit_style(data)
 	wardrobe_heading.text = Wardrobe.LABELS[wardrobe_slot]
 	wardrobe_count.text = "已装扮 %d / %d" % [outfit.size(), Wardrobe.SLOTS.size()]
 	wardrobe_reset.disabled = outfit.is_empty()
@@ -551,7 +569,10 @@ func _refresh_wardrobe() -> void:
 		if i == 0:
 			title = "不佩戴" if wardrobe_slot < 3 else "角色原装"
 			thumbnail_id = slot + "_base"
-			if rig_style == 1 and slot in ["top", "pants", "shoes"]:
+			if data.gender == "male" and Wardrobe.MALE_DEFAULT_LABELS.has(slot):
+				title = Wardrobe.MALE_DEFAULT_LABELS[slot]
+				thumbnail_id = "rosewatch_" + slot
+			elif rig_style == 1 and slot in ["top", "pants", "shoes"]:
 				thumbnail_id += "_1"
 			wardrobe_swatches[i].hide()
 		else:
@@ -645,7 +666,7 @@ func _rebuild_parameters() -> void:
 	category_heading.text = CATEGORIES[category][1]
 	if parameters:
 		parameters.hide()
-	var values := []
+	var values := [data.gender]
 	for key in CATEGORY_KEYS[category]:
 		values.append(data[key])
 	if category_panels.has(category):
@@ -681,7 +702,8 @@ func _rebuild_parameters() -> void:
 			_slider("眉毛高度", "brow", "低", "高")
 			_slider("眉弓姿态", "brow_arch", "微蹙", "轻扬")
 			_slider("眉色浓淡", "brow_density", "清淡", "浓郁")
-			_swatches("eye_color", ["#6a9d91", "#697fbe", "#a285bf", "#a76c8d", "#ad8954", "#705c50"], "虹膜颜色")
+			var iris := [MALE_PRESETS[0][1].eye_color, "#927450", "#7f8d65", "#6c8fa8", "#8a78a4", "#574438"] if data.gender == "male" else ["#6a9d91", "#697fbe", "#a285bf", "#a76c8d", "#ad8954", "#705c50"]
+			_swatches("eye_color", iris, "虹膜颜色")
 		2:
 			_slider("鼻子高度", "nose_height", "低", "高")
 			_slider("鼻尖大小", "nose_size", "小", "大")
@@ -694,8 +716,9 @@ func _rebuild_parameters() -> void:
 			var selected_hair := int(data.bangs)
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 6)
+			var cuts := Profile.MALE_HAIR_STYLES if data.gender == "male" else ["长卷发","长直发","短卷发"]
 			for i in 3:
-				var b := workshop_button(["长卷发", "长直发", "短卷发"][i], "", _set_bangs.bind(i))
+				var b := workshop_button(cuts[i], "", _set_bangs.bind(i))
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				b.add_theme_font_size_override("font_size", 13)
 				_style_choice(b, selected_hair == i)
@@ -705,7 +728,8 @@ func _rebuild_parameters() -> void:
 			_slider("发型蓬松", "hair_volume", "服帖", "蓬松")
 			_slider("发丝光泽", "hair_sheen", "柔雾", "莹亮")
 			parameters.add_child(rule())
-			_swatches("hair_color", ["#b1a1c6", "#d3a0ad", "#8b685d", "#94acbe", "#514e68", "#e0cdab"], "头发颜色")
+			var hair := [MALE_PRESETS[0][1].hair_color, "#795243", "#664b3d", "#b4bbbe", "#414a67", "#36343a"] if data.gender == "male" else ["#b1a1c6", "#d3a0ad", "#8b685d", "#94acbe", "#514e68", "#e0cdab"]
+			_swatches("hair_color", hair, "头发颜色")
 		4:
 			_section("面部妆容")
 			_slider("腮红浓度", "blush", "自然", "浓郁")
@@ -715,8 +739,11 @@ func _rebuild_parameters() -> void:
 			_swatches("outfit_color", ["#443e59", "#3d5357", "#70515c", "#53657d", "#786d60", "#34343c"], "服饰颜色")
 		5:
 			_slider("身高", "body_height", "矮", "高")
-			var chest := _slider("胸围（A–E 罩杯）", "chest_size", "A 罩杯", "E 罩杯")
-			_cup_buttons(chest)
+			if data.gender == "male":
+				_slider("胸廓", "chest_size", "平直", "宽厚")
+			else:
+				var chest := _slider("胸围（A–E 罩杯）", "chest_size", "A 罩杯", "E 罩杯")
+				_cup_buttons(chest)
 			_slider("臀围", "hip_size", "窄", "宽")
 			_slider("胖瘦", "body_build", "瘦", "胖")
 	panel_host.add_child(parameters)
@@ -885,8 +912,13 @@ func _refresh_selection() -> void:
 		preview_nickname.text = Profile.clean_name(data.name)
 	for i in side_buttons.size():
 		_style_choice(side_buttons[i], category == i, "tab")
+	for gender: String in gender_buttons:
+		_style_choice(gender_buttons[gender],data.gender == gender)
 	for i in preset_buttons.size():
 		var preset := preset_buttons[i]
+		preset.text = MALE_PRESETS[i][0] if data.gender == "male" else PRESETS[i][0]
+		var portrait := "res://assets/presets/rosewatch_%d.png" % i if data.gender == "male" else "res://assets/presets/%d.png" % i
+		preset.icon = load(portrait) if ResourceLoader.exists(portrait) else null
 		_style_choice(preset, int(data.preset) == i, "preset")
 		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 			preset.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
@@ -1046,12 +1078,23 @@ func _push_undo() -> void:
 	redo_stack.clear()
 	_refresh_history()
 
+func _set_gender(gender: String) -> void:
+	if data.gender == gender:
+		return
+	_end_compare()
+	_push_undo()
+	_restore_state(appearance_drafts.get(gender,Profile.defaults(gender)))
+
 func _restore_state(state: Dictionary) -> void:
+	var switched_gender: bool = data.gender != state.gender
+	appearance_drafts[data.gender] = data.duplicate(true)
 	data = state.duplicate(true)
 	name_field.set_meta("edited", false)
 	name_field.text = data.name
 	_update_avatar()
 	_rebuild_parameters()
+	if switched_gender:
+		_set_portrait(view_mode)
 	if wardrobe_tools.visible:
 		_refresh_wardrobe()
 
@@ -1077,25 +1120,28 @@ func _apply_preset(index: int) -> void:
 	var nickname: String = data.name
 	var outfit: Dictionary = data.get("wardrobe", {})
 	var previous := data
-	data = Profile.defaults()
+	data = Profile.defaults(previous.gender)
 	for key in Profile.BODY_FEATURES:
 		data[key] = previous[key]
-	data.merge(Profile.PRESET_FEATURES[index], true)
+	if data.gender == "male":
+		data.merge(MALE_PRESETS[index][1], true)
+	else:
+		data.merge(Profile.PRESET_FEATURES[index], true)
+		data.hair_color = PRESETS[index][2]
+		data.eye_color = PRESETS[index][3]
+		data.skin_color = PRESETS[index][4]
+		data.bangs = 1 if index in [0, 4] else 0
+		data.hair_length = [82.0, 85.0, 35.0, 50.0, 90.0][index]
+		data.eye_tilt = [55.0, 40.0, 65.0, 70.0, 60.0][index]
 	data.name = nickname
 	data.wardrobe = outfit
 	data.preset = index
-	data.hair_color = PRESETS[index][2]
-	data.eye_color = PRESETS[index][3]
-	data.skin_color = PRESETS[index][4]
-	data.bangs = 1 if index in [0, 4] else 0
-	data.hair_length = [82.0, 85.0, 35.0, 50.0, 90.0][index]
-	data.eye_tilt = [55.0, 40.0, 65.0, 70.0, 60.0][index]
 	name_field.text = data.name
 	_update_avatar()
 	_rebuild_parameters()
 	if wardrobe_tools.visible:
 		_refresh_wardrobe()
-	_toast("已应用「%s」外观预设" % PRESETS[index][0])
+	_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
 
 func _set_bangs(index: int) -> void:
 	_push_undo()
@@ -1113,7 +1159,7 @@ func _randomize_character() -> void:
 func _reset_category() -> void:
 	_push_undo()
 	var keys: Array = CATEGORY_KEYS[category]
-	var defaults := Profile.defaults()
+	var defaults := Profile.defaults(data.gender)
 	for key in keys:
 		data[key] = defaults[key]
 	_update_avatar()
@@ -1122,7 +1168,7 @@ func _reset_category() -> void:
 
 func _reset_all() -> void:
 	_push_undo()
-	var initial := Profile.defaults()
+	var initial := Profile.defaults(data.gender)
 	initial.name = data.name
 	initial.wardrobe = data.get("wardrobe", {})
 	_restore_state(initial)
@@ -1140,11 +1186,14 @@ func _toggle_portrait() -> void:
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
-	target_zoom = [3.62, 1.65, 8.55][view_mode]
+	target_zoom = _portrait_zoom(index)
 	_focus_avatar()
 	portrait_backdrop.texture = EDITOR_TERRACE if wardrobe_tools.visible or index == 2 else TERRACE
 	portrait_halo.visible = not wardrobe_tools.visible and index != 2
 	_refresh_selection()
+
+func _portrait_zoom(index: int) -> float:
+	return [3.62, 1.93 if data.gender == "male" else 1.65, 8.55][index]
 
 func _focus_avatar() -> void:
 	var height := Profile.height_factor(avatar.settings)
@@ -1250,9 +1299,10 @@ func _save_character() -> bool:
 		return false
 	data.name = nickname
 	name_field.text = nickname
-	if Profile.write(data, save_path) != OK:
+	if Profile.write(data, save_path, appearance_drafts) != OK:
 		_toast("保存失败，请检查目录写入权限")
 		return false
+	appearance_drafts[data.gender] = data.duplicate(true)
 	reference_face = data.duplicate(true)
 	_set_saved_status()
 	_toast("「%s」已保存" % data.name)

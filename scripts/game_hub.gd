@@ -378,14 +378,14 @@ func _change_lobby_tab(index: int, tabs: TabBar, pages: Control, catalog: VBoxCo
 	catalog.visible = index == LobbyTab.GAMES
 	frame_preview.call(editing)
 	var bag := pages.get_node_or_null("Inventory") as Inventory
-	if index == LobbyTab.BAG and bag != null and bag.character_style != int(profile.bangs):
+	if index == LobbyTab.BAG and bag != null and bag.character_style != Profile.fit_style(profile):
 		pages.remove_child(bag)
 		bag.queue_free()
 		bag = null
 	if index == LobbyTab.BAG and bag == null:
 		bag = Inventory.new()
 		bag.name = "Inventory"
-		bag.build(profile_path, profile.wardrobe, workshop_symbol, int(profile.bangs))
+		bag.build(profile_path, profile.wardrobe, workshop_symbol, Profile.fit_style(profile))
 		bag.try_on.connect(func(slot: int, item: int):
 			tabs.current_tab = LobbyTab.WARDROBE
 			_room_editor._select_wardrobe_slot(slot)
@@ -710,7 +710,7 @@ func _unlock_cosmetic(id: String) -> void:
 	_owned_cosmetics[id] = true
 	if error == OK:
 		for slot: String in Profile.Wardrobe.SLOTS:
-			var item := Profile.Wardrobe.item(slot, id, int(profile.bangs))
+			var item := Profile.Wardrobe.item(slot, id, Profile.fit_style(profile))
 			if not item.is_empty():
 				_cosmetic_notice("装扮已收入背包 · " + str(item[1]))
 				break

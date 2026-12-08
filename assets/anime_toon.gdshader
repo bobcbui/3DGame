@@ -12,9 +12,12 @@ uniform vec4 embroidery_rect = vec4(0.0);
 uniform vec4 tint : source_color = vec4(1.0);
 uniform bool hair_material = false;
 uniform bool hair_card = false;
+uniform bool sculpted_hair = false;
 uniform bool hair_clip = false;
 uniform bool skin_material = false;
 uniform bool face_skin = false;
+uniform bool masculine_face = false;
+uniform bool masculine_mouth = false;
 uniform bool iris_material = false;
 uniform bool face_material = false;
 uniform bool cloth_material = false;
@@ -42,7 +45,7 @@ void vertex() {
     band_distance = -1.0;
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
-        if (hair_card) {
+        if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
             float loose = smoothstep(.26,.98,UV.y)*(1.0-smoothstep(-.19,.04,CUSTOM0.y-fringe_eye_height));
             float breeze = TIME*1.55 + CUSTOM0.z*10.0 + CUSTOM0.x*8.0;
@@ -107,6 +110,11 @@ void fragment() {
             float root = 1.0-smoothstep(.025,.36,UV.y);
             base *= mix(vec3(1.0),vec3(.85,.79,.76),root);
             base *= 1.0+.20*(fibre_density-.50);
+            if (sculpted_hair) {
+                float bundle = .5 + .5*cos((UV.x + .04*sin(UV.y*5.0))*37.7);
+                base *= .90 + .15*bundle;
+                gloss_mask *= .75 + .25*bundle;
+            }
         }
     } else if (iris_material) {
         float r = length(eye);
@@ -128,12 +136,16 @@ void fragment() {
         base *= mix(vec3(.78,.84,.94),vec3(1.0),smoothstep(-.64,.28,eye.y));
         float spokes = cos(atan(eye.y, eye.x + 0.00001) * 21.0 + r * 6.0);
         base *= 1.0 + 0.026 * spokes * iris * (1.0 - smoothstep(0.035, 0.13, fwidth(r)));
+    } else if (masculine_mouth) {
+        // Keep the closed lip line matte and the tooth layer recessed in shadow.
+        float enamel = (1.0 - smoothstep(.42,.5,UV.x)) * (1.0 - smoothstep(.44,.50,UV.y));
+        base = mix(base,vec3(.25,.14,.12),enamel*.72);
     } else if (skin_material) {
         if (face_skin) {
             vec2 mirrored = vec2(abs(UV.x - 0.5), UV.y);
             float lid = oval(mirrored,vec2(.132,.551),vec2(.086,.029));
             float temple = oval(mirrored,vec2(.263,.56),vec2(.083,.113));
-            base *= mix(vec3(1.0),vec3(.83,.745,.78),.65*lid+.46*temple);
+            base *= mix(vec3(1.0),vec3(.83,.745,.78),(.65*lid+.46*temple)*(masculine_face ? .45 : 1.0));
             float cheek = oval(mirrored, vec2(0.175, 0.64), vec2(0.115, 0.074));
             // Even at the low end, preserve the warm undertone of the authored skin.
             float warmth = max(tex.r - tex.g, 0.0);
@@ -156,10 +168,16 @@ void fragment() {
             float painted = smoothstep(0.04, 0.30, warmth);
             vec3 lipstick = lip_color.rgb * tint.rgb * mix(0.68, 1.32, value);
             base = mix(base, lipstick, lip * painted * lip_tint * 0.93);
+            if (masculine_face) {
+                float eyelid = oval(mirrored,vec2(.144,.553),vec2(.094,.059));
+                base.gb += vec2(.31,.25)*warmth*eyelid;
+                float lip_highlight = oval(UV,vec2(.5,.769),vec2(.030,.012))*smoothstep(.70,.95,value);
+                base = mix(base,lip_color.rgb*tint.rgb,lip_highlight*.52);
+            }
             float nose = oval(UV, vec2(0.5, 0.665), vec2(0.032, 0.034));
             base *= mix(vec3(1.0), vec3(1.015, 0.956, 0.95), nose * blush_strength);
             base *= mix(vec3(1.0), vec3(1.045,.965,.94), cheek*blush_strength);
-            gloss_mask = .54*lip*painted+.21*nose;
+            gloss_mask = (masculine_face ? .21 : .54)*lip*painted+.21*nose;
         }
         base *= 0.88;
     } else if (cloth_material) {

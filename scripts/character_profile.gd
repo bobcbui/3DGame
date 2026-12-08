@@ -5,6 +5,7 @@ const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const Collection := preload("res://scripts/cosmetic_collection.gd")
 const FORMAT := "morph-character"
 const MAX_NAME_LENGTH := 24
+const GENDERS := ["female", "male"]
 const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
 const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss"]
@@ -25,9 +26,34 @@ const PRESET_FEATURES := [
 	{"face_width": 43.0, "chin": 58.0, "cheek_fullness": 38.0, "nose_height": 59.0, "mouth_width": 41.0, "eyelid_open": 36.0, "hair_sheen": 61.0},
 	{"face_length": 59.0, "jaw": 48.0, "cheek_fullness": 43.0, "brow": 58.0, "lip_fullness": 62.0, "eyelid_open": 40.0, "brow_arch": 61.0, "lip_color": "#a76680"},
 ]
+const MALE_HAIR_STYLES := ["侧梳层尾", "纹理短发", "轻卷碎发"]
+const MALE_PRESETS := [
+	["远舟", {"hair_color":"#392c2b", "eye_color":"#a87645", "skin_color":"#efd0ba",
+		"face_width":50.0, "face_length":64.0, "jaw":61.0, "chin":53.0, "eye_size":44.0,
+		"eye_tilt":64.0, "eyelid_open":39.0, "brow_arch":39.0, "brow_density":73.0,
+		"nose_height":58.0, "nose_width":47.0, "mouth_width":49.0, "lip_fullness":34.0,
+		"smile":58.0, "hair_length":59.0, "hair_volume":45.0, "hair_sheen":52.0, "bangs":0}],
+	["赤岭", {"hair_color":"#795243", "eye_color":"#927450", "skin_color":"#e6bc9c",
+		"face_width":56.0, "face_length":52.0, "jaw":65.0, "chin":45.0, "eye_space":51.0,
+		"eye_tilt":56.0, "brow_density":79.0, "brow_arch":41.0, "nose_width":56.0,
+		"cheek_fullness":48.0, "mouth_width":56.0, "smile":66.0, "hair_length":35.0, "hair_volume":53.0, "bangs":1}],
+	["栗川", {"hair_color":"#664b3d", "eye_color":"#7f8d65", "skin_color":"#f1cdaf",
+		"face_width":47.0, "face_length":51.0, "chin":44.0, "jaw":47.0, "eye_size":54.0,
+		"eyelid_open":49.0, "brow_arch":49.0, "freckles":29.0, "cheek_fullness":57.0,
+		"nose_width":55.0, "lip_fullness":44.0, "smile":70.0, "hair_length":58.0, "hair_volume":54.0, "bangs":2}],
+	["霜原", {"hair_color":"#b4bbbe", "eye_color":"#6c8fa8", "skin_color":"#efdbd0",
+		"face_width":44.0, "face_length":62.0, "jaw":50.0, "chin":55.0, "eye_size":47.0,
+		"eye_tilt":69.0, "eyelid_open":40.0, "brow_arch":42.0, "nose_height":62.0,
+		"nose_width":43.0, "lip_tint":8.0, "smile":60.0, "hair_length":51.0, "hair_volume":46.0, "bangs":0}],
+	["夜航", {"hair_color":"#414a67", "eye_color":"#8a78a4", "skin_color":"#e9cbbd",
+		"face_width":52.0, "face_length":58.0, "jaw":58.0, "chin":51.0, "eye_size":49.0,
+		"eye_tilt":65.0, "eyelid_open":41.0, "brow_arch":38.0, "brow_density":76.0,
+		"nose_height":58.0, "mouth_width":48.0, "smile":62.0, "hair_length":52.0, "hair_volume":52.0, "bangs":2}],
+]
 
-static func defaults() -> Dictionary:
-	return {
+static func defaults(gender := "female") -> Dictionary:
+	var data := {
+		"gender": "female",
 		"face_width": 50.0, "face_length": 50.0, "jaw": 42.0, "chin": 45.0,
 		"eye_size": 55.0, "eye_space": 50.0, "eye_tilt": 55.0, "eye_height": 50.0,
 		"nose_height": 45.0, "nose_size": 40.0, "mouth_width": 45.0, "smile": 60.0,
@@ -40,6 +66,18 @@ static func defaults() -> Dictionary:
 		"body_height": 50.0, "chest_size": CHEST_CUPS.C, "hip_size": 50.0, "body_build": 50.0,
 		"cheek_fullness": 50.0, "nose_width": 50.0, "lip_fullness": 50.0
 	}
+	if gender == "male":
+		data.merge({
+			"gender":"male", "name":MALE_PRESETS[0][0], "preset":0,
+			"blush":8.0, "lip_tint":14.0, "lip_color":"#ad7b70", "iris_gloss":48.0, "pupil_size":46.0,
+			"body_height":70.0, "chest_size":13.0, "hip_size":42.0,
+			"body_build":55.0, "outfit_color":"#414650", "male_outfit_version":1,
+		}, true)
+		data.merge(MALE_PRESETS[0][1], true)
+	return data
+
+static func fit_style(character: Dictionary) -> int:
+	return 1 if character.get("gender") == "male" else int(character.get("bangs",0))
 
 static func height_factor(character: Dictionary) -> float:
 	return 1.0 + (float(character.get("body_height", 50.0)) - 50.0) * 0.003
@@ -48,13 +86,13 @@ static func chest_size(character: Dictionary) -> float:
 	var value: Variant = character.get("chest_size")
 	if (value is float or value is int) and is_finite(float(value)):
 		return clampf(float(value), CHEST_CUPS.A, CHEST_CUPS.E)
-	return CHEST_CUPS.C
+	return 13.0 if character.get("gender") == "male" else CHEST_CUPS.C
 
 static func clean_name(value: String) -> String:
 	return value.replace("\n", " ").replace("\r", "").replace("\t", " ").strip_edges().left(MAX_NAME_LENGTH)
 
 static func validate(character: Dictionary) -> Dictionary:
-	var profile := defaults()
+	var profile := defaults("male" if character.get("gender") == "male" else "female")
 	for key in profile:
 		var value: Variant = character.get(key)
 		var numeric := value is float or value is int
@@ -74,10 +112,26 @@ static func validate(character: Dictionary) -> Dictionary:
 			profile.preset = int(clampf(float(value), -1, 4))
 		elif key == "wardrobe":
 			profile.wardrobe = Wardrobe.clean(value)
+	if profile.gender == "male" and not character.has("male_outfit_version"):
+		if profile.wardrobe.get("top") == "cream_knit" and profile.wardrobe.get("pants") == "denim":
+			profile.wardrobe.erase("top")
+			profile.wardrobe.erase("pants")
 	return profile
 
 static func randomize_appearance(character: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var profile := validate(character)
+	if profile.gender == "male":
+		var base := defaults("male")
+		base.merge(MALE_PRESETS[rng.randi_range(0,MALE_PRESETS.size()-1)][1],true)
+		# Randomize around the authored looks so eye, brow and jaw choices stay in proportion.
+		for key: String in ["face_width","face_length","jaw","chin","eye_size","eye_space","eye_tilt","nose_width","brow_density","eyelid_open","cheek_fullness","hair_volume","hair_length","smile"]:
+			base[key] = clampf(float(base[key])+float(rng.randi_range(-7,7)),0.0,100.0)
+		base.name = profile.name
+		base.wardrobe = profile.wardrobe
+		for key: String in BODY_FEATURES:
+			base[key] = profile[key]
+		base.preset = -1
+		return base
 	for key in profile:
 		if profile[key] is float and key not in FINE_FEATURES and key not in BODY_FEATURES and key not in PORTRAIT_FEATURES:
 			profile[key] = float(rng.randi_range(20, 85))
@@ -98,7 +152,7 @@ static func seeded_character(id: String, overrides: Dictionary) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	# Stable actor IDs keep the generated features independent of scene load order.
 	rng.seed = id.hash()
-	return validate(randomize_appearance({}, rng).merged(overrides, true))
+	return validate(randomize_appearance(defaults(str(overrides.get("gender", "female"))), rng).merged(overrides, true))
 
 static func read(path: String = SAVE_PATH) -> Dictionary:
 	var record := read_record(path)
@@ -114,20 +168,42 @@ static func read_record(path: String) -> Dictionary:
 		return {}
 	return json.data if json.data is Dictionary else {}
 
-static func write(character: Dictionary, path: String = SAVE_PATH) -> Error:
-	var previous := read(path)
-	var outfit: Dictionary = previous.get("wardrobe", {})
-	for id: String in outfit.values():
-		if Collection.SOURCES.has(id):
-			var error := Collection.grant(path, id)
-			if error != OK and error != ERR_ALREADY_EXISTS:
-				return error
-	var appearance := validate(character)
-	var owned := Collection.owned(path, outfit)
-	for id: String in appearance.wardrobe.values():
-		if not owned.has(id):
-			return ERR_UNAUTHORIZED
-	return write_record({"format": FORMAT, "version": 1, "character": appearance}, path)
+static func appearances(path: String = SAVE_PATH) -> Dictionary:
+	var record := read_record(path)
+	var result := {}
+	if record.get("format", FORMAT) != FORMAT:
+		return result
+	var stored: Variant = record.get("appearances")
+	if stored is Dictionary:
+		for gender: String in GENDERS:
+			var entry: Variant = stored.get(gender)
+			if entry is Dictionary:
+				result[gender] = validate(entry.merged({"gender":gender}, true))
+	if record.get("character") is Dictionary:
+		var active := validate(record.character)
+		result[active.gender] = active
+	return result
+
+static func write(character: Dictionary, path: String = SAVE_PATH, drafts := {}) -> Error:
+	var previous := appearances(path)
+	for saved: Dictionary in previous.values():
+		for id: String in saved.wardrobe.values():
+			if Collection.SOURCES.has(id):
+				var error := Collection.grant(path, id)
+				if error != OK and error != ERR_ALREADY_EXISTS:
+					return error
+	var current := validate(character)
+	var owned := Collection.owned(path,{})
+	for gender: String in GENDERS:
+		var draft: Variant = current if gender == current.gender else drafts.get(gender)
+		if not draft is Dictionary:
+			continue
+		var appearance := validate(draft.merged({"gender":gender},true))
+		for id: String in appearance.wardrobe.values():
+			if not owned.has(id):
+				return ERR_UNAUTHORIZED
+		previous[gender] = appearance
+	return write_record({"format": FORMAT, "version": 2, "character": current, "appearances": previous}, path)
 
 static func write_record(record: Dictionary, path: String) -> Error:
 	var temp_path := "%s.%d.tmp" % [path, OS.get_process_id()]

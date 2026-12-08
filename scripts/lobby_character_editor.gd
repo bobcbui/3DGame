@@ -3,6 +3,7 @@ extends "res://scripts/studio.gd"
 
 const Album := preload("res://scripts/lobby_album.gd")
 var room_preview: Preview
+var embedded_presets: VBoxContainer
 
 func _build_ui() -> void:
 	var body := VBoxContainer.new()
@@ -16,6 +17,11 @@ func _build_ui() -> void:
 	spacer(views)
 	_add_compare_button(views)
 	_build_editor_controls(body, false)
+	embedded_presets = VBoxContainer.new()
+	embedded_presets.name = "MaleAppearancePresets"
+	face_tools.add_child(embedded_presets)
+	face_tools.move_child(embedded_presets, 1)
+	_build_presets(embedded_presets, true)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 9)
 	body.add_child(actions)
@@ -53,9 +59,14 @@ func open_page(wardrobe: bool) -> void:
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
-	target_zoom = [3.62, 1.65, 8.55][index]
+	target_zoom = _portrait_zoom(index)
 	_focus_avatar()
 	_refresh_selection()
+
+func _refresh_selection() -> void:
+	super._refresh_selection()
+	if is_instance_valid(embedded_presets):
+		embedded_presets.visible = data.gender == "male"
 
 func workshop_button_style(control: Button, primary: bool, _glass := false) -> void:
 	Album.button_skin(control, primary, Vector2(10, 6), 12)
