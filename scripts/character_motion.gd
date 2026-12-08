@@ -622,6 +622,65 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	rig.set_bone_pose_rotation(limb.foot, ankle_q.slerp(Quaternion(Vector3.RIGHT, air_ankle), airborne))
 	rig.set_bone_pose_rotation(limb.toe, Quaternion(Vector3.RIGHT, weight * toe_off * 0.27 * (1.0 - airborne)))
 
+func carry_firearm(model: Node3D, view_forward: Vector3, sprint: bool) -> void:
+	if not _holds_right_weapon() or not is_instance_valid(model) or model.get_parent() != _right_weapon:
+		return
+	var left := limbs[0]
+	var right := limbs[1]
+	var left_shoulder := rig.get_bone_global_pose(left.arm).origin
+	var right_shoulder := rig.get_bone_global_pose(right.arm).origin
+	# Use the body's facing for yaw. Only elevation follows the orbit camera.
+	var elevation := clampf(view_forward.normalized().y - (0.29 if sprint else 0.06), -0.46, 0.18)
+	var weapon_orientation := Basis.looking_at(Vector3(0.0, elevation, -1.0))
+	var weapon_basis := weapon_orientation.scaled_local(Vector3.ONE / rig.global_basis.y.length())
+	var trigger_marker := model.get_node_or_null("TriggerGrip") as Marker3D
+	var trigger := trigger_marker.position if trigger_marker else Vector3.ZERO
+	var support: Vector3 = model.get("support")
+	var compact := support.z > -0.12
+	var trigger_hand := weapon_orientation * _firearm_hand_basis(Vector3(-0.31, 0.02, -1.0), Vector3.RIGHT)
+	var support_hand := weapon_orientation * _firearm_hand_basis(Vector3(-0.72, -0.30, 0.62), Vector3(0.16, -0.97, -0.16))
+	var trigger_contact := RIGHT_WEAPON_GRIP.origin
+	var support_contact := Vector3(-0.059, -0.019, 0.0)
+	var grip_center := left_shoulder.lerp(right_shoulder, 0.82)
+	grip_center += Vector3(0.0, -0.18 if sprint else -0.13, -0.27 if compact else -0.17)
+	var firearm_pose := Transform3D(weapon_basis, grip_center - weapon_basis * trigger)
+	# Let the gun move closer to the body when a short arm has to reach a long foregrip.
+	var support_span := firearm_pose * support - support_hand * support_contact - left_shoulder
+	var support_reach := (left.arm_length + left.forearm_length) * 0.95
+	firearm_pose.origin += support_span.limit_length(support_reach) - support_span
+	_pose_firearm_arm(right, right_shoulder, firearm_pose * trigger - trigger_hand * trigger_contact, trigger_hand)
+	var hand_pose := rig.get_bone_global_pose(right.hand)
+	firearm_pose.origin = hand_pose * trigger_contact - weapon_basis * trigger
+	_pose_firearm_arm(left, left_shoulder, firearm_pose * support - support_hand * support_contact, support_hand)
+	# Bring the attachment up to date before placing its weapon, including on equip.
+	_right_weapon.transform = hand_pose
+	model.transform = hand_pose.affine_inverse() * firearm_pose
+	left.grip = 0.85
+	_pose_relaxed_fingers(left)
+
+func _firearm_hand_basis(x_axis: Vector3, back_of_hand: Vector3) -> Basis:
+	var x := x_axis.normalized()
+	var y := back_of_hand.slide(x).normalized()
+	return Basis(x, y, x.cross(y))
+
+func _pose_firearm_arm(limb: Limb, shoulder: Vector3, wrist: Vector3, hand_basis: Basis) -> void:
+	var span := wrist - shoulder
+	var axis := span.normalized()
+	var reach := clampf(span.length(), absf(limb.arm_length - limb.forearm_length) + 0.005,
+		limb.arm_length + limb.forearm_length - 0.005)
+	var pole := Vector3(-limb.side * 0.65, -1.0, 0.12).slide(axis).normalized()
+	var along := (limb.arm_length ** 2 + reach ** 2 - limb.forearm_length ** 2) / (2.0 * reach)
+	var upper := axis * along + pole * sqrt(maxf(0.0, limb.arm_length ** 2 - along ** 2))
+	var lower := axis * reach - upper
+	var hand_rotation := hand_basis.get_rotation_quaternion()
+	# Share palm orientation with the forearm to avoid twisting skin at the wrist.
+	var forearm_rotation := Quaternion(hand_rotation * limb.forearm_rest, lower.normalized()) * hand_rotation
+	var upper_rotation := Quaternion(forearm_rotation * limb.arm_rest, upper.normalized()) * forearm_rotation
+	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.get_rotation_quaternion()
+	rig.set_bone_pose_rotation(limb.arm, parent.inverse() * upper_rotation)
+	rig.set_bone_pose_rotation(limb.elbow, upper_rotation.inverse() * forearm_rotation)
+	rig.set_bone_pose_rotation(limb.hand, forearm_rotation.inverse() * hand_rotation)
+
 func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: float, landing: float) -> void:
 	var swing := -cos(cycle * TAU - 0.22) * weight * lerpf(0.27, 0.73, run)
 	var ground_arm := swing + 0.045 * (1.0 - weight) - 0.62 * crouch + 0.32 * landing
