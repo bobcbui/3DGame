@@ -62,7 +62,7 @@ func _ready() -> void:
 	Landmark.place(self, CRATES, weapon_box_point, -.18, .84)
 	_solid(weapon_box_point + Vector3.UP * .45, Vector3(1.55, .9, 1.25))
 	_level_cover[2].append(Rect2(weapon_box_point.x - .78, weapon_box_point.z - .63, 1.56, 1.26))
-	_sign("随机军械箱  B", weapon_box_point + Vector3.UP * 1.45, Color("ffd38a"))
+	_sign("随机军械箱  F", weapon_box_point + Vector3.UP * 1.45, Color("ffd38a"))
 	emplacement=Emplacement.new()
 	emplacement.name="SecondFloorEmplacement"
 	emplacement.position=Vector3(layout.emplacement[0],deck_height,layout.emplacement[1])

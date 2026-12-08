@@ -13,10 +13,12 @@ const STARTING_POINTS := 500
 const SUPPLY_PRICE := 300
 const WEAPON_UPGRADE_PRICE := 5000
 const WEAPON_BOX_PRICE := 950
-const WEAPON_BOX_COOLDOWN := 28.0
+const WEAPON_BOX_ROLL_TIME := 3.0
+const WEAPON_BOX_OFFER_TIME := 10.0
 const PERK_NAMES := ["疾行饮剂", "快速装填", "双发药剂"]
 const PERK_PRICES := [1500, 1500, 1500]
 enum Round { RESTING, FIGHTING, WON, LOST }
+enum BoxState { READY, ROLLING, OFFER }
 var district: District
 var enemies: Array[Enemy] = []
 var boss: Enemy
@@ -29,6 +31,8 @@ var points := STARTING_POINTS
 var spawned := 0
 var next_spawn := 0.0
 var _weapon_box_left := 0.0
+var _weapon_box_state := BoxState.READY
+var _weapon_box_offer := ""
 var max_health := 100
 var _perks_owned: Array[bool] = [false, false, false]
 var mounted := false
@@ -68,7 +72,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["B","随机军械箱"],["P","购买局内增益"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","交互 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -152,9 +156,8 @@ func _build_result() -> void:
 func _first_person_input(event: InputEvent) -> void:
 	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
 		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if key in [KEY_B,KEY_F,KEY_G,KEY_P,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+		if key in [KEY_F,KEY_G,KEY_P,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
 			match key:
-				KEY_B: _use_weapon_box()
 				KEY_F: _interact_field()
 				KEY_P: _buy_perk()
 				KEY_U: _upgrade_weapon()
@@ -166,9 +169,14 @@ func _first_person_input(event: InputEvent) -> void:
 	super._first_person_input(event)
 
 func _interact_field() -> void:
-	if mounted: _leave_emplacement()
-	elif district.emplacement.near_operator(player.position): _mount_emplacement()
-	else: _use_supply()
+	if mounted:
+		_leave_emplacement()
+	elif player.position.distance_to(district.weapon_box_point)<=3.0:
+		_use_weapon_box()
+	elif district.emplacement.near_operator(player.position):
+		_mount_emplacement()
+	else:
+		_use_supply()
 
 func _mount_emplacement() -> void:
 	_loaded_mags[_selected_portable]=rounds
@@ -267,7 +275,18 @@ func _splash(point: Vector3) -> void:
 
 func _step_round(delta: float) -> void:
 	for i in _supply_left.size(): _supply_left[i]=maxf(0.0,_supply_left[i]-delta)
-	_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
+	if _weapon_box_state == BoxState.ROLLING:
+		_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
+		if _weapon_box_left == 0.0:
+			_weapon_box_state = BoxState.OFFER
+			_weapon_box_left = WEAPON_BOX_OFFER_TIME
+			_message("军械箱抽到：%s · 按 F 领取" % Arsenal.PROFILES[_weapon_box_offer].title)
+	elif _weapon_box_state == BoxState.OFFER:
+		_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
+		if _weapon_box_left == 0.0:
+			_weapon_box_state = BoxState.READY
+			_weapon_box_offer = ""
+			_message("军械箱武器已收回")
 	_danger=maxf(0.0,_danger-delta*1.8)
 	_banner_left=maxf(0.0,_banner_left-delta)
 	_damage_flash.color=Color(.73,.11,.08,_danger*.33)
@@ -452,28 +471,43 @@ func _use_weapon_box() -> void:
 	if phase in [Round.WON, Round.LOST] or mounted:
 		return
 	if player.position.distance_to(district.weapon_box_point) > 3.0:
-		_message("请前往高层平台的随机军械箱")
+		_message("请靠近高层平台的军械箱")
 		return
-	if _weapon_box_left > 0.0:
-		_message("军械箱重新装填中  %d 秒" % ceili(_weapon_box_left))
+	if _weapon_box_state == BoxState.ROLLING:
+		_message("军械箱正在抽取武器")
+		return
+	if _weapon_box_state == BoxState.OFFER:
+		var weapon := _weapon_box_offer
+		var slot := Arsenal.PORTABLE.find(weapon)
+		if slot < 0:
+			_weapon_box_state = BoxState.READY
+			_weapon_box_offer = ""
+			return
+		_loaded_mags[_selected_portable] = rounds
+		_selected_portable = slot
+		var base_capacity := int(Arsenal.PROFILES[weapon].capacity)
+		var capacity := roundi(float(base_capacity) * (1.5 if _weapon_upgrade_levels[slot] > 0 else 1.0))
+		_loaded_mags[slot] = capacity
+		reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + capacity * 2)
+		_weapon_box_state = BoxState.READY
+		_weapon_box_left = 0.0
+		_weapon_box_offer = ""
+		_equip_weapon(weapon, capacity)
+		_refresh_round()
+		_message("军械箱领取：%s · 弹药已补满" % weapon_stats.title)
 		return
 	if not _spend_points(WEAPON_BOX_PRICE):
 		_message("开启军械箱需要 %d 积分 · 当前 %d" % [WEAPON_BOX_PRICE, points])
 		return
 	var choices: Array[String] = [Arsenal.CARBINE, Arsenal.MACHINE_GUN, Arsenal.ROTARY]
-	var current_id: String = Arsenal.PORTABLE[_selected_portable]
-	choices.erase(current_id)
+	choices.erase(Arsenal.PORTABLE[_selected_portable])
 	if choices.is_empty():
 		choices = [Arsenal.CARBINE, Arsenal.MACHINE_GUN, Arsenal.ROTARY]
-	var weapon: String = choices[randi_range(0, choices.size() - 1)]
-	_loaded_mags[_selected_portable] = rounds
-	_selected_portable = Arsenal.PORTABLE.find(weapon)
-	_loaded_mags[_selected_portable] = Arsenal.PROFILES[weapon].capacity
-	reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + int(Arsenal.PROFILES[weapon].capacity) * 2)
-	_weapon_box_left = WEAPON_BOX_COOLDOWN
-	_equip_weapon(weapon, _loaded_mags[_selected_portable])
+	_weapon_box_offer = choices[randi_range(0, choices.size() - 1)]
+	_weapon_box_state = BoxState.ROLLING
+	_weapon_box_left = WEAPON_BOX_ROLL_TIME
+	_message("军械箱已启动 · 正在抽取武器")
 	_refresh_round()
-	_message("军械箱获得：%s  ·  弹匣已装满" % Arsenal.PROFILES[weapon].title)
 
 func _finish(won: bool) -> void:
 	phase=Round.WON if won else Round.LOST
@@ -509,6 +543,8 @@ func _reset_round() -> void:
 	sprint_exhausted=false
 	_supply_left.fill(0.0)
 	_weapon_box_left = 0.0
+	_weapon_box_state = BoxState.READY
+	_weapon_box_offer = ""
 	player.position=_spawn_position()
 	_wading=false
 	player.velocity=Vector3.ZERO
@@ -592,7 +628,10 @@ func _refresh_round() -> void:
 	elif player.position.distance_to(district.structure.jump_tip())<4.8:
 		prompt="三层跳水台   ·   朝水池方向跳下"
 	elif player.position.distance_to(district.weapon_box_point) <= 3.0:
-		prompt="B   开启随机军械箱 · %d 积分" % WEAPON_BOX_PRICE if _weapon_box_left <= 0.0 else "军械箱装填中  %d 秒" % ceili(_weapon_box_left)
+		match _weapon_box_state:
+			BoxState.ROLLING: prompt="军械箱抽取武器中  %d 秒" % ceili(_weapon_box_left)
+			BoxState.OFFER: prompt="F 领取 %s  ·  %d 秒" % [Arsenal.PROFILES[_weapon_box_offer].title, ceili(_weapon_box_left)]
+			_: prompt="F 开启随机军械箱  ·  %d 积分" % WEAPON_BOX_PRICE
 	elif supply_index>=0:
 		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
 		var upgrade_hint := "枪械已强化" if upgrade_level > 0 else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICE
