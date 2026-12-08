@@ -20,6 +20,7 @@ var path := ""
 var landmarks := {}
 var best := {}
 var safe := "port"
+var coastal_patrol := 0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -46,13 +47,27 @@ func _init(profile_path: String) -> void:
 	var saved := str(data.get("safe", "port"))
 	if Map.SAFE_POINTS.has(saved):
 		safe = saved
+	var patrol: Variant = data.get("coastal_patrol", 0)
+	if (patrol is float or patrol is int) and is_finite(float(patrol)):
+		coastal_patrol = clampi(int(patrol), 0, 3)
 
 func save() -> Error:
 	if path.is_empty():
 		return OK
 	if not _usable:
 		return ERR_FILE_CORRUPT
-	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best, "safe":safe}, path)
+	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best, "safe":safe,
+		"coastal_patrol":coastal_patrol}, path)
+
+func set_coastal_patrol(stage: int) -> bool:
+	if stage <= coastal_patrol or stage > 3:
+		return false
+	var previous := coastal_patrol
+	coastal_patrol = stage
+	if save() != OK:
+		coastal_patrol = previous
+		return false
+	return true
 
 func discover(id: String) -> bool:
 	if not Map.LANDMARKS.has(id) or landmarks.has(id):

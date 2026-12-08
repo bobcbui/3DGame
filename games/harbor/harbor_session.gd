@@ -48,6 +48,7 @@ var _route_target := ""
 var _controls: Label
 var _district: Label
 var _time_weather: Label
+var _mission_label: Label
 var _activity_label: Label
 var _action_key: Label
 var _hint: Label
@@ -306,6 +307,7 @@ func _physics_process(delta: float) -> void:
 		citizen.tick(delta, player.global_position)
 	traffic.step(delta)
 	activities.step(self, delta)
+	_advance_coastal_patrol()
 	_update_presence(delta)
 	_update_feedback(delta)
 	harbor.advance_environment(delta, player.global_position)
@@ -458,7 +460,39 @@ func _available_citizen() -> Citizen:
 	return best
 
 func _talk_to_citizen(person: Citizen) -> void:
+	if person.name == "harbor_citizen_plaza" and progress.coastal_patrol == 0:
+		if progress.set_coastal_patrol(1):
+			navigation.target = "port_azure"
+			_message("接下港口巡查 · 前往碧湾货运港调查")
+			return
+		_message("委托记录暂时无法保存")
+		return
 	_message("%s：%s" % [person.display_name, person.next_line()])
+
+func _advance_coastal_patrol() -> void:
+	if progress.coastal_patrol == 1 and progress.landmarks.has("port_azure"):
+		if progress.set_coastal_patrol(2):
+			navigation.target = "island_light"
+			_message("货运港巡查完成 · 接着前往听潮灯塔")
+	elif progress.coastal_patrol == 2 and progress.landmarks.has("island_light"):
+		if progress.set_coastal_patrol(3):
+			navigation.target = ""
+			var inventory := SpaceInventory.new(profile_path)
+			if inventory.award_once("harbor_coastal_patrol", {SpaceInventory.PAVILION: 1}):
+				_message("海湾巡查完成 · 获得观景亭，可放入我的空间")
+			else:
+				_message("海湾巡查完成")
+			_update_route(World.Map.xz(player.position))
+
+func _coastal_patrol_status() -> String:
+	match progress.coastal_patrol:
+		0:
+			return "港口巡查 · 与码头广场的小唐交谈"
+		1:
+			return "港口巡查 · 前往碧湾货运港"
+		2:
+			return "港口巡查 · 前往听潮灯塔"
+	return ""
 
 func _interact() -> void:
 	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
@@ -865,6 +899,8 @@ func _refresh_readout() -> void:
 		"W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  F 下车  ·  Alt 显示鼠标" if driving else (
 		"WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸" if swimming else
 		"WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nF 上车  ·  左键 出拳  ·  Alt 显示鼠标")))
+	_mission_label.text = _coastal_patrol_status()
+	_mission_label.visible = not _mission_label.text.is_empty()
 	var key := ""
 	var prompt := ""
 	if _passenger:
@@ -1013,6 +1049,8 @@ func _hud() -> void:
 	info.add_child(_district)
 	_time_weather = label("", 12, FADED)
 	info.add_child(_time_weather)
+	_mission_label = label("", 13, GOLD)
+	info.add_child(_mission_label)
 	_activity_label = label("", 13, GOLD)
 	info.add_child(_activity_label)
 	_place(_card(info), Control.PRESET_TOP_LEFT, Vector2(24, 23), Vector2(175, 0))
