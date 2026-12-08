@@ -59,6 +59,7 @@ var _route_target := ""
 var _controls: Label
 var _district: Label
 var _time_weather: Label
+var _credits_label: Label
 var _mission_label: Label
 var _activity_label: Label
 var _action_key: Label
@@ -867,10 +868,11 @@ func _advance_coastal_patrol() -> void:
 		if progress.set_coastal_patrol(3):
 			navigation.target = ""
 			var inventory := SpaceInventory.new(profile_path)
+			var earned := progress.grant_credits(120)
 			if inventory.award_once("harbor_coastal_patrol", {SpaceInventory.PAVILION: 1}):
-				_message("海湾巡查完成 · 获得观景亭，可放入我的空间")
+				_message("海湾巡查完成 · 获得观景亭，可放入我的空间%s" % (" · 港币 +120" if earned else ""))
 			else:
-				_message("海湾巡查完成")
+				_message("海湾巡查完成%s" % (" · 港币 +120" if earned else ""))
 			_update_route(World.Map.xz(player.position))
 
 func _advance_streetcar_errand() -> void:
@@ -881,7 +883,8 @@ func _advance_streetcar_errand() -> void:
 	if navigation.target == "neon_streetcar_stop":
 		navigation.target = ""
 	_update_route(World.Map.xz(player.position))
-	_message("霓光站勘察完成 · 新站棚与轨道已经开放")
+	var earned := progress.grant_credits(90)
+	_message("霓光站勘察完成 · 新站棚与轨道已经开放%s" % (" · 港币 +90" if earned else ""))
 
 func _advance_lighthouse_visit() -> void:
 	if progress.lighthouse_visit != 1 or not progress.landmarks.has("island_light"):
@@ -891,7 +894,8 @@ func _advance_lighthouse_visit() -> void:
 	if navigation.target == "island_light":
 		navigation.target = ""
 	_update_route(World.Map.xz(player.position))
-	_message("灯塔信标巡查完成 · 听潮灯塔已记录到航海图")
+	var earned := progress.grant_credits(150)
+	_message("灯塔信标巡查完成 · 听潮灯塔已记录到航海图%s" % (" · 港币 +150" if earned else ""))
 
 func _advance_mountain_outlook() -> void:
 	if progress.mountain_outlook != 1 or _ridden_vehicle() or swimming:
@@ -904,10 +908,11 @@ func _advance_mountain_outlook() -> void:
 		navigation.target = ""
 	_update_route(World.Map.xz(player.position))
 	var inventory := SpaceInventory.new(profile_path)
+	var earned := progress.grant_credits(130)
 	if inventory.award_once("harbor_mountain_outlook", {SpaceInventory.PAVILION: 1}):
-		_message("山脊远眺完成 · 获得观景亭，可放入我的空间")
+		_message("山脊远眺完成 · 获得观景亭，可放入我的空间%s" % (" · 港币 +130" if earned else ""))
 	else:
-		_message("山脊远眺完成 · 港城全景已记录")
+		_message("山脊远眺完成 · 港城全景已记录%s" % (" · 港币 +130" if earned else ""))
 
 func _advance_air_mail() -> void:
 	if progress.air_mail == 1:
@@ -929,10 +934,11 @@ func _advance_air_mail() -> void:
 		navigation.target = ""
 	_update_route(World.Map.xz(player.position))
 	var inventory := SpaceInventory.new(profile_path)
+	var earned := progress.grant_credits(200)
 	if inventory.award_once("harbor_air_mail", {SpaceInventory.LAMP: 1}):
-		_message("海岸邮递完成 · 获得石灯，可放入我的空间")
+		_message("海岸邮递完成 · 获得石灯，可放入我的空间%s" % (" · 港币 +200" if earned else ""))
 	else:
-		_message("海岸邮递完成 · 急件已送达海滨大道")
+		_message("海岸邮递完成 · 急件已送达海滨大道%s" % (" · 港币 +200" if earned else ""))
 
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
@@ -1577,6 +1583,7 @@ func _refresh_readout() -> void:
 		zone = "潮湾跨海桥"
 	_district.text = zone
 	_time_weather.text = "%s · %s" % [harbor.time_label(), harbor.weather_label()]
+	_credits_label.text = "港币 %s" % str(progress.credits)
 	_activity_label.text = activities.status(self)
 	_activity_label.visible = not _activity_label.text.is_empty()
 	if _passenger:
@@ -1784,6 +1791,8 @@ func _hud() -> void:
 	info.add_child(_district)
 	_time_weather = label("", 12, FADED)
 	info.add_child(_time_weather)
+	_credits_label = label("港币 0", 12, GOLD)
+	info.add_child(_credits_label)
 	_mission_label = label("", 13, GOLD)
 	info.add_child(_mission_label)
 	_activity_label = label("", 13, GOLD)

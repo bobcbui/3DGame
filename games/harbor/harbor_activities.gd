@@ -150,7 +150,11 @@ func read(game, kind: String, values: Dictionary) -> void:
 			var time := int(values.millis)
 			var best: bool = game.progress.record(values.id, time)
 			var title: String = Progress.CHALLENGES[values.id].title
-			game._message("%s · %.2f 秒%s" % [title, time / 1000.0, " · 新纪录" if best else ""])
+			var mode: String = Progress.CHALLENGES[values.id].mode
+			var reward := 180 if mode == "car" else (220 if mode == "boat" else 200)
+			var earned: bool = game.progress.grant_credits(reward)
+			game._message("%s · %.2f 秒%s%s" % [title, time / 1000.0,
+				" · 新纪录" if best else "", " · 港币 +%d" % reward if earned else ""])
 		"stop":
 			local_run.clear()
 			game._message(str(values.text))

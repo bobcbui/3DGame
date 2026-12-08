@@ -3,6 +3,7 @@ extends RefCounted
 const Profile := preload("res://scripts/character_profile.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 const FORMAT := "morph-harbor-progress"
+const MAX_CREDITS := 99999999
 const CHALLENGES := {
 	"bay_run": {"title":"海风公路计时", "mode":"car", "road":"bay_mid", "dock":"harbor", "gates":[
 		Vector2(-132,-24), Vector2(-97,-24), Vector2(-51,-24), Vector2(0,-24), Vector2(47,-24),
@@ -37,6 +38,7 @@ var streetcar_errand := 0
 var lighthouse_visit := 0
 var mountain_outlook := 0
 var air_mail := 0
+var credits := 0
 var _usable := true
 
 func _init(profile_path: String) -> void:
@@ -84,6 +86,9 @@ func _init(profile_path: String) -> void:
 	var mail: Variant = data.get("air_mail", 0)
 	if (mail is float or mail is int) and is_finite(float(mail)):
 		air_mail = clampi(int(mail), 0, 3)
+	var saved_credits: Variant = data.get("credits", 0)
+	if (saved_credits is float or saved_credits is int) and is_finite(float(saved_credits)):
+		credits = clampi(int(saved_credits), 0, MAX_CREDITS)
 
 func save() -> Error:
 	if path.is_empty():
@@ -93,7 +98,17 @@ func save() -> Error:
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
 		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
-		"mountain_outlook":mountain_outlook, "air_mail":air_mail}, path)
+		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "credits":credits}, path)
+
+func grant_credits(amount: int) -> bool:
+	if amount <= 0 or credits >= MAX_CREDITS:
+		return false
+	var previous := credits
+	credits = mini(MAX_CREDITS, credits + amount)
+	if save() != OK:
+		credits = previous
+		return false
+	return credits > previous
 
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
