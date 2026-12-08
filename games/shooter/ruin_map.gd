@@ -5,6 +5,7 @@ const DISTRICT := preload("res://games/shooter/assets/models/ruin_district.glb")
 const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
 const Structure := preload("res://games/shooter/ruin_structure.gd")
 const CRATES := preload("res://games/courier/assets/models/market_crates.glb")
+const PERK_LABELS := ["坚韧饮剂", "快速装填", "守护护符"]
 const BELT := 2
 var layout: Dictionary
 var bounds: Rect2
@@ -56,7 +57,7 @@ func _ready() -> void:
 		_solid(point+Vector3.UP*.42,Vector3(1.45,.80,.83))
 		var level_cover: Array = lower_cover if entry[2] == 0 else _level_cover[int(entry[2])]
 		level_cover.append(Rect2(Vector2(point.x-.73,point.z-.43),Vector2(1.46,.86)))
-		_sign("补给站  F",point+Vector3.UP*1.45,Color("98f4d7"))
+		_sign("补给站 F  ·  %s P" % PERK_LABELS[supply_points.size() - 1],point+Vector3.UP*1.45,Color("98f4d7"))
 	weapon_box_point = Vector3(layout.weapon_box[0], deck_height * 2.0, layout.weapon_box[1])
 	Landmark.place(self, CRATES, weapon_box_point, -.18, .84)
 	_solid(weapon_box_point + Vector3.UP * .45, Vector3(1.55, .9, 1.25))

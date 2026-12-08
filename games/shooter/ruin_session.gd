@@ -14,6 +14,8 @@ const SUPPLY_PRICE := 300
 const WEAPON_UPGRADE_PRICES := [700, 1200, 1800]
 const WEAPON_BOX_PRICE := 950
 const WEAPON_BOX_COOLDOWN := 28.0
+const PERK_NAMES := ["坚韧饮剂", "快速装填", "守护护符"]
+const PERK_PRICES := [1500, 1300, 1600]
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -27,6 +29,8 @@ var points := STARTING_POINTS
 var spawned := 0
 var next_spawn := 0.0
 var _weapon_box_left := 0.0
+var max_health := 100
+var _perks_owned: Array[bool] = [false, false, false]
 var mounted := false
 var _selected_portable := 0
 var _loaded_mags: Array[int] = []
@@ -64,7 +68,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["B","随机军械箱"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["B","随机军械箱"],["P","购买局内增益"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -148,10 +152,11 @@ func _build_result() -> void:
 func _first_person_input(event: InputEvent) -> void:
 	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
 		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if key in [KEY_B,KEY_F,KEY_G,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+		if key in [KEY_B,KEY_F,KEY_G,KEY_P,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
 			match key:
 				KEY_B: _use_weapon_box()
 				KEY_F: _interact_field()
+				KEY_P: _buy_perk()
 				KEY_U: _upgrade_weapon()
 				KEY_G:
 					if phase==Round.RESTING: _begin_wave()
@@ -276,7 +281,8 @@ func _step_round(delta: float) -> void:
 		for enemy in enemies:
 			var damage:=enemy.step(delta,player,district)
 			if damage>0:
-				health=maxi(0,health-damage)
+				var taken := maxi(1, roundi(damage * (.72 if _perks_owned[2] else 1.0)))
+				health=maxi(0,health-taken)
 				_danger=.72
 		if health==0: _finish(false)
 		elif spawned==WAVE_COUNTS[wave-1] and enemies.is_empty(): _clear_wave()
@@ -373,7 +379,7 @@ func _clear_wave() -> void:
 		return
 	phase=Round.RESTING
 	until=REST
-	health=mini(100,health+20)
+	health=mini(max_health,health+20)
 	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+40)
 	_supply_left.fill(0.0)
 	_update_ammo()
@@ -390,14 +396,14 @@ func _use_supply() -> void:
 	if _supply_left[index]>0:
 		_message("补给站准备中  %d 秒" % ceili(_supply_left[index]))
 		return
-	if reserve_rounds==CLIP_LIMIT and health==100:
+	if reserve_rounds==CLIP_LIMIT and health==max_health:
 		_message("弹药与生命已满")
 		return
 	if not _spend_points(SUPPLY_PRICE):
 		_message("补给需要 %d 积分 · 当前 %d" % [SUPPLY_PRICE, points])
 		return
 	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+60)
-	health=mini(100,health+35)
+	health=mini(max_health,health+35)
 	_supply_left[index]=SUPPLY_COOLDOWN
 	_update_ammo()
 	_message("已购买弹药与生命补给 · 积分 -%d" % SUPPLY_PRICE)
@@ -419,6 +425,32 @@ func _upgrade_weapon() -> void:
 	_weapon_upgrade_levels[_selected_portable] += 1
 	_update_ammo()
 	_message("%s强化至 +%d · 伤害提升 22%%" % [weapon_stats.title, _weapon_upgrade_levels[_selected_portable]])
+
+func _buy_perk() -> void:
+	if phase in [Round.WON, Round.LOST] or mounted:
+		return
+	var index := _nearest_supply()
+	if index < 0:
+		_message("请前往补给站购买局内增益")
+		return
+	if _perks_owned[index]:
+		_message("已拥有：%s" % PERK_NAMES[index])
+		return
+	var price: int = PERK_PRICES[index]
+	if not _spend_points(price):
+		_message("购买%s需要 %d 积分 · 当前 %d" % [PERK_NAMES[index], price, points])
+		return
+	_perks_owned[index] = true
+	match index:
+		0:
+			max_health = 140
+			health = mini(max_health, health + 40)
+		1:
+			_equip_weapon(weapon_id, rounds)
+		2:
+			pass
+	_refresh_round()
+	_message("获得局内增益：%s" % PERK_NAMES[index])
 
 func _use_weapon_box() -> void:
 	if phase in [Round.WON, Round.LOST] or mounted:
@@ -464,6 +496,8 @@ func _reset_round() -> void:
 	phase=Round.RESTING
 	wave=0
 	until=REST
+	max_health=100
+	_perks_owned.fill(false)
 	health=100
 	spawned=0
 	next_spawn=0.0
@@ -507,6 +541,13 @@ func _reset_loadout() -> void:
 		_weapon_upgrade_levels.append(0)
 	_equip_weapon(Arsenal.CARBINE,_loaded_mags[0])
 
+func _equip_weapon(id: String, loaded: int) -> void:
+	super(id, loaded)
+	if _perks_owned[1]:
+		weapon_stats = weapon_stats.duplicate()
+		weapon_stats["reload"] = float(weapon_stats.reload) * .75
+		_update_ammo()
+
 func _update_ammo() -> void:
 	super()
 	if is_instance_valid(_weapon_label) and not mounted and _selected_portable < _weapon_upgrade_levels.size():
@@ -524,7 +565,8 @@ func _refresh_round() -> void:
 		Round.FIGHTING: _wave_text.text = "第 %d / %d 关  ·  剩余 %d" % [wave,WAVE_COUNTS.size(),WAVE_COUNTS[wave-1]-spawned+enemies.size()]
 		Round.WON: _wave_text.text="全部 20 关已通过"
 		Round.LOST: _wave_text.text="战斗结束"
-	_health_text.text="生命   %d / 100" % health
+	_health_text.text="生命   %d / %d" % [health, max_health]
+	_health_bar.max_value=max_health
 	_health_bar.value=health
 	_boss_panel.visible=is_instance_valid(boss) and phase==Round.FIGHTING
 	if _boss_panel.visible:
@@ -550,7 +592,8 @@ func _refresh_round() -> void:
 	elif supply_index>=0:
 		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
 		var upgrade_hint := "枪械强化已满" if upgrade_level >= WEAPON_UPGRADE_PRICES.size() else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICES[upgrade_level]
-		prompt="F 补给 %d 积分  ·  %s" % [SUPPLY_PRICE, upgrade_hint] if _supply_left[supply_index]==0 else "补给冷却 %d 秒  ·  %s" % [ceili(_supply_left[supply_index]), upgrade_hint]
+		var perk_hint := "P 已拥有%s" % PERK_NAMES[supply_index] if _perks_owned[supply_index] else "P %s %d积分" % [PERK_NAMES[supply_index], PERK_PRICES[supply_index]]
+		prompt="F 补给 %d积分 · %s · %s" % [SUPPLY_PRICE, upgrade_hint, perk_hint] if _supply_left[supply_index]==0 else "补给冷却 %d秒 · %s · %s" % [ceili(_supply_left[supply_index]), upgrade_hint, perk_hint]
 	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   补给站购买物资"
 	_prompt.text=_banner_text if _banner_left>0 else prompt
 	_prompt.visible=phase in [Round.RESTING,Round.FIGHTING]
