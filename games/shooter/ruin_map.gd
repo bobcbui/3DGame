@@ -4,6 +4,7 @@ const Landmark := preload("res://scripts/landmark.gd")
 const DISTRICT := preload("res://games/shooter/assets/models/ruin_district.glb")
 const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
 const Structure := preload("res://games/shooter/ruin_structure.gd")
+const CRATES := preload("res://games/courier/assets/models/market_crates.glb")
 const BELT := 2
 var layout: Dictionary
 var bounds: Rect2
@@ -15,6 +16,7 @@ var structure := Structure.new()
 var navigation := AStar3D.new()
 var gate_lights: Array[StandardMaterial3D] = []
 var emplacement: Emplacement
+var weapon_box_point: Vector3
 var deck_height: float
 var _ground_nodes := {}
 var _deck_nodes := {}
@@ -55,6 +57,11 @@ func _ready() -> void:
 		var level_cover: Array = lower_cover if entry[2] == 0 else _level_cover[int(entry[2])]
 		level_cover.append(Rect2(Vector2(point.x-.73,point.z-.43),Vector2(1.46,.86)))
 		_sign("补给站  F",point+Vector3.UP*1.45,Color("98f4d7"))
+	weapon_box_point = Vector3(layout.weapon_box[0], deck_height * 2.0, layout.weapon_box[1])
+	Landmark.place(self, CRATES, weapon_box_point, -.18, .84)
+	_solid(weapon_box_point + Vector3.UP * .45, Vector3(1.55, .9, 1.25))
+	_level_cover[2].append(Rect2(weapon_box_point.x - .78, weapon_box_point.z - .63, 1.56, 1.26))
+	_sign("随机军械箱  B", weapon_box_point + Vector3.UP * 1.45, Color("ffd38a"))
 	emplacement=Emplacement.new()
 	emplacement.name="SecondFloorEmplacement"
 	emplacement.position=Vector3(layout.emplacement[0],deck_height,layout.emplacement[1])

@@ -12,6 +12,8 @@ const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
 const SUPPLY_PRICE := 300
 const WEAPON_UPGRADE_PRICES := [700, 1200, 1800]
+const WEAPON_BOX_PRICE := 950
+const WEAPON_BOX_COOLDOWN := 28.0
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -24,6 +26,7 @@ var until := REST
 var points := STARTING_POINTS
 var spawned := 0
 var next_spawn := 0.0
+var _weapon_box_left := 0.0
 var mounted := false
 var _selected_portable := 0
 var _loaded_mags: Array[int] = []
@@ -61,7 +64,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","补给 / 操控固定加特林"],["U","强化当前武器"],["B","随机军械箱"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -145,8 +148,9 @@ func _build_result() -> void:
 func _first_person_input(event: InputEvent) -> void:
 	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
 		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if key in [KEY_F,KEY_G,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+		if key in [KEY_B,KEY_F,KEY_G,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
 			match key:
+				KEY_B: _use_weapon_box()
 				KEY_F: _interact_field()
 				KEY_U: _upgrade_weapon()
 				KEY_G:
@@ -258,6 +262,7 @@ func _splash(point: Vector3) -> void:
 
 func _step_round(delta: float) -> void:
 	for i in _supply_left.size(): _supply_left[i]=maxf(0.0,_supply_left[i]-delta)
+	_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
 	_danger=maxf(0.0,_danger-delta*1.8)
 	_banner_left=maxf(0.0,_banner_left-delta)
 	_damage_flash.color=Color(.73,.11,.08,_danger*.33)
@@ -415,6 +420,33 @@ func _upgrade_weapon() -> void:
 	_update_ammo()
 	_message("%s强化至 +%d · 伤害提升 22%%" % [weapon_stats.title, _weapon_upgrade_levels[_selected_portable]])
 
+func _use_weapon_box() -> void:
+	if phase in [Round.WON, Round.LOST] or mounted:
+		return
+	if player.position.distance_to(district.weapon_box_point) > 3.0:
+		_message("请前往高层平台的随机军械箱")
+		return
+	if _weapon_box_left > 0.0:
+		_message("军械箱重新装填中  %d 秒" % ceili(_weapon_box_left))
+		return
+	if not _spend_points(WEAPON_BOX_PRICE):
+		_message("开启军械箱需要 %d 积分 · 当前 %d" % [WEAPON_BOX_PRICE, points])
+		return
+	var choices: Array[String] = [Arsenal.CARBINE, Arsenal.MACHINE_GUN, Arsenal.ROTARY]
+	var current_id: String = Arsenal.PORTABLE[_selected_portable]
+	choices.erase(current_id)
+	if choices.is_empty():
+		choices = [Arsenal.CARBINE, Arsenal.MACHINE_GUN, Arsenal.ROTARY]
+	var weapon: String = choices[randi_range(0, choices.size() - 1)]
+	_loaded_mags[_selected_portable] = rounds
+	_selected_portable = Arsenal.PORTABLE.find(weapon)
+	_loaded_mags[_selected_portable] = Arsenal.PROFILES[weapon].capacity
+	reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + int(Arsenal.PROFILES[weapon].capacity) * 2)
+	_weapon_box_left = WEAPON_BOX_COOLDOWN
+	_equip_weapon(weapon, _loaded_mags[_selected_portable])
+	_refresh_round()
+	_message("军械箱获得：%s  ·  弹匣已装满" % Arsenal.PROFILES[weapon].title)
+
 func _finish(won: bool) -> void:
 	phase=Round.WON if won else Round.LOST
 	if mounted: _leave_emplacement()
@@ -446,6 +478,7 @@ func _reset_round() -> void:
 	stamina=100
 	sprint_exhausted=false
 	_supply_left.fill(0.0)
+	_weapon_box_left = 0.0
 	player.position=_spawn_position()
 	_wading=false
 	player.velocity=Vector3.ZERO
@@ -512,6 +545,8 @@ func _refresh_round() -> void:
 		prompt="中央水池   ·   东、西两侧坡道可上岸"
 	elif player.position.distance_to(district.structure.jump_tip())<4.8:
 		prompt="三层跳水台   ·   朝水池方向跳下"
+	elif player.position.distance_to(district.weapon_box_point) <= 3.0:
+		prompt="B   开启随机军械箱 · %d 积分" % WEAPON_BOX_PRICE if _weapon_box_left <= 0.0 else "军械箱装填中  %d 秒" % ceili(_weapon_box_left)
 	elif supply_index>=0:
 		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
 		var upgrade_hint := "枪械强化已满" if upgrade_level >= WEAPON_UPGRADE_PRICES.size() else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICES[upgrade_level]
