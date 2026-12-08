@@ -5,6 +5,7 @@ const Car := preload("res://games/harbor/harbor_car.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Rival := preload("res://games/harbor/harbor_rival.gd")
 const Citizen := preload("res://games/harbor/harbor_citizen.gd")
+const Traffic := preload("res://games/harbor/harbor_traffic.gd")
 const Radar := preload("res://games/harbor/harbor_radar.gd")
 const Navigation := preload("res://games/harbor/harbor_navigation.gd")
 const Room := preload("res://games/harbor/harbor_room.gd")
@@ -26,6 +27,7 @@ var cars: Array[Car] = []
 var boats: Array[Boat] = []
 var rivals: Array[Rival] = []
 var citizens: Array[Citizen] = []
+var traffic: Traffic
 var driving: Car
 var boating: Boat
 var room: Room
@@ -128,6 +130,10 @@ func _attach_initial_world(world: Node3D) -> void:
 	_create_citizen("harbor_citizen_station", {"name": "阿岑", "outfit_color": "#a56052", "hair_color": "#806350"},
 		[Vector2(-9.0, -103.5), Vector2(-14.0, -103.5), Vector2(-16.0, -101.0), Vector2(-10.0, -101.0)],
 		["跨海桥通往近海岛，桥下的码头也能搭快艇。", "听潮灯塔在岛上的高处，开车或乘船都能去。"])
+	traffic = Traffic.new()
+	traffic.name = "HarborTraffic"
+	harbor.add_child(traffic)
+	traffic.setup()
 
 func _create_citizen(id: String, overrides: Dictionary, points: Array[Vector2], lines: Array[String]) -> void:
 	var route := PackedVector3Array()
@@ -298,6 +304,7 @@ func _physics_process(delta: float) -> void:
 	_process_fight(delta)
 	for citizen in citizens:
 		citizen.tick(delta, player.global_position)
+	traffic.step(delta)
 	activities.step(self, delta)
 	_update_presence(delta)
 	_update_feedback(delta)
@@ -911,6 +918,8 @@ func _refresh_readout() -> void:
 	for car in cars:
 		if car != driving:
 			_radar.cars.append(Vector2(car.position.x, car.position.z))
+	for car in traffic.vehicles:
+		_radar.cars.append(Vector2(car.position.x, car.position.z))
 	for rival in rivals:
 		if rival.health > 0:
 			_radar.rivals.append(Vector2(rival.position.x, rival.position.z))
