@@ -11,7 +11,7 @@ const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
 const SUPPLY_PRICE := 300
-const WEAPON_UPGRADE_PRICES := [700, 1200, 1800]
+const WEAPON_UPGRADE_PRICE := 5000
 const WEAPON_BOX_PRICE := 950
 const WEAPON_BOX_COOLDOWN := 28.0
 const PERK_NAMES := ["疾行饮剂", "快速装填", "双发药剂"]
@@ -336,9 +336,7 @@ func _on_shot(hit: Dictionary) -> bool:
 	if enemy==null or enemy.is_queued_for_deletion(): return false
 	var strike: Vector3=hit.position
 	var weakpoint:=strike.y-enemy.position.y>enemy.eye
-	var upgrade_level := 0 if mounted or _weapon_upgrade_levels.is_empty() else _weapon_upgrade_levels[_selected_portable]
-	var damage_multiplier := 1.0 + upgrade_level * .22
-	enemy.health-=int((weapon_stats.critical if weakpoint else weapon_stats.damage) * damage_multiplier)
+	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
 	target_hits+=1
 	_award_points(10)
 	if enemy.health<=0:
@@ -415,16 +413,20 @@ func _upgrade_weapon() -> void:
 		_message("请前往补给站强化武器")
 		return
 	var level := _weapon_upgrade_levels[_selected_portable]
-	if level >= WEAPON_UPGRADE_PRICES.size():
-		_message("当前武器已强化至最高级")
+	if level > 0:
+		_message("当前武器已经完成强化")
 		return
-	var price: int = WEAPON_UPGRADE_PRICES[level]
-	if not _spend_points(price):
-		_message("强化需要 %d 积分 · 当前 %d" % [price, points])
+	if not _spend_points(WEAPON_UPGRADE_PRICE):
+		_message("强化需要 %d 积分 · 当前 %d" % [WEAPON_UPGRADE_PRICE, points])
 		return
-	_weapon_upgrade_levels[_selected_portable] += 1
-	_update_ammo()
-	_message("%s强化至 +%d · 伤害提升 22%%" % [weapon_stats.title, _weapon_upgrade_levels[_selected_portable]])
+	_weapon_upgrade_levels[_selected_portable] = 1
+	var base_capacity := int(Arsenal.PROFILES[weapon_id].capacity)
+	rounds = roundi(float(base_capacity) * 1.5)
+	_loaded_mags[_selected_portable] = rounds
+	reserve_rounds = CLIP_LIMIT
+	_equip_weapon(weapon_id, rounds)
+	_refresh_round()
+	_message("%s强化完成 · 伤害翻倍、弹匣扩容 50%%" % weapon_stats.title)
 
 func _buy_perk() -> void:
 	if phase in [Round.WON, Round.LOST] or mounted:
@@ -537,8 +539,16 @@ func _reset_loadout() -> void:
 
 func _equip_weapon(id: String, loaded: int) -> void:
 	super(id, loaded)
-	if _perks_owned[1] or _perks_owned[2]:
+	var upgrade_level := 0 if mounted or _weapon_upgrade_levels.is_empty() else _weapon_upgrade_levels[_selected_portable]
+	if upgrade_level > 0 or _perks_owned[1] or _perks_owned[2]:
 		weapon_stats = weapon_stats.duplicate()
+		if upgrade_level > 0:
+			weapon_stats["damage"] = float(weapon_stats.damage) * 2.0
+			weapon_stats["critical"] = float(weapon_stats.critical) * 2.0
+			weapon_stats["capacity"] = roundi(float(weapon_stats.capacity) * 1.5)
+			weapon_stats["interval"] = float(weapon_stats.interval) / 1.15
+			weapon_stats["title"] = str(weapon_stats.title) + " +"
+			rounds = clampi(loaded, 0, int(weapon_stats.capacity))
 		if _perks_owned[1]:
 			weapon_stats["reload"] = float(weapon_stats.reload) * .5
 		if _perks_owned[2]:
@@ -548,9 +558,6 @@ func _equip_weapon(id: String, loaded: int) -> void:
 func _update_ammo() -> void:
 	super()
 	if is_instance_valid(_weapon_label) and not mounted and _selected_portable < _weapon_upgrade_levels.size():
-		var level := _weapon_upgrade_levels[_selected_portable]
-		if level > 0:
-			_weapon_label.text += "  ·  强化 +%d" % level
 
 func _message(caption: String) -> void:
 	_banner_left=2.15
@@ -588,7 +595,7 @@ func _refresh_round() -> void:
 		prompt="B   开启随机军械箱 · %d 积分" % WEAPON_BOX_PRICE if _weapon_box_left <= 0.0 else "军械箱装填中  %d 秒" % ceili(_weapon_box_left)
 	elif supply_index>=0:
 		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
-		var upgrade_hint := "枪械强化已满" if upgrade_level >= WEAPON_UPGRADE_PRICES.size() else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICES[upgrade_level]
+		var upgrade_hint := "枪械已强化" if upgrade_level > 0 else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICE
 		var perk_hint := "P 已拥有%s" % PERK_NAMES[supply_index] if _perks_owned[supply_index] else "P %s %d积分" % [PERK_NAMES[supply_index], PERK_PRICES[supply_index]]
 		prompt="F 补给 %d积分 · %s · %s" % [SUPPLY_PRICE, upgrade_hint, perk_hint] if _supply_left[supply_index]==0 else "补给冷却 %d秒 · %s · %s" % [ceili(_supply_left[supply_index]), upgrade_hint, perk_hint]
 	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   补给站购买物资"
