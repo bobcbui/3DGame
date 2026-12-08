@@ -26,6 +26,7 @@ var route := PackedVector2Array()
 var destination := Vector2.INF
 var discovered := {}
 var sea_route := false
+var air_route := false
 var _background := StyleBoxFlat.new()
 
 func _ready() -> void:
@@ -70,7 +71,8 @@ func _draw() -> void:
 		for stop: Vector2 in route:
 			line.append(_project(stop, inset))
 		draw_polyline(line, INK, 6.7 if expanded else 4, true)
-		draw_polyline(line, Color("99e7ff") if sea_route else Color("ffd393"), 3.4 if expanded else 2.1, true)
+		var route_color := Color("d6c2ff") if air_route else (Color("99e7ff") if sea_route else Color("ffd393"))
+		draw_polyline(line, route_color, 3.4 if expanded else 2.1, true)
 	if expanded:
 		for id: String in Map.DOCKS:
 			var pier := _project(Map.DOCKS[id].berth, inset)
@@ -83,7 +85,7 @@ func _draw() -> void:
 			draw_string(font, pier + Vector2(-70,0), name_tag, HORIZONTAL_ALIGNMENT_RIGHT, 62, 13, ink)
 		for course: Dictionary in Progress.CHALLENGES.values():
 			var pin := _project(course.gates[0], inset)
-			var tint := Color("ffce82") if course.mode == "car" else Color("a8e9ff")
+			var tint := Color("ffce82") if course.mode == "car" else (Color("d6c2ff") if course.mode == "plane" else Color("a8e9ff"))
 			draw_line(pin + Vector2(-3,4), pin + Vector2(-3,-7), INK, 4)
 			draw_colored_polygon(PackedVector2Array([pin + Vector2(-3,-7), pin + Vector2(7,-4), pin + Vector2(-3,0)]), tint)
 			draw_string_outline(font, pin + Vector2(8, 16), course.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, INK)

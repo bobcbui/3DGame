@@ -416,6 +416,8 @@ func _outer_districts() -> void:
 	_sign("金沙湾", Vector3(-157, 2.5, 4.6), 43, PAINT, -.2)
 	_sign("芦汀湿地", Vector3(136, 2.5, -55.2), 43, PAINT, PI)
 	_sign("海岛码头", Vector3(53, 2.05, 108.4), 43, PAINT, -PI * .5)
+	_sign("海岛渔村", Vector3(95, 2.7, 107.2), 36, Color("f0d7a8"))
+	_sign("湿地栈道", Vector3(190, 2.4, -28.0), 34, Color("d7e0c3"), PI * .5)
 	_build_island_quay()
 	_lighthouse(Vector2(116, 152))
 	_wetland_shore()

@@ -45,7 +45,7 @@ func install(game) -> void:
 func available(vehicle: CharacterBody3D) -> String:
 	if not is_instance_valid(vehicle):
 		return ""
-	var mode := "boat" if vehicle is Boat else "car"
+	var mode := "plane" if vehicle is Plane else ("boat" if vehicle is Boat else "car")
 	for id: String in Progress.CHALLENGES:
 		var course: Dictionary = Progress.CHALLENGES[id]
 		if course.mode == mode and Map.xz(vehicle.position).distance_to(course.gates[0]) < 6.0:
@@ -98,6 +98,9 @@ func step(game, delta: float) -> void:
 			var route: Array = Progress.CHALLENGES[row.id].gates
 			var position := Map.xz(vehicle.position)
 			if position.distance_to(route[row.gate]) < 4.25:
+				if vehicle is Plane and row.gate == route.size() - 1 \
+					and (vehicle.airborne or vehicle.speed > 2.0):
+					continue
 				row.gate += 1
 				if row.gate == route.size():
 					running.erase(peer)
@@ -155,7 +158,7 @@ func _show_gate() -> void:
 	if _beacon.visible:
 		var course: Dictionary = Progress.CHALLENGES[local_run.id]
 		var point: Vector2 = course.gates[local_run.gate]
-		var h := Map.WATER_LEVEL if course.mode == "boat" else Map.road_height(point)
+		var h := Map.WATER_LEVEL if course.mode == "boat" else Map.ground(point)
 		_beacon.position = Vector3(point.x, h + .13, point.y)
 		_sign.position.y = 1.58
 		_sign.text = "检查点 %d / %d" % [local_run.gate, course.gates.size() - 1]

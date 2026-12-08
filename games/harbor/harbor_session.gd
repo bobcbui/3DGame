@@ -46,6 +46,7 @@ var progress: Progress
 var activities := Activities.new()
 var _route_origin := Vector2.INF
 var _route_is_sea := false
+var _route_is_air := false
 var _route_target := ""
 
 var _controls: Label
@@ -1134,16 +1135,20 @@ func _refresh_readout() -> void:
 
 func _update_route(point: Vector2) -> void:
 	var water := _ridden_vehicle() is Boat
-	if water == _route_is_sea and navigation.target == _route_target and point.distance_squared_to(_route_origin) < 32.0:
+	var air := _ridden_vehicle() is Plane
+	if water == _route_is_sea and air == _route_is_air and navigation.target == _route_target \
+		and point.distance_squared_to(_route_origin) < 32.0:
 		return
 	_route_origin = point
 	_route_is_sea = water
+	_route_is_air = air
 	_route_target = navigation.target
-	var line := navigation.path(point, water)
+	var line := navigation.path(point, water, air)
 	var site := navigation.destination()
 	for chart: Radar in [_radar, _chart]:
 		chart.route = line
 		chart.sea_route = water
+		chart.air_route = air
 		chart.destination = line[-1] if not line.is_empty() else site.get("point", Vector2.INF)
 		chart.queue_redraw()
 	if site.is_empty():
@@ -1154,7 +1159,7 @@ func _update_route(point: Vector2) -> void:
 		var length := 0.0
 		for i in range(1, line.size()):
 			length += line[i - 1].distance_to(line[i])
-		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, "快艇" if water else "公路", roundi(length)]
+		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, "航" if air else ("快艇" if water else "公路"), roundi(length)]
 		if progress.best.has(navigation.target):
 			_route_label.text += " · 最佳 %.2f 秒" % (float(progress.best[navigation.target]) / 1000.0)
 

@@ -14,6 +14,14 @@ const CHALLENGES := {
 		Vector2(29.5,53), Vector2(34,61), Vector2(40,75), Vector2(43,89), Vector2(44,99)]},
 	"cargo_sprint": {"title":"碧湾近海快艇赛", "mode":"boat", "road":"cargo_quay", "dock":"cargo", "gates":[
 		Vector2(-187,45), Vector2(-155,65), Vector2(-110,77), Vector2(-63,79), Vector2(-15,74), Vector2(34,61), Vector2(29.5,53)]},
+	"city_circuit": {"title":"潮汐港城际环线", "mode":"car", "road":"main", "dock":"harbor", "gates":[
+		Vector2(0,-94), Vector2(0,-60), Vector2(47,-60), Vector2(47,-24), Vector2(0,-24),
+		Vector2(-51,-24), Vector2(-51,-60), Vector2(-35,-100), Vector2(0,-94)]},
+	"north_bay_skyloop": {"title":"北湾天际环游", "mode":"plane", "road":"airfield_apron", "dock":"harbor", "gates":[
+		Vector2(146,-68), Vector2(146,-101), Vector2(176,-112), Vector2(180,-78), Vector2(146,-68)]},
+	"island_skyway": {"title":"海岛跨湾航线", "mode":"plane", "road":"airfield_apron", "dock":"harbor", "gates":[
+		Vector2(146,-68), Vector2(146,-103), Vector2(112,-77), Vector2(97,-10), Vector2(96,113),
+		Vector2(116,152), Vector2(75,62), Vector2(146,-68)]},
 }
 
 var path := ""

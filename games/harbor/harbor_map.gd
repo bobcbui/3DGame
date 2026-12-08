@@ -73,6 +73,10 @@ const LANDMARKS := {
 	"island_light": {"title": "听潮灯塔", "point": Vector2(108,151), "road": "island_hill", "dock": "island"},
 	"reed_watch": {"title": "芦汀观测站", "point": Vector2(153,-8), "road": "reed_s", "dock": "harbor"},
 	"airfield": {"title": "北湾飞行场", "point": Vector2(165,-104), "road": "airfield_apron", "dock": "harbor"},
+	"tide_hotel": {"title": "潮汐大酒店", "point": Vector2(27,-115), "road": "east_city", "dock": "harbor"},
+	"bridge_overlook": {"title": "潮湾桥观景点", "point": Vector2(67,55), "road": "bridge", "dock": "bridge_east"},
+	"island_village": {"title": "海岛渔村", "point": Vector2(95,110), "road": "island_village", "dock": "island"},
+	"reed_sanctuary": {"title": "芦苇湿地栈道", "point": Vector2(187,-24), "road": "reed_bend", "dock": "wetland_mouth"},
 }
 const SAFE_POINTS := {
 	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),

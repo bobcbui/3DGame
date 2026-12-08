@@ -48,10 +48,12 @@ func destination() -> Dictionary:
 		return {"title": course.title, "point": course.gates[0], "road": course.road, "dock": course.dock}
 	return Map.LANDMARKS.get(target, {})
 
-func path(from: Vector2, afloat: bool) -> PackedVector2Array:
+func path(from: Vector2, afloat: bool, airborne := false) -> PackedVector2Array:
 	var site := destination()
 	if site.is_empty():
 		return PackedVector2Array()
+	if airborne:
+		return PackedVector2Array([from, site.point])
 	if afloat:
 		return _route(from, _sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS, site.dock, true)
 	return _route(from, _road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS, site.road, false)
