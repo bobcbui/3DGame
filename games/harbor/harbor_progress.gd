@@ -4,6 +4,8 @@ const Profile := preload("res://scripts/character_profile.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 const FORMAT := "morph-harbor-progress"
 const MAX_CREDITS := 99999999
+const CAR_CLASS_IDS := ["compact", "sedan", "sports", "suv", "pickup", "delivery_van"]
+const LEGACY_CAR_CLASS_IDS := {"city":"sedan", "sport":"sports", "touring":"suv"}
 const CHALLENGES := {
 	"bay_run": {"title":"海风公路计时", "mode":"car", "road":"bay_mid", "dock":"harbor", "gates":[
 		Vector2(-132,-24), Vector2(-97,-24), Vector2(-51,-24), Vector2(0,-24), Vector2(47,-24),
@@ -79,8 +81,9 @@ func _init(profile_path: String) -> void:
 	if saved_classes is Dictionary:
 		for id: String in saved_classes:
 			var saved_class: Variant = saved_classes[id]
-			if _valid_car_id(id) and saved_class in ["city", "sport", "touring"]:
-				vehicle_classes[id] = String(saved_class)
+			if _valid_car_id(id) and saved_class in CAR_CLASS_IDS + LEGACY_CAR_CLASS_IDS.keys():
+				var class_id := String(saved_class)
+				vehicle_classes[id] = String(LEGACY_CAR_CLASS_IDS.get(class_id, class_id))
 	var saved_claims: Variant = data.get("claimed_vehicles", {})
 	if saved_claims is Dictionary:
 		for id: String in saved_claims:
@@ -176,10 +179,12 @@ func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
 
 func vehicle_class_for(id: String) -> String:
-	return String(vehicle_classes.get(id, "sport" if id == "HarborCar2" else "city"))
+	var default_class := "sports" if id == "HarborCar2" else "sedan"
+	var saved_class := String(vehicle_classes.get(id, default_class))
+	return String(LEGACY_CAR_CLASS_IDS.get(saved_class, saved_class))
 
 func remember_vehicle_class(id: String, class_id: String) -> void:
-	if not _valid_car_id(id) or class_id not in ["city", "sport", "touring"]:
+	if not _valid_car_id(id) or class_id not in CAR_CLASS_IDS:
 		return
 	var previous: Variant = vehicle_classes.get(id)
 	vehicle_classes[id] = class_id

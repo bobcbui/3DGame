@@ -4,11 +4,15 @@ const Paint := preload("res://scripts/vehicle_paint.gd")
 const BODY_LAYER := 1 << 3
 const Harbor := preload("res://games/harbor/harbor_world.gd")
 const FX := preload("res://games/harbor/harbor_vehicle_fx.gd")
-const CLASS_ORDER := ["city", "sport", "touring"]
+const CLASS_ORDER := ["compact", "sedan", "sports", "suv", "pickup", "delivery_van"]
+const LEGACY_CLASS_IDS := {"city":"sedan", "sport":"sports", "touring":"suv"}
 const CLASSES := {
-	"city": {"title":"城市轿车", "top_speed":19.5, "reverse_speed":5.2, "acceleration":8.1, "turn_fast":2.05, "turn_slow":.83},
-	"sport": {"title":"运动轿跑", "top_speed":25.0, "reverse_speed":6.0, "acceleration":10.2, "turn_fast":2.20, "turn_slow":.70},
-	"touring": {"title":"旅行车", "top_speed":18.0, "reverse_speed":6.8, "acceleration":7.1, "turn_fast":1.85, "turn_slow":.94},
+	"compact": {"title":"紧凑型", "top_speed":15.5, "reverse_speed":5.2, "acceleration":8.8, "braking":22.0, "reverse_acceleration":14.0, "turn_fast":2.12, "turn_slow":.90},
+	"sedan": {"title":"轿车", "top_speed":19.5, "reverse_speed":5.2, "acceleration":8.1, "braking":23.0, "reverse_acceleration":15.0, "turn_fast":2.05, "turn_slow":.83},
+	"sports": {"title":"运动轿跑", "top_speed":44.0, "reverse_speed":8.5, "acceleration":13.5, "braking":25.0, "reverse_acceleration":17.0, "turn_fast":2.25, "turn_slow":.62},
+	"suv": {"title":"SUV", "top_speed":17.2, "reverse_speed":6.0, "acceleration":7.6, "braking":20.0, "reverse_acceleration":13.0, "turn_fast":1.82, "turn_slow":.92},
+	"pickup": {"title":"皮卡", "top_speed":16.0, "reverse_speed":5.6, "acceleration":6.8, "braking":18.5, "reverse_acceleration":12.0, "turn_fast":1.72, "turn_slow":.95},
+	"delivery_van": {"title":"厢式货车", "top_speed":14.5, "reverse_speed":5.0, "acceleration":6.2, "braking":18.0, "reverse_acceleration":11.0, "turn_fast":1.65, "turn_slow":1.02},
 }
 const WINDOW_COLOR := Color("#314b54")
 const DRIVER := Vector3(-.34, .52, .07)
@@ -18,7 +22,7 @@ signal integrity_changed(value: float)
 
 var speed := 0.0
 var condition := 100.0
-var class_id := "city"
+var class_id := "sedan"
 var front_wheels: Array[Node3D] = []
 var rollers: Array[Node3D] = []
 var brake_lamps: Array[MeshInstance3D] = []
@@ -92,8 +96,9 @@ func show_occupants(occupied: bool) -> void:
 		pane.albedo_color = Color(.50, .70, .75, .24) if occupied else WINDOW_COLOR
 
 func set_class(id: String) -> void:
-	if CLASSES.has(id):
-		class_id = id
+	var migrated := String(LEGACY_CLASS_IDS.get(id, id))
+	if CLASSES.has(migrated):
+		class_id = migrated
 
 func cycle_class() -> String:
 	var index := CLASS_ORDER.find(class_id)
@@ -101,25 +106,30 @@ func cycle_class() -> String:
 	return String(CLASSES[class_id].title)
 
 func class_title() -> String:
-	return String(CLASSES.get(class_id, CLASSES.city).title)
+	return String(CLASSES.get(class_id, CLASSES.sedan).title)
 
 func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
-	var profile: Dictionary = CLASSES.get(class_id, CLASSES.city)
+	var profile: Dictionary = CLASSES.get(class_id, CLASSES.sedan)
 	var top_speed: float = profile.top_speed
 	var reverse_speed: float = profile.reverse_speed
 	var previous := speed
 	var performance := lerpf(.48, 1.0, condition / 100.0)
 	if brake:
-		speed = move_toward(speed, 0.0, 23.0 * delta)
+		speed = move_toward(speed, 0.0, float(profile.braking) * delta)
 	elif is_zero_approx(pedal):
 		speed = move_toward(speed, 0.0, 3.7 * delta)
 	else:
 		var reverse_input := not is_zero_approx(speed) and signf(pedal) != signf(speed)
 		var stalled := condition <= 0.0 and pedal > 0.0
 		var desired := 0.0 if reverse_input or stalled else (top_speed * performance if pedal > 0.0 else -reverse_speed * performance)
-		speed = move_toward(speed, desired, (15.0 if reverse_input else float(profile.acceleration) * performance) * delta)
-	var turn := lerpf(float(profile.turn_fast), float(profile.turn_slow), absf(speed) / top_speed) * minf(absf(speed) / 2.4, 1.0)
+		var acceleration := float(profile.acceleration) * performance
+		if reverse_input:
+			acceleration = maxf(acceleration, 15.0)
+		elif pedal < 0.0:
+			acceleration = float(profile.reverse_acceleration) * performance
+		speed = move_toward(speed, desired, acceleration * delta)
+	var turn := lerpf(float(profile.turn_fast), float(profile.turn_slow), clampf(absf(speed) / top_speed, 0.0, 1.0)) * minf(absf(speed) / 2.4, 1.0)
 	rotate_y(steering * signf(speed) * turn * delta)
 	var forward := -global_basis.z
 	if is_on_floor():
