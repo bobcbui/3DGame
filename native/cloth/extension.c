@@ -12,6 +12,7 @@ typedef struct { float x, y, z; } XYZ;
 extern size_t cloth_pose(const Buffer *, XYZ *);
 extern size_t cloth_nearby(const Buffer *, int32_t *);
 extern size_t cloth_contact(const Buffer *, double *);
+extern size_t cloth_contact_nearby(const Buffer *, double *);
 extern void cloth_cuff(const Buffer *, XYZ *);
 
 /* Godot single-precision, 64-bit ABI: packed arrays take 16 bytes, Vector3 12,
@@ -31,7 +32,7 @@ typedef GDExtensionVariantType Type;
 #define ARRAY GDEXTENSION_VARIANT_TYPE_ARRAY
 typedef int Batch(const Buffer *, void *);
 extern Batch morph_vertices, taper_locks, meadow_grid, heightfield_tile, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba;
-enum { POSE, NEARBY, CONTACT, CUFF, REMOTE_SESSION };
+enum { POSE, NEARBY, CONTACT, CUFF, CONTACT_NEARBY, REMOTE_SESSION };
 typedef struct {
     const char *name; int count; Type result; Type args[8]; const char *names[8];
     Batch *batch; Type outputs[6];
@@ -41,6 +42,7 @@ static const Method methods[] = {
     {"nearby",5,AI,{AV,AI,AI,AV,I},{"mesh","owners","order","probes","side"}},
     {"contact",8,AD,{AV,AI,AI,AV,AF,I,AI,AF},{"mesh","triangles","owners","probes","radii","side","faces","gains"}},
     {"cuff_push",5,V,{AV,AI,AI,AV,AF},{"mesh","triangles","faces","probes","radii"}},
+    {"contact_nearby",8,AD,{AV,AI,AI,AV,AF,I,AI,AF},{"mesh","triangles","owners","probes","radii","order","gains"}},
     {"windows_remote_session",0,I},
     {"morph_vertices",3,ARRAY,{AV,AD,I},{"vertices","settings","role"},morph_vertices,{AV}},
     {"taper_locks",2,ARRAY,{AV,UV},{"vertices","uv"},taper_locks,{AV}},
@@ -199,6 +201,7 @@ static void ptrcall(void *userdata, GDExtensionClassInstancePtr instance,
     size_t written;
     if (m == &methods[POSE]) written = cloth_pose(in, write_vectors(result, 0));
     else if (m == &methods[NEARBY]) written = cloth_nearby(in, write_ints(result, 0));
+    else if (m == &methods[CONTACT_NEARBY]) written = cloth_contact_nearby(in, write_doubles(result, 0));
     else written = cloth_contact(in, write_doubles(result, 0));
     if (written != capacity) resize(m->result, result, (int64_t)written);
 }

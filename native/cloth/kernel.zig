@@ -72,6 +72,28 @@ export fn cloth_pose(input: [*]const Buffer, output: [*]XYZ) usize {
     return vertex_count + 2 * (indices.len / 3);
 }
 
+const ProbeBounds = struct {
+    low: Vec,
+    high: Vec,
+
+    fn init(probes: []const XYZ) ProbeBounds {
+        var low = probes[0].vec();
+        var high = low;
+        for (probes[1..]) |p| {
+            low = @min(low, p.vec());
+            high = @max(high, p.vec());
+        }
+        return .{ .low = low - Vec{ 0.05, 0.05, 0.06 }, .high = high + Vec{ 0.05, 0.12, 0.06 } };
+    }
+
+    fn overlaps(bounds: ProbeBounds, a: XYZ, b: XYZ, side: i64) bool {
+        const low = bounds.low;
+        const high = bounds.high;
+        return !(b.y < low[1] or a.y > high[1] or b.z < low[2] or a.z > high[2] or
+            (side > 0 and b.x < low[0]) or (side < 0 and a.x > high[0]));
+    }
+};
+
 export fn cloth_nearby(input: [*]const Buffer, output: [*]i32) usize {
     const mesh = input[0].view(XYZ);
     const owners = input[1].view(i32);
@@ -80,14 +102,7 @@ export fn cloth_nearby(input: [*]const Buffer, output: [*]i32) usize {
     const side = input[4].view(i64)[0];
     if (probes.len == 0 or mesh.len < 2 * owners.len) return 0;
     const boxes = mesh[mesh.len - 2 * owners.len ..];
-    var low = probes[0].vec();
-    var high = low;
-    for (probes[1..]) |p| {
-        low = @min(low, p.vec());
-        high = @max(high, p.vec());
-    }
-    low -= Vec{ 0.05, 0.05, 0.06 };
-    high += Vec{ 0.05, 0.12, 0.06 };
+    const bounds = ProbeBounds.init(probes);
     var count: usize = 0;
     for (order) |face| {
         if (!valid(face, owners.len)) return 0;
@@ -95,8 +110,7 @@ export fn cloth_nearby(input: [*]const Buffer, output: [*]i32) usize {
         if (owners[f] == side) continue;
         const a = boxes[2 * f];
         const b = boxes[2 * f + 1];
-        if (b.y < low[1] or a.y > high[1] or b.z < low[2] or a.z > high[2]) continue;
-        if ((side > 0 and b.x < low[0]) or (side < 0 and a.x > high[0])) continue;
+        if (!bounds.overlaps(a, b, side)) continue;
         output[count] = face;
         count += 1;
     }
@@ -148,30 +162,47 @@ fn onSegment(p: Vec, a: Vec, b: Vec) Vec {
 }
 
 export fn cloth_contact(input: [*]const Buffer, result: [*]f64) usize {
+    return contact(input, result, false);
+}
+
+// Query the ordered triangles directly when the caller won't reuse the candidate list.
+export fn cloth_contact_nearby(input: [*]const Buffer, result: [*]f64) usize {
+    return contact(input, result, true);
+}
+
+fn contact(input: [*]const Buffer, result: [*]f64, comptime filter_nearby: bool) usize {
     const mesh = input[0].view(XYZ);
     const indices = input[1].view(i32);
     const owners = input[2].view(i32);
     const probes = input[3].view(XYZ);
     const radii = input[4].view(f32);
-    const side: f64 = @floatFromInt(input[5].view(i64)[0]);
+    const owner_side = input[5].view(i64)[0];
+    const side: f64 = @floatFromInt(owner_side);
     const faces = input[6].view(i32);
     const gains = input[7].view(f32);
     @memset(result[0..6], 0);
     result[2] = -1;
-    if (indices.len != owners.len * 3 or mesh.len < owners.len * 2 or radii.len != probes.len or
+    if (probes.len == 0 or indices.len != owners.len * 3 or mesh.len < owners.len * 2 or radii.len != probes.len or
         (gains.len != 0 and gains.len != probes.len)) return 6;
     const vertex_count = mesh.len - owners.len * 2;
+    const bounds = if (filter_nearby) ProbeBounds.init(probes) else {};
     for (faces) |face| {
         if (!valid(face, owners.len)) continue;
         const f: usize = @intCast(face);
-        var t = Triangle.get(mesh, indices[3 * f ..][0..3], vertex_count) orelse continue;
-        if (t.normal[0] * side < 0) t.normal = -t.normal;
         const lo = mesh[vertex_count + 2 * f];
         const hi = mesh[vertex_count + 2 * f + 1];
+        if (filter_nearby and (owners[f] == owner_side or !bounds.overlaps(lo, hi, owner_side))) continue;
+        var triangle: ?Triangle = null;
         for (probes, radii, 0..) |probe, radius, i| {
-            const p = probe.vec();
             const r: f64 = radius;
             if (probe.y + r < lo.y or probe.y - r > hi.y or probe.z + r < lo.z or probe.z - r > hi.z) continue;
+            if (triangle == null) {
+                var t = Triangle.get(mesh, indices[3 * f ..][0..3], vertex_count) orelse break;
+                if (t.normal[0] * side < 0) t.normal = -t.normal;
+                triangle = t;
+            }
+            const t = triangle.?;
+            const p = probe.vec();
             var depth: f64 = 0;
             var at = p;
             if (owners[f] == 0 and @abs(t.normal[0]) > 0.04) {
@@ -216,13 +247,15 @@ export fn cloth_cuff(input: [*]const Buffer, result: *XYZ) void {
     for (faces) |face| {
         if (!valid(face, face_count)) continue;
         const f: usize = @intCast(face);
-        const t = Triangle.get(mesh, indices[3 * f ..][0..3], vertex_count) orelse continue;
         const lo = mesh[vertex_count + 2 * f].vec();
         const hi = mesh[vertex_count + 2 * f + 1].vec();
+        var triangle: ?Triangle = null;
         for (probes[1..], radii[1..]) |probe, r| {
             const p = probe.vec();
             const delta = p - @min(hi, @max(lo, p));
             if (dot(delta, delta) >= @as(f64, r) * r) continue;
+            if (triangle == null) triangle = Triangle.get(mesh, indices[3 * f ..][0..3], vertex_count) orelse break;
+            const t = triangle.?;
             const away = t.closest(p, dot(t.normal, p - t.a)) - p;
             const distance = @sqrt(dot(away, away));
             const depth = @as(f64, r) - distance;

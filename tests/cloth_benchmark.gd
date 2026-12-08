@@ -73,8 +73,13 @@ func _compare_contacts(avatar: Node3D) -> void:
 				var zig_faces := native.nearby(points, side)
 				var a := Outfit.Touch.new()
 				var b := Outfit.Touch.new()
+				var fused_touch := Outfit.Touch.new()
 				var expected := reference.contact(points, limb.probe_radii, side, ref_faces, gains, a)
 				var actual := native.contact(points, limb.probe_radii, side, zig_faces, gains, b)
+				var fused := native.contact_nearby(points, limb.probe_radii, side, gains, fused_touch)
+				if fused != actual or fused_touch.face != b.face or fused_touch.position != b.position:
+					push_error("Single-pass Zig contact differs from the reusable candidate query.")
+					failed = true
 				max_error = maxf(max_error, actual.distance_to(expected))
 				if a.face >= 0:
 					pressed_samples += 1

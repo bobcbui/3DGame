@@ -43,6 +43,7 @@ var face_order := PackedInt32Array()
 var native_mesh := PackedVector3Array()
 var native_binding := false
 var use_native_binding := native_enabled and ClassDB.class_has_method(KERNEL, &"cloth_groups")
+var _has_native_contact_query := native_enabled and ClassDB.class_has_method(KERNEL, &"contact_nearby")
 var binding_sources: Array[Dictionary] = []
 static var _native_bindings: Dictionary[String, Dictionary] = {}
 
@@ -270,7 +271,6 @@ func update(rig: Skeleton3D, hip_inverse: Transform3D) -> void:
 		native_mesh = ClassDB.class_call_static(KERNEL, &"pose", influence_starts, influence_joints, influence_offsets, joint_palette, triangles)
 		var count := influence_starts.size() - 1
 		if native_mesh.size() == count + 2 * owners.size():
-			posed = native_mesh.slice(0, count)
 			return
 		native_enabled = false
 		push_warning("Garment pose data could not be processed by Zig. Using the script solver.")
@@ -287,7 +287,7 @@ func update(rig: Skeleton3D, hip_inverse: Transform3D) -> void:
 
 func _pose_face(face: int) -> void:
 	if native_enabled:
-		var box := posed.size() + 2 * face
+		var box := influence_starts.size() - 1 + 2 * face
 		bounds_min[face] = native_mesh[box]
 		bounds_max[face] = native_mesh[box + 1]
 		return
@@ -340,16 +340,19 @@ func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
 					found.append(face)
 	return found
 
+## Find and resolve contacts in one pass when the caller needs no reusable face list.
+func contact_nearby(points: PackedVector3Array, radii: PackedFloat32Array, side: float, gains := PackedFloat32Array(), touch: Touch = null) -> Vector2:
+	if native_enabled and _has_native_contact_query:
+		var result: PackedFloat64Array = ClassDB.class_call_static(KERNEL, &"contact_nearby", native_mesh, triangles, owners, points, radii, int(side), face_order, gains)
+		return _read_native_contact(result, touch)
+	return contact(points, radii, side, nearby(points, side), gains, touch)
+
 ## Returns the required lateral correction and the upward component of its contact normal.
 ## Optional per-probe gains convert local penetration into displacement at the driving joint.
 func contact(points: PackedVector3Array, radii: PackedFloat32Array, side: float, faces: PackedInt32Array, gains := PackedFloat32Array(), touch: Touch = null) -> Vector2:
 	if native_enabled:
 		var result: PackedFloat64Array = ClassDB.class_call_static(KERNEL, &"contact", native_mesh, triangles, owners, points, radii, int(side), faces, gains)
-		if touch:
-			touch.face = int(result[2])
-			if touch.face >= 0:
-				touch.position = Vector3(result[3], result[4], result[5])
-		return Vector2(result[0], result[1])
+		return _read_native_contact(result, touch)
 	var hit := Vector2.ZERO
 	if touch:
 		touch.face = -1
@@ -400,13 +403,21 @@ func contact(points: PackedVector3Array, radii: PackedFloat32Array, side: float,
 					touch.position = surface_point
 	return hit
 
+func _read_native_contact(result: PackedFloat64Array, touch: Touch) -> Vector2:
+	if touch:
+		touch.face = int(result[2])
+		if touch.face >= 0:
+			touch.position = Vector3(result[3], result[4], result[5])
+	return Vector2(result[0], result[1])
+
 ## Interpolate the actual skin weights at the point pressed by the hand.
 func panel_weights(touch: Touch, panel_by_joint: Dictionary) -> Dictionary:
 	var weights := {}
 	var start := touch.face * 3
-	var a := posed[triangles[start]]
-	var b := posed[triangles[start + 1]]
-	var c := posed[triangles[start + 2]]
+	var mesh := native_mesh if native_enabled else posed
+	var a := mesh[triangles[start]]
+	var b := mesh[triangles[start + 1]]
+	var c := mesh[triangles[start + 2]]
 	var bary := Geometry3D.get_triangle_barycentric_coords(touch.position, a, b, c)
 	for k in 3:
 		if native_binding:

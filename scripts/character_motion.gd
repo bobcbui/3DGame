@@ -297,8 +297,7 @@ func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
 	for limb in limbs:
 		var points := _hand_points(limb, hip_inverse)
 		var outward := -limb.side
-		var faces := outfit.nearby(points, outward)
-		var hit := outfit.contact(points, limb.probe_radii, outward, faces, PackedFloat32Array(), limb.touch)
+		var hit := outfit.contact_nearby(points, limb.probe_radii, outward, PackedFloat32Array(), limb.touch)
 		var wrist_speed := 0.0
 		if limb.wrist_sampled and delta > 0.0:
 			wrist_speed = (points[0].z - limb.previous_wrist.z) / delta
@@ -408,8 +407,7 @@ func _clear_fingertips(limb: Limb, hips: Transform3D, hip_inverse: Transform3D) 
 	# A small shoulder roll can bring another fingertip onto the neighbouring fold.
 	for attempt in 3:
 		var points := _hand_points(limb, hip_inverse)
-		var faces := outfit.nearby(points, -limb.side)
-		var remaining := outfit.contact(points, limb.probe_radii, -limb.side, faces).x
+		var remaining := outfit.contact_nearby(points, limb.probe_radii, -limb.side).x
 		if remaining <= 0.001:
 			return
 		var shoulder := rig.get_bone_global_pose(limb.arm)
@@ -427,8 +425,7 @@ func _clear_forearm(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, del
 	for t: float in FOREARM_SAMPLES:
 		points.append(start.lerp(end, t))
 	var outward := -limb.side
-	var faces := outfit.nearby(points, outward)
-	var needed := outfit.contact(points, forearm_radii, outward, faces, forearm_gains).x
+	var needed := outfit.contact_nearby(points, forearm_radii, outward, forearm_gains).x
 	limb.elbow_shift = maxf(needed, lerpf(limb.elbow_shift, needed, 1.0 - exp(-18.0 * delta)))
 	if limb.elbow_shift < 0.0008:
 		return
