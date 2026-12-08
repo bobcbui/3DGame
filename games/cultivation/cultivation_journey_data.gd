@@ -102,28 +102,10 @@ static func lake_distance(point: Vector2) -> float:
 	var angle := offset.angle()
 	return offset.length() / (1.0 + sin(angle * 3.0) * 0.077 + cos(angle * 5.0) * 0.044)
 
-static func lake_outline() -> PackedVector2Array:
-	var outline := PackedVector2Array()
-	for index in 56:
-		var angle := TAU * float(index) / 56
-		var edge := 0.86 * (1.0 + sin(angle * 3.0) * 0.077 + cos(angle * 5.0) * 0.044)
-		outline.append(LAKE_CENTER + Vector2.from_angle(angle) * LAKE_RADII * edge)
-	return outline
-
 static func coast_distance(point: Vector2) -> float:
 	# An irregular rounded shoreline keeps the inland roads and the corner settlements dry.
 	var p := point.abs()
 	return pow(pow(p.x, 6) + pow(p.y, 6), 1.0 / 6.0) - _coast_radius(point.angle())
-
-static func coast_outline() -> PackedVector2Array:
-	var outline := PackedVector2Array()
-	for index in 128:
-		var angle := TAU * float(index) / 128
-		var direction := Vector2.from_angle(angle)
-		var unit := direction.abs()
-		var radial := _coast_radius(angle) / pow(pow(unit.x, 6) + pow(unit.y, 6), 1.0 / 6.0)
-		outline.append(direction * radial)
-	return outline
 
 static func _coast_radius(angle: float) -> float:
 	return COAST_RADIUS + sin(angle * 3.0 + 0.16) * 2.90 + cos(angle * 6.0 - 0.52) * 2.30 + sin(angle * 11.0) * 0.68
@@ -207,20 +189,6 @@ static func bridge_floor(bridge: Dictionary, z: float, ground: Callable) -> floa
 
 static func river_side(point: Vector2) -> int:
 	return 1 if point.y >= river_center(point.x) else -1
-
-static func river_outline(left: float, right: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var south := PackedVector2Array()
-	var steps := maxi(2, ceili((right - left) / 0.86))
-	for index in range(steps + 1):
-		var x := lerpf(left, right, float(index) / steps)
-		var z := river_center(x)
-		var half := river_half_width(x)
-		points.append(Vector2(x, z - half))
-		south.append(Vector2(x, z + half))
-	south.reverse()
-	points.append_array(south)
-	return points
 
 static func road_path(start: Vector2, finish: Vector2, seed: String) -> PackedVector2Array:
 	var path := PackedVector2Array([start])

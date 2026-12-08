@@ -191,18 +191,6 @@ func _title_plaque() -> AtlasTexture:
 	plaque.region = Rect2(12, 223, 2148, 278)
 	return plaque
 
-func workshop_plaque_button(control: Button) -> void:
-	var art := workshop_picture(_title_plaque())
-	art.stretch_mode = TextureRect.STRETCH_SCALE
-	art.show_behind_parent = true
-	workshop_place(control, art)
-	var face := workshop_box(Color.TRANSPARENT, 10, Color.TRANSPARENT, 10)
-	var hover := workshop_box(Color("#f3e6b925"), 11, Color.TRANSPARENT, 10)
-	var pressed := workshop_box(Color("#15262544"), 11, Color.TRANSPARENT, 10)
-	control.add_theme_stylebox_override("normal", face)
-	control.add_theme_stylebox_override("hover", hover)
-	control.add_theme_stylebox_override("pressed", pressed)
-
 func workshop_header(left: HBoxContainer, right: HBoxContainer, title: Label, symbol := "") -> Control:
 	var header := Control.new()
 	header.custom_minimum_size.y = 59
