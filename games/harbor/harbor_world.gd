@@ -88,6 +88,8 @@ func advance_environment(delta: float, focus: Vector3) -> void:
 	if is_instance_valid(_rain):
 		_rain.global_position = focus + Vector3.UP * 10.0
 	_update_daylight()
+	for vehicle: Node in get_tree().get_nodes_in_group("harbor_headlight_vehicles"):
+		vehicle.call("set_environment_night", _night_factor, focus.distance_to(vehicle.global_position))
 	var lit_windows: StandardMaterial3D = _materials.get(WINDOW_LIT)
 	if lit_windows:
 		lit_windows.emission_energy_multiplier = _night_factor * 1.25

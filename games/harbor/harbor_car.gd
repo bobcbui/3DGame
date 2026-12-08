@@ -20,11 +20,13 @@ var brake_lamps: Array[MeshInstance3D] = []
 var _stop_lamp: StandardMaterial3D
 var _tail_lamp: StandardMaterial3D
 var _windows: Array[StandardMaterial3D] = []
+var _headlights: Array[SpotLight3D] = []
 var _smoke: CPUParticles3D
 var _cabin_occupied := false
 var _damage_cooldown := 0.0
 
 func build(tint: Color) -> void:
+	add_to_group("harbor_headlight_vehicles")
 	collision_layer = BODY_LAYER
 	collision_mask = 1 | Harbor.DRIVING_LIMIT | BODY_LAYER
 	floor_snap_length = 0.30
@@ -55,6 +57,22 @@ func build(tint: Color) -> void:
 	_stop_lamp.emission_enabled = true
 	_stop_lamp.emission = Color("#ed3d29")
 	_stop_lamp.emission_energy_multiplier = 0.48
+	for side in [-1.0, 1.0]:
+		var headlight := SpotLight3D.new()
+		headlight.name = "Headlight_%s" % ("L" if side < 0.0 else "R")
+		headlight.light_color = Color("#dff8ff")
+		headlight.light_energy = 0.0
+		headlight.spot_range = 38.0
+		headlight.spot_angle = 34.0
+		headlight.shadow_enabled = false
+		headlight.position = Vector3(side * .59, .91, -1.94)
+		add_child(headlight)
+		_headlights.append(headlight)
+
+func set_environment_night(night_factor: float, distance_to_focus: float) -> void:
+	var intensity := clampf(night_factor, 0.0, 1.0) * (1.15 if distance_to_focus < 95.0 else 0.0)
+	for headlight in _headlights:
+		headlight.light_energy = intensity
 
 func show_occupants(occupied: bool) -> void:
 	if occupied == _cabin_occupied:
