@@ -10,6 +10,7 @@ const REST := 14.0
 const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
+const SUPPLY_PRICE := 300
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -348,6 +349,14 @@ func _award_points(amount: int) -> void:
 	if is_instance_valid(_points_text):
 		_points_text.text = "战区积分  %d" % points
 
+func _spend_points(amount: int) -> bool:
+	if amount <= 0 or points < amount:
+		return false
+	points -= amount
+	if is_instance_valid(_points_text):
+		_points_text.text = "战区积分  %d" % points
+	return true
+
 func _clear_wave() -> void:
 	if wave>=WAVE_COUNTS.size():
 		_finish(true)
@@ -374,11 +383,14 @@ func _use_supply() -> void:
 	if reserve_rounds==CLIP_LIMIT and health==100:
 		_message("弹药与生命已满")
 		return
+	if not _spend_points(SUPPLY_PRICE):
+		_message("补给需要 %d 积分 · 当前 %d" % [SUPPLY_PRICE, points])
+		return
 	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+60)
 	health=mini(100,health+35)
 	_supply_left[index]=SUPPLY_COOLDOWN
 	_update_ammo()
-	_message("已补给弹药和急救物资")
+	_message("已购买弹药与生命补给 · 积分 -%d" % SUPPLY_PRICE)
 
 func _finish(won: bool) -> void:
 	phase=Round.WON if won else Round.LOST
@@ -469,7 +481,7 @@ func _refresh_round() -> void:
 	elif player.position.distance_to(district.structure.jump_tip())<4.8:
 		prompt="三层跳水台   ·   朝水池方向跳下"
 	elif supply_index>=0:
-		prompt="F   领取补给" if _supply_left[supply_index]==0 else "补给冷却  %d 秒" % ceili(_supply_left[supply_index])
-	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   在补给站补充物资"
+		prompt="F   购买补给 · %d 积分" % SUPPLY_PRICE if _supply_left[supply_index]==0 else "补给冷却  %d 秒" % ceili(_supply_left[supply_index])
+	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   补给站购买物资"
 	_prompt.text=_banner_text if _banner_left>0 else prompt
 	_prompt.visible=phase in [Round.RESTING,Round.FIGHTING]
