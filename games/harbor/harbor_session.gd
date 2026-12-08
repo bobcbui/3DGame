@@ -419,6 +419,11 @@ func _input(event: InputEvent) -> void:
 						activities.request(self)
 					get_viewport().set_input_as_handled()
 				return
+			KEY_T:
+				if event.pressed and _captured:
+					_recover_from_stuck()
+					get_viewport().set_input_as_handled()
+				return
 			KEY_C:
 				if event.pressed and _captured and room.mode == Room.Mode.SOLO:
 					var target_car := driving if driving else (_available_car() if not _ridden_vehicle() and not swimming else null)
@@ -1552,6 +1557,103 @@ func _recover_player() -> void:
 	_punch_left = 0.0
 	_message("你已在海滨街道休整")
 
+func _recover_from_stuck() -> void:
+	if room.mode != Room.Mode.SOLO:
+		_message("脱困功能目前仅在单人模式可用")
+		return
+	if _passenger:
+		_message("请先离开副座，再使用脱困")
+		return
+	if flying:
+		_message("飞行器失控时会自动返回安全跑道")
+		return
+	if driving:
+		_recover_car(driving)
+		return
+	if boating:
+		_recover_boat(boating)
+		return
+	var safe := World.Map.safe_position(World.Map.nearest_safe(player.position))
+	_room_landing(safe)
+	_message("已返回最近安全地点")
+
+func _recover_car(car: Car) -> void:
+	var candidate := _nearest_clear_road(car)
+	if candidate.is_empty():
+		_message("附近没有安全路段，无法脱困")
+		return
+	car.position = candidate.position
+	car.rotation.y = candidate.yaw
+	car.velocity = Vector3.ZERO
+	car.speed = 0.0
+	car.restart_after_recovery()
+	yaw = car.rotation.y
+	_save_claimed_vehicle_states()
+	_message("车辆已移至最近可行驶路段")
+
+func _nearest_clear_road(car: Car) -> Dictionary:
+	var source := World.Map.xz(car.global_position)
+	var best := {}
+	var best_score := INF
+	var space := harbor.get_world_3d().direct_space_state
+	var collision := car.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if collision == null or collision.shape == null:
+		return best
+	for edge: Array in World.Map.ROADS:
+		var a: Vector2 = World.Map.JUNCTIONS[edge[0]]
+		var b: Vector2 = World.Map.JUNCTIONS[edge[1]]
+		var segment := b - a
+		if segment.length_squared() < 0.01:
+			continue
+		var direction := segment.normalized()
+		var center := Geometry2D.get_closest_point_to_segment(source, a, b)
+		var shoulder := minf(1.65, maxf(0.0, float(edge[2]) * 0.5 - 2.25))
+		var side := Vector2(-direction.y, direction.x)
+		var forward_yaw := atan2(-direction.x, -direction.y)
+		var reverse_yaw := wrapf(forward_yaw + PI, -PI, PI)
+		var heading := forward_yaw if absf(wrapf(forward_yaw - car.rotation.y, -PI, PI)) \
+			<= absf(wrapf(reverse_yaw - car.rotation.y, -PI, PI)) else reverse_yaw
+		var offsets: Array[float] = [0.0, shoulder, -shoulder]
+		for offset in offsets:
+			var point := center + side * offset
+			var distance := source.distance_to(point)
+			if distance > 72.0:
+				continue
+			var ground_height := World.Map.road_height(point)
+			if absf(car.position.y - ground_height) > 16.0:
+				continue
+			var score := distance + absf(car.position.y - ground_height) * 0.12 + absf(offset) * 0.16
+			if score >= best_score:
+				continue
+			var root := Vector3(point.x, ground_height + 0.025, point.y)
+			var check := PhysicsShapeQueryParameters3D.new()
+			check.shape = collision.shape
+			check.transform = Transform3D(Basis(Vector3.UP, heading), root + Vector3.UP * 0.77)
+			check.exclude = [car.get_rid(), player.get_rid()]
+			check.collision_mask = 1 | Car.BODY_LAYER | World.DRIVING_LIMIT
+			check.margin = 0.04
+			if not space.intersect_shape(check, 1).is_empty():
+				continue
+			best_score = score
+			best = {"position":root, "yaw":heading}
+	return best
+
+func _recover_boat(boat: Boat) -> void:
+	var picked: Dictionary = World.Map.DOCKS.harbor
+	var best_distance := INF
+	for id: String in World.Map.DOCKS:
+		var dock: Dictionary = World.Map.DOCKS[id]
+		var distance: float = World.Map.xz(boat.position).distance_squared_to(dock.berth)
+		if distance < best_distance:
+			best_distance = distance
+			picked = dock
+	boat.position = Vector3(picked.berth.x, World.WATER_LEVEL + Boat.WATERLINE, picked.berth.y)
+	boat.rotation.y = picked.heading
+	boat.velocity = Vector3.ZERO
+	boat.speed = 0.0
+	yaw = boat.rotation.y
+	_message("快艇已返回最近泊位")
+
 func _update_camera(delta: float) -> void:
 	var vehicle := _ridden_vehicle()
 	if _first_person_view:
@@ -1776,15 +1878,15 @@ func _refresh_readout() -> void:
 	if _dialogue_panel.visible:
 		control_help = "F 继续阅读对话  ·  Esc 结束交谈"
 	elif flying:
-		control_help = "W 加速  ·  S 制动  ·  A / D 转向\n空格 起飞 / 爬升  ·  X 下降  ·  Alt 显示鼠标"
+		control_help = "W 加速  ·  S 制动  ·  A / D 转向\n空格 起飞 / 爬升  ·  X 下降  ·  T 脱困提示"
 	elif boating:
-		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  E 靠泊离艇  ·  Alt 显示鼠标"
+		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  E 靠泊离艇  ·  T 脱困  ·  Alt 显示鼠标"
 	elif driving:
-		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  E 下车  ·  H 鸣笛\nAlt 显示鼠标"
+		control_help = "W / S 加速和倒车  ·  A / D 转向\n空格 手刹  ·  E 下车  ·  H 鸣笛  ·  T 脱困\nAlt 显示鼠标"
 	elif swimming:
-		control_help = "WASD 游泳  ·  鼠标 转视角\n朝浅水区游即可上岸"
+		control_help = "WASD 游泳  ·  鼠标 转视角  ·  T 返回安全点\n朝浅水区游即可上岸"
 	elif not _passenger:
-		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈\nQ 脉冲 %d/%d  ·  R 充能  ·  Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
+		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈  ·  T 脱困\nQ 脉冲 %d/%d  ·  R 充能  ·  Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
 		if _available_damaged_vehicle():
 			var damaged := _available_damaged_vehicle()
 			var service_price := ceili((100.0 - clampf(_vehicle_condition(damaged), 0.0, 100.0)) * 1.25)

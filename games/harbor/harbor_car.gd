@@ -169,6 +169,13 @@ func repair() -> void:
 	integrity_changed.emit(condition)
 	_update_smoke()
 
+func restart_after_recovery() -> void:
+	if condition > 0.0:
+		return
+	condition = 20.0
+	integrity_changed.emit(condition)
+	_update_smoke()
+
 func _update_smoke() -> void:
 	if is_instance_valid(_smoke):
 		_smoke.emitting = condition <= 30.0 and absf(speed) > 2.8
