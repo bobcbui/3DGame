@@ -36,6 +36,7 @@ var _environment: Environment
 var _sun: DirectionalLight3D
 var _rain: GPUParticles3D
 var _water_sheen: ShaderMaterial
+var _airfield_lights: Array[OmniLight3D] = []
 var _clock_minutes := 15.0 * 60.0 + 35.0
 var _night_factor := 0.0
 var _is_raining := false
@@ -107,6 +108,8 @@ func _update_daylight() -> void:
 	_sun.rotation_degrees = Vector3(lerpf(7.0, -55.0, sunlight), _clock_minutes * .25 - 90.0, 0.0)
 	_sun.light_color = Color("445b7a").lerp(Color("ffdfad"), sunlight)
 	_sun.light_energy = lerpf(.045, .88, sunlight)
+	for lamp in _airfield_lights:
+		lamp.light_energy = _night_factor * .42
 	if _water_sheen:
 		_water_sheen.set_shader_parameter("rain_intensity", 1.0 if _is_raining else 0.0)
 
@@ -203,7 +206,67 @@ func build_districts() -> void:
 	_waterfront_details()
 	_outer_districts()
 	_port_azure()
+	_airfield()
 	_flush_boxes()
+
+func _airfield() -> void:
+	var runway := Map.AIRFIELD_RUNWAY
+	var left_x := runway.position.x
+	var right_x := runway.end.x
+	var north_z := runway.position.y
+	var south_z := runway.end.y
+	var rows := maxi(1, ceili(runway.size.y / Map.GRID))
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in rows:
+		var z0 := north_z + float(row) * Map.GRID
+		var z1 := minf(south_z, z0 + Map.GRID)
+		var a := Vector2(left_x, z0)
+		var b := Vector2(left_x, z1)
+		var c := Vector2(right_x, z0)
+		var d := Vector2(right_x, z1)
+		for point in [a, b, c, c, b, d]:
+			surface.set_color(ASPHALT.lightened(.035))
+			surface.add_vertex(Vector3(point.x, Map.ground(point) + .048, point.y))
+	surface.generate_normals()
+	var mesh := surface.commit()
+	var tarmac := MeshInstance3D.new()
+	tarmac.name = "NorthBayRunwaySurface"
+	tarmac.mesh = mesh
+	tarmac.material_override = _vertex_surface()
+	tarmac.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tarmac)
+	tarmac.create_trimesh_collision()
+
+	for side in [-1.0, 1.0]:
+		var edge_x := 146.0 + side * 7.35
+		for z in range(-133, -65, 8):
+			var at := Vector2(edge_x, float(z))
+			_box(Vector3(at.x, Map.ground(at) + .074, at.y), Vector3(.20, .024, 4.0), PAINT)
+	for stripe in range(-3, 4):
+		var at := Vector2(146.0 + stripe * 2.0, -136.2)
+		_box(Vector3(at.x, Map.ground(at) + .078, at.y), Vector3(1.1, .028, .66), PAINT)
+	for z in range(-126, -68, 8):
+		var at := Vector2(146.0, float(z))
+		_box(Vector3(at.x, Map.ground(at) + .078, at.y), Vector3(.22, .025, 3.2), Color("#e8dfbd"))
+
+	_building(Vector2(171.0, -95.0), Vector3(24.0, 9.4, 20.0), Color("#c7b89a"), 2)
+	_building(Vector2(188.0, -101.0), Vector3(11.0, 6.5, 13.0), Color("#9caca3"), 1)
+	_sign("北湾飞行场", Vector3(168.0, 3.0, -107.0), 42, Color("#f3d69d"))
+	for x in [132.0, 160.0]:
+		for z in [-125.0, -83.0]:
+			var base := Vector3(x, Map.ground(Vector2(x, z)), z)
+			_box(base + Vector3.UP * 3.15, Vector3(.15, 6.3, .15), DARK)
+			_box(base + Vector3.UP * 6.28, Vector3(.75, .12, .75), Color("#e8cf9a"))
+			var flood := OmniLight3D.new()
+			flood.name = "RunwayFloodlight"
+			flood.position = base + Vector3.UP * 6.2
+			flood.light_color = Color("#ffdba2")
+			flood.light_energy = .0
+			flood.omni_range = 24.0
+			flood.shadow_enabled = false
+			add_child(flood)
+			_airfield_lights.append(flood)
 
 func _streets() -> void:
 	var surface := SurfaceTool.new()

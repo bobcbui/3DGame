@@ -19,6 +19,7 @@ const MAIN_PIERS := [Vector2(33,32), Vector2(-49,31.5)]
 const PIER_SIZE := Vector2(4.3,28)
 const ISLAND_QUAY := Rect2(45.2,103.85,14.6,4.9)
 const CARGO_PIER := Rect2(-190.6, 23.0, 8.2, 19.0)
+const AIRFIELD_RUNWAY := Rect2(137.0, -139.0, 18.0, 78.0)
 const WETLAND_POOLS := [Vector3(129, -5, 11), Vector3(153, -24, 15), Vector3(181, -44, 9)]
 const REGIONS := {
 	"city": {"title": "主城", "point": Vector2(3,-95)},
@@ -27,6 +28,7 @@ const REGIONS := {
 	"cargo": {"title": "碧湾货运港", "point": Vector2(-195,-5)},
 	"island": {"title": "近海岛", "point": Vector2(105,124)},
 	"wetland": {"title": "湿地", "point": Vector2(154,-39)},
+	"airfield": {"title": "北湾飞行场", "point": Vector2(165,-104)},
 }
 const JUNCTIONS := {
 	"gate": Vector2(0,-124), "market": Vector2(-35,-100), "main": Vector2(0,-94), "east_city": Vector2(46,-94),
@@ -37,6 +39,7 @@ const JUNCTIONS := {
 	"cargo_gate": Vector2(-187,-12), "cargo_yard": Vector2(-187,5), "cargo_quay": Vector2(-187,21),
 	"reed_gate": Vector2(101,-24), "reed_n": Vector2(131,-61), "reed_e": Vector2(187,-62), "reed_bend": Vector2(203,-24),
 	"reed_s": Vector2(176,3), "reed_w": Vector2(112,9),
+	"airfield_gate": Vector2(130,-76), "airfield_apron": Vector2(141,-74),
 	"island_entry": BRIDGE_END, "island_village": Vector2(95,110), "island_park": Vector2(128,122),
 	"island_hill": Vector2(108,154), "island_w": Vector2(75,143), "island_quay": Vector2(65,117),
 }
@@ -52,6 +55,7 @@ const ROADS := [
 	["bay_mid","bay_n",8.5], ["bay_n","w_north",8.5],
 	["bridge_road","reed_gate",10.0], ["reed_gate","reed_n",8.5], ["reed_n","reed_e",8.0],
 	["reed_e","reed_bend",8.0], ["reed_bend","reed_s",8.0], ["reed_s","reed_w",8.0], ["reed_w","bridge",9.0],
+	["reed_n","airfield_gate",8.5], ["airfield_gate","airfield_apron",8.5],
 	["bridge","island_entry",BRIDGE_WIDTH], ["island_entry","island_village",9.2], ["island_village","island_park",8.0],
 	["island_park","island_hill",8.0], ["island_hill","island_w",7.2], ["island_w","island_quay",7.8],
 	["island_quay","island_entry",7.6], ["island_quay","island_village",7.3],
@@ -68,12 +72,14 @@ const LANDMARKS := {
 	"civic": {"title": "观潮车站", "point": Vector2(-11,-98), "road": "main", "dock": "harbor"},
 	"island_light": {"title": "听潮灯塔", "point": Vector2(108,151), "road": "island_hill", "dock": "island"},
 	"reed_watch": {"title": "芦汀观测站", "point": Vector2(153,-8), "road": "reed_s", "dock": "harbor"},
+	"airfield": {"title": "北湾飞行场", "point": Vector2(165,-104), "road": "airfield_apron", "dock": "harbor"},
 }
 const SAFE_POINTS := {
 	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),
 	"cargo": Vector2(-187,18),
 	"wetland": Vector2(150,-57), "bridge_north": Vector2(60,5),
 	"island": Vector2(93,117), "island_dock": Vector2(62,108), "port_dock": Vector2(36,15.5),
+	"airfield": Vector2(146,-68),
 }
 static var _chart: ImageTexture
 static var _depth_texture: ImageTexture
@@ -121,6 +127,9 @@ static func on_bridge(point: Vector2, margin := 0.0) -> bool:
 	return absf(point.x - BRIDGE_X) <= BRIDGE_WIDTH * .5 + margin \
 		and point.y >= BRIDGE_START.y - margin and point.y <= BRIDGE_END.y + margin
 
+static func on_airfield_runway(point: Vector2, margin := 0.0) -> bool:
+	return AIRFIELD_RUNWAY.grow(margin).has_point(point)
+
 static func deck(z: float) -> float:
 	if z <= 36.0:
 		return lerpf(ground(BRIDGE_START), BRIDGE_HEIGHT, clampf(inverse_lerp(BRIDGE_RAMP_START, 36.0, z), 0.0, 1.0))
@@ -146,6 +155,8 @@ static func navigable_water(point: Vector2) -> bool:
 	return true
 
 static func region(point: Vector2) -> String:
+	if AIRFIELD_RUNWAY.grow(42.0).has_point(point):
+		return REGIONS.airfield.title
 	if point.x < -177.0 and point.y < 24.0:
 		return REGIONS.cargo.title
 	if point.y > 60.0 and ((point - ISLAND_CENTER) / ISLAND_RADIUS).length() < 1.2:

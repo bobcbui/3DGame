@@ -18,6 +18,7 @@ var forward := Vector2.UP
 var driving := false
 var cars: Array[Vector2] = []
 var boats: Array[Vector2] = []
+var planes: Array[Vector2] = []
 var rivals: Array[Vector2] = []
 var citizens: Array[Vector2] = []
 var party: Array[Vector2] = []
@@ -52,6 +53,12 @@ func _draw() -> void:
 		var tint := Color("ecd0a0") if edge[0] == "bridge" and edge[1] == "island_entry" else LINE
 		draw_line(_project(Map.JUNCTIONS[edge[0]], inset), _project(Map.JUNCTIONS[edge[1]], inset),
 			tint, maxf(1.05, edge[2] * metres_to_pixels * .69), true)
+	var runway_start := _project(Map.AIRFIELD_RUNWAY.position, inset)
+	var runway_end := _project(Map.AIRFIELD_RUNWAY.end, inset)
+	var runway_rect := Rect2(runway_start, runway_end - runway_start)
+	draw_rect(runway_rect, Color("#505c5d"))
+	draw_line(runway_rect.position + Vector2(runway_rect.size.x * .5, 0),
+		runway_rect.position + Vector2(runway_rect.size.x * .5, runway_rect.size.y), Color("#d8d5be"), maxf(1.0, metres_to_pixels * .34), true)
 	for region: Dictionary in Map.REGIONS.values():
 		var area := _project(region.point, inset)
 		draw_circle(area, 1.65, Color("fcdeaa"), true, -1, true)
@@ -94,6 +101,10 @@ func _draw() -> void:
 	for target in boats:
 		var at := _project(target, inset)
 		draw_colored_polygon(PackedVector2Array([at + Vector2(0,-3),at + Vector2(3,2),at + Vector2(-3,2)]), Color("b4e4ff"))
+	for target in planes:
+		var at := _project(target, inset)
+		draw_colored_polygon(PackedVector2Array([at + Vector2(0,-5), at + Vector2(2.1,2.1),
+			at + Vector2(0,1.0), at + Vector2(-2.1,2.1)]), Color("ffe3a1"))
 	for target in rivals:
 		_rival_marker(_project(target, inset))
 	for target in citizens:

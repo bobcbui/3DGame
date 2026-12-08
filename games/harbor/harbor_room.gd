@@ -13,6 +13,7 @@ const Profile := preload("res://scripts/character_profile.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
+const Plane := preload("res://games/harbor/harbor_plane.gd")
 const DEFAULT_PORT := 29763
 const MAX_GUESTS := 3
 const PROTOCOL := 1
@@ -143,10 +144,10 @@ func report_pilot(input: Vector3) -> void:
 	if mode == Mode.GUEST:
 		_pilot.rpc_id(1, input)
 
-func pilot_for(peer: int) -> Vector3:
+func pilot_for(peer: int, fallback := Vector3(0,0,1)) -> Vector3:
 	var input: Dictionary = _controls.get(peer, {})
 	if input.is_empty() or Time.get_ticks_msec() - int(input.time) > 450:
-		return Vector3(0,0,1)
+		return fallback
 	return input.axes
 
 func presence(at: Vector3, heading: float, swimming: bool, vehicle_frames: Dictionary) -> void:
@@ -250,6 +251,9 @@ func _change_seat(peer: int, id: String) -> void:
 		return
 	var candidate: CharacterBody3D = _game.vehicle_named(id)
 	if not is_instance_valid(candidate):
+		return
+	if candidate is Plane and not candidate.can_board():
+		_reply(peer, "请先将飞机停回北湾飞行场")
 		return
 	var previous: Array = positions.get(peer, [])
 	var point: Vector3 = _game.player.position if peer == 1 else (previous[0] if not previous.is_empty() else Vector3.INF)

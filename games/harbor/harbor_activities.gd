@@ -5,6 +5,7 @@ const Progress := preload("res://games/harbor/harbor_progress.gd")
 const Room := preload("res://games/harbor/harbor_room.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Car := preload("res://games/harbor/harbor_car.gd")
+const Plane := preload("res://games/harbor/harbor_plane.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
 
 var running := {}
@@ -137,7 +138,9 @@ func read(game, kind: String, values: Dictionary) -> void:
 func _explore(game) -> void:
 	var point := Map.xz(game.player.position)
 	var is_water: bool = game.swimming or game._ridden_vehicle() is Boat
-	game.progress.remember(Map.nearest_safe(game.player.position, is_water))
+	var aircraft: CharacterBody3D = game._ridden_vehicle()
+	if not (aircraft is Plane and aircraft.airborne):
+		game.progress.remember(Map.nearest_safe(game.player.position, is_water))
 	if is_water:
 		return
 	for id: String in Map.LANDMARKS:
