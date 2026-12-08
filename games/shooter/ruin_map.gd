@@ -5,7 +5,7 @@ const DISTRICT := preload("res://games/shooter/assets/models/ruin_district.glb")
 const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
 const Structure := preload("res://games/shooter/ruin_structure.gd")
 const CRATES := preload("res://games/courier/assets/models/market_crates.glb")
-const PERK_LABELS := ["坚韧饮剂", "快速装填", "守护护符"]
+const PERK_LABELS := ["疾行饮剂", "快速装填", "双发药剂"]
 const BELT := 2
 var layout: Dictionary
 var bounds: Rect2
