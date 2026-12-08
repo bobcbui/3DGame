@@ -37,9 +37,13 @@ var _sun: DirectionalLight3D
 var _rain: GPUParticles3D
 var _water_sheen: ShaderMaterial
 var _airfield_lights: Array[OmniLight3D] = []
+var _lighthouse_beam: SpotLight3D
+var _lighthouse_glow: OmniLight3D
+var _lighthouse_lens_material: StandardMaterial3D
 var _clock_minutes := 15.0 * 60.0 + 35.0
 var _night_factor := 0.0
 var _is_raining := false
+var _lighthouse_phase := 0.0
 
 var buildings: Array[Rect2] = []
 
@@ -87,6 +91,9 @@ func advance_environment(delta: float, focus: Vector3) -> void:
 	var lit_windows: StandardMaterial3D = _materials.get(WINDOW_LIT)
 	if lit_windows:
 		lit_windows.emission_energy_multiplier = _night_factor * 1.25
+	if is_instance_valid(_lighthouse_beam):
+		_lighthouse_phase = fposmod(_lighthouse_phase + delta * 0.42, TAU)
+		_lighthouse_beam.rotation.y = _lighthouse_phase
 
 func time_label() -> String:
 	var total := int(_clock_minutes)
@@ -110,6 +117,12 @@ func _update_daylight() -> void:
 	_sun.light_energy = lerpf(.045, .88, sunlight)
 	for lamp in _airfield_lights:
 		lamp.light_energy = _night_factor * .42
+	if is_instance_valid(_lighthouse_beam):
+		_lighthouse_beam.light_energy = _night_factor * 3.2
+	if is_instance_valid(_lighthouse_glow):
+		_lighthouse_glow.light_energy = _night_factor * .65
+	if is_instance_valid(_lighthouse_lens_material):
+		_lighthouse_lens_material.emission_energy_multiplier = _night_factor * 2.2
 	if _water_sheen:
 		_water_sheen.set_shader_parameter("rain_intensity", 1.0 if _is_raining else 0.0)
 
@@ -613,6 +626,36 @@ func _lighthouse(point: Vector2) -> void:
 	_box(foot + Vector3.UP * 8.96, Vector3(2.38, 1.45, 2.38), Color("90c0ba"))
 	_box(foot + Vector3.UP * 9.74, Vector3(2.95, .19, 2.95), DARK)
 	_box(foot + Vector3.UP * 10.15, Vector3(1.72, .70, 1.72), Color("a6584d"), PI * .25)
+	var lens := MeshInstance3D.new()
+	var lens_mesh := SphereMesh.new()
+	lens_mesh.radius = .22
+	lens_mesh.height = .44
+	lens.mesh = lens_mesh
+	_lighthouse_lens_material = StandardMaterial3D.new()
+	_lighthouse_lens_material.albedo_color = Color("d7fff0")
+	_lighthouse_lens_material.emission_enabled = true
+	_lighthouse_lens_material.emission = Color("8ffff0")
+	_lighthouse_lens_material.emission_energy_multiplier = 0.0
+	lens.material_override = _lighthouse_lens_material
+	lens.position = foot + Vector3.UP * 9.0
+	add_child(lens)
+	_lighthouse_beam = SpotLight3D.new()
+	_lighthouse_beam.name = "RotatingLighthouseBeacon"
+	_lighthouse_beam.light_color = Color("b7fff3")
+	_lighthouse_beam.light_energy = 0.0
+	_lighthouse_beam.spot_range = 170.0
+	_lighthouse_beam.spot_angle = 12.0
+	_lighthouse_beam.shadow_enabled = false
+	_lighthouse_beam.position = foot + Vector3.UP * 9.0
+	add_child(_lighthouse_beam)
+	_lighthouse_glow = OmniLight3D.new()
+	_lighthouse_glow.name = "LighthouseLanternGlow"
+	_lighthouse_glow.light_color = Color("8ffff0")
+	_lighthouse_glow.light_energy = 0.0
+	_lighthouse_glow.omni_range = 12.0
+	_lighthouse_glow.shadow_enabled = false
+	_lighthouse_glow.position = foot + Vector3.UP * 9.0
+	add_child(_lighthouse_glow)
 
 func _wetland_shore() -> void:
 	var rng := RandomNumberGenerator.new()
