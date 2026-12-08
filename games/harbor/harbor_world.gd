@@ -2,7 +2,6 @@ extends Node3D
 
 const Landmark := preload("res://scripts/landmark.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
-const CURVED_LAMP := preload("res://games/harbor/assets/models/promenade_lamp.glb")
 const FLOWER_RAIL := preload("res://games/harbor/assets/models/flower_balustrade.glb")
 const SAILBOAT := preload("res://games/harbor/assets/models/lateen_boat.glb")
 const GANTRY_CRANE := preload("res://games/shooter/assets/models/deck_lattice_crane.glb")
@@ -212,11 +211,7 @@ func build_districts() -> void:
 	_box(Vector3(14.4, 3.3, 18.95), Vector3(4.65, 0.87, 0.16), TEAL)
 	for x in [12.3, 16.5]:
 		_box(Vector3(x, 1.67, 18.95), Vector3(0.11, 3.32, 0.11), DARK, 0.0, true)
-	for z in [-53.0, -39.0, -24.0, 4.0]:
-		for x in [-8.0, 8.0]:
-			_lamp(Vector3(x, 0, z))
 	for x in [-59.0, -44.0, -29.0, -14.0, 13.0, 28.0, 43.0, 58.0]:
-		Landmark.place(self, CURVED_LAMP, Vector3(x, 0, 16.9))
 		_palm(Vector3(x + 3.5, 0, 18.1))
 	_bench(Vector3(-16, 0, 5.5))
 	_bench(Vector3(-27, 0, 5.5))
@@ -459,8 +454,6 @@ func _build_bridge() -> void:
 			block.position = Vector3(x, h + .49, z)
 			wall.add_child(block)
 			_box(Vector3(x, h + .47, z), Vector3(.13, .94, .19), Color("567678"))
-			if z % 12 == 0:
-				_lamp(Vector3(x, h, z))
 			var pitch := atan2(Map.deck(z + 1.5) - Map.deck(z - 1.5), 3.0)
 			var rim := MeshInstance3D.new()
 			var beam := BoxMesh.new()
@@ -750,12 +743,6 @@ func _facade(origin: Vector3, width: float, depth: float, level: float, angle: f
 			_box(center - Vector3.UP * 0.62, Vector3(width / count * 0.72, 0.10, 0.18), DARK, angle)
 		var strip := origin + Vector3(0, level + 1.03, side * (depth * 0.5 + 0.07)).rotated(Vector3.UP, angle)
 		_box(strip, Vector3(width, 0.07, 0.16), CURB, angle)
-
-func _lamp(base: Vector3) -> void:
-	_box(base + Vector3.UP * 1.92, Vector3(0.075, 3.84, 0.075), DARK)
-	_box(base + Vector3.UP * 0.13, Vector3(0.22, 0.26, 0.22), DARK)
-	_box(base + Vector3(0, 3.72, -0.32), Vector3(0.075, 0.085, 0.75), DARK)
-	_box(base + Vector3(0, 3.68, -0.75), Vector3(0.31, 0.095, 0.40), PAINT)
 
 func _bench(base: Vector3) -> void:
 	_box(base + Vector3.UP * 0.46, Vector3(1.75, 0.13, 0.46), Color("#89604a"))
