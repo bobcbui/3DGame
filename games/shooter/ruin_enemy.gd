@@ -28,6 +28,7 @@ var stage := 0.0
 var cooldown := 0.0
 var windup := 0.0
 var strike_radius := 0.0
+var entry_gate := -1
 var visual: Node3D
 var token: MeshInstance3D
 var token_paint: StandardMaterial3D
@@ -92,6 +93,9 @@ func setup(enemy_kind: String, wave: int) -> void:
 func is_boss() -> bool:
 	return kind in ["sentinel", "titan"]
 
+func assign_entry_gate(index: int) -> void:
+	entry_gate = index
+
 func _tint_boss(model: Node3D, tint: Color) -> void:
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for surface in part.mesh.get_surface_count():
@@ -114,26 +118,35 @@ func step(delta: float, target: CharacterBody3D, map: District) -> int:
 	cooldown=maxf(0.0,cooldown-delta)
 	_path_left-=delta
 	velocity.y=maxf(-20,velocity.y-23.0*delta)
-	var to_target:=target.position-position
+	if entry_gate >= 0 and entry_gate < map.gate_points.size() and not map.entry_gate_blocked(entry_gate) \
+			and position.distance_to(map.gate_points[entry_gate]) > 2.6:
+		entry_gate = -1
+	var attacking_gate := entry_gate >= 0 and map.entry_gate_blocked(entry_gate)
+	var attack_point := map.entry_gate_attack_position(entry_gate) if attacking_gate else target.position
+	var to_target:=attack_point-position
 	var target_rid:=target.get_rid()
 	var enraged := kind == "titan" and health <= maximum * .5
 	var radius := strike_radius if windup > 0.0 and kind != "shaman" else (RAGE_RADIUS if enraged else reach)
-	var in_reach := absf(to_target.y) < minf(eye * .72, 1.3) and Vector2(to_target.x,to_target.z).length() <= radius
+	var attack_reach := .88 if attacking_gate else radius
+	var in_reach := absf(to_target.y) < minf(eye * .72, 1.3) and Vector2(to_target.x,to_target.z).length() <= attack_reach
 	var damage:=0
 	var direction:=Vector3.ZERO
 	if windup>0.0:
 		windup=maxf(0,windup-delta)
 		if windup==0:
-			if in_reach and not _blocked(target.position+Vector3.UP,eye,target_rid):
-				damage=harm
-				if kind == "shaman": _spawn_energy_bolt(target.position + Vector3.UP * 1.0)
+			if in_reach and (attacking_gate or not _blocked(target.position+Vector3.UP,eye,target_rid)):
+				if attacking_gate:
+					map.damage_entry_gate(entry_gate, 2 if kind == "brute" or is_boss() else 1)
+				else:
+					damage=harm
+					if kind == "shaman": _spawn_energy_bolt(target.position + Vector3.UP * 1.0)
 			cooldown = 2.5 if kind == "shaman" else 2.05 if kind == "titan" else 1.4 if is_boss() else 1.2
-	elif in_reach and not _blocked(target.position+Vector3.UP,eye,target_rid):
+	elif in_reach and (attacking_gate or not _blocked(target.position+Vector3.UP,eye,target_rid)):
 		if cooldown==0:
-			strike_radius = .72 if kind == "shaman" else radius
+			strike_radius = .72 if kind == "shaman" else attack_reach
 			windup = .72 if kind == "shaman" else 1.05 if kind == "titan" else .74 if is_boss() else .39
 	else:
-		direction=_chase(target.position,map,target_rid)
+		direction=_chase(attack_point,map,target_rid)
 	velocity.x=direction.x*speed
 	velocity.z=direction.z*speed
 	var facing:=to_target if windup>0 or in_reach else direction

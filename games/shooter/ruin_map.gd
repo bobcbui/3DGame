@@ -6,10 +6,12 @@ const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
 const Structure := preload("res://games/shooter/ruin_structure.gd")
 const CRATES := preload("res://games/courier/assets/models/market_crates.glb")
 const PERK_LABELS := ["疾行饮剂", "快速装填", "双发药剂"]
+const GATE_OUTWARD := [Vector3.LEFT, Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK]
 const BELT := 2
 var layout: Dictionary
 var bounds: Rect2
 var gate_points: Array[Vector3] = []
+var entry_barriers: Array[Dictionary] = []
 var locked_gates: Array[Dictionary] = []
 var supply_points: Array[Vector3] = []
 var lower_cover: Array[Rect2] = []
@@ -50,8 +52,9 @@ func _ready() -> void:
 		_block(spec,0)
 	for entry: Array in layout.gates:
 		var point:=Vector3(entry[0],0,entry[1])
+		var lane := gate_points.size()
 		gate_points.append(point)
-		_add_gate(point)
+		_add_gate(point, lane)
 	for entry: Array in layout.supplies:
 		var point:=Vector3(entry[0],deck_height*float(entry[2]),entry[1])
 		supply_points.append(point)
@@ -124,12 +127,13 @@ func _light_district() -> void:
 	sun.directional_shadow_max_distance=104
 	add_child(sun)
 
-func _add_gate(point: Vector3) -> void:
+func _add_gate(point: Vector3, lane: int) -> void:
 	var glimmer:=MeshInstance3D.new()
 	var plane:=QuadMesh.new()
-	plane.size=Vector2(3.5,2.55)
+	plane.size=Vector2(3.5,3.0)
 	glimmer.mesh=plane
-	glimmer.position=point+Vector3(0,1.42,-.24)
+	glimmer.position=point+Vector3(0,1.5,-.24)
+	glimmer.rotation.y=PI*.5 if lane in [0,2] else 0.0
 	glimmer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var material:=StandardMaterial3D.new()
 	material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -139,10 +143,90 @@ func _add_gate(point: Vector3) -> void:
 	glimmer.material_override=material
 	gate_lights.append(material)
 	add_child(glimmer)
+	var barrier:=StaticBody3D.new()
+	barrier.name="RiftBarrier%02d" % lane
+	barrier.collision_layer=1
+	barrier.collision_mask=0
+	var collision:=CollisionShape3D.new()
+	collision.name="BarrierCollision"
+	var shape:=BoxShape3D.new()
+	shape.size=Vector3(.34,3.15,3.5) if lane in [0,2] else Vector3(3.5,3.15,.34)
+	collision.shape=shape
+	collision.position=point+Vector3.UP*1.575
+	barrier.add_child(collision)
+	add_child(barrier)
+	entry_barriers.append({"health":4,"maximum":4,"collision":collision})
 	_sign("裂口 %02d" % gate_lights.size(),point+Vector3.UP*3.35,Color("ffc5a6"))
 
 func light_gate(index: int, active: bool) -> void:
-	gate_lights[index].albedo_color=Color("f24a3860") if active else Color("dd52321b")
+	if index < 0 or index >= gate_lights.size():
+		return
+	var barrier: Dictionary = entry_barriers[index]
+	var integrity := float(barrier.health) / float(barrier.maximum)
+	var tint := Color("f24a3860") if active else Color("dd52321b")
+	tint.a *= lerpf(.12, 1.0, integrity)
+	gate_lights[index].albedo_color=tint
+
+func entry_gate_near(point: Vector3, max_distance := 3.5) -> int:
+	for index in gate_points.size():
+		if gate_points[index].distance_to(point) <= max_distance:
+			return index
+	return -1
+
+func entry_gate_state(index: int) -> Dictionary:
+	if index < 0 or index >= entry_barriers.size():
+		return {}
+	var barrier: Dictionary = entry_barriers[index]
+	return {"health": int(barrier.health), "maximum": int(barrier.maximum)}
+
+func entry_gate_blocked(index: int) -> bool:
+	return index >= 0 and index < entry_barriers.size() and int(entry_barriers[index].health) > 0
+
+func entry_gate_attack_position(index: int) -> Vector3:
+	if index < 0 or index >= gate_points.size():
+		return Vector3.ZERO
+	return gate_points[index] + GATE_OUTWARD[index] * 1.18 + Vector3.UP * .08
+
+func entry_gate_spawn_position(index: int, offset := 0.0) -> Vector3:
+	if index < 0 or index >= gate_points.size():
+		return spawn()
+	return gate_points[index] + GATE_OUTWARD[index] * (2.35 + offset) + Vector3.UP * .10
+
+func damage_entry_gate(index: int, amount := 1) -> bool:
+	if index < 0 or index >= entry_barriers.size():
+		return false
+	var barrier: Dictionary = entry_barriers[index]
+	if int(barrier.health) <= 0:
+		return false
+	barrier["health"] = maxi(0, int(barrier.health) - maxi(1, amount))
+	if int(barrier.health) == 0:
+		var collision := barrier.collision as CollisionShape3D
+		if is_instance_valid(collision):
+			collision.set_deferred("disabled", true)
+	light_gate(index, false)
+	return int(barrier.health) == 0
+
+func repair_entry_gate(index: int) -> bool:
+	if index < 0 or index >= entry_barriers.size():
+		return false
+	var barrier: Dictionary = entry_barriers[index]
+	if int(barrier.health) >= int(barrier.maximum):
+		return false
+	barrier["health"] = int(barrier.health) + 1
+	var collision := barrier.collision as CollisionShape3D
+	if is_instance_valid(collision):
+		collision.set_deferred("disabled", false)
+	light_gate(index, false)
+	return true
+
+func reset_entry_gates() -> void:
+	for index in entry_barriers.size():
+		var barrier: Dictionary = entry_barriers[index]
+		barrier["health"] = int(barrier.maximum)
+		var collision := barrier.collision as CollisionShape3D
+		if is_instance_valid(collision):
+			collision.set_deferred("disabled", false)
+		light_gate(index, false)
 
 func _sign(text: String, point: Vector3, tint: Color) -> void:
 	var label:=Label3D.new()

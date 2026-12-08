@@ -59,6 +59,8 @@ var _boss_title: Label
 var _boss_phase := 1
 var _boss_summon_count := 0
 var _boss_summon_timer := 0.0
+var _repairing_entry_gate := -1
+var _entry_gate_repair_progress := 0.0
 var _prompt: Label
 var _damage_flash: ColorRect
 var _result: PanelContainer
@@ -78,7 +80,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","开通道 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","修屏障 / 开通道 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -179,12 +181,15 @@ func _first_person_input(event: InputEvent) -> void:
 
 func _interact_field() -> void:
 	var locked_gate_index := district.gate_near(player.position)
+	var entry_gate_index := district.entry_gate_near(player.position)
 	if mounted:
 		_leave_emplacement()
 	elif player.position.distance_to(district.weapon_box_point)<=3.0:
 		_use_weapon_box()
 	elif district.emplacement.near_operator(player.position):
 		_mount_emplacement()
+	elif entry_gate_index >= 0:
+		_start_entry_gate_repair(entry_gate_index)
 	elif locked_gate_index >= 0:
 		_buy_locked_gate(locked_gate_index)
 	else:
@@ -205,6 +210,38 @@ func _buy_locked_gate(index: int) -> void:
 		return
 	_message("%s已开放 · 积分 -%d" % [gate.label, price])
 	_refresh_round()
+
+func _start_entry_gate_repair(index: int) -> void:
+	var state := district.entry_gate_state(index)
+	if state.is_empty() or int(state.health) >= int(state.maximum):
+		_message("裂隙屏障完整 · 正在阻挡怪物")
+		return
+	_repairing_entry_gate = index
+	_entry_gate_repair_progress = 0.0
+	_message("按住 F 修复裂隙屏障")
+
+func _step_entry_gate_repair(delta: float) -> void:
+	if _repairing_entry_gate < 0:
+		return
+	if not Input.is_physical_key_pressed(KEY_F) or district.entry_gate_near(player.position) != _repairing_entry_gate:
+		_repairing_entry_gate = -1
+		_entry_gate_repair_progress = 0.0
+		return
+	var state := district.entry_gate_state(_repairing_entry_gate)
+	if state.is_empty() or int(state.health) >= int(state.maximum):
+		_repairing_entry_gate = -1
+		_entry_gate_repair_progress = 0.0
+		return
+	_entry_gate_repair_progress += delta
+	if _entry_gate_repair_progress >= .75:
+		_entry_gate_repair_progress = 0.0
+		if district.repair_entry_gate(_repairing_entry_gate):
+			_award_points(10)
+			var repaired := district.entry_gate_state(_repairing_entry_gate)
+			_message("裂隙屏障修复 %d / %d  ·  +10积分" % [repaired.health, repaired.maximum])
+			if int(repaired.health) >= int(repaired.maximum):
+				_repairing_entry_gate = -1
+			_refresh_round()
 
 func _mount_emplacement() -> void:
 	_loaded_mags[_selected_portable]=rounds
@@ -302,6 +339,7 @@ func _splash(point: Vector3) -> void:
 	spread.chain().tween_callback(ripples.queue_free)
 
 func _step_round(delta: float) -> void:
+	_step_entry_gate_repair(delta)
 	if _weapon_box_state == BoxState.ROLLING:
 		_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
 		if _weapon_box_left == 0.0:
@@ -335,7 +373,11 @@ func _step_round(delta: float) -> void:
 				else:
 					_boss_summon_timer = 0.25 if is_instance_valid(boss) else 0.0
 		for enemy in enemies:
+			var entry_gate := enemy.entry_gate
+			var gate_was_blocked := district.entry_gate_blocked(entry_gate)
 			var damage:=enemy.step(delta,player,district)
+			if gate_was_blocked and not district.entry_gate_blocked(entry_gate):
+				_message("裂隙屏障被击破 · 怪物进入甲板")
 			if damage>0:
 				var taken := maxi(1, roundi(damage))
 				health=maxi(0,health-taken)
@@ -376,10 +418,10 @@ func _spawn_next() -> void:
 			kind = "brute"
 		elif wave >= 3 and randf() < .20:
 			kind = "shaman"
-	var point:=district.gate_points[lane]
 	var enemy:=Enemy.new()
-	enemy.position=point+Vector3(((spawned%3)-1)*.58,.10,0)
+	enemy.position=district.entry_gate_spawn_position(lane,float((spawned%3)-1)*.58)
 	enemy.setup(kind,wave)
+	enemy.assign_entry_gate(lane)
 	district.add_child(enemy)
 	enemies.append(enemy)
 	if enemy.is_boss():
@@ -628,6 +670,9 @@ func _reset_round() -> void:
 	for enemy in enemies: enemy.queue_free()
 	enemies.clear()
 	district.reset_gates()
+	district.reset_entry_gates()
+	_repairing_entry_gate=-1
+	_entry_gate_repair_progress=0.0
 	boss=null
 	_boss_phase=1
 	_boss_summon_count=0
@@ -728,6 +773,7 @@ func _refresh_round() -> void:
 	for i in _slot_labels.size():
 		_slot_labels[i].add_theme_color_override("font_color",HUD_GOLD if i==_selected_portable and not mounted else HUD_TEAL)
 	var supply_index:=_nearest_supply()
+	var entry_gate_index := district.entry_gate_near(player.position)
 	var locked_gate_index := district.gate_near(player.position)
 	var prompt: String=""
 	if mounted:
@@ -736,6 +782,14 @@ func _refresh_round() -> void:
 		prompt="F   操控固定加特林"
 	elif _wading:
 		prompt="中央水池   ·   东、西两侧坡道可上岸"
+	elif entry_gate_index >= 0:
+		var state := district.entry_gate_state(entry_gate_index)
+		if _repairing_entry_gate == entry_gate_index:
+			prompt="正在修复屏障  ·  %d%%" % roundi(_entry_gate_repair_progress / .75 * 100.0)
+		elif int(state.health) < int(state.maximum):
+			prompt="按住 F 修复裂隙屏障  %d / %d  ·  每段 +10 积分" % [state.health, state.maximum]
+		else:
+			prompt="裂隙屏障完整  %d / %d  ·  防止怪物进入" % [state.health, state.maximum]
 	elif locked_gate_index >= 0:
 		var gate: Dictionary = district.locked_gates[locked_gate_index]
 		prompt="F %s  ·  %d 积分" % [gate.label, int(gate.price)]
