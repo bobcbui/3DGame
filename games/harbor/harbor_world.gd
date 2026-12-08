@@ -156,6 +156,11 @@ func _land_tint(point: Vector2, height: float) -> Color:
 		return SAND.lerp(Color("8baca1"), smoothstep(-.33, -5.2, height)).darkened(maxf(0, shade))
 	if absf(point.x) < 77.0 and point.y < 18.9 and point.y > -70.0:
 		return CONCRETE.lerp(Color("d1c3b5"), .13 + shade)
+	if point.y < -149.0:
+		var rock := GRASS.lerp(Color("74817c"), smoothstep(6.0, 39.0, height) * .78)
+		rock = rock.lerp(Color("b9c1b7"), smoothstep(48.0, 75.0, height) * .58)
+		var trail := 1.0 - smoothstep(1.5, 3.3, Map.trail_distance(point))
+		return rock.lerp(Color("b19471"), trail * .84).darkened(maxf(0.0, shade))
 	var meadow := Color("60765c") if point.x > 98 and point.y < 24 else GRASS
 	return meadow.lerp(Color("9aa981"), .29 + shade * 2.5)
 
@@ -207,7 +212,52 @@ func build_districts() -> void:
 	_outer_districts()
 	_port_azure()
 	_airfield()
+	_build_northern_range()
 	_flush_boxes()
+
+func _build_northern_range() -> void:
+	_trail_sign(Map.FOOTHILL_TRAIL[0], "北岭步道 · 徒步入口")
+	_trail_sign(Map.FOOTHILL_TRAIL[3], "木岭观景台 →")
+	_build_lookout(Map.FOOTHILL_TRAIL.back())
+
+func _trail_sign(point: Vector2, caption: String) -> void:
+	var ground := Map.ground(point)
+	for side in [-0.74, 0.74]:
+		_box(Vector3(point.x + side, ground + 0.86, point.y), Vector3(0.12, 1.72, 0.13), Color("665340"), 0.0, true)
+		_box(Vector3(point.x + side, ground + 0.15, point.y), Vector3(0.36, 0.18, 0.36), Color("79644d"))
+	_box(Vector3(point.x, ground + 1.44, point.y), Vector3(1.78, 0.64, 0.13), Color("755942"))
+	_box(Vector3(point.x, ground + 1.42, point.y - 0.075), Vector3(1.64, 0.45, 0.024), Color("d3b77c"))
+	_sign(caption, Vector3(point.x, ground + 1.35, point.y - 0.10), 23, Color("34443d"))
+
+func _build_lookout(point: Vector2) -> void:
+	var corners := [Vector2(-3.75, -2.85), Vector2(3.75, -2.85), Vector2(-3.75, 2.85), Vector2(3.75, 2.85)]
+	var deck_y := -INF
+	for corner: Vector2 in corners:
+		deck_y = maxf(deck_y, Map.ground(point + corner))
+	deck_y += 1.18
+	var timber := Color("785c46")
+	var bright_timber := Color("987653")
+	for corner: Vector2 in corners:
+		var at := point + corner
+		var ground := Map.ground(at)
+		var length := maxf(0.36, deck_y - ground - 0.24)
+		_box(Vector3(at.x, ground + length * .5, at.y), Vector3(.23, length, .23), timber, 0.0, true)
+	_box(Vector3(point.x, deck_y - .12, point.y), Vector3(8.18, .24, 6.32), timber, 0.0, true)
+	for index in range(16):
+		var x := point.x - 3.75 + float(index) * .50
+		_box(Vector3(x, deck_y + .025, point.y), Vector3(.46, .055, 6.20), bright_timber if index % 3 == 0 else timber)
+	for side in [-1.0, 1.0]:
+		var edge_x := point.x + side * 3.94
+		for z_offset in [-1.4, 0.0, 1.4, 2.8]:
+			_box(Vector3(edge_x, deck_y + .66, point.y + z_offset), Vector3(.15, 1.28, .15), timber)
+		for rail_y in [.48, 1.14]:
+			_box(Vector3(edge_x, deck_y + rail_y, point.y + .7), Vector3(.11, .11, 4.40), bright_timber)
+	for x_offset in [-2.8, -1.4, 0.0, 1.4, 2.8]:
+		_box(Vector3(point.x + x_offset, deck_y + .66, point.y + 3.05), Vector3(.15, 1.28, .15), timber)
+	_box(Vector3(point.x, deck_y + .48, point.y + 3.05), Vector3(5.95, .11, .11), bright_timber)
+	_box(Vector3(point.x, deck_y + 1.14, point.y + 3.05), Vector3(5.95, .11, .11), bright_timber)
+	_bench(Vector3(point.x, deck_y + .055, point.y + 1.65))
+	_sign("木岭观景台", Vector3(point.x, deck_y + 2.08, point.y + 3.42), 34, Color("f1d6a1"))
 
 func _airfield() -> void:
 	var runway := Map.AIRFIELD_RUNWAY

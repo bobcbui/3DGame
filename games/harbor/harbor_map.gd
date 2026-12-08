@@ -1,7 +1,7 @@
 extends RefCounted
 ## Roads, terrain, survey and travel destinations use the same world coordinates.
 
-const BOUNDS := Rect2(-208, -144, 432, 360)
+const BOUNDS := Rect2(-208, -300, 432, 516)
 const GRID := 2.0
 const WATER_LEVEL := -1.10
 const PROFILE := [Vector2(-144, 0), Vector2(19, 0), Vector2(24, -.46),
@@ -21,6 +21,10 @@ const ISLAND_QUAY := Rect2(45.2,103.85,14.6,4.9)
 const CARGO_PIER := Rect2(-190.6, 23.0, 8.2, 19.0)
 const AIRFIELD_RUNWAY := Rect2(137.0, -139.0, 18.0, 78.0)
 const WETLAND_POOLS := [Vector3(129, -5, 11), Vector3(153, -24, 15), Vector3(181, -44, 9)]
+const NORTH_PEAKS := [Vector2(-184,-216), Vector2(-126,-230), Vector2(-74,-213), Vector2(-14,-228),
+	Vector2(51,-212), Vector2(116,-228), Vector2(174,-214)]
+const FOOTHILL_TRAIL := [Vector2(156, -151), Vector2(124, -161), Vector2(92, -171), Vector2(58, -182),
+	Vector2(24, -193), Vector2(-10, -200), Vector2(-28, -209)]
 const REGIONS := {
 	"city": {"title": "主城", "point": Vector2(3,-95)},
 	"bay": {"title": "滨海湾", "point": Vector2(-139,-24)},
@@ -29,6 +33,7 @@ const REGIONS := {
 	"island": {"title": "近海岛", "point": Vector2(105,124)},
 	"wetland": {"title": "湿地", "point": Vector2(154,-39)},
 	"airfield": {"title": "北湾飞行场", "point": Vector2(165,-104)},
+	"mountains": {"title": "北岭山道", "point": Vector2(-28,-209)},
 }
 const JUNCTIONS := {
 	"gate": Vector2(0,-124), "market": Vector2(-35,-100), "main": Vector2(0,-94), "east_city": Vector2(46,-94),
@@ -77,6 +82,7 @@ const LANDMARKS := {
 	"bridge_overlook": {"title": "潮湾桥观景点", "point": Vector2(67,55), "road": "bridge", "dock": "bridge_east"},
 	"island_village": {"title": "海岛渔村", "point": Vector2(95,110), "road": "island_village", "dock": "island"},
 	"reed_sanctuary": {"title": "芦苇湿地栈道", "point": Vector2(187,-24), "road": "reed_bend", "dock": "wetland_mouth"},
+	"north_lookout": {"title": "木岭观景台", "point": Vector2(-28,-209), "road": "airfield_apron", "dock": "harbor", "footpath": true},
 }
 const SAFE_POINTS := {
 	"port": Vector2(-11,3.2), "city": Vector2(7,-100), "bay": Vector2(-130,-16),
@@ -112,7 +118,35 @@ static func sample(point: Vector2) -> float:
 		var distance := point.distance_to(Vector2(pool.x, pool.y))
 		var cut := (1.0 - smoothstep(pool.z * .38, pool.z, distance)) * 2.65
 		mainland -= cut
-	return maxf(mainland, island)
+	return maxf(maxf(mainland, island), _north_range(point))
+
+static func _north_range(point: Vector2) -> float:
+	var rise := clampf((-point.y - 149.0) / 25.0, 0.0, 1.0)
+	rise = rise * rise * (3.0 - 2.0 * rise)
+	if rise <= 0.0:
+		return 0.0
+	var spine_z := -218.0 + sin(point.x * .019) * 10.0 + sin(point.x * .047) * 4.0
+	var spine_gap := (point.y - spine_z) / 45.0
+	var height := 4.5 + 19.0 * exp(-spine_gap * spine_gap)
+	for i in NORTH_PEAKS.size():
+		var peak: Vector2 = NORTH_PEAKS[i]
+		var dx := (point.x - peak.x) / (29.0 if i % 2 == 0 else 36.0)
+		var dz := (point.y - peak.y) / 38.0
+		var height_factor := 32.0 + float(i % 3) * 5.0
+		height = maxf(height, 4.5 + height_factor * exp(-0.5 * (dx * dx + dz * dz)))
+	var rear_gap := (point.y - (spine_z - 68.0)) / 36.0
+	height = maxf(height, 4.0 + 18.0 * exp(-rear_gap * rear_gap))
+	var lookout_blend := 1.0 - smoothstep(7.0, 30.0, point.distance_to(Vector2(-28, -209)))
+	height = lerpf(height, 34.0, lookout_blend)
+	var relief := sin(point.x * .088 + point.y * .031) * cos(point.y * .074 - point.x * .024) * 1.35
+	return maxf(0.0, height + relief) * rise
+
+static func trail_distance(point: Vector2) -> float:
+	var nearest := INF
+	for i in range(FOOTHILL_TRAIL.size() - 1):
+		var on_segment := Geometry2D.get_closest_point_to_segment(point, FOOTHILL_TRAIL[i], FOOTHILL_TRAIL[i + 1])
+		nearest = minf(nearest, point.distance_to(on_segment))
+	return nearest
 
 static func ground(point: Vector2) -> float:
 	var local := (point - BOUNDS.position) / GRID
@@ -159,6 +193,8 @@ static func navigable_water(point: Vector2) -> bool:
 	return true
 
 static func region(point: Vector2) -> String:
+	if point.y < -151.0:
+		return REGIONS.mountains.title
 	if AIRFIELD_RUNWAY.grow(42.0).has_point(point):
 		return REGIONS.airfield.title
 	if point.x < -177.0 and point.y < 24.0:

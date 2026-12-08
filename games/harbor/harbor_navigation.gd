@@ -54,9 +54,26 @@ func path(from: Vector2, afloat: bool, airborne := false) -> PackedVector2Array:
 		return PackedVector2Array()
 	if airborne:
 		return PackedVector2Array([from, site.point])
+	if not afloat and site.get("footpath", false):
+		return _footpath(from, site.point)
 	if afloat:
 		return _route(from, _sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS, site.dock, true)
 	return _route(from, _road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS, site.road, false)
+
+func _footpath(from: Vector2, destination: Vector2) -> PackedVector2Array:
+	var closest_index := 0
+	var best_distance := INF
+	for i in Map.FOOTHILL_TRAIL.size():
+		var distance := from.distance_squared_to(Map.FOOTHILL_TRAIL[i])
+		if distance < best_distance:
+			best_distance = distance
+			closest_index = i
+	var route := PackedVector2Array([from])
+	for i in range(closest_index, Map.FOOTHILL_TRAIL.size()):
+		route.append(Map.FOOTHILL_TRAIL[i])
+	if route[route.size() - 1].distance_squared_to(destination) > .25:
+		route.append(destination)
+	return route
 
 func _build(graph: AStar2D, ids: Dictionary, points: Dictionary, edges: Array) -> void:
 	for name: String in points:
