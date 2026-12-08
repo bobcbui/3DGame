@@ -88,6 +88,27 @@ func step(delta: float) -> void:
 					speed_limit = minf(speed_limit, maxf(0.0, other.speed + (ahead - 5.0) * .55))
 		car.drive(delta, 0.0 if must_brake else (1.0 if car.speed < speed_limit else 0.0), steering, must_brake)
 
+func nearest_stopped_vehicle(point: Vector3, max_distance: float = 4.2) -> Car:
+	var nearest := max_distance
+	var result: Car
+	for car in vehicles:
+		if absf(car.speed) >= 0.08:
+			continue
+		var offset := car.position - point
+		var distance := Vector2(offset.x, offset.z).length()
+		if distance < nearest and absf(offset.y) < 1.05:
+			nearest = distance
+			result = car
+	return result
+
+func release_vehicle(car: Car) -> bool:
+	var index := vehicles.find(car)
+	if index < 0:
+		return false
+	vehicles.remove_at(index)
+	_targets.remove_at(index)
+	return true
+
 func _build_signals() -> void:
 	var crossings := [Vector2(0,-24), Vector2(0,-94)]
 	for center: Vector2 in crossings:

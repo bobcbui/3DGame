@@ -762,11 +762,16 @@ func _available_car() -> Car:
 		if gap < nearest and absf(offset.y) < 1.05:
 			nearest = gap
 			best = car
+	if room.mode == Room.Mode.SOLO:
+		var stopped := traffic.nearest_stopped_vehicle(player.position, nearest)
+		if stopped and (best == null or stopped.position.distance_to(player.position) < nearest):
+			best = stopped
 	return best
 
 func _cycle_car_class(car: Car) -> void:
 	var title := car.cycle_class()
-	progress.remember_vehicle_class(String(car.name), car.class_id)
+	if not String(car.name).begins_with("HarborTraffic"):
+		progress.remember_vehicle_class(String(car.name), car.class_id)
 	_message("车型已调整：%s" % title)
 
 func _available_citizen() -> Citizen:
@@ -1102,6 +1107,12 @@ func _interact() -> void:
 	var car := _available_car()
 	if car and _route_clear(player.position + Vector3.UP * 0.85,
 			car.position + Vector3.UP * 0.85, [player.get_rid(), car.get_rid()]):
+		if String(car.name).begins_with("HarborTraffic"):
+			if room.mode != Room.Mode.SOLO or not traffic.release_vehicle(car):
+				return
+			cars.append(car)
+			_fleet[String(car.name)] = car
+			_message("已接管红灯前停稳的车辆")
 		driving = car
 		cosmetic_earned.emit("cargo")
 		if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
@@ -1784,6 +1795,8 @@ func _refresh_readout() -> void:
 			key = "E"
 			if room.driver_of(String(nearby.name)) != 0:
 				prompt = "坐入副座"
+			elif nearby is Car and String(nearby.name).begins_with("HarborTraffic"):
+				prompt = "接管停靠车辆"
 			else:
 				prompt = "驾驶水上飞机" if nearby is Plane else ("驾驶快艇" if nearby is Boat else "驾驶车辆")
 		elif person:
