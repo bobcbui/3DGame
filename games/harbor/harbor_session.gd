@@ -207,6 +207,13 @@ func _build_citizen_catalog() -> void:
 		for step in points.size():
 			var point: Vector2 = points[(step + shift) % points.size()] + drift
 			route.append(Vector3(point.x, World.Map.ground(point) + .045, point.y))
+		var dialogue: PackedStringArray = district["lines"]
+		if i == 2:
+			names[i] = "维多利亚·里奥斯"
+			dialogue = PackedStringArray(["旧电车线路停了很久，新站棚终于修好了。","能去霓光站帮我看看轨道和站牌是否完工吗？"])
+			route = PackedVector3Array()
+			for point in [Vector2(-27,-60), Vector2(-25,-62), Vector2(-23,-62), Vector2(-22,-59)]:
+				route.append(Vector3(point.x, World.Map.ground(point) + .045, point.y))
 		var id := "harbor_citizen_plaza" if i == 0 else ("harbor_citizen_station" if i == 1 else "harbor_citizen_%02d" % i)
 		var overrides := {"name":names[i]}
 		if i == 0:
@@ -214,7 +221,7 @@ func _build_citizen_catalog() -> void:
 		elif i == 1:
 			overrides.merge({"outfit_color":"#a56052", "hair_color":"#806350"}, true)
 		_citizen_catalog.append({"id":id, "name":names[i], "route":route,
-			"lines":district["lines"], "appearance":Profile.seeded_character(id, overrides),
+			"lines":dialogue, "appearance":Profile.seeded_character(id, overrides),
 			"anchor":World.Map.xz(route[0])})
 
 func _stream_citizens() -> void:
@@ -481,6 +488,7 @@ func _physics_process(delta: float) -> void:
 	traffic.step(delta)
 	activities.step(self, delta)
 	_advance_coastal_patrol()
+	_advance_streetcar_errand()
 	_update_presence(delta)
 	_update_engine_audio(delta)
 	_update_feedback(delta)
@@ -720,6 +728,18 @@ func _talk_to_citizen(person: Citizen) -> void:
 			return
 		_message("委托记录暂时无法保存")
 		return
+	if person.name == "harbor_citizen_02":
+		if progress.streetcar_errand == 0:
+			if progress.set_streetcar_errand(1):
+				navigation.target = "neon_streetcar_stop"
+				_update_route(World.Map.xz(player.position))
+				_message("接下旧电车站委托 · 前往霓光站查看新站棚")
+			else:
+				_message("委托记录暂时无法保存")
+			return
+		if progress.streetcar_errand == 1:
+			_message("请沿主城北路前往霓光站，确认站棚和轨道已经修好。")
+			return
 	_message("%s：%s" % [person.display_name, person.next_line()])
 
 func _advance_coastal_patrol() -> void:
@@ -737,6 +757,16 @@ func _advance_coastal_patrol() -> void:
 				_message("海湾巡查完成")
 			_update_route(World.Map.xz(player.position))
 
+func _advance_streetcar_errand() -> void:
+	if progress.streetcar_errand != 1 or not progress.landmarks.has("neon_streetcar_stop"):
+		return
+	if not progress.set_streetcar_errand(2):
+		return
+	if navigation.target == "neon_streetcar_stop":
+		navigation.target = ""
+	_update_route(World.Map.xz(player.position))
+	_message("霓光站勘察完成 · 新站棚与轨道已经开放")
+
 func _coastal_patrol_status() -> String:
 	match progress.coastal_patrol:
 		0:
@@ -745,6 +775,15 @@ func _coastal_patrol_status() -> String:
 			return "港口巡查 · 前往碧湾货运港"
 		2:
 			return "港口巡查 · 前往听潮灯塔"
+	return ""
+
+func _mission_status() -> String:
+	if progress.streetcar_errand == 1:
+		return "旧电车站委托 · 前往霓光站查看新站棚"
+	if progress.coastal_patrol < 3:
+		return _coastal_patrol_status()
+	if progress.streetcar_errand == 0:
+		return "霓光站委托 · 与维多利亚交谈"
 	return ""
 
 func _interact() -> void:
@@ -1381,7 +1420,7 @@ func _refresh_readout() -> void:
 		if _available_damaged_vehicle():
 			control_help += "\nG 靠近损坏载具维修"
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
-	_mission_label.text = _coastal_patrol_status()
+	_mission_label.text = _mission_status()
 	_mission_label.visible = not _mission_label.text.is_empty()
 	var key := ""
 	var prompt := ""
