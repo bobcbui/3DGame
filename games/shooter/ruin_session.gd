@@ -56,6 +56,9 @@ var _record_text: Label
 var _boss_panel: PanelContainer
 var _boss_bar: ProgressBar
 var _boss_title: Label
+var _boss_phase := 1
+var _boss_summon_count := 0
+var _boss_summon_timer := 0.0
 var _prompt: Label
 var _damage_flash: ColorRect
 var _result: PanelContainer
@@ -303,6 +306,15 @@ func _step_round(delta: float) -> void:
 		next_spawn-=delta
 		if spawned < WAVE_COUNTS[wave-1] and next_spawn <= 0.0 and enemies.size() < 6 + floori(wave / 5.0):
 			_spawn_next()
+		if _boss_summon_count > 0:
+			_boss_summon_timer -= delta
+			if _boss_summon_timer <= 0.0:
+				if is_instance_valid(boss) and enemies.size() < 6 + floori(wave / 5.0):
+					_spawn_boss_minion()
+					_boss_summon_count -= 1
+					_boss_summon_timer = 1.0
+				else:
+					_boss_summon_timer = 0.25 if is_instance_valid(boss) else 0.0
 		for enemy in enemies:
 			var damage:=enemy.step(delta,player,district)
 			if damage>0:
@@ -353,9 +365,24 @@ func _spawn_next() -> void:
 	enemies.append(enemy)
 	if enemy.is_boss():
 		boss = enemy
+		_boss_phase = 1
+		_boss_summon_count = 0
+		_boss_summon_timer = 0.0
 		_message("%s出现" % enemy.title)
 	spawned += 1
 	next_spawn = maxf(.74, 1.14 - wave * .021)
+
+func _spawn_boss_minion() -> void:
+	if not is_instance_valid(boss):
+		return
+	var angle := randf() * TAU
+	var point := boss.position + Vector3(cos(angle) * 2.5, 0.10, sin(angle) * 2.5)
+	var minion := Enemy.new()
+	minion.position = point
+	minion.setup("runner", wave)
+	district.add_child(minion)
+	enemies.append(minion)
+	_message("首领召唤了裂兽")
 
 func _stage_caption(stage: int) -> String:
 	match BOSS_STAGES.get(stage, ""):
@@ -376,6 +403,7 @@ func _on_shot(hit: Dictionary) -> bool:
 	var strike: Vector3=hit.position
 	var weakpoint:=strike.y-enemy.position.y>enemy.eye
 	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
+	_check_boss_phase(enemy)
 	target_hits+=1
 	_award_points(10)
 	if enemy.health<=0:
@@ -390,12 +418,35 @@ func _on_shot(hit: Dictionary) -> bool:
 		_award_points(kill_reward)
 		reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + (36 if enemy.is_boss() else 12 if enemy.kind == "stone" else 5))
 		enemies.erase(enemy)
-		if boss==enemy: boss=null
+		if boss==enemy:
+			boss=null
+			_boss_summon_count=0
 		enemy.collision_layer=0
 		enemy.queue_free()
 		if kills==1: cosmetic_earned.emit("navy_cap")
 		if kills==Profile.Collection.TARGET_GOLD: cosmetic_earned.emit("night_jacket")
 	return true
+
+func _check_boss_phase(enemy: Enemy) -> void:
+	if enemy != boss or enemy.health <= 0:
+		return
+	var ratio := float(enemy.health) / float(enemy.maximum)
+	if _boss_phase == 1 and ratio <= 0.75:
+		_boss_phase = 2
+		_boss_summon_count += 3
+		_message("%s进入第二阶段 · 召唤裂兽" % enemy.title)
+	elif _boss_phase == 2 and ratio <= 0.50:
+		_boss_phase = 3
+		_boss_summon_count += 3
+		_message("%s进入第三阶段 · 召唤裂兽" % enemy.title)
+	elif _boss_phase == 3 and ratio <= 0.25:
+		_boss_phase = 4
+		_boss_summon_count += 5
+		enemy.speed *= 1.5
+		enemy.harm = roundi(enemy.harm * 1.3)
+		_message("%s狂暴了 · 速度与攻击提升" % enemy.title)
+	if _boss_summon_count > 0 and _boss_summon_timer <= 0.0:
+		_boss_summon_timer = 0.25
 
 func _award_points(amount: int) -> void:
 	if amount <= 0:
@@ -558,6 +609,9 @@ func _reset_round() -> void:
 	for enemy in enemies: enemy.queue_free()
 	enemies.clear()
 	boss=null
+	_boss_phase=1
+	_boss_summon_count=0
+	_boss_summon_timer=0.0
 	phase=Round.RESTING
 	wave=0
 	until=REST
