@@ -8,6 +8,7 @@ const WATER := Color("#285760")
 const PLAYER := Color("#ffe3a1")
 const CARS := Color("#93e2d5")
 const RIVALS := Color("#f5a989")
+const CITIZENS := Color("#f2d59e")
 
 signal location_chosen(point: Vector2)
 var expanded := false
@@ -18,6 +19,7 @@ var driving := false
 var cars: Array[Vector2] = []
 var boats: Array[Vector2] = []
 var rivals: Array[Vector2] = []
+var citizens: Array[Vector2] = []
 var party: Array[Vector2] = []
 var route := PackedVector2Array()
 var destination := Vector2.INF
@@ -94,6 +96,10 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([at + Vector2(0,-3),at + Vector2(3,2),at + Vector2(-3,2)]), Color("b4e4ff"))
 	for target in rivals:
 		_rival_marker(_project(target, inset))
+	for target in citizens:
+		var resident := _project(target, inset)
+		draw_circle(resident, 3.0, INK, true, -1, true)
+		draw_circle(resident, 1.8, CITIZENS, true, -1, true)
 	for friend: Vector2 in party:
 		draw_circle(_project(friend, inset), 4.1, Color("f8acc6"), true, -1, true)
 	var baseline := size.y - 10
@@ -104,6 +110,11 @@ func _draw() -> void:
 	draw_string(font, Vector2(77,baseline+2), "快艇", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("b4e4ff"))
 	_rival_marker(Vector2(120,baseline-3))
 	draw_string(font, Vector2(130,baseline+2), "切磋对手" if expanded else "切磋", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, RIVALS)
+	if expanded:
+		var resident_legend := Vector2(194, baseline - 3)
+		draw_circle(resident_legend, 3.0, INK, true, -1, true)
+		draw_circle(resident_legend, 1.8, CITIZENS, true, -1, true)
+		draw_string(font, resident_legend + Vector2(8, 5), "居民", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CITIZENS)
 	var center := _project(point, inset)
 	var lateral := forward.orthogonal()
 	var arrow := PackedVector2Array([center + forward * 6.6, center - forward * 4.4 + lateral * 4.0,

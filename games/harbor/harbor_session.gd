@@ -4,6 +4,7 @@ const World := preload("res://games/harbor/harbor_world.gd")
 const Car := preload("res://games/harbor/harbor_car.gd")
 const Boat := preload("res://games/harbor/harbor_boat.gd")
 const Rival := preload("res://games/harbor/harbor_rival.gd")
+const Citizen := preload("res://games/harbor/harbor_citizen.gd")
 const Radar := preload("res://games/harbor/harbor_radar.gd")
 const Navigation := preload("res://games/harbor/harbor_navigation.gd")
 const Room := preload("res://games/harbor/harbor_room.gd")
@@ -24,6 +25,7 @@ var harbor: World
 var cars: Array[Car] = []
 var boats: Array[Boat] = []
 var rivals: Array[Rival] = []
+var citizens: Array[Citizen] = []
 var driving: Car
 var boating: Boat
 var room: Room
@@ -90,7 +92,7 @@ func _attach_initial_world(world: Node3D) -> void:
 	harbor.prepare_ground()
 	await _initial_load_step(53, "正在布置海滨街区")
 	harbor.build_districts()
-	await _initial_load_step(68, "正在准备车辆与广场角色")
+	await _initial_load_step(68, "正在准备车辆与港口居民")
 	var paint := [Color("#ed8844"), Color("#468e94")]
 	for i in World.CAR_SPOTS.size():
 		var car := Car.new()
@@ -120,6 +122,22 @@ func _attach_initial_world(world: Node3D) -> void:
 		harbor.add_child(rival)
 		rival.setup(presets[i], World.RIVAL_SPOTS[i])
 		rivals.append(rival)
+	_create_citizen("harbor_citizen_plaza", {"name": "小唐", "outfit_color": "#497483"},
+		[Vector2(-34.0, 3.4), Vector2(-29.0, 3.4), Vector2(-15.0, 3.4), Vector2(-12.0, 3.4)],
+		["沿着海岸往西走，就能到金沙湾步道。", "港口广场的长椅边，傍晚看海很舒服。"])
+	_create_citizen("harbor_citizen_station", {"name": "阿岑", "outfit_color": "#a56052", "hair_color": "#806350"},
+		[Vector2(-9.0, -103.5), Vector2(-14.0, -103.5), Vector2(-16.0, -101.0), Vector2(-10.0, -101.0)],
+		["跨海桥通往近海岛，桥下的码头也能搭快艇。", "听潮灯塔在岛上的高处，开车或乘船都能去。"])
+
+func _create_citizen(id: String, overrides: Dictionary, points: Array[Vector2], lines: Array[String]) -> void:
+	var route := PackedVector3Array()
+	for point in points:
+		route.append(Vector3(point.x, World.Map.ground(point) + 0.045, point.y))
+	var citizen := Citizen.new()
+	citizen.name = id
+	harbor.add_child(citizen)
+	citizen.setup(Profile.seeded_character(id, overrides), route, PackedStringArray(lines))
+	citizens.append(citizen)
 
 func _spawn_position() -> Vector3:
 	return World.Map.safe_position(progress.safe) if progress and progress.safe != "port" else World.SPAWN
@@ -278,6 +296,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			super._physics_process(delta)
 	_process_fight(delta)
+	for citizen in citizens:
+		citizen.tick(delta, player.global_position)
 	activities.step(self, delta)
 	_update_presence(delta)
 	_update_feedback(delta)
@@ -417,6 +437,22 @@ func _available_car() -> Car:
 			best = car
 	return best
 
+func _available_citizen() -> Citizen:
+	if swimming or _ridden_vehicle():
+		return null
+	var best: Citizen
+	var nearest := 2.65
+	for person in citizens:
+		var offset := person.position - player.position
+		var gap := Vector2(offset.x, offset.z).length()
+		if gap < nearest and absf(offset.y) < 1.15:
+			nearest = gap
+			best = person
+	return best
+
+func _talk_to_citizen(person: Citizen) -> void:
+	_message("%s：%s" % [person.display_name, person.next_line()])
+
 func _interact() -> void:
 	if room.mode in [Room.Mode.HOST, Room.Mode.GUEST]:
 		var candidate := _ridden_vehicle()
@@ -426,6 +462,10 @@ func _interact() -> void:
 			candidate = _available_car()
 		if candidate:
 			room.interact(String(candidate.name))
+		else:
+			var person := _available_citizen()
+			if person:
+				_talk_to_citizen(person)
 		return
 	if boating:
 		_leave_boat()
@@ -453,24 +493,27 @@ func _interact() -> void:
 	if swimming:
 		return
 	var car := _available_car()
-	if not car or not _route_clear(player.position + Vector3.UP * 0.85,
+	if car and _route_clear(player.position + Vector3.UP * 0.85,
 			car.position + Vector3.UP * 0.85, [player.get_rid(), car.get_rid()]):
+		driving = car
+		cosmetic_earned.emit("cargo")
+		if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
+			_message("获得潮汐港旅行车 · 可在我的空间驾驶")
+		player.velocity = Vector3.ZERO
+		player.collision_layer = 0
+		player.collision_mask = 0
+		character.clear_combat_pose()
+		character.hide()
+		for mark in contact_marks:
+			mark.hide()
+		_punch_left = 0.0
+		yaw = driving.rotation.y
+		pitch = 0.30
+		_camera_hold = 0.0
 		return
-	driving = car
-	cosmetic_earned.emit("cargo")
-	if SpaceInventory.new(profile_path).award_once("harbor_first_drive", {SpaceInventory.TOURING: 1}):
-		_message("获得潮汐港旅行车 · 可在我的空间驾驶")
-	player.velocity = Vector3.ZERO
-	player.collision_layer = 0
-	player.collision_mask = 0
-	character.clear_combat_pose()
-	character.hide()
-	for mark in contact_marks:
-		mark.hide()
-	_punch_left = 0.0
-	yaw = driving.rotation.y
-	pitch = 0.30
-	_camera_hold = 0.0
+	var person := _available_citizen()
+	if person:
+		_talk_to_citizen(person)
 
 func _exit_landing(car: Car) -> Vector3:
 	var space := harbor.get_world_3d().direct_space_state
@@ -831,12 +874,16 @@ func _refresh_readout() -> void:
 		var nearby: CharacterBody3D = _available_boat()
 		if nearby == null and not swimming:
 			nearby = _available_car()
+		var person := _available_citizen()
 		if nearby:
 			key = "F"
 			if room.driver_of(String(nearby.name)) != 0:
 				prompt = "坐入副座"
 			else:
 				prompt = "驾驶快艇" if nearby is Boat else "驾驶车辆"
+		elif person:
+			key = "F"
+			prompt = "与%s交谈" % person.display_name
 		elif zone == "码头广场":
 			key = "左键"
 			prompt = "与对手切磋"
@@ -860,12 +907,15 @@ func _refresh_readout() -> void:
 			_radar.boats.append(World.Map.xz(boat.position))
 	_radar.cars.clear()
 	_radar.rivals.clear()
+	_radar.citizens.clear()
 	for car in cars:
 		if car != driving:
 			_radar.cars.append(Vector2(car.position.x, car.position.z))
 	for rival in rivals:
 		if rival.health > 0:
 			_radar.rivals.append(Vector2(rival.position.x, rival.position.z))
+	for person in citizens:
+		_radar.citizens.append(Vector2(person.position.x, person.position.z))
 	_radar.queue_redraw()
 	_radar.discovered = progress.landmarks
 	_chart.discovered = progress.landmarks
@@ -877,6 +927,7 @@ func _refresh_readout() -> void:
 		_chart.cars = _radar.cars
 		_chart.boats = _radar.boats
 		_chart.rivals = _radar.rivals
+		_chart.citizens = _radar.citizens
 		_chart.party = _radar.party
 		_chart.queue_redraw()
 
