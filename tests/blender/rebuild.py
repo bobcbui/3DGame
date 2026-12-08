@@ -111,7 +111,7 @@ def build_illustrated_scenery(options, stage):
         ("yunling_range", []), ("yunling_garden", []), ("yunling_garden_scenery", []),
         ("yunling_folk", []), ("yunling_relics", []), ("sect_courtyard", []),
         ("summit_landmarks", []), ("cargo_deck_props", []), ("shooter_ruins", []), ("shooter_heavy_weapons", []), ("starlamp_fort", []),
-        ("race_course_props", []), ("hill_farm_props", []), ("beast_rift", []), ("pass_barricade", []),
+        ("race_course_props", []),
     ]
     for name, args in recipes:
         blender(options.blender, TOOLS / (name + ".py"), args, stage)
