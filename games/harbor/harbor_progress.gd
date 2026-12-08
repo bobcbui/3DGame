@@ -58,7 +58,7 @@ func _init(profile_path: String) -> void:
 		for id: String in saved_vehicles:
 			var condition: Variant = saved_vehicles[id]
 			if _valid_vehicle_id(id) and (condition is float or condition is int) and is_finite(float(condition)):
-				vehicle_conditions[id] = clampf(float(condition), 15.0, 100.0)
+				vehicle_conditions[id] = clampf(float(condition), 0.0, 100.0)
 	var saved := str(data.get("safe", "port"))
 	if Map.SAFE_POINTS.has(saved):
 		safe = saved
@@ -81,7 +81,7 @@ func remember_vehicle_condition(id: String, condition: float) -> void:
 	if not _valid_vehicle_id(id) or not is_finite(condition):
 		return
 	var previous := condition_for(id)
-	var next := clampf(condition, 15.0, 100.0)
+	var next := clampf(condition, 0.0, 100.0)
 	if absf(previous - next) < .1:
 		return
 	vehicle_conditions[id] = next

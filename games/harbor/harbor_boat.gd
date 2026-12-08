@@ -59,7 +59,8 @@ func build() -> void:
 func drive(delta: float, pedal: float, steer: float, brake: bool) -> void:
 	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
 	var performance := lerpf(.50, 1.0, condition / 100.0)
-	var target := 0.0 if brake else (MAX_SPEED * performance * pedal if pedal >= 0.0 else pedal * 3.5 * performance)
+	var stalled := condition <= 0.0 and pedal > 0.0
+	var target := 0.0 if brake or stalled else (MAX_SPEED * performance * pedal if pedal >= 0.0 else pedal * 3.5 * performance)
 	var effort := 8.0 if brake else (2.4 if is_zero_approx(pedal) else 4.8)
 	speed = move_toward(speed, target, effort * delta)
 	var turn := (1.04 + .36 * (1.0 - absf(speed) / MAX_SPEED)) * clampf(absf(speed) / .95, 0.0, 1.0)
@@ -85,7 +86,7 @@ func drive(delta: float, pedal: float, steer: float, brake: bool) -> void:
 
 func apply_damage(amount: float) -> void:
 	var previous := condition
-	condition = maxf(15.0, condition - maxf(0.0, amount))
+	condition = maxf(0.0, condition - maxf(0.0, amount))
 	if condition != previous:
 		integrity_changed.emit(condition)
 

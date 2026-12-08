@@ -3,6 +3,7 @@ extends CharacterBody3D
 const Paint := preload("res://scripts/vehicle_paint.gd")
 const BODY_LAYER := 1 << 3
 const Harbor := preload("res://games/harbor/harbor_world.gd")
+const FX := preload("res://games/harbor/harbor_vehicle_fx.gd")
 const TOP_SPEED := 19.5
 const REVERSE_SPEED := 5.2
 const WINDOW_COLOR := Color("#314b54")
@@ -19,6 +20,7 @@ var brake_lamps: Array[MeshInstance3D] = []
 var _stop_lamp: StandardMaterial3D
 var _tail_lamp: StandardMaterial3D
 var _windows: Array[StandardMaterial3D] = []
+var _smoke: CPUParticles3D
 var _cabin_occupied := false
 var _damage_cooldown := 0.0
 
@@ -36,6 +38,8 @@ func build(tint: Color) -> void:
 
 	var scene: PackedScene = load("res://games/harbor/assets/models/car.scn")
 	var visual := Paint.mount(self, scene, tint, 0.24)
+	if not String(name).begins_with("HarborTraffic"):
+		_smoke = FX.attach_smoke(self, Vector3(0.0, 0.64, 1.72), 0.14)
 	var shell_mesh := visual.get_node("Geometry") as MeshInstance3D
 	for surface in shell_mesh.mesh.get_surface_count():
 		var source := shell_mesh.get_active_material(surface) as StandardMaterial3D
@@ -70,7 +74,8 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 		speed = move_toward(speed, 0.0, 3.7 * delta)
 	else:
 		var reverse_input := not is_zero_approx(speed) and signf(pedal) != signf(speed)
-		var desired := 0.0 if reverse_input else (TOP_SPEED * performance if pedal > 0.0 else -REVERSE_SPEED * performance)
+		var stalled := condition <= 0.0 and pedal > 0.0
+		var desired := 0.0 if reverse_input or stalled else (TOP_SPEED * performance if pedal > 0.0 else -REVERSE_SPEED * performance)
 		speed = move_toward(speed, desired, (15.0 if reverse_input else 8.1 * performance) * delta)
 	var turn := lerpf(2.05, 0.83, absf(speed) / TOP_SPEED) * minf(absf(speed) / 2.4, 1.0)
 	rotate_y(steering * signf(speed) * turn * delta)
@@ -98,16 +103,23 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 	var stopping := brake or absf(previous) > absf(speed) + delta * 6.0
 	for lamp in brake_lamps:
 		lamp.material_override = _stop_lamp if stopping else _tail_lamp
+	_update_smoke()
 
 func apply_damage(amount: float) -> void:
 	var previous := condition
-	condition = maxf(15.0, condition - maxf(0.0, amount))
+	condition = maxf(0.0, condition - maxf(0.0, amount))
 	if condition != previous:
 		integrity_changed.emit(condition)
+	_update_smoke()
 
 func repair() -> void:
 	condition = 100.0
 	integrity_changed.emit(condition)
+	_update_smoke()
+
+func _update_smoke() -> void:
+	if is_instance_valid(_smoke):
+		_smoke.emitting = condition <= 30.0 and absf(speed) > 2.8
 
 func _material(tint: Color, roughness: float) -> StandardMaterial3D:
 	var surface := StandardMaterial3D.new()

@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Map := preload("res://games/harbor/harbor_map.gd")
+const FX := preload("res://games/harbor/harbor_vehicle_fx.gd")
 const BODY_LAYER := 1 << 6
 const CRUISE_SPEED := 30.0
 const TAKEOFF_SPEED := 16.5
@@ -20,6 +21,7 @@ var bank := 0.0
 var flight_pitch := 0.0
 var visual: Node3D
 var propeller: Node3D
+var _smoke: CPUParticles3D
 var last_safe_position := Vector3(146.0, ROOT_HEIGHT, -68.0)
 var last_safe_heading := 0.0
 
@@ -47,6 +49,7 @@ func build() -> void:
 	# follows Godot's standard -Z vehicle-forward axis.
 	visual.rotation.y = PI
 	add_child(visual)
+	_smoke = FX.attach_smoke(self, Vector3(0.0, 0.68, 2.1), 0.12)
 	propeller = visual.find_child("Propeller", true, false) as Node3D
 	global_position.y = Map.ground(Map.xz(global_position)) + ROOT_HEIGHT
 	last_safe_position = global_position
@@ -54,8 +57,10 @@ func build() -> void:
 
 func fly(delta: float, throttle: float, steering: float, lift: bool, descend: bool) -> void:
 	var performance := lerpf(.55, 1.0, condition / 100.0)
-	if throttle > .01:
+	if throttle > .01 and condition > 0.0:
 		speed = move_toward(speed, CRUISE_SPEED * performance, 5.1 * performance * delta)
+	elif throttle > .01:
+		speed = move_toward(speed, 0.0, 2.8 * delta)
 	elif throttle < -.01:
 		speed = move_toward(speed, 0.0, 8.0 * absf(throttle) * delta)
 	else:
@@ -64,7 +69,7 @@ func fly(delta: float, throttle: float, steering: float, lift: bool, descend: bo
 		var ground_point := Map.xz(global_position)
 		var turn_rate := clampf(speed / 8.0, 0.0, 1.0) * .42
 		rotate_y(steering * turn_rate * delta)
-		if lift and speed >= TAKEOFF_SPEED and Map.on_airfield_runway(ground_point, 1.5):
+		if lift and condition > 0.0 and speed >= TAKEOFF_SPEED and Map.on_airfield_runway(ground_point, 1.5):
 			airborne = true
 			vertical_speed = 2.2
 			last_safe_position = Vector3(global_position.x, Map.ground(ground_point) + ROOT_HEIGHT, global_position.z)
@@ -77,7 +82,7 @@ func fly(delta: float, throttle: float, steering: float, lift: bool, descend: bo
 		flight_pitch = lerpf(flight_pitch, .13 if lift else (-.10 if descend else 0.0), minf(delta * 2.8, 1.0))
 		var cruise_sink := -.85 if throttle <= .01 else 0.0
 		vertical_speed = move_toward(vertical_speed, cruise_sink, .70 * delta)
-		if lift:
+		if lift and condition > 0.0:
 			vertical_speed = move_toward(vertical_speed, 4.8, 3.3 * delta)
 		elif descend:
 			vertical_speed = move_toward(vertical_speed, -5.5, 5.8 * delta)
@@ -94,6 +99,7 @@ func fly(delta: float, throttle: float, steering: float, lift: bool, descend: bo
 	else:
 		_check_airborne_contact()
 	_update_visual(delta)
+	_update_smoke()
 
 func _check_airborne_contact() -> void:
 	var point := Map.xz(global_position)
@@ -116,7 +122,7 @@ func _check_airborne_contact() -> void:
 
 func _recover_from_crash() -> void:
 	var previous_condition := condition
-	condition = maxf(22.0, condition - 38.0)
+	condition = maxf(0.0, condition - 38.0)
 	if condition != previous_condition:
 		integrity_changed.emit(condition)
 	airborne = false
@@ -128,6 +134,7 @@ func _recover_from_crash() -> void:
 	rotation.y = last_safe_heading
 	velocity = Vector3.ZERO
 	_update_visual(1.0)
+	_update_smoke()
 	recovered.emit(condition)
 
 func _update_visual(delta: float) -> void:
@@ -157,6 +164,11 @@ func can_board() -> bool:
 func repair() -> void:
 	condition = 100.0
 	integrity_changed.emit(condition)
+	_update_smoke()
+
+func _update_smoke() -> void:
+	if is_instance_valid(_smoke):
+		_smoke.emitting = condition <= 30.0 and absf(speed) > 8.0
 
 func exit_position() -> Vector3:
 	var side := global_basis.x * 6.1
