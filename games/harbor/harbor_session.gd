@@ -1687,7 +1687,11 @@ func _refresh_readout() -> void:
 		var condition_label := "船体" if _passenger is Boat else ("机体" if _passenger is Plane else "车况")
 		_status.text = "同乘 · 副座 · %s %d%%" % [condition_label, roundi(_vehicle_condition(_passenger))]
 	elif flying:
-		_status.text = "%d km/h · 高度 %d m · 机体 %d%%" % [roundi(absf(flying.speed) * 3.6), roundi(flying.altitude()), roundi(flying.condition)]
+		var heading := roundi(rad_to_deg(atan2(-sin(flying.rotation.y), cos(flying.rotation.y)))) % 360
+		if heading < 0:
+			heading += 360
+		_status.text = "%d km/h · 高度 %d m · 航向 %03d° · 机体 %d%%" % [
+			roundi(absf(flying.speed) * 3.6), roundi(flying.altitude()), heading, roundi(flying.condition)]
 	elif boating:
 		_status.text = "%.1f 节 · 船体 %d%%" % [absf(boating.speed) * 1.944, roundi(boating.condition)]
 	elif driving:
