@@ -4,7 +4,7 @@ const District := preload("res://games/shooter/ruin_map.gd")
 const Chart := preload("res://games/shooter/ruin_chart.gd")
 const Enemy := preload("res://games/shooter/ruin_enemy.gd")
 const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
-const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 19]
+const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 1, 15, 16, 17, 18, 19, 20, 21, 22, 23, 1]
 const BOSS_STAGES := {10: "sentinel", 20: "titan"}
 const REST := 6.0
 const BEST_ROUND_SAVE := "user://giant_ruins.cfg"
@@ -441,6 +441,8 @@ func _spawn_boss_minion() -> void:
 	var minion := Enemy.new()
 	minion.position = point
 	minion.setup("runner", wave)
+	if boss.entry_gate >= 0:
+		minion.assign_entry_gate(boss.entry_gate)
 	district.add_child(minion)
 	enemies.append(minion)
 	_message("首领召唤了裂兽")
@@ -454,6 +456,7 @@ func _stage_caption(stage: int) -> String:
 func gate_hot(lane: int) -> bool:
 	if phase==Round.RESTING: return until<=4.0
 	if phase!=Round.FIGHTING: return false
+	if is_instance_valid(boss) and boss.entry_gate == lane and district.entry_gate_blocked(lane): return true
 	for offset in mini(district.gate_points.size(),WAVE_COUNTS[wave-1]-spawned):
 		if (wave-1+spawned+offset)%district.gate_points.size()==lane: return true
 	return false
