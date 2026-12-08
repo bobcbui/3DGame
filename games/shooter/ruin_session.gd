@@ -11,9 +11,8 @@ const BEST_ROUND_SAVE := "user://giant_ruins.cfg"
 const HEALTH_REGEN_DELAY := 5.0
 const HEALTH_REGEN_RATE := 25.0
 const CLIP_LIMIT := 192
-const SUPPLY_COOLDOWN := 24.0
 const STARTING_POINTS := 500
-const SUPPLY_PRICE := 300
+const SUPPLY_PRICE := 250
 const WEAPON_UPGRADE_PRICE := 5000
 const WEAPON_BOX_PRICE := 950
 const WEAPON_BOX_ROLL_TIME := 3.0
@@ -46,7 +45,6 @@ var _selected_portable := 0
 var _loaded_mags: Array[int] = []
 var _weapon_upgrade_levels: Array[int] = []
 var _slot_labels: Array[Label] = []
-var _supply_left: Array[float] = []
 var _danger := 0.0
 var _banner_left := 0.0
 var _banner_text := ""
@@ -69,8 +67,6 @@ var _wading := false
 func _create_world() -> Node3D:
 	district=District.new()
 	district.name="GiantRuins"
-	_supply_left.resize(district.layout.supplies.size())
-	_supply_left.fill(0.0)
 	return district
 
 func _spawn_position() -> Vector3: return district.spawn()
@@ -284,7 +280,6 @@ func _splash(point: Vector3) -> void:
 	spread.chain().tween_callback(ripples.queue_free)
 
 func _step_round(delta: float) -> void:
-	for i in _supply_left.size(): _supply_left[i]=maxf(0.0,_supply_left[i]-delta)
 	if _weapon_box_state == BoxState.ROLLING:
 		_weapon_box_left = maxf(0.0, _weapon_box_left - delta)
 		if _weapon_box_left == 0.0:
@@ -425,7 +420,6 @@ func _clear_wave() -> void:
 	until=REST
 	health=mini(max_health,health+20)
 	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+40)
-	_supply_left.fill(0.0)
 	_update_ammo()
 	_message("通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
 
@@ -435,22 +429,19 @@ func _nearest_supply() -> int:
 	return -1
 
 func _use_supply() -> void:
-	var index:=_nearest_supply()
-	if index<0: return
-	if _supply_left[index]>0:
-		_message("补给站准备中  %d 秒" % ceili(_supply_left[index]))
+	if _nearest_supply() < 0:
 		return
-	if reserve_rounds==CLIP_LIMIT and health==max_health:
-		_message("弹药与生命已满")
+	if rounds == int(weapon_stats.capacity) and reserve_rounds == CLIP_LIMIT:
+		_message("弹匣与备用弹药已满")
 		return
 	if not _spend_points(SUPPLY_PRICE):
-		_message("补给需要 %d 积分 · 当前 %d" % [SUPPLY_PRICE, points])
+		_message("弹药补给需要 %d 积分 · 当前 %d" % [SUPPLY_PRICE, points])
 		return
-	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+60)
-	health=mini(max_health,health+35)
-	_supply_left[index]=SUPPLY_COOLDOWN
+	rounds = int(weapon_stats.capacity)
+	_loaded_mags[_selected_portable] = rounds
+	reserve_rounds = CLIP_LIMIT
 	_update_ammo()
-	_message("已购买弹药与生命补给 · 积分 -%d" % SUPPLY_PRICE)
+	_message("已补满当前武器弹药 · 积分 -%d" % SUPPLY_PRICE)
 
 func _upgrade_weapon() -> void:
 	if phase in [Round.WON, Round.LOST] or mounted:
@@ -587,7 +578,6 @@ func _reset_round() -> void:
 	_danger=0
 	stamina=100
 	sprint_exhausted=false
-	_supply_left.fill(0.0)
 	_weapon_box_left = 0.0
 	_weapon_box_state = BoxState.READY
 	_weapon_box_offer = ""
@@ -682,7 +672,7 @@ func _refresh_round() -> void:
 		var upgrade_level := _weapon_upgrade_levels[_selected_portable]
 		var upgrade_hint := "枪械已强化" if upgrade_level > 0 else "U 强化 %d 积分" % WEAPON_UPGRADE_PRICE
 		var perk_hint := "P 已拥有%s" % PERK_NAMES[supply_index] if _perks_owned[supply_index] else "P %s %d积分" % [PERK_NAMES[supply_index], PERK_PRICES[supply_index]]
-		prompt="F 补给 %d积分 · %s · %s" % [SUPPLY_PRICE, upgrade_hint, perk_hint] if _supply_left[supply_index]==0 else "补给冷却 %d秒 · %s · %s" % [ceili(_supply_left[supply_index]), upgrade_hint, perk_hint]
+		prompt="F 弹药补给 %d积分 · %s · %s" % [SUPPLY_PRICE, upgrade_hint, perk_hint]
 	elif phase==Round.RESTING: prompt="G   开启下一关   ·   F   补给站购买物资"
 	_prompt.text=_banner_text if _banner_left>0 else prompt
 	_prompt.visible=phase in [Round.RESTING,Round.FIGHTING]
