@@ -9,6 +9,7 @@ const BOSS_STAGES := {10: "sentinel", 20: "titan"}
 const REST := 14.0
 const CLIP_LIMIT := 192
 const SUPPLY_COOLDOWN := 24.0
+const STARTING_POINTS := 500
 enum Round { RESTING, FIGHTING, WON, LOST }
 var district: District
 var enemies: Array[Enemy] = []
@@ -18,6 +19,7 @@ var health := 100
 var kills := 0
 var phase := Round.RESTING
 var until := REST
+var points := STARTING_POINTS
 var spawned := 0
 var next_spawn := 0.0
 var mounted := false
@@ -31,6 +33,7 @@ var _banner_text := ""
 var _wave_text: Label
 var _health_text: Label
 var _health_bar: ProgressBar
+var _points_text: Label
 var _boss_panel: PanelContainer
 var _boss_bar: ProgressBar
 var _boss_title: Label
@@ -70,6 +73,9 @@ func _hud() -> void:
 	contents.add_child(label("巨人废墟  ·  单人 PVE",20,HUD_GOLD))
 	_wave_text=label("",16,HUD_TEAL)
 	contents.add_child(_wave_text)
+	_points_text=label("战区积分  %d" % points,15,HUD_GOLD)
+	_points_text.name="RuinPoints"
+	contents.add_child(_points_text)
 	group.add_child(contents)
 	_place(group,Vector2(.5,0),Vector2(-152,20),Vector2(304,0))
 	var vitals:=_card()
@@ -317,8 +323,15 @@ func _on_shot(hit: Dictionary) -> bool:
 	var weakpoint:=strike.y-enemy.position.y>enemy.eye
 	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
 	target_hits+=1
+	_award_points(10)
 	if enemy.health<=0:
 		kills+=1
+		var kill_reward := 60
+		match enemy.kind:
+			"stone": kill_reward = 90
+			"sentinel": kill_reward = 300
+			"titan": kill_reward = 600
+		_award_points(kill_reward)
 		reserve_rounds = mini(CLIP_LIMIT, reserve_rounds + (36 if enemy.is_boss() else 12 if enemy.kind == "stone" else 5))
 		enemies.erase(enemy)
 		if boss==enemy: boss=null
@@ -327,6 +340,13 @@ func _on_shot(hit: Dictionary) -> bool:
 		if kills==1: cosmetic_earned.emit("navy_cap")
 		if kills==Profile.Collection.TARGET_GOLD: cosmetic_earned.emit("night_jacket")
 	return true
+
+func _award_points(amount: int) -> void:
+	if amount <= 0:
+		return
+	points += amount
+	if is_instance_valid(_points_text):
+		_points_text.text = "战区积分  %d" % points
 
 func _clear_wave() -> void:
 	if wave>=WAVE_COUNTS.size():
@@ -382,6 +402,8 @@ func _reset_round() -> void:
 	next_spawn=0.0
 	_banner_left=0.0
 	kills=0
+	points=STARTING_POINTS
+	_points_text.text = "战区积分  %d" % points
 	target_hits=0
 	reserve_rounds=144
 	_reset_loadout()
