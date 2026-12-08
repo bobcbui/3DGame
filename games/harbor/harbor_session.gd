@@ -66,6 +66,12 @@ var _hint: Label
 var _notice: Label
 var _status: Label
 var _prompt_panel: PanelContainer
+var _dialogue_panel: PanelContainer
+var _dialogue_title: Label
+var _dialogue_text: Label
+var _dialogue_hint: Label
+var _dialogue_person: Citizen
+var _dialogue_line_index := 0
 var _health_bar: ProgressBar
 var _meters: VBoxContainer
 var _radar: Radar
@@ -306,11 +312,19 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key == KEY_ALT:
+			_alt_pressed = event.pressed or Input.is_physical_key_pressed(KEY_ALT)
+			_sync_pointer()
+			return
+		if _dialogue_panel.visible:
+			if key == KEY_ESCAPE and event.pressed:
+				_close_dialogue()
+				get_viewport().set_input_as_handled()
+			elif key == KEY_F and event.pressed:
+				_advance_dialogue()
+				get_viewport().set_input_as_handled()
+			return
 		match key:
-			KEY_ALT:
-				_alt_pressed = event.pressed or Input.is_physical_key_pressed(KEY_ALT)
-				_sync_pointer()
-				return
 			KEY_ESCAPE:
 				if event.pressed:
 					if _lan_panel.visible:
@@ -371,6 +385,8 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 				return
 	if not _captured:
+		return
+	if _dialogue_panel.visible:
 		return
 	if event is InputEventMouseMotion:
 		_apply_mouse_look(_mouse_look.motion_from_event(event))
@@ -476,11 +492,15 @@ func _physics_process(delta: float) -> void:
 			_pose_car_rider(character, vehicle, _passenger == null, delta)
 		_update_camera(delta)
 	else:
-		_update_water_state()
-		if swimming:
-			_swim(delta)
+		if _dialogue_panel.visible:
+			player.velocity = Vector3.ZERO
+			_update_camera(delta)
 		else:
-			super._physics_process(delta)
+			_update_water_state()
+			if swimming:
+				_swim(delta)
+			else:
+				super._physics_process(delta)
 	_process_fight(delta)
 	for citizen in citizens:
 		citizen.tick(delta, player.global_position)
@@ -699,7 +719,7 @@ func _available_citizen() -> Citizen:
 	if swimming or _ridden_vehicle():
 		return null
 	var best: Citizen
-	var nearest := 2.65
+	var nearest := 4.8
 	for person in citizens:
 		var offset := person.position - player.position
 		var gap := Vector2(offset.x, offset.z).length()
@@ -729,8 +749,10 @@ func _talk_to_citizen(person: Citizen) -> void:
 		if progress.set_coastal_patrol(1):
 			navigation.target = "port_azure"
 			_message("接下港口巡查 · 前往碧湾货运港调查")
+			_open_dialogue(person)
 			return
 		_message("委托记录暂时无法保存")
+		_open_dialogue(person)
 		return
 	if person.name == "harbor_citizen_02":
 		if progress.streetcar_errand == 0:
@@ -740,9 +762,11 @@ func _talk_to_citizen(person: Citizen) -> void:
 				_message("接下旧电车站委托 · 前往霓光站查看新站棚")
 			else:
 				_message("委托记录暂时无法保存")
+			_open_dialogue(person)
 			return
 		if progress.streetcar_errand == 1:
 			_message("请沿主城北路前往霓光站，确认站棚和轨道已经修好。")
+			_open_dialogue(person)
 			return
 	if person.name == "harbor_citizen_05":
 		if progress.lighthouse_visit == 0:
@@ -752,11 +776,43 @@ func _talk_to_citizen(person: Citizen) -> void:
 				_message("莫妮卡的托付 · 前往听潮灯塔查看旋转信标")
 			else:
 				_message("委托记录暂时无法保存")
+			_open_dialogue(person)
 			return
 		if progress.lighthouse_visit == 1:
 			_message("请到海岛山顶的听潮灯塔，近距离确认信标正在工作。")
+			_open_dialogue(person)
 			return
-	_message("%s：%s" % [person.display_name, person.next_line()])
+	_open_dialogue(person)
+
+func _open_dialogue(person: Citizen) -> void:
+	_dialogue_person = person
+	_dialogue_line_index = 0
+	_punch_left = 0.0
+	character.clear_combat_pose()
+	_dialogue_title.text = person.display_name
+	_dialogue_text.text = person.dialogue[0] if not person.dialogue.is_empty() else "欢迎来到潮汐港。"
+	_dialogue_panel.show()
+	_dialogue_hint.text = "F 继续对话    Esc 结束交谈"
+	var direction := person.global_position - player.global_position
+	if Vector2(direction.x, direction.z).length_squared() > .01:
+		yaw = atan2(direction.x, direction.z)
+		character.rotation.y = yaw
+		_camera_hold = 0.0
+
+func _advance_dialogue() -> void:
+	if not is_instance_valid(_dialogue_person):
+		_close_dialogue()
+		return
+	_dialogue_line_index += 1
+	if _dialogue_line_index >= _dialogue_person.dialogue.size():
+		_close_dialogue()
+		return
+	_dialogue_text.text = _dialogue_person.dialogue[_dialogue_line_index]
+
+func _close_dialogue() -> void:
+	_dialogue_panel.hide()
+	_dialogue_person = null
+	_dialogue_line_index = 0
 
 func _advance_coastal_patrol() -> void:
 	if progress.coastal_patrol == 1 and progress.landmarks.has("port_azure"):
@@ -980,6 +1036,8 @@ func _start_punch() -> void:
 	character.play_combat_pose("punch")
 
 func _process_fight(delta: float) -> void:
+	if _dialogue_panel.visible:
+		return
 	if _punch_left > 0.0:
 		_punch_left -= delta
 		if _punch_left <= 0.0:
@@ -1437,7 +1495,9 @@ func _refresh_readout() -> void:
 	_health_bar.value = health
 	_meters.visible = not _ridden_vehicle()
 	var control_help := "鼠标 转动视角  ·  E 安全下车或离艇"
-	if flying:
+	if _dialogue_panel.visible:
+		control_help = "F 继续阅读对话  ·  Esc 结束交谈"
+	elif flying:
 		control_help = "W 加速  ·  S 制动  ·  A / D 转向\n空格 起飞 / 爬升  ·  X 下降  ·  Alt 显示鼠标"
 	elif boating:
 		control_help = "W / S 油门和倒车  ·  A / D 转向\n空格 减速  ·  E 靠泊离艇  ·  Alt 显示鼠标"
@@ -1498,7 +1558,7 @@ func _refresh_readout() -> void:
 			prompt = "与对手切磋"
 	_action_key.text = key
 	_hint.text = prompt
-	_prompt_panel.visible = not prompt.is_empty()
+	_prompt_panel.visible = not prompt.is_empty() and not _dialogue_panel.visible
 	_notice.visible = _notice_time > 0.0
 	aim_reticle.visible = _captured and not _first_person_view and not _ridden_vehicle() and not swimming and zone == "码头广场"
 	_radar.point = Vector2(point.x, point.z)
@@ -1682,6 +1742,20 @@ func _hud() -> void:
 	_notice.add_theme_color_override("font_outline_color", CARD_COLOR)
 	_notice.add_theme_constant_override("outline_size", 7)
 	_place(_notice, Control.PRESET_CENTER_BOTTOM, Vector2(-235, -157), Vector2(470, 0))
+	var dialogue_content := VBoxContainer.new()
+	dialogue_content.add_theme_constant_override("separation", 7)
+	_dialogue_title = label("", 16, MINT)
+	dialogue_content.add_child(_dialogue_title)
+	_dialogue_text = label("", 19, IVORY)
+	_dialogue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialogue_text.custom_minimum_size.y = 68
+	dialogue_content.add_child(_dialogue_text)
+	_dialogue_hint = label("F 继续对话    Esc 结束交谈", 12, FADED)
+	dialogue_content.add_child(_dialogue_hint)
+	_dialogue_panel = _card(dialogue_content)
+	_dialogue_panel.custom_minimum_size = Vector2(570, 166)
+	_dialogue_panel.hide()
+	_place(_dialogue_panel, Control.PRESET_CENTER_BOTTOM, Vector2(-285, -298), Vector2(570, 166))
 	var crosshair := CenterContainer.new()
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE

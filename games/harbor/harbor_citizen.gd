@@ -10,7 +10,6 @@ var dialogue: PackedStringArray = []
 var route: PackedVector3Array = []
 var route_index := 0
 var _pause_left := 0.0
-var _line_index := 0
 var _startled_left := 0.0
 var _startle_direction := Vector3.ZERO
 
@@ -92,10 +91,3 @@ func react_to_horn(source: Vector3) -> void:
 	_startle_direction = away.normalized()
 	_startled_left = maxf(_startled_left, 1.15)
 	avatar.play_combat_pose("flinch")
-
-func next_line() -> String:
-	if dialogue.is_empty():
-		return "欢迎来到潮汐港。"
-	var line := dialogue[_line_index % dialogue.size()]
-	_line_index += 1
-	return line
