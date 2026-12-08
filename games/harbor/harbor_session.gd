@@ -77,6 +77,9 @@ var _resume: Button
 var _splash: MeshInstance3D
 var _splash_material: StandardMaterial3D
 var _horn_audio: AudioStreamPlayer3D
+var _engine_audio: AudioStreamPlayer3D
+var _engine_streams: Dictionary[String, AudioStreamWAV] = {}
+var _engine_kind := ""
 var _impact: Label3D
 var _impact_time := 0.0
 var _wake_phase := 0.0
@@ -479,6 +482,7 @@ func _physics_process(delta: float) -> void:
 	activities.step(self, delta)
 	_advance_coastal_patrol()
 	_update_presence(delta)
+	_update_engine_audio(delta)
 	_update_feedback(delta)
 	harbor.advance_environment(delta, player.global_position)
 	_refresh_readout()
@@ -1231,6 +1235,17 @@ func _build_feedback() -> void:
 	_horn_audio.unit_size = 2.6
 	_horn_audio.max_distance = 52.0
 	harbor.add_child(_horn_audio)
+	_engine_streams = {
+		"car":_make_engine_stream(54.0, 0.22, 0.11),
+		"boat":_make_engine_stream(72.0, 0.30, 0.08),
+		"plane":_make_engine_stream(66.0, 0.13, 0.18),
+	}
+	_engine_audio = AudioStreamPlayer3D.new()
+	_engine_audio.name = "OriginalVehicleEngine"
+	_engine_audio.volume_db = -48.0
+	_engine_audio.unit_size = 3.4
+	_engine_audio.max_distance = 66.0
+	harbor.add_child(_engine_audio)
 	_impact = Label3D.new()
 	_impact.font = preload("res://assets/ui_font.ttc")
 	_impact.font_size = 54
@@ -1257,6 +1272,49 @@ func _make_horn_stream() -> AudioStreamWAV:
 	stream.stereo = false
 	stream.data = samples
 	return stream
+
+func _make_engine_stream(fundamental: float, second_harmonic: float, third_harmonic: float) -> AudioStreamWAV:
+	const RATE := 22050
+	const DURATION := 1.0
+	var frames := roundi(RATE * DURATION)
+	var samples := PackedByteArray()
+	samples.resize(frames * 2)
+	for i in frames:
+		var seconds := float(i) / RATE
+		var wave := sin(TAU * fundamental * seconds) * 0.44
+		wave += sin(TAU * fundamental * 2.0 * seconds) * second_harmonic
+		wave += sin(TAU * fundamental * 3.0 * seconds) * third_harmonic
+		wave += sin(TAU * fundamental * 0.5 * seconds) * 0.12
+		samples.encode_s16(i * 2, roundi(clampf(wave, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.stereo = false
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = frames
+	stream.data = samples
+	return stream
+
+func _update_engine_audio(delta: float) -> void:
+	var vehicle := _ridden_vehicle()
+	var kind := "plane" if vehicle is Plane else ("boat" if vehicle is Boat else ("car" if vehicle is Car else ""))
+	if not kind.is_empty():
+		if kind != _engine_kind:
+			_engine_audio.stop()
+			_engine_audio.stream = _engine_streams[kind]
+			_engine_audio.volume_db = -42.0
+			_engine_kind = kind
+			_engine_audio.play()
+		_engine_audio.global_position = vehicle.global_position
+		var speed := absf(float(vehicle.get("speed")))
+		_engine_audio.pitch_scale = clampf(0.84 + speed * (0.027 if kind == "plane" else 0.046), 0.82, 1.7)
+		_engine_audio.volume_db = move_toward(_engine_audio.volume_db, -11.0, delta * 27.0)
+	elif _engine_audio.playing:
+		_engine_audio.volume_db = move_toward(_engine_audio.volume_db, -48.0, delta * 20.0)
+		if _engine_audio.volume_db <= -47.5:
+			_engine_audio.stop()
+			_engine_kind = ""
 
 func _show_impact(point: Vector3, caption: String, color: Color) -> void:
 	_impact.position = point + Vector3.UP * 1.86
