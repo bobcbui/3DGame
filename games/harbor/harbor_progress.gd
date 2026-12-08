@@ -12,6 +12,9 @@ const CHALLENGES := {
 		Vector2(-51,-24), Vector2(-51,-60), Vector2(0,-60), Vector2(0,-94), Vector2(0,-124)]},
 	"tide_run": {"title":"潮汐快艇计时", "mode":"boat", "road":"e_coast", "dock":"harbor_exit", "gates":[
 		Vector2(29.5,53), Vector2(34,61), Vector2(40,75), Vector2(43,89), Vector2(44,99)]},
+	"east_channel_run": {"title":"东航道浮标绕岛挑战", "mode":"boat", "road":"e_coast", "dock":"offshore", "gates":[
+		Vector2(42,81), Vector2(43,93), Vector2(34,112),
+		Vector2(35,148), Vector2(96,184), Vector2(157,168), Vector2(178,145), Vector2(192,130)]},
 	"cargo_sprint": {"title":"碧湾近海快艇赛", "mode":"boat", "road":"cargo_quay", "dock":"cargo", "gates":[
 		Vector2(-187,45), Vector2(-155,65), Vector2(-110,77), Vector2(-63,79), Vector2(-15,74), Vector2(34,61), Vector2(29.5,53)]},
 	"city_circuit": {"title":"潮汐港城际环线", "mode":"car", "road":"main", "dock":"harbor", "gates":[

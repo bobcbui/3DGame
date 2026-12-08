@@ -6,12 +6,16 @@ const SEA_POINTS := {
 	"harbor": Vector2(29.5,42.5), "harbor_exit": Vector2(29.5,53), "bay_marker": Vector2(34,61), "offshore": Vector2(42,81),
 	"west_offshore": Vector2(-82,78), "west_bay": Vector2(-143,66), "cargo_approach": Vector2(-174,55), "cargo": Vector2(-187,45),
 	"island_approach": Vector2(43,93), "island": Vector2(44,101),
+	"island_west": Vector2(34,112), "island_southwest": Vector2(35,148), "south_channel": Vector2(96,184),
+	"island_southeast": Vector2(157,168), "east_channel": Vector2(178,145), "east_channel_buoy": Vector2(192,130),
 	"bridge_west": Vector2(56,57), "bridge_east": Vector2(81,58), "wetland_mouth": Vector2(112,55),
 }
 const SEA_LINKS := [["harbor","harbor_exit"], ["harbor_exit","bay_marker"], ["bay_marker","offshore"], ["offshore","island_approach"],
 	["island_approach","island"], ["bay_marker","bridge_west"], ["bridge_west","bridge_east"],
 	["bridge_east","wetland_mouth"], ["bridge_west","offshore"], ["bay_marker","west_offshore"],
-	["west_offshore","west_bay"], ["west_bay","cargo_approach"], ["cargo_approach","cargo"]]
+	["west_offshore","west_bay"], ["west_bay","cargo_approach"], ["cargo_approach","cargo"],
+	["island","island_west"], ["island_west","island_southwest"], ["island_southwest","south_channel"],
+	["south_channel","island_southeast"], ["island_southeast","east_channel"], ["east_channel","east_channel_buoy"]]
 const SNAP_ID := 1000
 
 var target := ""

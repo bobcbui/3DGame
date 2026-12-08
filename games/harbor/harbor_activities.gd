@@ -161,9 +161,9 @@ func _explore(game) -> void:
 	var aircraft: CharacterBody3D = game._ridden_vehicle()
 	if not (aircraft is Plane and aircraft.airborne):
 		game.progress.remember(Map.nearest_safe(game.player.position, is_water))
-	if is_water:
-		return
 	for id: String in Map.LANDMARKS:
+		if is_water and id != "east_channel_buoy":
+			continue
 		var site: Dictionary = Map.LANDMARKS[id]
 		if point.distance_squared_to(site.point) < 100.0 and game.progress.discover(id):
 			game._message("发现地标 · %s" % site.title)
