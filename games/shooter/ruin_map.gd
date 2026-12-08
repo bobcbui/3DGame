@@ -10,6 +10,7 @@ const BELT := 2
 var layout: Dictionary
 var bounds: Rect2
 var gate_points: Array[Vector3] = []
+var locked_gates: Array[Dictionary] = []
 var supply_points: Array[Vector3] = []
 var lower_cover: Array[Rect2] = []
 var _level_cover := [[], [], []]
@@ -180,6 +181,9 @@ func _build_routes() -> void:
 
 	for deck: Dictionary in structure.decks.values():
 		_build_deck_routes(deck)
+	var gate_specs := {}
+	for gate: Dictionary in layout.get("locked_connections", []):
+		gate_specs[_connection_key(str(gate.get("a", "")), str(gate.get("b", "")))] = gate
 	for ids: Array in layout.connections:
 		var a: Dictionary = structure.decks[ids[0]]
 		var b: Dictionary = structure.decks[ids[1]]
@@ -187,9 +191,20 @@ func _build_routes() -> void:
 		var area_b := Structure.footprint(b.rect)
 		var start := area_a.position.max(area_b.position)
 		var end := area_a.end.min(area_b.end)
-		var portal := _add_waypoint(structure.deck_point(a, (start + end) * .5))
-		_link_deck(portal, ids[0])
-		_link_deck(portal, ids[1])
+		var portal_point := structure.deck_point(a, (start + end) * .5)
+		var portal := _add_waypoint(portal_point)
+		var key := _connection_key(str(ids[0]), str(ids[1]))
+		var is_locked: bool = gate_specs.has(key)
+		var edges: Array[Vector2i] = []
+		edges.append_array(_link_deck(portal, str(ids[0]), not is_locked))
+		edges.append_array(_link_deck(portal, str(ids[1]), not is_locked))
+		if is_locked:
+			var spec: Dictionary = gate_specs[key].duplicate()
+			spec["edges"] = edges
+			spec["position"] = portal_point
+			spec["opened"] = false
+			spec["visual"] = _create_locked_gate(spec, portal_point, area_a, area_b)
+			locked_gates.append(spec)
 	var threshold := Vector2(entry_area.get_center().x, entry_area.end.y)
 	var portal := _add_waypoint(structure.deck_point(entry, threshold))
 	_link_deck(portal, layout.entry)
@@ -223,11 +238,139 @@ func _deck_cover(height: float) -> Array:
 	var level := clampi(roundi(height / deck_height), 0, 2)
 	return _level_cover[level] if absf(height - level * deck_height) < .85 else []
 
-func _link_deck(portal: int, deck_id: String) -> void:
+func _link_deck(portal: int, deck_id: String, opened := true) -> Array[Vector2i]:
 	var point := navigation.get_point_position(portal)
+	var edges: Array[Vector2i] = []
 	for id: int in _deck_nodes[deck_id]:
 		if navigation.get_point_position(id).distance_to(point) < 2.1:
-			navigation.connect_points(portal, id)
+			edges.append(Vector2i(portal, id))
+			if opened:
+				navigation.connect_points(portal, id)
+	return edges
+
+func _connection_key(a: String, b: String) -> String:
+	return "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
+
+func gate_near(point: Vector3, max_distance := 3.4) -> int:
+	for index in locked_gates.size():
+		var gate: Dictionary = locked_gates[index]
+		var gate_position: Vector3 = gate.position
+		if not gate.opened and gate_position.distance_to(point) <= max_distance:
+			return index
+	return -1
+
+func unlock_gate(index: int) -> bool:
+	if index < 0 or index >= locked_gates.size():
+		return false
+	var gate: Dictionary = locked_gates[index]
+	if gate.opened:
+		return false
+	for edge: Vector2i in gate.edges:
+		navigation.connect_points(edge.x, edge.y)
+	gate["opened"] = true
+	var visual := gate.visual as Node3D
+	if is_instance_valid(visual):
+		var collision := visual.get_node_or_null("Barrier/BarrierCollision") as CollisionShape3D
+		if collision != null:
+			collision.set_deferred("disabled", true)
+		for part_name in ["EnergyPanel", "Post0", "Post1", "Header", "PurchaseLabel"]:
+			var part := visual.get_node_or_null(part_name) as Node3D
+			if part != null:
+				part.hide()
+	return true
+
+func reset_gates() -> void:
+	for index in locked_gates.size():
+		var gate: Dictionary = locked_gates[index]
+		if not gate.opened:
+			continue
+		for edge: Vector2i in gate.edges:
+			navigation.disconnect_points(edge.x, edge.y)
+		gate["opened"] = false
+		var visual := gate.visual as Node3D
+		if not is_instance_valid(visual):
+			continue
+		var collision := visual.get_node_or_null("Barrier/BarrierCollision") as CollisionShape3D
+		if collision != null:
+			collision.set_deferred("disabled", false)
+		for part_name in ["EnergyPanel", "Post0", "Post1", "Header", "PurchaseLabel"]:
+			var part := visual.get_node_or_null(part_name) as Node3D
+			if part != null:
+				part.show()
+
+func _create_locked_gate(spec: Dictionary, point: Vector3, a: Rect2, b: Rect2) -> Node3D:
+	var across_x := is_equal_approx(a.end.x, b.position.x) or is_equal_approx(b.end.x, a.position.x)
+	var span := minf(a.size.y, b.size.y) if across_x else minf(a.size.x, b.size.x)
+	var gate := Node3D.new()
+	gate.name = "BuyableGate_%s" % spec.id
+	add_child(gate)
+	var blocker := StaticBody3D.new()
+	blocker.name = "Barrier"
+	var collision := CollisionShape3D.new()
+	collision.name = "BarrierCollision"
+	var collision_shape := BoxShape3D.new()
+	collision_shape.size = Vector3(.32, 3.9, span) if across_x else Vector3(span, 3.9, .32)
+	collision.shape = collision_shape
+	collision.position = point + Vector3.UP * 1.95
+	blocker.add_child(collision)
+	gate.add_child(blocker)
+	var panel := MeshInstance3D.new()
+	panel.name = "EnergyPanel"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(span * .94, 3.7)
+	panel.mesh = quad
+	panel.position = point + Vector3.UP * 1.85
+	panel.rotation.y = PI * .5 if across_x else 0.0
+	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shimmer := StandardMaterial3D.new()
+	shimmer.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shimmer.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shimmer.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shimmer.albedo_color = Color("67d8e77c")
+	shimmer.emission_enabled = true
+	shimmer.emission = Color("42b9d8")
+	shimmer.emission_energy_multiplier = 1.4
+	panel.material_override = shimmer
+	gate.add_child(panel)
+	for side in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		post.name = "Post0" if side < 0.0 else "Post1"
+		var post_mesh := BoxMesh.new()
+		post_mesh.size = Vector3(.20, 3.95, .20)
+		post.mesh = post_mesh
+		post.position = point + Vector3.UP * 1.98 + (Vector3.BACK if across_x else Vector3.RIGHT) * span * .5 * side
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var metal := StandardMaterial3D.new()
+		metal.albedo_color = Color("c59c55")
+		metal.metallic = .72
+		metal.roughness = .31
+		metal.emission_enabled = true
+		metal.emission = Color("60441e")
+		metal.emission_energy_multiplier = .45
+		post.material_override = metal
+		gate.add_child(post)
+	var header := MeshInstance3D.new()
+	header.name = "Header"
+	var header_mesh := BoxMesh.new()
+	header_mesh.size = Vector3(span + .28, .18, .22) if not across_x else Vector3(.22, .18, span + .28)
+	header.mesh = header_mesh
+	header.position = point + Vector3.UP * 3.92
+	header.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	header.material_override = post.material_override
+	gate.add_child(header)
+	var sign := Label3D.new()
+	sign.name = "PurchaseLabel"
+	sign.font = preload("res://assets/ui_font.ttc")
+	sign.text = "%s\nF 开启 · %d 积分" % [spec.label, int(spec.price)]
+	sign.font_size = 27
+	sign.pixel_size = .008
+	sign.outline_size = 5
+	sign.modulate = Color("ffe2a3")
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.position = point + Vector3.UP * 4.45
+	sign.visibility_range_end = 54.0
+	gate.add_child(sign)
+	return gate
 
 func _clear(point: Vector2, cover: Array) -> bool:
 	for solid: Rect2 in cover:

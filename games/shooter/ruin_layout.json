@@ -225,6 +225,22 @@
       "jump_balcony"
     ]
   ],
+  "locked_connections": [
+    {
+      "id": "north_gallery",
+      "a": "west_turn",
+      "b": "north_gallery",
+      "price": 1000,
+      "label": "开放北侧通道"
+    },
+    {
+      "id": "upper_deck",
+      "a": "east_turn",
+      "b": "east_ramp",
+      "price": 1750,
+      "label": "开放上层甲板"
+    }
+  ],
   "supports": [
     [-23, -8, 0.65, 0.65, 5.1],
     [-23, -18, 0.86, 0.8, 5.95],

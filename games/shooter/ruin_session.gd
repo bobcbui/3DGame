@@ -78,7 +78,7 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","交互 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","开通道 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -178,14 +178,33 @@ func _first_person_input(event: InputEvent) -> void:
 	super._first_person_input(event)
 
 func _interact_field() -> void:
+	var locked_gate_index := district.gate_near(player.position)
 	if mounted:
 		_leave_emplacement()
 	elif player.position.distance_to(district.weapon_box_point)<=3.0:
 		_use_weapon_box()
 	elif district.emplacement.near_operator(player.position):
 		_mount_emplacement()
+	elif locked_gate_index >= 0:
+		_buy_locked_gate(locked_gate_index)
 	else:
 		_use_supply()
+
+func _buy_locked_gate(index: int) -> void:
+	if phase in [Round.WON, Round.LOST] or mounted or index < 0 or index >= district.locked_gates.size():
+		return
+	var gate: Dictionary = district.locked_gates[index]
+	if gate.opened:
+		return
+	var price := int(gate.price)
+	if not _spend_points(price):
+		_message("开放%s需要 %d 积分 · 当前 %d" % [gate.label, price, points])
+		return
+	if not district.unlock_gate(index):
+		_award_points(price)
+		return
+	_message("%s已开放 · 积分 -%d" % [gate.label, price])
+	_refresh_round()
 
 func _mount_emplacement() -> void:
 	_loaded_mags[_selected_portable]=rounds
@@ -608,6 +627,7 @@ func _save_best_round() -> void:
 func _reset_round() -> void:
 	for enemy in enemies: enemy.queue_free()
 	enemies.clear()
+	district.reset_gates()
 	boss=null
 	_boss_phase=1
 	_boss_summon_count=0
@@ -708,6 +728,7 @@ func _refresh_round() -> void:
 	for i in _slot_labels.size():
 		_slot_labels[i].add_theme_color_override("font_color",HUD_GOLD if i==_selected_portable and not mounted else HUD_TEAL)
 	var supply_index:=_nearest_supply()
+	var locked_gate_index := district.gate_near(player.position)
 	var prompt: String=""
 	if mounted:
 		prompt="固定加特林   无限弹药  ·  F 离开机位"
@@ -715,6 +736,9 @@ func _refresh_round() -> void:
 		prompt="F   操控固定加特林"
 	elif _wading:
 		prompt="中央水池   ·   东、西两侧坡道可上岸"
+	elif locked_gate_index >= 0:
+		var gate: Dictionary = district.locked_gates[locked_gate_index]
+		prompt="F %s  ·  %d 积分" % [gate.label, int(gate.price)]
 	elif player.position.distance_to(district.structure.jump_tip())<4.8:
 		prompt="三层跳水台   ·   朝水池方向跳下"
 	elif player.position.distance_to(district.weapon_box_point) <= 3.0:
