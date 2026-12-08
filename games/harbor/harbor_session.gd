@@ -135,6 +135,7 @@ func _attach_initial_world(world: Node3D) -> void:
 		car.position = World.CAR_SPOTS[i]
 		harbor.add_child(car)
 		car.build(paint[i])
+		car.set_class(progress.vehicle_class_for(String(car.name)))
 		car.condition = progress.condition_for(String(car.name))
 		car.integrity_changed.connect(_save_vehicle_condition.bind(String(car.name)))
 		cars.append(car)
@@ -383,6 +384,13 @@ func _input(event: InputEvent) -> void:
 						_request_vehicle_repair(String(damaged.name))
 					else:
 						activities.request(self)
+					get_viewport().set_input_as_handled()
+				return
+			KEY_C:
+				if event.pressed and _captured and room.mode == Room.Mode.SOLO:
+					var target_car := driving if driving else (_available_car() if not _ridden_vehicle() and not swimming else null)
+					if target_car:
+						_cycle_car_class(target_car)
 					get_viewport().set_input_as_handled()
 				return
 			KEY_E:
@@ -755,6 +763,11 @@ func _available_car() -> Car:
 			nearest = gap
 			best = car
 	return best
+
+func _cycle_car_class(car: Car) -> void:
+	var title := car.cycle_class()
+	progress.remember_vehicle_class(String(car.name), car.class_id)
+	_message("车型已调整：%s" % title)
 
 func _available_citizen() -> Citizen:
 	if swimming or _ridden_vehicle():
@@ -1695,7 +1708,7 @@ func _refresh_readout() -> void:
 	elif boating:
 		_status.text = "%.1f 节 · 船体 %d%%" % [absf(boating.speed) * 1.944, roundi(boating.condition)]
 	elif driving:
-		_status.text = "%d km/h · 车况 %d%%" % [roundi(absf(driving.speed) * 3.6), roundi(driving.condition)]
+		_status.text = "%d km/h · %s · 车况 %d%%" % [roundi(absf(driving.speed) * 3.6), driving.class_title(), roundi(driving.condition)]
 	elif swimming:
 		_status.text = "游泳"
 	else:
@@ -1725,6 +1738,13 @@ func _refresh_readout() -> void:
 				control_help += "\nG 靠近损坏载具维修"
 		if health < 100.0 and _near_first_aid_station():
 			control_help += "\nH 急救包 · 港币 %d" % HEALTH_KIT_PRICE
+	if room.mode == Room.Mode.SOLO:
+		if driving:
+			control_help += "\nC 切换车型 · 当前 %s" % driving.class_title()
+		elif not _ridden_vehicle() and not swimming:
+			var nearby_car := _available_car()
+			if nearby_car:
+				control_help += "\nC 切换车型 · 当前 %s" % nearby_car.class_title()
 	_controls.text = control_help + "\nV 切换第一 / 第三人称"
 	_mission_label.text = _mission_status()
 	_mission_label.visible = not _mission_label.text.is_empty()

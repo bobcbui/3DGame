@@ -34,6 +34,7 @@ var path := ""
 var landmarks := {}
 var best := {}
 var vehicle_conditions := {}
+var vehicle_classes := {}
 var safe := "port"
 var coastal_patrol := 0
 var streetcar_errand := 0
@@ -73,6 +74,12 @@ func _init(profile_path: String) -> void:
 			var condition: Variant = saved_vehicles[id]
 			if _valid_vehicle_id(id) and (condition is float or condition is int) and is_finite(float(condition)):
 				vehicle_conditions[id] = clampf(float(condition), 0.0, 100.0)
+	var saved_classes: Variant = data.get("vehicle_classes", {})
+	if saved_classes is Dictionary:
+		for id: String in saved_classes:
+			var saved_class: Variant = saved_classes[id]
+			if id in ["HarborCar1", "HarborCar2"] and saved_class in ["city", "sport", "touring"]:
+				vehicle_classes[id] = String(saved_class)
 	var saved := str(data.get("safe", "port"))
 	if Map.SAFE_POINTS.has(saved):
 		safe = saved
@@ -109,7 +116,7 @@ func save() -> Error:
 	if not _usable:
 		return ERR_FILE_CORRUPT
 	return Profile.write_record({"format":FORMAT, "version":1, "landmarks":landmarks.keys(), "best":best,
-		"vehicles":vehicle_conditions, "safe":safe, "coastal_patrol":coastal_patrol,
+		"vehicles":vehicle_conditions, "vehicle_classes":vehicle_classes, "safe":safe, "coastal_patrol":coastal_patrol,
 		"streetcar_errand":streetcar_errand, "lighthouse_visit":lighthouse_visit,
 		"mountain_outlook":mountain_outlook, "air_mail":air_mail, "foot_trial_ready":foot_trial_ready,
 		"freight_delivery":freight_delivery, "credits":credits, "health":player_health}, path)
@@ -159,6 +166,20 @@ func purchase_health_kit(price: int) -> bool:
 
 func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
+
+func vehicle_class_for(id: String) -> String:
+	return String(vehicle_classes.get(id, "sport" if id == "HarborCar2" else "city"))
+
+func remember_vehicle_class(id: String, class_id: String) -> void:
+	if id not in ["HarborCar1", "HarborCar2"] or class_id not in ["city", "sport", "touring"]:
+		return
+	var previous: Variant = vehicle_classes.get(id)
+	vehicle_classes[id] = class_id
+	if save() != OK:
+		if previous == null:
+			vehicle_classes.erase(id)
+		else:
+			vehicle_classes[id] = previous
 
 func remember_vehicle_condition(id: String, condition: float) -> void:
 	if not _valid_vehicle_id(id) or not is_finite(condition):
