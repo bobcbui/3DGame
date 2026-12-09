@@ -6,7 +6,7 @@ const RUN_BRONZE := 100
 const RUN_GOLD := 400
 const TARGET_GOLD := 10
 const SOURCES := {
-	"pine_water_hat": "萝莉修仙传 · 绯蓼染娘染制",
+	"pine_water_hat": "我的空间 · 猎场战利品 / 萝莉修仙传 · 绯蓼染娘染制",
 	"pine_bamboo_hat": "萝莉修仙传 · 断松岭守林人赠予",
 	"herb_lilac": "萝莉修仙传 · 萝莉宗织衣阁获得",
 	"herb_mugwort": "萝莉修仙传 · 萝莉宗织衣阁获得",
@@ -23,6 +23,9 @@ const SOURCES := {
 	"sand_pack": "超级小妹 · 送达一单",
 	"ink_shoes": "超级小妹 · 达标收工",
 	"square_ink": "萝莉修仙传 · 通关秘境",
+	"weapon_skin_rally": "速度与萝莉 · 完成三圈赛事",
+	"weapon_skin_ruins": "巨人废墟 · 通关全部 20 关",
+	"weapon_skin_runner": "萝莉快跑 · 单局达到 %d 分" % RUN_GOLD,
 }
 
 static func directory(profile_path: String) -> String:

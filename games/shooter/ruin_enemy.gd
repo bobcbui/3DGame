@@ -162,6 +162,18 @@ func step(delta: float, target: CharacterBody3D, map: District) -> int:
 	token_paint.albedo_color = warning.lerp(Color("fff0c6"), 1.0 - clampf(windup * 2.35, 0, 1))
 	return damage
 
+func pause_for_summon(delta: float) -> void:
+	windup = 0.0
+	strike_radius = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = maxf(-20.0, velocity.y - 23.0 * delta)
+	move_and_slide()
+	stage += delta * 8.0
+	visual.position.y = 0.0
+	visual.rotation.x = 0.0
+	token.hide()
+
 func _spawn_energy_bolt(target_point: Vector3) -> void:
 	var start := global_position + Vector3.UP * eye * .76
 	var direction := target_point - start

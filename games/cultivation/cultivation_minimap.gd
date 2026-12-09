@@ -32,7 +32,6 @@ var _roads: Array[PackedVector2Array] = []
 var _road_bounds: Array[Rect2] = []
 var _normal_style: StyleBoxFlat
 var _hover_style: StyleBoxFlat
-var _key_style: StyleBoxFlat
 
 func _init() -> void:
 	custom_minimum_size = Vector2(142.0, 110.0)
@@ -46,7 +45,6 @@ func _init() -> void:
 	_hover_style = UiStyle.hud_panel(Vector2.ZERO)
 	_hover_style.bg_color = UiStyle.HUD_GLASS.lightened(0.17)
 	_hover_style.border_color = UiStyle.HUD_LIGHT
-	_key_style = UiStyle.surface(Color("14271ff0"), Color("a9956c"), 5, Vector2.ZERO)
 	configure(Data.atlas_sites(), Data.Waypoints.routes())
 	pressed.connect(map_requested.emit)
 	mouse_entered.connect(queue_redraw)
@@ -343,17 +341,16 @@ func _draw_compass(pos: Vector2) -> void:
 func _draw_footer(plot: Rect2) -> void:
 	draw_line(Vector2(2, plot.end.y), Vector2(size.x - 2, plot.end.y), Color("d1c18d94"), 1.0)
 	var baseline := size.y - 11.0
-	var key := Rect2(Vector2(size.x - 34.0, size.y - 28.0), Vector2(23.0, 21.0))
-	draw_style_box(_key_style, key)
-	draw_string(FONT, key.position + Vector2(6.0, 15.0), "M", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiStyle.PAPER)
+	var key_position := Vector2(size.x - 28.0, size.y - 13.0)
+	draw_string(FONT, key_position, "M", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiStyle.PAPER)
 	var place := "舆图" if _region.is_empty() else _region
 	if waypoint.is_finite():
 		var distance := "途标 %d 米" % roundi(waypoint_distance())
 		var width := FONT.get_string_size(distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		var x := key.position.x - width - 8.0
+		var x := key_position.x - width - 8.0
 		draw_string(FONT, Vector2(x, baseline), distance, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiStyle.HUD_LIGHT)
 		if x >= 43.0:
 			draw_string(FONT, Vector2(12.0, baseline), place, HORIZONTAL_ALIGNMENT_LEFT, x - 16.0, 13, UiStyle.PAPER)
 	else:
 		var caption := "舆图 · " + _region if not _region.is_empty() else place
-		draw_string(FONT, Vector2(14.0, baseline), caption, HORIZONTAL_ALIGNMENT_LEFT, key.position.x - 19.0, 14, UiStyle.PAPER)
+		draw_string(FONT, Vector2(14.0, baseline), caption, HORIZONTAL_ALIGNMENT_LEFT, key_position.x - 19.0, 14, UiStyle.PAPER)

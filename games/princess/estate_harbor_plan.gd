@@ -1,0 +1,184 @@
+extends RefCounted
+
+const Atlas := preload("res://games/princess/estate_atlas.gd")
+const Layout := preload("res://games/princess/assets/estate_harbor_plan.json")
+const DECK_Y := 2.35
+const WATER_Y := .40
+const PASSENGER_Y := .58
+const ISLAND_PIER := Rect2(-207,237.8,21,6.4)
+const ISLAND_BOARD := Vector2(-203,241)
+const PORT_NAME := "暮色湖港"
+const ISLAND_NAME := "湖心岛渡口"
+const FERRY_RIDE := 3
+const MOON_STAIR_HALF_WIDTH := 1.0
+const MOON_LANDING_EXTENSION := 1.92
+const STREETS := [
+	[Vector2(-68,0),Vector2(77,0),Vector2(96,4)],
+	[Vector2(-58,-5),Vector2(-55,-31),Vector2(-41,-41),Vector2(-30.5,-43.1),Vector2(49.7,-43.1),
+		Vector2(53.8,-28),Vector2(53.6,-21.6),Vector2(49.7,-13),Vector2(50,0)],
+	[Vector2(53.6,-18.6),Vector2(50.0,-14.0),Vector2(40.4,-14.0),Vector2(40.4,-23.7)],
+	[Vector2(-64,20),Vector2(-34,17),Vector2(5,22),Vector2(51,24),Vector2(78,26)],
+	[Vector2(-40,-2),Vector2(-37,18),Vector2(-41,44)],
+	[Vector2(0,-16),Vector2.ZERO,Vector2(2,23)],
+	[Vector2(-43,44.2),Vector2(-24,44.2),Vector2(-15.5,38),Vector2(1.1,34.6)],
+	[Vector2(49,0),Vector2(53.7,11.3),Vector2(55.3,22.7),Vector2(54.3,27.5),Vector2(72,29),Vector2(96,4)],
+]
+const PLAZAS := [Rect2(-58,8,49,24.8),Rect2(31,-32.5,18.8,18.5),Rect2(35,14,23,21)]
+
+static var town := Atlas.to_world(Vector2(Layout.data.center[0],Layout.data.center[1]))
+static var shore := Atlas.to_world(Vector2(Layout.data.shore[0],Layout.data.shore[1]))
+static var port_pier := Rect2(shore-Vector2(.5,3.2),Vector2(23,6.4))
+static var port_board := port_pier.position+Vector2(14.5,3.2)
+static var island_approach := _island_approach()
+static var channel := _channel()
+static var places := _places()
+static var hillside_lane := _hillside_lane()
+static var canal_walk := _canal_walk()
+static var warehouse_walk := _warehouse_walk()
+static var moon_street := Atlas.to_world(Vector2(Layout.data.moon_street.pixels[0],Layout.data.moon_street.pixels[1]))
+
+static func town_point(row: Array) -> Vector2:
+	return town+Vector2(row[0],row[1])
+
+static func market_site(name: String) -> Vector2:
+	return town_point(Layout.data.market[name])
+
+static func market_pixel(at: Array) -> Vector2:
+	return Atlas.to_world(Vector2(at[0],at[1]))
+
+static func garden_site(name: String) -> Vector2:
+	return town_point(Layout.data.garden[name])
+
+static func workshop_site(name: String) -> Vector2:
+	return town_point(Layout.data.workshops[name])
+
+static func library_site(name: String) -> Vector2:
+	return town_point(Layout.data.library[name])
+
+static func inn_site(name: String) -> Vector2:
+	return town_point(Layout.data.inn_court[name])
+
+static func warehouse_site(name: String) -> Vector2:
+	return town_point(Layout.data.warehouse[name])
+
+static func board(bank: int) -> Vector2:
+	return port_board if bank==0 else ISLAND_BOARD
+
+static func within_pier(at: Vector2) -> bool:
+	return ISLAND_PIER.has_point(at) or port_pier.has_point(at)
+
+static func on_moon_landing_steps(at: Vector2) -> bool:
+	var local := at-moon_street
+	var grade: Array = Layout.data.moon_street.east_steps
+	var high := Vector2(grade[0][0],grade[0][1])
+	var low := Vector2(grade[-1][0],grade[-1][1])
+	low += high.direction_to(low)*MOON_LANDING_EXTENSION
+	if not Rect2(high,Vector2.ZERO).expand(low).grow(MOON_STAIR_HALF_WIDTH).has_point(local):
+		return false
+	return Geometry2D.get_closest_point_to_segment(local,high,low).distance_squared_to(local) \
+		<= MOON_STAIR_HALF_WIDTH*MOON_STAIR_HALF_WIDTH
+
+static func in_moon_windows(at: Vector2) -> bool:
+	var windows: Array = Layout.data.moon_street.rock_windows
+	var delta := at-moon_street-Vector2(windows[0],windows[1])
+	return absf(delta.x)<10.4 and absf(delta.y)<12.8
+
+static func island_transport_restricted(at: Vector2) -> bool:
+	return ISLAND_PIER.grow(3.0).has_point(at)
+
+static func validated_passenger(point: Vector3) -> bool:
+	if absf(point.y-(WATER_Y+PASSENGER_Y))>.48: return false
+	var at := Vector2(point.x,point.z)
+	for i in range(1,channel.size()):
+		var a := channel[i-1]
+		var b := channel[i]
+		if Rect2(a,Vector2.ZERO).expand(b).grow(9).has_point(at) \
+				and Geometry2D.get_closest_point_to_segment(at,a,b).distance_squared_to(at)<64.0:
+			return true
+	return false
+
+static func display_name(at: Vector2) -> String:
+	if at.distance_squared_to(ISLAND_BOARD)<17.0*17.0: return ISLAND_NAME
+	if at.distance_squared_to(port_board)<46.0*46.0: return PORT_NAME
+	if at.distance_squared_to(moon_street)<49.0*49.0: return "月下街桥"
+	if (at-town).length_squared()>137.0*137.0: return ""
+	var closest := 27.0*27.0
+	var name := "湖港城镇"
+	for title: String in places:
+		var distance: float = at.distance_squared_to(places[title])
+		if distance<closest:
+			name = title
+			closest = distance
+	return name
+
+static func paving_at(at: Vector2) -> float:
+	var harbor := at-shore
+	if harbor.x>=-34.0 and harbor.x<1.5 and absf(harbor.y)<9.5:
+		var boundary := maxf(maxf(-34.0-harbor.x,harbor.x-.5),absf(harbor.y)-6.4)
+		return 1.0-smoothstep(-.60,1.0,boundary)
+	var local := at-town
+	if not Rect2(-95,-57,232,128).has_point(local): return 0.0
+	var circle: Array = Layout.data.garden.circle
+	var clearance := local.distance_to(Vector2(circle[0],circle[1]))-float(circle[2])-3.03
+	var quay: Array = Layout.data.warehouse.quay
+	var quay_edge := (local-Vector2(quay[0],quay[1])).abs()-Vector2(4.24,21.6)
+	clearance = minf(clearance,maxf(quay_edge.x,quay_edge.y))
+	for access: Array in [Layout.data.warehouse.entry,Layout.data.warehouse.exit]:
+		for i in range(1,access.size()):
+			var a := Vector2(access[i-1][0],access[i-1][1])
+			var b := Vector2(access[i][0],access[i][1])
+			if Rect2(a,Vector2.ZERO).expand(b).grow(4.9).has_point(local):
+				clearance = minf(clearance,Geometry2D.get_closest_point_to_segment(local,a,b).distance_to(local)-2.40)
+	var lane: Array = Layout.data.workshops.street
+	var lane_edge := maxf(maxf(float(lane[0])-local.x,local.x-float(lane[1])),absf(local.y-float(lane[2]))-float(lane[3]))
+	clearance = minf(clearance,lane_edge)
+	for street: Array in STREETS:
+		for i in range(1,street.size()):
+			var a: Vector2 = street[i-1]
+			var b: Vector2 = street[i]
+			if not Rect2(a,Vector2.ZERO).expand(b).grow(6).has_point(local): continue
+			clearance = minf(clearance,Geometry2D.get_closest_point_to_segment(local,a,b).distance_to(local)-3.8)
+	for court: Rect2 in PLAZAS:
+		var edge := (local-court.get_center()).abs()-court.size*.5
+		clearance = minf(clearance,maxf(edge.x,edge.y))
+	for side_street: PackedVector2Array in [hillside_lane,canal_walk]:
+		for i in range(1,side_street.size()):
+			var a := side_street[i-1]-town
+			var b := side_street[i]-town
+			if not Rect2(a,Vector2.ZERO).expand(b).grow(4.15).has_point(local): continue
+			clearance = minf(clearance,Geometry2D.get_closest_point_to_segment(local,a,b).distance_to(local)-3.0)
+	var shelf: Array = Layout.data.garden.shelf
+	var grove := (local-Vector2(shelf[0],shelf[1]))/Vector2(shelf[2],shelf[3])
+	return (1.0-smoothstep(-.35,1.0,clearance))*smoothstep(.88,1.18,grove.length())
+
+static func _hillside_lane() -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for row: Array in Layout.data.old_town.lane: result.append(town_point(row))
+	return result
+
+static func _canal_walk() -> PackedVector2Array:
+	var site: Array = Layout.data.old_town.promenade
+	return PackedVector2Array([town+Vector2(site[0],site[2]+.7),town+Vector2(site[0],site[1]-5.2)])
+
+static func _warehouse_walk() -> PackedVector2Array:
+	var result := PackedVector2Array([town+Vector2(96,4)])
+	for side: Array in [Layout.data.warehouse.entry,Layout.data.warehouse.exit]:
+		for row: Array in side:
+			result.append(town_point(row))
+	return result
+
+static func _island_approach() -> Array:
+	var result: Array[Vector3] = []
+	for sample: Array in Layout.data.island_approach:
+		result.append(Vector3(sample[0],sample[1],sample[2]))
+	return result
+
+static func _channel() -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for p: Array in Layout.data.ferry_channel: result.append(Vector2(p[0],p[1]))
+	return result
+
+static func _places() -> Dictionary:
+	var result := {}
+	for row: Array in Layout.data.places: result[row[3]]=town+Vector2(row[1],row[2])
+	return result

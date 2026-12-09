@@ -48,11 +48,14 @@ func run() -> void:
 	var key := Vector2i(2,2)
 	var initial := stream.active[key].mesh.surface_get_arrays(0) as Array
 	assert(stream.detailed[key] and stream.active[key].get_child_count()==1)
-	var shell := stream._horizon(rect)
-	# The east edge of a coarse tile must meet every full-resolution neighbour sample.
-	var boundary := {}
-	for vertex: Vector3 in shell[0]: boundary[vertex] = true
-	for row in 25: assert(boundary.has(native[0][row*25+24]))
+	# Passing from near terrain to the skyline changes only collision, never the visible mesh.
+	var mesh := stream.active[key].mesh
+	stream.follow(start + Vector2(Tiles.TILE_CELLS * Geo.GRID * 2,0),true,true)
+	assert(not stream.detailed[key] and stream.active[key].get_child_count() == 0)
+	assert(stream.active[key].mesh == mesh)
+	stream.follow(start,true,true)
+	assert(stream.detailed[key] and stream.active[key].get_child_count() == 1)
+	assert(stream.active[key].mesh == mesh)
 	stream.follow(start+Vector2(4800,0),true)
 	assert(stream.active.is_empty())
 	stream.follow(start,true)

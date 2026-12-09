@@ -278,12 +278,17 @@ func _finish(hazard: int) -> void:
 		cosmetic_earned.emit("jogger")
 	if score() >= Profile.Collection.RUN_GOLD:
 		cosmetic_earned.emit("amber_shoes")
+		var collection:=preload("res://scripts/cosmetic_collection.gd")
+		collection.grant(profile_path,"weapon_skin_runner")
+		cosmetic_earned.emit("weapon_skin_runner")
 	var reason: String = {
 		Course.Hazard.HURDLE: "撞到了矮栏",
 		Course.Hazard.ARCH: "撞到了低门",
 		Course.Hazard.GAP: "踩到了断桥",
 	}[hazard]
 	var summary := "%s\n%d 米 · %d 枚金币 · %d 分" % [reason, floori(meters), coins, score()]
+	if score() >= Profile.Collection.RUN_GOLD:
+		summary += "\n获得武器涂装：远行琥珀"
 	_crash_cue.play()
 	readout.show_count("")
 	readout.show_card("刷新最高分" if new_record else "本轮结束", summary, "再跑一次", false)

@@ -2,7 +2,6 @@ extends RefCounted
 ## The player's own skinned hands and sleeves, posed for the first-person camera.
 
 const Avatar := preload("res://scripts/rigged_avatar.gd")
-const Profile := preload("res://scripts/character_profile.gd")
 const ARM_WEIGHT := 0.65
 const RIG_SCALE := 1.19
 const HAND_BONES := ["Hand", "Thumb", "Index", "Middle", "Ring", "Little"]
@@ -18,10 +17,10 @@ const TRIGGER_FINGER_OPEN := 0.24
 const TRIGGER_FINGER_PRESSED := 0.48
 const FINGER_JOINT_WEIGHTS := [0.80, 1.12, 0.63]
 
-static func build(profile: Dictionary, trigger := Vector3.ZERO, support := Vector3(-0.028, -0.018, -0.29)) -> Node3D:
+static func build(avatar: Avatar, trigger := Vector3.ZERO, support := Vector3(-0.028, -0.018, -0.29)) -> Node3D:
 	var arms := Node3D.new()
 	arms.name = "FirstPersonArms"
-	arms.ready.connect(_mount.bind(arms, Profile.validate(profile), trigger, support), CONNECT_ONE_SHOT)
+	arms.ready.connect(_mount.bind(arms, avatar, trigger, support), CONNECT_ONE_SHOT)
 	return arms
 
 static func set_support_pose(arms: Node3D, grip: Vector3, magazine_blend: float, magazine_basis := Basis.IDENTITY) -> void:
@@ -52,28 +51,25 @@ static func set_trigger_pressure(arms: Node3D, pressure: float) -> void:
 	var rig: Skeleton3D = arms.get_meta("arm_rig")
 	_curl_finger(rig, "J_Bip_R_Index", lerpf(TRIGGER_FINGER_OPEN, TRIGGER_FINGER_PRESSED, pressed), -1.0)
 
-static func _mount(arms: Node3D, profile: Dictionary, trigger: Vector3, support: Vector3) -> void:
-	var avatar := Avatar.new()
-	avatar.direct_light_gain = 0.56
-	arms.add_child(avatar)
-	avatar.build(profile)
-	var rig := avatar.skeleton
+static func _mount(arms: Node3D, avatar: Avatar, trigger: Vector3, support: Vector3) -> void:
+	# The sight has its own pose. Skin, fabric and fit come from the dressed world avatar.
+	var source_rig := avatar.skeleton
+	var rig := Skeleton3D.new()
+	rig.name = "AvatarArmsRig"
+	for i in source_rig.get_bone_count():
+		rig.add_bone(source_rig.get_bone_name(i))
+	for i in source_rig.get_bone_count():
+		rig.set_bone_parent(i, source_rig.get_bone_parent(i))
+		rig.set_bone_rest(i, source_rig.get_bone_rest(i))
+	var model_space := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * RIG_SCALE), Vector3(0.0, -1.65, 0.0))
+	rig.transform = model_space * avatar.model.global_transform.affine_inverse() * source_rig.global_transform
+	arms.add_child(rig)
 	for part: Dictionary in avatar.sources:
-		_keep_arms(part.node, rig)
-	for slot: String in avatar.wardrobe_nodes:
-		var piece := avatar.wardrobe_nodes[slot]
-		if slot in ["top", "original"] and piece is MeshInstance3D:
-			_keep_arms(piece, rig)
-		else:
-			piece.get_parent().remove_child(piece)
-			piece.queue_free()
-	var model := avatar.model
-	model.reparent(arms, false)
-	model.name = "AvatarArmsRig"
-	model.rotation = Vector3.ZERO
-	model.scale = Vector3.ONE * RIG_SCALE
-	model.position = Vector3(0.0, -1.65, 0.0)
-	avatar.queue_free()
+		_copy_arms(part.node, source_rig, rig)
+	for slot: String in ["top", "original"]:
+		var piece := avatar.wardrobe_nodes.get(slot) as MeshInstance3D
+		if piece:
+			_copy_arms(piece, source_rig, rig)
 	rig.reset_bone_poses()
 	var rig_space := rig.global_transform.affine_inverse() * arms.global_transform
 	arms.set_meta("arm_rig", rig)
@@ -82,16 +78,23 @@ static func _mount(arms: Node3D, profile: Dictionary, trigger: Vector3, support:
 		Vector3(0.046, -0.057, 0.074), _grip_basis(Vector3(-0.31, 0.02, -1.0), Vector3.RIGHT, 1.0))
 	set_support_pose(arms, support, 0.0)
 
-static func _keep_arms(view: MeshInstance3D, rig: Skeleton3D) -> void:
-	var sleeve_mesh := _extract_arms(view, rig)
-	if sleeve_mesh.get_surface_count() == 0:
-		view.get_parent().remove_child(view)
-		view.queue_free()
+static func _copy_arms(source: MeshInstance3D, source_rig: Skeleton3D, rig: Skeleton3D) -> void:
+	if not source.visible:
 		return
+	var sleeve_mesh := _extract_arms(source, source_rig)
+	if sleeve_mesh.get_surface_count() == 0:
+		return
+	var view := MeshInstance3D.new()
 	view.name = "SkinnedArms"
 	view.mesh = sleeve_mesh
+	view.skin = source.skin
+	view.skeleton = NodePath("..")
+	view.transform = source_rig.global_transform.affine_inverse() * source.global_transform
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.extra_cull_margin = 0.8
+	if source.has_meta("item_id"):
+		view.set_meta("item_id", source.get_meta("item_id"))
+	rig.add_child(view, true)
 
 static func _extract_arms(view: MeshInstance3D, rig: Skeleton3D) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
@@ -100,6 +103,9 @@ static func _extract_arms(view: MeshInstance3D, rig: Skeleton3D) -> ArrayMesh:
 		return mesh
 	var arm_binds := skin_arm_binds(view.skin, rig)
 	for index in source.get_surface_count():
+		var paint := view.get_active_material(index) as ShaderMaterial
+		if paint and paint.shader == Avatar.TOON and paint.get_shader_parameter("wardrobe_hidden"):
+			continue
 		var arrays: Array = source.surface_get_arrays(index)
 		var flags := source.surface_get_format(index) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | (Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 		var indices := _arm_triangles(arrays, arm_binds)

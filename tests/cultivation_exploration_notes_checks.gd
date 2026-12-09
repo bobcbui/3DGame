@@ -68,7 +68,7 @@ func _check_legacy_values() -> bool:
 	var conflicting := Progress.new(legacy_save)
 	assert(conflicting.marker_position() == Data.site("forest").point and not conflicting.travel_marker_point.is_finite())
 	fixture["travel_marker"] = "invalid_site"
-	fixture["travel_marker_point"] = [189, -106]
+	fixture["travel_marker_point"] = [10000, -10000]
 	assert(Profile.write_record(fixture, legacy_save) == OK)
 	assert(not Progress.new(legacy_save).marker_position().is_finite())
 	assert(Profile.write_record({"format": Progress.FORMAT, "version": 11, "travel_marker": "forest",

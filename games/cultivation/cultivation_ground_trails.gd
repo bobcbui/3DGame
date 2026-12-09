@@ -41,7 +41,7 @@ static func bake(sites: Dictionary, routes: Array[Array]) -> Image:
 		_stamp_segment(pixels, GATE_APPROACH[i - 1], GATE_APPROACH[i], 1.50)
 	return Image.create_from_data(RESOLUTION, RESOLUTION, false, Image.FORMAT_L8, pixels)
 
-static func _stamp_segment(pixels: PackedByteArray, start: Vector2, stop: Vector2, width := 1.0) -> void:
+static func _stamp_segment(pixels: PackedByteArray, start: Vector2, stop: Vector2, width := 1.35) -> void:
 	var segment := stop - start
 	var squared_length := segment.length_squared()
 	if is_zero_approx(squared_length):

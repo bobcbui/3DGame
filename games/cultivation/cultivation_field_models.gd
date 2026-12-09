@@ -61,6 +61,11 @@ static func source_mesh(model: Model, variation := 0) -> ArrayMesh:
 	if _meshes.has(key):
 		return _meshes[key]
 	_prepare_materials()
+	if model == Model.WILLOW:
+		var imported_willow := _willow_asset_mesh(key.y)
+		if imported_willow != null:
+			_meshes[key] = imported_willow
+			return imported_willow
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 39121 + key.x * 8821 + key.y * 3719
 	var geometry := Builder.new()
@@ -89,6 +94,37 @@ static func source_mesh(model: Model, variation := 0) -> ArrayMesh:
 	result.resource_name = "%s_%d" % [NAMES[model], key.y + 1]
 	_meshes[key] = result
 	return result
+
+static func _willow_asset_mesh(variation: int) -> ArrayMesh:
+	var path := "res://games/cultivation/assets/models/lakeside_willow/lakeside_willow_%d.glb" % variation
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_file(ProjectSettings.globalize_path(path), state)
+	if error != OK:
+		push_warning("Could not read Blender willow asset %s (%s)" % [path, error_string(error)])
+		return null
+	var instance := document.generate_scene(state)
+	if instance == null:
+		return null
+	var source := _find_mesh_instance(instance)
+	if source == null or not source.mesh is ArrayMesh:
+		instance.free()
+		return null
+	var result := (source.mesh as ArrayMesh).duplicate(true) as ArrayMesh
+	for surface in result.get_surface_count():
+		result.surface_set_material(surface, _tree_paint)
+	result.resource_name = "%s_%d" % [NAMES[Model.WILLOW], variation + 1]
+	instance.free()
+	return result
+
+static func _find_mesh_instance(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D:
+		return node as MeshInstance3D
+	for child in node.get_children():
+		var found := _find_mesh_instance(child)
+		if found != null:
+			return found
+	return null
 
 static func stone_placement(spot: Vector2, height: float, normal: Vector3, angle: float, size: float) -> Transform3D:
 	var frame := Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, angle)

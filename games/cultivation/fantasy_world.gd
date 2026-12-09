@@ -68,9 +68,9 @@ func _environment() -> void:
 	e.ambient_light_energy = 0.77
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	e.fog_enabled = true
-	e.fog_light_color = Color("a9cbdf")
-	e.fog_density = 0.0020
-	e.fog_sun_scatter = 0.16
+	e.fog_light_color = Color("a1bfd6")
+	e.fog_density = 0.0026
+	e.fog_sun_scatter = 0.11
 	e.fog_sky_affect = 0.0
 	env.environment = e
 	add_child(env)

@@ -107,7 +107,7 @@ var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	if not managed:
-		get_window().title = "小妹宇宙 · 角色工坊"
+		get_window().title = "牛马宇宙 · 角色工坊"
 	rng.randomize()
 	data = Profile.validate(data)
 	appearance_drafts = Profile.appearances(save_path)

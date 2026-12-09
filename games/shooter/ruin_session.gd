@@ -4,6 +4,7 @@ const District := preload("res://games/shooter/ruin_map.gd")
 const Chart := preload("res://games/shooter/ruin_chart.gd")
 const Enemy := preload("res://games/shooter/ruin_enemy.gd")
 const Emplacement := preload("res://games/shooter/shooter_emplacement.gd")
+const SpaceInventory := preload("res://scripts/space_inventory.gd")
 const WAVE_COUNTS := [7, 8, 9, 10, 11, 12, 13, 14, 15, 1, 15, 16, 17, 18, 19, 20, 21, 22, 23, 1]
 const BOSS_STAGES := {10: "sentinel", 20: "titan"}
 const REST := 6.0
@@ -27,6 +28,8 @@ var boss: Enemy
 var wave := 0
 var best_round := 0
 var health := 100
+var space_inventory: SpaceInventory
+var _aid_stock: Label
 var _health_regen_wait := 0.0
 var _health_regen_fraction := 0.0
 var kills := 0
@@ -80,7 +83,10 @@ func _menu_title() -> String: return "巨人废墟"
 func _hit_caption() -> String: return "击倒 %d" % kills
 
 func _controls() -> Array:
-	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","修屏障 / 开通道 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"]]
+	return super._controls()+[["1 / 2 / 3","切换随身武器"],["F","修屏障 / 开通道 / 补给 / 操控固定加特林"],["U","强化当前武器"],["P","购买局内增益"],["G","提前开启下一关"],["5","使用共享急救包"]]
+
+func _prepare_session() -> void:
+	space_inventory = SpaceInventory.new(profile_path)
 
 func _make_chart() -> Control:
 	var chart:=Chart.new()
@@ -110,6 +116,9 @@ func _hud() -> void:
 	_health_bar=_meter("RuinHealth",Color("94edd0"))
 	_health_bar.custom_minimum_size.y=7
 	readings.add_child(_health_bar)
+	_aid_stock = label("", 13, HUD_TEAL)
+	_aid_stock.name = "SharedAidStock"
+	readings.add_child(_aid_stock)
 	vitals.add_child(readings)
 	_place(vitals,Vector2.ONE,Vector2(-274,-20),Vector2(252,0))
 	vitals.grow_vertical=Control.GROW_DIRECTION_BEGIN
@@ -121,6 +130,7 @@ func _hud() -> void:
 	for i in Arsenal.PORTABLE.size():
 		var title: String=Arsenal.PROFILES[Arsenal.PORTABLE[i]].title
 		var item:=label("%d  %s" % [i+1,title],15,HUD_TEAL)
+		item.visible=Arsenal.PORTABLE[i]!=Arsenal.CRYSTAL or space_inventory.count(SpaceInventory.CRYSTAL_CARBINE)>0
 		slots.add_child(item)
 		_slot_labels.append(item)
 	_place(gear,Vector2(.5,1),Vector2(-193,-58),Vector2(386,38))
@@ -167,14 +177,15 @@ func _build_result() -> void:
 func _first_person_input(event: InputEvent) -> void:
 	if pointer_captured and event is InputEventKey and event.pressed and not event.echo:
 		var key: Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if key in [KEY_F,KEY_G,KEY_P,KEY_U,KEY_1,KEY_2,KEY_3] or (key==KEY_SPACE and mounted):
+		if key in [KEY_F,KEY_G,KEY_P,KEY_U,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5] or (key==KEY_SPACE and mounted):
 			match key:
 				KEY_F: _interact_field()
 				KEY_P: _buy_perk()
 				KEY_U: _upgrade_weapon()
 				KEY_G:
 					if phase==Round.RESTING: _begin_wave()
-				KEY_1, KEY_2, KEY_3: _select_weapon(key-KEY_1)
+				KEY_1, KEY_2, KEY_3, KEY_4: _select_weapon(key-KEY_1)
+				KEY_5: _use_aid_kit()
 			get_viewport().set_input_as_handled()
 			return
 	super._first_person_input(event)
@@ -266,6 +277,10 @@ func _leave_emplacement() -> void:
 	_refresh_round()
 
 func _select_weapon(slot: int) -> void:
+	if slot<0 or slot>=Arsenal.PORTABLE.size(): return
+	if Arsenal.PORTABLE[slot]==Arsenal.CRYSTAL and space_inventory.count(SpaceInventory.CRYSTAL_CARBINE)==0:
+		_message("在湖畔庄园击败古岩巨像可获得晶纹卡宾枪")
+		return
 	if mounted: _leave_emplacement()
 	if slot==_selected_portable: return
 	_loaded_mags[_selected_portable]=rounds
@@ -375,6 +390,9 @@ func _step_round(delta: float) -> void:
 		for enemy in enemies:
 			var entry_gate := enemy.entry_gate
 			var gate_was_blocked := district.entry_gate_blocked(entry_gate)
+			if enemy == boss and _boss_summon_count > 0:
+				enemy.pause_for_summon(delta)
+				continue
 			var damage:=enemy.step(delta,player,district)
 			if gate_was_blocked and not district.entry_gate_blocked(entry_gate):
 				_message("裂隙屏障被击破 · 怪物进入甲板")
@@ -464,6 +482,7 @@ func gate_hot(lane: int) -> bool:
 func _on_shot(hit: Dictionary) -> bool:
 	var enemy:=hit.get("collider") as Enemy
 	if enemy==null or enemy.is_queued_for_deletion(): return false
+	if enemy == boss and _boss_summon_count > 0: return true
 	var strike: Vector3=hit.position
 	var weakpoint:=strike.y-enemy.position.y>enemy.eye
 	enemy.health-=int(weapon_stats.critical if weakpoint else weapon_stats.damage)
@@ -536,7 +555,28 @@ func _clear_wave() -> void:
 	health=mini(max_health,health+20)
 	reserve_rounds=mini(CLIP_LIMIT,reserve_rounds+40)
 	_update_ammo()
-	_message("通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
+	var earned := wave in [1, 5, 10, 15] and space_inventory.award_once(
+		"ruin_wave_%d" % wave, {SpaceInventory.AID_KIT: 3, SpaceInventory.LAMP: 1})
+	if wave in [5, 10]:
+		var permit := SpaceInventory.LIGHT_GUN if wave == 5 else SpaceInventory.ROTARY_GUN
+		if space_inventory.award_once("ruin_permit_%d" % wave, {permit: 1}):
+			_message("获得%s · 可在我的空间装备" % SpaceInventory.ITEMS[permit].title)
+			return
+	_message("通过第 %d 关 · 获得急救包 ×3、石灯 ×1" % wave if earned else "通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
+
+func _use_aid_kit() -> void:
+	if phase in [Round.WON, Round.LOST]:
+		return
+	if health >= max_health:
+		_message("生命已满")
+		return
+	if not space_inventory.consume(SpaceInventory.AID_KIT):
+		_message("背包里没有可用的急救包")
+		return
+	health = mini(max_health, health + 45)
+	_health_regen_wait = HEALTH_REGEN_DELAY
+	_message("已使用共享急救包")
+	_refresh_round()
 
 func _nearest_supply() -> int:
 	for i in district.supply_points.size():
@@ -651,6 +691,11 @@ func _finish(won: bool) -> void:
 	if mounted: _leave_emplacement()
 	_result_title.text="巨人废墟通关" if won else "防线失守"
 	_result_details.text="关卡 %d / %d    击倒 %d\n%s · 最高纪录 %d 关\n战区积分 %d" % [wave, WAVE_COUNTS.size(), kills, "新纪录" if new_record else "本局结束", best_round, points]
+	if won:
+		var collection:=preload("res://scripts/cosmetic_collection.gd")
+		if collection.grant(profile_path,"weapon_skin_ruins")==OK:
+			cosmetic_earned.emit("weapon_skin_ruins")
+			_result_details.text += "\n获得武器涂装：暮紫守望"
 	_result.show()
 	_set_pointer_capture(false)
 	_damage_flash.color=Color.TRANSPARENT
@@ -766,6 +811,7 @@ func _refresh_round() -> void:
 	_health_text.text="生命   %d / %d" % [health, max_health]
 	_health_bar.max_value=max_health
 	_health_bar.value=health
+	_aid_stock.text = "共享急救包 × %d   [5]" % space_inventory.count(SpaceInventory.AID_KIT)
 	_boss_panel.visible=is_instance_valid(boss) and phase==Round.FIGHTING
 	if _boss_panel.visible:
 		_boss_title.text=boss.title

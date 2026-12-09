@@ -87,7 +87,7 @@ func _hud() -> void:
 	viewmodel = Viewmodel.new()
 	viewmodel.name = "FirstPersonViewmodel"
 	add_child(viewmodel)
-	viewmodel.equip(character.settings)
+	viewmodel.equip(character)
 	_fire_cue = _make_cue(Cue.FIRE)
 	_hit_cue = _make_cue(Cue.HIT)
 	_empty_cue = _make_cue(Cue.EMPTY)
@@ -479,7 +479,7 @@ func _equip_weapon(id: String, loaded: int) -> void:
 	_shot_queued=false
 	aiming=false
 	_fire_cue.pitch_scale=1.0 if id==Arsenal.CARBINE else (.82 if id==Arsenal.MACHINE_GUN else .69)
-	viewmodel.equip(character.settings,id)
+	viewmodel.equip(character,id)
 	_update_ammo()
 
 class MagazineStrip extends Control:

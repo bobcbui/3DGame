@@ -35,7 +35,9 @@ func _check() -> void:
 	await hub.game_entered
 	await process_frame
 	assert(not Collection.owned(path, {}).has("square_ink"))
-	hub.screen._settle_realm_clear("", "trial")
+	# The hub now launches the princess estate in this slot; exercise the shared
+	# cosmetic reward signal instead of calling the removed cultivation method.
+	hub.screen.cosmetic_earned.emit("square_ink")
 	assert(Collection.owned(path, {}).has("square_ink"))
 	hub.screen.exit_requested.emit()
 	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar

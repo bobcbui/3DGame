@@ -185,8 +185,9 @@ func _check_room(camp: Vector2) -> bool:
 	assert(row.target == id and row.hazards.size() == 1 and _check_cone(row.hazards[0], aim))
 	assert(_row(host).hazards == row.hazards)
 	assert(_member(guest.station_patrols.shared_enemies)._active_hazards == row.hazards)
-	assert(await _wait(func(): return hunter.health == before - DAMAGE and guest.health == before - DAMAGE,
-		"Authoritative warning did not resolve to one 14-point hit"))
+	var resolved := await _wait(func(): return hunter.health == before - DAMAGE and guest.health == before - DAMAGE,
+		"Authoritative warning did not resolve to one 14-point hit")
+	assert(resolved, "Authoritative warning did not resolve to one 14-point hit")
 	assert(keeper.health == host_before and host.health == host_before)
 	assert(await _wait(func(): return _damage_marks(guest) == 1 and _damage_marks(host) == 1,
 		"Patrol hit was not represented identically in both viewers"))

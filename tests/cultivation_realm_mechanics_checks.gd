@@ -142,6 +142,7 @@ func _check_frost_pillar() -> bool:
 	assert(game.progress.count(Data.FROST_TROPHY) == 1 and game.progress.spirit_stones == coins)
 	_press(KEY_B)
 	assert(game.journal.active_page == "bag")
+	_button("BagItem_" + Data.FROST_TROPHY).pressed.emit()
 	_button("Mantle_" + Data.FROST_TROPHY).pressed.emit()
 	assert(game.progress.equipped_mantle == Data.FROST_TROPHY)
 	assert(is_instance_valid(game.mantle_view) and game.mantle_view.get_parent() == game.character.skeleton)

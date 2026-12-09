@@ -80,13 +80,6 @@ func _run() -> void:
 				outfit.fit(avatar.skeleton, avatar.sources)
 				record("bind%d" % style, index != 0, start)
 				check(outfit.native_binding == (index != 0), "garment binding backend")
-				start = Time.get_ticks_usec()
-				for src in avatar.sources:
-					for i in src.roles.size():
-						if src.roles[i].contains("_HAIR_"):
-							var arrays: Array = src.arrays[i].duplicate()
-							avatar._taper_hair_tips(arrays)
-				record("locks%d" % style, index != 0, start)
 			if trial < 3:
 				_compare_avatar(avatars[0], avatars[1])
 		for avatar in avatars:

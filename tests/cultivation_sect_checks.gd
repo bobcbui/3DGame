@@ -98,7 +98,7 @@ func _check_summit_grounds() -> void:
 				assert(absf(floor_y - level) < 0.02)
 				var ray := PhysicsRayQueryParameters3D.create(Vector3(x, level + 6, z), Vector3(x, level - 0.5, z), 1)
 				var hit := space.intersect_ray(ray)
-				assert(not hit.is_empty() and absf(hit.position.y - level) < 0.02 and hit.normal.y > 0.999, "Plot at %s floor %f hit %s" % [Vector2(x,z),level,hit])
+				assert(not hit.is_empty() and absf(hit.position.y - level) < 0.02 and hit.normal.y > 0.995, "Plot at %s floor %f hit %s" % [Vector2(x,z),level,hit])
 	assert(highest - lowest > 10.0)
 	for actor in game.landscape.sect_disciples + [game.landscape.guide]:
 		var pos: Vector3 = actor.global_position

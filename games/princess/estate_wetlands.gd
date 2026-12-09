@@ -1,0 +1,319 @@
+extends RefCounted
+
+const Atlas := preload("res://games/princess/estate_atlas.gd")
+const Plan := preload("res://games/princess/assets/estate_wetlands_plan.json")
+const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
+const Uplands := preload("res://games/princess/estate_highlands.gd")
+const Pavilion := preload("res://games/princess/assets/atlas_wetlands_pavilion.glb")
+const Cypress := preload("res://games/princess/assets/atlas_wetlands_cypress.glb")
+const Lily := preload("res://games/princess/assets/atlas_wetlands_lilies.glb")
+const Iris := preload("res://games/princess/assets/atlas_wetlands_iris.glb")
+const Spring := preload("res://games/princess/assets/atlas_wetlands_spring.glb")
+const Net := preload("res://games/princess/assets/atlas_wetlands_net_rack.glb")
+const Shed := preload("res://games/princess/assets/atlas_country_open_shed.glb")
+const Cottage := preload("res://games/princess/assets/atlas_country_farmhouse.glb")
+const Boat := preload("res://games/princess/assets/atlas_country_river_skiff.glb")
+const Stones := preload("res://games/princess/assets/lakeside_limestone.glb")
+const Arch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
+const Mist := preload("res://games/princess/assets/estate_wetlands_mist.gdshader")
+const Overflow := preload("res://games/princess/assets/estate_wetlands_overflow.gdshader")
+const SITES := [71,72,73,74,75,76,77,78,79,80,14,15,19]
+static var _pins := _places()
+static var _ford := _ford_points()
+
+
+static func pixel(x: float,z: float) -> Vector2:
+	return Atlas.to_world(Vector2(x,z))
+
+static func _places() -> Dictionary:
+	var result := {}
+	for id: int in SITES:
+		result[Atlas.source_point(id).name] = Atlas.position_of(id)
+	return result
+
+static func _ford_points() -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for row: Array in Plan.data.ford: result.append(pixel(row[0],row[1]))
+	return result
+
+static func pins() -> Dictionary:
+	return _pins
+
+static func ford_points() -> PackedVector2Array:
+	return _ford
+
+static func name_at(point: Vector2) -> String:
+	var nearest := 77.0*77.0
+	var result := ""
+	for title: String in _pins:
+		var distance := point.distance_squared_to(_pins[title])
+		if distance >= nearest: continue
+		nearest = distance
+		result = title
+	return result
+
+static func tended(point: Vector2) -> bool:
+	return point.distance_squared_to(Atlas.position_of(74)) < 51.0*51.0 \
+		or point.distance_squared_to(Atlas.position_of(14)) < 28.0*28.0 \
+		or point.distance_squared_to(Atlas.position_of(77)) < 29.0*29.0
+
+static func routes() -> Array[Array]:
+	var result: Array[Array] = []
+	for spec: Array in Plan.data.routes:
+		var route: Array[Vector2] = []
+		for row: Array in spec[2]: route.append(pixel(row[0],row[1]))
+		result.append(route)
+	return result
+
+static func build(world) -> void:
+	var district := Node3D.new()
+	district.name = "AtlasWetlands"
+	world.outside.add_child(district)
+	var bluffs := Node3D.new()
+	bluffs.name = "WetlandBluffs"
+	district.add_child(bluffs)
+	_rock_arch(world,bluffs,pixel(1085,650),1.03,1.51,"LotusBluffArch")
+	_rock_arch(world,bluffs,pixel(1003,690),.69,1.71,"MarshHeadlandArch")
+	_rock_arch(world,bluffs,pixel(1029,782),-.43,1.41,"PeatMeadowArch")
+	for id: int in SITES:
+		var root := Node3D.new()
+		root.name = "Wetland%d" % id
+		district.add_child(root)
+		var at := Atlas.position_of(id)
+		var seed := RandomNumberGenerator.new()
+		seed.seed = 79483 + id * 23
+		match id:
+			71:
+				_plant(world,root,Lily,"FloatingLilyPads",pixel(1064,647),Vector2(24.0,15.8),116,seed,true)
+				_plant(world,root,Iris,"LilyBayIris",at+Vector2(3.7,9.0),Vector2(19.0,20.0),51,seed)
+				_willow(world,root,at+Vector2(-9.2,-4.9),1.27)
+				_hut(world,root,Shed,at+Vector2(-12.9,-11.7),-.62,.83,"LilyBayBoatShelter")
+				_lily_shore(world,root,seed)
+			72:
+				_plant(world,root,Kit.Reeds,"MorningRushes",at,Vector2(37.0,22.0),146,seed)
+				_mist(root,at+Vector2(-13.0,-18.0),Vector2(67.0,20.0),.71)
+				_mist(root,at+Vector2(13.0,20.0),Vector2(58.0,19.0),1.12)
+			73:
+				for offset: Vector2 in [Vector2(-11.6,-7.4),Vector2(11.3,-9.9),Vector2(26.2,3.8),Vector2(-34.0,-5.6)]:
+					_willow(world,root,at+offset,seed.randf_range(1.1,1.48))
+				_bank_stones(world,root,at+Vector2(8.0,10.0),seed)
+			74:
+				_plant(world,root,Cypress,"RustCypressGrove",at+Vector2(4.7,9.6),Vector2(55.0,33.0),69,seed)
+				_plant(world,root,Iris,"CypressUnderstory",at,Vector2(41.0,22.0),83,seed)
+				_hut(world,root,Shed,at+Vector2(-6.0,7.5),-1.39,.84,"CypressRangerShelter")
+			75:
+				_bank_stones(world,root,at+Vector2(-10.0,-13.0),seed)
+				_plant(world,root,Iris,"BridgeVergeIrises",at+Vector2(3.6,4.8),Vector2(28.0,17.0),75,seed)
+			76:
+				_ford_stones(world,root,seed)
+				_bank_stones(world,root,at+Vector2(-10.0,-12.0),seed)
+				for side: float in [-1.0,1.0]:
+					_plant(world,root,Iris,"FordIrises%d" % int(side),at+Vector2(-side*6.1,side*11.2),Vector2(19.0,9.4),61,seed)
+			77:
+				_hut(world,root,Shed,at+Vector2(7.3,9.4),.75,1.02,"MeadowRestBarn")
+				_plant(world,root,Kit.Reeds,"AmberPeatTufts",pixel(1010,789),Vector2(46.0,26.0),155,seed)
+				_bank_stones(world,root,at+Vector2(2.4,-10.0),seed)
+			78:
+				_pavilion(world,root,at)
+				_willow(world,root,at+Vector2(6.7,-6.2),1.18)
+				_bank_stones(world,root,at+Vector2(-8.0,-9.0),seed)
+				_plant(world,root,Iris,"PavilionBankFlowers",at+Vector2(-5.0,3.0),Vector2(32.0,21.0),64,seed)
+				_mist(root,at+Vector2(-17.4,-18.1),Vector2(69.0,23.0),1.17)
+			79:
+				_spring(world,root,at)
+				_bank_stones(world,root,at+Vector2(-11.0,7.2),seed)
+				_plant(world,root,Lily,"SpringPoolLeaves",pixel(1068,770),Vector2(15.0,11.0),46,seed,true)
+				_plant(world,root,Iris,"SpringIrisBanks",at,Vector2(23.0,18.0),88,seed)
+			80:
+				_plant(world,root,Kit.Reeds,"MoonlitReedBanks",at+Vector2(8.7,-3.2),Vector2(48.0,23.0),218,seed)
+				_mist(root,at+Vector2(-3.6,-19.0),Vector2(56.0,18.0),.59)
+				for offset: Vector2 in [Vector2(-6.2,3.6),Vector2(10.4,-6.9)]:
+					var post := at+offset
+					if Atlas.water_kind(post)==Atlas.WATER_NONE: world._place_lantern(post,false,surface(world,post))
+			14: _fishing_village(world,root,at,seed)
+			15:
+				_plant(world,root,Kit.Reeds,"EstuaryReedBeds",at+Vector2(1.0,9.0),Vector2(42.0,25.0),172,seed)
+				_moor(world,root,at+Vector2(4.9,12.4),1.19,"EstuarySkiff")
+			19:
+				_plant(world,root,Kit.Reeds,"SandbarSeaGrasses",pixel(1358,790),Vector2(32.0,11.0),127,seed)
+				_moor(world,root,at+Vector2(7.0,-9.8),.63,"SandbarSkiff")
+		_verge(world,root,at,seed,id)
+		var sign_at := at + (Vector2(2.9,1.0) if id in [72,75,19] else Vector2(-3.7,-4.60))
+		var sign_y := surface(world,sign_at)
+		world._placard(root,Atlas.source_point(id).name,Vector3(sign_at.x,sign_y+2.36,sign_at.y),Color("f9e5bc"),56.0)
+		if id not in [72,75,19] and Atlas.water_kind(sign_at)==Atlas.WATER_NONE: world._place_lantern(sign_at,false,sign_y)
+
+static func surface(world,at: Vector2) -> float:
+	var base: Vector3 = world.ground(at)
+	return maxf(base.y,Atlas.deck_at(at,.26))
+
+static func _rock_arch(world,district: Node3D,at: Vector2,yaw: float,scale: float,title: String) -> void:
+	var base: Vector3 = world.ground(at)
+	var span := Vector2(cos(yaw),-sin(yaw))*(scale*6.5)
+	base.y = minf(world.ground(at-span).y,world.ground(at+span).y)+scale*.77
+	var arch: Node3D = world.Landmark.place(district,Arch,base,yaw,scale)
+	arch.name = title
+	var palette := [Color("999d91"),Color("808a84"),Color("8a9182"),Color("a6a98f")]
+	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			part.set_surface_override_material(i,Uplands._weathered_stone(palette[i%palette.size()],.63))
+		part.create_trimesh_collision()
+	Uplands._slope_plants(world,district,at+Vector2(13.3,6.3),title+"Scree",24.0)
+
+static func _lily_shore(world,root: Node3D,rng: RandomNumberGenerator) -> void:
+	var pool: Array = Plan.data.pools[0]
+	var center := pixel(pool[0],pool[1])
+	var radius := Vector2(pool[2],pool[3])*Atlas.METRES_PER_PIXEL
+	var stones: Array[Transform3D] = []
+	var grasses: Array[Transform3D] = []
+	for i in 126:
+		var a := TAU*float(i)/126.0+rng.randf_range(-.021,.021)
+		var at := center+Vector2.from_angle(a)*radius*rng.randf_range(.92,1.28)
+		if Atlas.road_at(at)>.33 or is_finite(Atlas.deck_at(at,1.7)): continue
+		var base: Vector3 = world.ground(at)
+		if base.y<-.41 or base.y>3.3: continue
+		var heading := Basis(Vector3.UP,a+rng.randf_range(-.66,.66))
+		if i%3==0:
+			var size := rng.randf_range(.69,1.53)
+			stones.append(Transform3D(heading.scaled(Vector3(size,size*.53,size*.73)),base-Vector3.UP*.085))
+		elif base.y>.56:
+			grasses.append(Transform3D(heading.scaled(Vector3.ONE*rng.randf_range(1.24,1.83)),base))
+	Kit._batch(world,root,Stones,"LilyPoolShoreRocks",stones,185.0)
+	world.Field.batch(root,world.Field.Model.GRASS,grasses,2,148.0)
+
+static func _verge(world,root: Node3D,center: Vector2,rng: RandomNumberGenerator,id: int) -> void:
+	var grass: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	var span := 33.0 if id==77 else 25.0
+	for i in 345:
+		var a := rng.randf_range(0.0,TAU)
+		var radius := span*sqrt(rng.randf())
+		var at := center+Vector2.from_angle(a)*radius
+		if Atlas.road_at(at)>.37 or Atlas.water_kind(at)!=Atlas.WATER_NONE or is_finite(Atlas.deck_at(at,1.4)): continue
+		var normal: Vector3 = world.Geo.floor_normal(at)
+		if normal.y<.70: continue
+		var base: Vector3 = world.ground(at)
+		var spin := Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,a)
+		var size := rng.randf_range(.68,1.61)
+		var form := Transform3D(spin.scaled(Vector3.ONE*size),base-Vector3.UP*.041)
+		if i%6==0: flowers.append(form)
+		else: grass.append(form)
+	world.Field.batch(root,world.Field.Model.GRASS,grass,id%3,160.0)
+	world.Field.batch(root,world.Field.Model.FLOWERS,flowers,(id+1)%3,139.0)
+
+static func _plant(world,root: Node3D,asset: PackedScene,title: String,center: Vector2,extent: Vector2,
+		attempts: int,rng: RandomNumberGenerator,floating := false) -> void:
+	var bed: Array[Transform3D] = []
+	for i in attempts:
+		var at := center+Vector2.from_angle(rng.randf_range(0.0,TAU))*sqrt(rng.randf())*extent
+		if Atlas.road_at(at)>.13 or is_finite(Atlas.deck_at(at,2.0 if asset==Cypress else .75)): continue
+		var floor_point: Vector3 = world.ground(at)
+		var wet := Atlas.water_kind(at)!=Atlas.WATER_NONE
+		var depth := Atlas.water_level(at)-floor_point.y if wet else -.20
+		if floating:
+			if depth<.12 or depth>2.3: continue
+			floor_point.y = Atlas.water_level(at)+.019
+		elif depth>(.16 if asset==Cypress else .49) or not wet and floor_point.y>12.0:
+			continue
+		var scale := rng.randf_range(.71,1.48)
+		if asset==Cypress: scale *= 1.11
+		bed.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3.ONE*scale),floor_point))
+	Kit._batch(world,root,asset,title,bed,380.0 if asset==Cypress else 128.0)
+	var patch := root.get_node_or_null(NodePath(title)) as MultiMeshInstance3D
+	if patch!=null and asset!=Cypress: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func _willow(world,root: Node3D,at: Vector2,scale: float) -> void:
+	var base: Vector3 = world.ground(at)
+	if base.y < Atlas.water_level(at)-.12 or is_finite(Atlas.deck_at(at,1.4)): return
+	var placement: Array[Transform3D] = [Transform3D(Basis(Vector3.UP,.22).scaled(Vector3.ONE*scale),base)]
+	world.Field.batch(root,world.Field.Model.WILLOW,placement,0,360.0)
+	world.solid(root,base+Vector3.UP*.73,Vector3(.75,1.5,.76)*scale)
+
+static func _bank_stones(world,root: Node3D,center: Vector2,rng: RandomNumberGenerator) -> void:
+	var stones: Array[Transform3D] = []
+	for i in 29:
+		var at := center+Vector2.from_angle(rng.randf_range(0.0,TAU))*rng.randf_range(3.8,24.0)
+		if Atlas.road_at(at)>.23 or is_finite(Atlas.deck_at(at,1.9)): continue
+		var ground: Vector3 = world.ground(at)
+		if ground.y < -.45: continue
+		var size := rng.randf_range(.16,.61)
+		stones.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(size,size*.74,size)),ground-Vector3.UP*.25))
+	Kit._batch(world,root,Stones,"LimestoneShore",stones,186.0)
+
+static func _ford_stones(world,root: Node3D,rng: RandomNumberGenerator) -> void:
+	var stones: Array[Transform3D] = []
+	var forward := _ford[0].direction_to(_ford[-1])
+	for index in 23:
+		var at := _ford[0].lerp(_ford[-1],float(index)/22.0)+forward.orthogonal()*rng.randf_range(-2.95,2.95)
+		var ground: Vector3 = world.ground(at)
+		var radius := rng.randf_range(.16,.42)
+		var orientation := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(radius,radius*.21,radius*.79))
+		stones.append(Transform3D(orientation,ground-Vector3.UP*.022))
+	Kit._batch(world,root,Stones,"FordGravelBars",stones,140.0)
+
+static func _pavilion(world,root: Node3D,at: Vector2) -> void:
+	var base: Vector3 = world.ground(at)
+	var hut: Node3D = world.Landmark.place(root,Pavilion,base+Vector3.DOWN*.15,0.04)
+	hut.name = "LakeFogPavilion"
+	for x: float in [-2.43,2.43]:
+		for z: float in [-1.94,1.94]: world.solid(hut,Vector3(x,1.62,z),Vector3(.44,3.24,.44))
+	world._lamp(base+Vector3.UP*2.80,Color("ffd9a2"),1.06,13.0)
+
+static func _hut(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,size: float,title: String) -> void:
+	var base: Vector3 = world.ground(at)
+	if Atlas.water_kind(at)!=Atlas.WATER_NONE and base.y<Atlas.water_level(at)+.09: return
+	var hut: Node3D = world.Landmark.place(root,asset,base-Vector3.UP*.16,yaw,size)
+	hut.name = title
+	world.lighting.bind_windows(hut)
+	if asset==Cottage: world.solid(hut,Vector3(0,1.6,0),Vector3(5.0,3.2,3.26))
+
+static func _spring(world,root: Node3D,at: Vector2) -> void:
+	var inlet := at+Vector2(-8.1,6.8)
+	var origin: Vector3 = world.ground(inlet)
+	var basin: Node3D = world.Landmark.place(root,Spring,origin,1.07,1.34)
+	basin.name = "LimestoneSpringSource"
+	world.solid(basin,Vector3(0,.53,-.27),Vector3(2.26,1.05,.59))
+	var sheet := MeshInstance3D.new()
+	sheet.name = "SpringOverflow"
+	var form := QuadMesh.new()
+	form.size = Vector2(.67,.66)
+	sheet.mesh = form
+	sheet.position = Vector3(0,.40,.78)
+	sheet.rotation_degrees.x = -22.0
+	var water := ShaderMaterial.new()
+	water.shader = Overflow
+	sheet.material_override = water
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	basin.add_child(sheet)
+
+static func _fishing_village(world,root: Node3D,at: Vector2,seed: RandomNumberGenerator) -> void:
+	_hut(world,root,Cottage,at+Vector2(3.5,-9.4),.12,.96,"FishingCottage")
+	_hut(world,root,Shed,at+Vector2(-7.9,10.2),2.87,1.06,"NetMendingShed")
+	for offset: Vector2 in [Vector2(6.7,5.8),Vector2(15.6,6.4)]:
+		var base: Vector3 = world.ground(at+offset)
+		var rack: Node3D = world.Landmark.place(root,Net,base,.30)
+		rack.name = "FishingNetRack"
+		for x: float in [-2.3,2.3]: world.solid(rack,Vector3(x,1.25,0),Vector3(.24,2.53,.28))
+	_moor(world,root,at+Vector2(4.6,19.4),1.24,"FishingVillageSkiff")
+	_plant(world,root,Kit.Reeds,"FishingCoveRushes",at+Vector2(0,13.5),Vector2(31.1,15.4),97,seed)
+
+static func _moor(world,root: Node3D,at: Vector2,yaw: float,title: String) -> void:
+	if Atlas.water_kind(at)==Atlas.WATER_NONE: return
+	var water := Atlas.water_level(at)
+	if water-world.ground(at).y<.32: return
+	var skiff: Node3D = world.Landmark.place(root,Boat,Vector3(at.x,water-.083,at.y),yaw,.88)
+	skiff.name = title
+
+static func _mist(root: Node3D,at: Vector2,size: Vector2,elevation: float) -> void:
+	var ribbon := MeshInstance3D.new()
+	ribbon.name = "LowMarshMist"
+	var plane := QuadMesh.new()
+	plane.size = size
+	ribbon.mesh = plane
+	ribbon.position = Vector3(at.x,elevation,at.y)
+	ribbon.rotation.x = -PI*.5
+	ribbon.material_override = ShaderMaterial.new()
+	ribbon.material_override.shader = Mist
+	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon.visibility_range_end = 210.0
+	root.add_child(ribbon)

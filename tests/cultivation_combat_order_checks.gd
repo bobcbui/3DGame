@@ -38,6 +38,8 @@ func _check_solo() -> bool:
 	game.set_physics_process(false)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
 	for slot in range(4):
+		assert(game.progress.learn(SLOTS[slot]))
+	for slot in range(4):
 		assert(game.progress.assign(SLOTS[slot], slot))
 	for windup: float in [DUE, LATER]:
 		game._choose_realm("sand", "")
@@ -68,7 +70,7 @@ func _check_coop() -> bool:
 	var original := arena.combat_enemies()
 	var lead := arena._spawn(_entry(Vector3.FORWARD))
 	for foe: Enemy in original:
-		arena.hit_enemy(foe, 9999)
+		arena._remove_foe(foe)
 	assert(arena.join(1, _build()))
 	var actor: Arena.Fighter = arena.actors[1]
 	actor.position = ORIGIN

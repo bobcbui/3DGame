@@ -184,7 +184,7 @@ func _build_foot_contacts(world: Node3D) -> void:
 func _hud() -> void:
 	var title_box := VBoxContainer.new()
 	title_box.position = Vector2(40, 36)
-	title_box.add_child(display_label("小妹宇宙", 12, Color("f9efd5")))
+	title_box.add_child(display_label("牛马宇宙", 12, Color("f9efd5")))
 	title_box.add_child(label(world_title, 29, Color.WHITE))
 	title_box.add_child(label(world_subtitle, 13, Color("e0eadc")))
 	for l in title_box.get_children():
@@ -335,7 +335,7 @@ func _physics_process(delta: float) -> void:
 	_update_jump(delta)
 	player.move_and_slide()
 	var limit := _movement_limit()
-	if player.position.y < -8 or absf(player.position.x) > limit or absf(player.position.z) > limit:
+	if player.position.y < _minimum_movement_height() or absf(player.position.x) > limit or absf(player.position.z) > limit:
 		player.position = _spawn_position() + Vector3.UP * 1.6
 		player.velocity = Vector3.ZERO
 		windup_left = 0.0
@@ -357,6 +357,9 @@ func _physics_process(delta: float) -> void:
 	if not first_person:
 		_update_foot_contacts()
 	_update_camera(delta)
+
+func _minimum_movement_height() -> float:
+	return -8.0
 
 func _movement_direction(axis: Vector2, _delta: float) -> Vector3:
 	return Vector3(axis.x, 0, axis.y).rotated(Vector3.UP, yaw)

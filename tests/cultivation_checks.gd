@@ -306,8 +306,12 @@ func _check_oaths() -> bool:
 	game.ward_left = 2.0
 	game.ward_health = 18.0
 	var health := game.health
+	var incoming := game.spells.guarded_damage(float(Data.Frontier.hit_damage(9, guardian.level, game.progress.rank_index() + 1)))
+	var absorbed := minf(18.0, incoming)
+	var expected_ward := 18.0 - absorbed
+	var expected_health := maxf(0.0, health - (incoming - absorbed))
 	guardian.rite_struck.emit(hit, 9)
-	assert(not game.oath_lit and game.health == health and game.ward_health == 9.0)
+	assert(not game.oath_lit and is_equal_approx(game.health, expected_health) and is_equal_approx(game.ward_health, expected_ward))
 	_defeat_oath_roster()
 	_claim_oath_chest()
 	assert(game.progress.realm_clears.sand == 1 and game.progress.oath_wins("sand", "lantern") == 0)
@@ -455,10 +459,11 @@ func _check_pine_camp() -> bool:
 	boss = game.enemies.front()
 	var fire: Array[Dictionary] = [Enemy._disk(Vector3(game.player.position.x, Data.TRIAL.y, game.player.position.z), 1.0)]
 	var hp := game.health
+	var fire_damage := Data.Frontier.hit_damage(7, boss.level, game.progress.rank_index() + 1)
 	boss.rite_struck.emit(fire, 7)
 	assert(not game.pine_ward and game.oath_lit and game.health == hp)
 	boss.rite_struck.emit(fire, 7)
-	assert(not game.oath_lit and game.health == hp - 7.0)
+	assert(not game.oath_lit and game.health == hp - fire_damage)
 	_defeat_oath_roster()
 	assert(game.progress.pine_results == 0 and _check_pine_master_view(master, true))
 	_claim_pine()

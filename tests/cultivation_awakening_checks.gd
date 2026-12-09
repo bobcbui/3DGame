@@ -11,7 +11,7 @@ const HEALTH := 500
 const ARTS := ["storm_canon", "bamboo_gale", "earth_verdict", "sun_lance", "moon_confluence"]
 const TITLES := ["九霄雷坛", "万竹穿林", "三叩山门", "天门贯日", "两海同月"]
 
-var profile_path := "user://cultivation_awakening_check_%d.json" % OS.get_process_id()
+var profile_path := "user://cultivation_awakening_check_%d_%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
 var save_path := profile_path.get_basename() + ".cultivation.json"
 var game: Session
 
@@ -46,17 +46,24 @@ func _check() -> void:
 	quit()
 
 func _check_fresh_catalog() -> bool:
-	assert(not FileAccess.file_exists(save_path))
+	assert(FileAccess.file_exists(save_path), "A new session did not initialize its unique save")
 	assert(game.progress.xp == 0 and game.progress.held_weapon().is_empty())
 	var points := game.progress.remaining_skill_points()
 	for index in ARTS.size():
 		var id: String = ARTS[index]
 		var title: String = TITLES[index]
 		assert(Data.SKILLS[id].name == title and Data.SKILLS[id].awakening)
-		assert(game.progress.learned(id) and game.progress.skill_level(id) == 1)
 		_press(KEY_K)
 		_search("SkillSearch", title)
-		var button := game.journal.page_content.find_child("Slot_%s_%d" % [id, index], true, false) as Button
+		var path := "Slot_%s_%d" % [id, index]
+		var button := game.journal.page_content.find_child(path, true, false) as Button
+		assert(not game.progress.learned(id) and (button == null or button.disabled or not button.is_visible_in_tree()))
+		_press(KEY_ESCAPE)
+		assert(game.progress.learn(id))
+		assert(game.progress.skill_level(id) == 1)
+		_press(KEY_K)
+		_search("SkillSearch", title)
+		button = game.journal.page_content.find_child(path, true, false) as Button
 		assert(button != null and not button.disabled and button.is_visible_in_tree())
 		button.pressed.emit()
 		_press(KEY_ESCAPE)

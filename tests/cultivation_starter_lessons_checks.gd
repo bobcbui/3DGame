@@ -49,7 +49,8 @@ func _check() -> void:
 	var active := 0
 	for id: String in Data.SKILLS:
 		var art: Dictionary = Data.SKILLS[id]
-		if art.effect == "passive":
+		# Vine pull is a scene interaction, not a combat spell dispatched by SpellRuntime.
+		if art.effect == "passive" or art.effect == "vine_pull":
 			continue
 		game._teleport(Data.TRIAL + Vector3.UP * 0.12, 0.0)
 		game.dash_left = 0.0

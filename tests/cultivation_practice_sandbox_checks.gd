@@ -7,7 +7,8 @@ const Progress := preload("res://games/cultivation/cultivation_progress.gd")
 const Session := preload("res://games/cultivation/cultivation_session.gd")
 const REAL_WEAPON := "deep_moon"
 const LOAN := "reed_rapier"
-const REAL_BAR := ["dash", "tide_echo", "restore", "spark", "seal", "", ""]
+const LEGACY_BAR := ["dash", "tide_echo", "restore", "spark", "seal", "", ""]
+const REAL_BAR := ["dash", "tide_echo", "restore", "spark", "seal", "barrier", "fan"]
 const TEST_BAR := ["starfall", "spark", "bell_gust", "barrier", "jade_mending", "white_vine", "ground_pulse"]
 const BEST_TIME := 1774
 # Maximum practice rank and the borrowed flying sword's level-two mastery.
@@ -34,7 +35,7 @@ func _check() -> void:
 	assert(_seed_v18())
 	_open_session()
 	assert(_check_initial_state())
-	_enter_practice()
+	await _enter_practice()
 	assert(_check_timed())
 	_set_real_vitals()
 	if DisplayServer.get_name() != "headless":
@@ -56,7 +57,7 @@ func _check() -> void:
 func _seed_v18() -> bool:
 	return Profile.write_record({"format": Progress.FORMAT, "version": 18, "xp": 86, "spirit_stones": 312,
 		"items": {REAL_WEAPON: 1, "blade": 1, "pill": 3}, "weapon_slots": ["blade", REAL_WEAPON, ""],
-		"active_weapon_slot": 1, "medicine_slots": ["pill", "", ""], "slots": REAL_BAR,
+		"active_weapon_slot": 1, "medicine_slots": ["pill", "", ""], "slots": LEGACY_BAR,
 		"weapon_runes": {REAL_WEAPON: "returning"}, "star_form": "focus", "practice_best_ms": BEST_TIME}, save_path) == OK
 
 func _open_session() -> void:
@@ -68,7 +69,13 @@ func _open_session() -> void:
 	game.set_physics_process(false)
 
 func _check_initial_state() -> bool:
-	assert(_real_loadout("focus"))
+	if not _real_loadout("focus"):
+		push_error("PRACTICE_MIGRATION_DIAGNOSTIC weapon=%s slots=%s skills=%s medicines=%s rune=%s star=%s xp=%d stones=%d best=%d" % [
+			game.progress.held_weapon(), game.progress.weapon_slots, game.progress.slots,
+			game.progress.medicine_slots, game.progress.weapon_rune(REAL_WEAPON), game.progress.star_form,
+			game.progress.xp, game.progress.spirit_stones, game.progress.practice_best_ms])
+		quit(1)
+		return false
 	assert(game.practice == null and not game.in_trial)
 	assert(not game.journal.practice_readout.visible)
 	_press(KEY_X)
@@ -101,7 +108,17 @@ func _enter_practice() -> void:
 	field.text = Data.site("practice").title
 	field.text_changed.emit(field.text)
 	_click("AtlasDestination_practice")
-	assert(game.in_trial and game.active_realm == "practice")
+	_click("AtlasDetailTravel")
+	var deadline := Time.get_ticks_msec() + 8000
+	while not game.in_trial and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if not game.in_trial or game.active_realm != "practice":
+		push_error("PRACTICE_ENTRY_DIAGNOSTIC active=%s realm=%s page=%s loading=%s map_loading=%s queued=%s city_pending=%s ferry_serial=%d ferry_pending=%s party=%s travel_connections=%d" % [
+			game.in_trial, game.active_realm, game.journal.active_page, game.is_loading(), game.map_loading_enabled,
+			game.is_queued_for_deletion(), game.party.city_travel_pending, game._ferry_serial,
+			game.party.ferry_pending, game.party.mode, game.journal.travel_requested.get_connections().size()])
+		quit(1)
+		return
 
 func _check_timed() -> bool:
 	assert(game.in_trial and game.active_realm == "practice" and game.practice == null)

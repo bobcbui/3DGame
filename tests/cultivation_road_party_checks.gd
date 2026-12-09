@@ -78,7 +78,7 @@ func _check_host() -> bool:
 	assert(await _wait(func(): return _road_wolves().size() == 2 and _road_rows().size() == 2, "escort ambush did not spawn two wolves"))
 	assert(game.road_event.cart.distance_to(Journey.ROAD_AMBUSH) < 0.08 and game.road_event.time_left > 0.0)
 	var before := _wolf_healths()
-	assert(before == [60, 60])
+	assert(before == [_expected_road_wolf_health(), _expected_road_wolf_health()])
 	_mark("host_ambush")
 	assert(await _wait_mark("guest_cross_cast"))
 	await create_timer(0.18).timeout
@@ -144,10 +144,22 @@ func _start_tracking() -> bool:
 	var prompt := game._prompt()
 	_press(KEY_F)
 	await create_timer(0.24).timeout
-	assert(await _wait(func(): return game.road_event.phase == Road.Phase.TRACK and _road_wolves().size() == 1 \
+	var started := await _wait(func(): return game.road_event.phase == Road.Phase.TRACK and _road_wolves().size() == 1 \
 		and _road_rows().size() == 1, "F did not start tracking (prompt %s, at %s, page %s, phase %d, rows %d, mirrors %d)" % [
-			prompt, game.player.position, game.journal.active_page, game.road_event.phase, _road_rows().size(), _road_wolves().size()]))
-	assert(_sigil().visible and _road_wolves()[0].road_wolf != null and _wolf_healths() == [60])
+			prompt, game.player.position, game.journal.active_page, game.road_event.phase, _road_rows().size(), _road_wolves().size()])
+	if not started:
+		push_error("ROAD_TRACK_DIAGNOSTIC role=%s prompt='%s' location=%s surface=%.3f water=%.3f phase=%d rows=%d wolves=%d shared=%s stamp=%d" % [
+			role, prompt, game._location(), game.landscape.road_height_at(game.player.position.x, game.player.position.z),
+			game._water_depth, game.road_event.phase, _road_rows().size(), _road_wolves().size(), game._road_shared, game.wild._road_stamp])
+		return false
+	var sigil_visible := _sigil().visible
+	var road_wolf_ready := not _road_wolves().is_empty() and _road_wolves()[0].road_wolf != null
+	var health_ok := _wolf_healths() == [_expected_road_wolf_health()]
+	if not sigil_visible or not road_wolf_ready or not health_ok:
+		push_error("ROAD_TRACK_SYNC_DIAGNOSTIC role=%s phase=%d sigil=%s wolf_count=%d road_wolf=%s health=%s expected=%d row_count=%d shared=%s" % [
+			role, game.road_event.phase, sigil_visible, _road_wolves().size(), road_wolf_ready,
+			_wolf_healths(), _expected_road_wolf_health(), _road_rows().size(), game._road_shared])
+		return false
 	return not game.progress.ferry_story_heard
 
 func _follow_cart() -> bool:
@@ -264,6 +276,10 @@ func _wolf_healths() -> Array[int]:
 	assert(values == mirror)
 	return values
 
+func _expected_road_wolf_health() -> int:
+	var level := mini(game.progress.rank_index() + 1, 6)
+	return roundi(float(Road.WOLF_SPEC.health) * (1.0 + 0.24 * (level - 1)))
+
 func _cart() -> Node3D:
 	return game.landscape.road_view.get_node("Cart") as Node3D
 
@@ -287,7 +303,9 @@ func _wait(check: Callable, message: String, seconds := 13.0) -> bool:
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while not check.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
-	assert(check.call(), "%s: %s" % [role, message])
+	if not check.call():
+		push_error("WAIT_DIAGNOSTIC role=%s %s" % [role, message])
+		return false
 	return true
 
 func _wait_mark(name: String) -> bool:

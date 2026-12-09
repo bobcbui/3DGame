@@ -18,8 +18,36 @@ var sight_height := SIGHT_HEIGHT
 
 static func make(id: String) -> Node3D:
 	var carbine: Node3D=(load(MODEL_PATH+"carbine.scn") as PackedScene).instantiate()
-	if id==Arsenal.CARBINE:
-		carbine.name="TrainingCarbine"
+	if id in ["ak","m421","sniper","revolver","auto_pistol"]:
+		var field: Node3D=(load("res://games/shooter/shooter_weapon_model.gd") as Script).new()
+		field.name=id.to_pascal_case()
+		var art: Node3D=load("res://games/princess/assets/estate_%s.glb"%id).instantiate()
+		art.name="Carbine"
+		field.add_child(art)
+		var slide:=Node3D.new()
+		slide.name="ActionShutter"
+		art.add_child(slide)
+		var compact:=id in ["revolver","auto_pistol"]
+		field.support=Vector3(-.036,-.059,.025) if compact else SUPPORT_GRIP
+		_marker(field,"SupportGrip",field.support)
+		_marker(field,"TriggerGrip",Vector3.ZERO)
+		_marker(field,"Sight",Vector3(0,SIGHT_HEIGHT,-.075))
+		var reach: float={"ak":.61,"m421":.54,"sniper":.83,"revolver":.252,"auto_pistol":.207}[id]
+		var muzzle:=_marker(field,"Muzzle",Vector3(0,.054,-reach))
+		muzzle.add_child(carbine.get_node("Muzzle/MuzzleFlash").duplicate())
+		carbine.free()
+		return field
+	if id in [Arsenal.CARBINE,Arsenal.CRYSTAL]:
+		carbine.name="CrystalCarbine" if id==Arsenal.CRYSTAL else "TrainingCarbine"
+		if id==Arsenal.CRYSTAL:
+			for part: MeshInstance3D in carbine.find_children("*","MeshInstance3D",true,false):
+				if part.mesh==null or part.name=="MuzzleFlash": continue
+				for i in part.mesh.get_surface_count():
+					var source:=part.get_active_material(i) as StandardMaterial3D
+					if source==null or source.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED: continue
+					var stone:=source.duplicate() as StandardMaterial3D
+					stone.albedo_color=stone.albedo_color.lerp(Color("528e92"),.46)
+					part.set_surface_override_material(i,stone)
 		return carbine
 	var model: Node3D=(load("res://games/shooter/shooter_weapon_model.gd") as Script).new()
 	var rotary:=id in [Arsenal.ROTARY,Arsenal.EMPLACEMENT]

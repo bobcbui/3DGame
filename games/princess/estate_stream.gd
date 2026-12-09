@@ -1,0 +1,382 @@
+extends Node3D
+
+const Survey := preload("res://games/princess/estate_survey.gd")
+const Field := preload("res://games/cultivation/cultivation_field_models.gd")
+const Atlas := Survey.Atlas
+const Woodland := preload("res://games/princess/estate_woodland.gd")
+const Country := preload("res://games/princess/estate_country.gd")
+const Wetlands := preload("res://games/princess/estate_wetlands.gd")
+const Coast := preload("res://games/princess/estate_coast.gd")
+const Winter := preload("res://games/princess/estate_winter.gd")
+const Frontier := preload("res://games/princess/estate_frontier.gd")
+const TILE := 128
+const STEPS := 32
+const WATER_STEP := 8
+const QUAY_WATER_STEP := 2
+const RADIUS := 9
+const DECOR_RADIUS := 6
+static var _quay_water_detail := Rect2(Survey.Harbor.moon_street+Vector2(-38,-25),Vector2(78,89))
+static var _headwater_detail := Rect2(Survey.Harbor.moon_street+Vector2(75,8),Vector2(54,30))
+var tiles := {}
+var needs_floor := {}
+var queue: Array[Vector2i] = []
+var center := Vector2i(999,999)
+var peers := {}
+var ground_material := ShaderMaterial.new()
+var atlas_water := ShaderMaterial.new()
+
+func _exit_tree() -> void:
+	Survey.clear_terrain_noise_cache()
+
+func _init() -> void:
+	ground_material.shader=preload("res://games/princess/assets/lakeside_ground.gdshader")
+	ground_material.set_shader_parameter("grain",preload("res://games/cultivation/assets/meadow_turf.webp"))
+	ground_material.set_shader_parameter("cliff_grain",preload("res://games/cultivation/assets/yunling_limestone.webp"))
+	atlas_water.shader = preload("res://games/princess/assets/estate_atlas_water.gdshader")
+	Atlas.bind_water_field(atlas_water)
+	var legacy := Atlas.ORIGINAL_WATER
+	atlas_water.set_shader_parameter("legacy_water",Vector4(legacy.position.x,legacy.position.y,legacy.end.x,legacy.end.y))
+
+static func key_for(p: Vector2) -> Vector2i:
+	return Vector2i((p/TILE).floor())
+
+func warm_landmarks(points: Array[Vector2]) -> void:
+	for point in points:
+		var key := key_for(point)
+		if not tiles.has(key):
+			queue.erase(key)
+			_load(key)
+
+func remote_floors(points: Array) -> void:
+	var next := {}
+	for p: Vector3 in points:
+		var key := key_for(Vector2(p.x,p.z))
+		next[key] = true
+	if next != peers:
+		peers = next
+		center = Vector2i(999,999)
+
+func follow(p: Vector2, immediate := false, warm := false) -> void:
+	var at := key_for(p)
+	if center != at:
+		center = at
+		var desired := {}
+		needs_floor.clear()
+		queue.clear()
+		for x in range(-RADIUS,RADIUS+1):
+			for z in range(-RADIUS,RADIUS+1):
+				var k := at+Vector2i(x,z)
+				desired[k] = true
+				if maxi(absi(x),absi(z)) <= 1: needs_floor[k] = true
+		for remote: Vector2i in peers:
+			for x in range(-1,2):
+				for z in range(-1,2):
+					var k := remote+Vector2i(x,z)
+					desired[k] = true
+					needs_floor[k] = true
+		for k: Vector2i in tiles.keys():
+			if not desired.has(k):
+				tiles[k].queue_free()
+				tiles.erase(k)
+		for k: Vector2i in desired:
+			var loaded: MeshInstance3D=tiles.get(k)
+			if loaded!=null:
+				var distance:=maxi(absi(k.x-center.x),absi(k.y-center.y))
+				var decoration:=loaded.get_node_or_null("Decoration")
+				if distance<=DECOR_RADIUS and decoration==null and not queue.has(k): queue.append(k)
+				elif distance>DECOR_RADIUS+1 and decoration!=null: decoration.queue_free()
+			if (loaded==null or needs_floor.has(k) != loaded.has_node("Floor")) and not queue.has(k):
+				queue.append(k)
+		queue.sort_custom(func(a: Vector2i,b: Vector2i): return a.distance_squared_to(at)<b.distance_squared_to(at))
+	var until := Time.get_ticks_usec()+2400
+	while not queue.is_empty():
+		var k := queue.front() as Vector2i
+		if Time.get_ticks_usec()>until and not ((immediate or warm) and needs_floor.has(k)): break
+		queue.pop_front()
+		_load(k)
+
+func _load(key: Vector2i) -> void:
+	var tile: MeshInstance3D = tiles.get(key)
+	if tile == null:
+		tile = MeshInstance3D.new()
+		tile.mesh = _mesh(key)
+		tile.material_override = ground_material
+		tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tile.position = Vector3(key.x*TILE,0,key.y*TILE)
+		add_child(tile)
+		tiles[key] = tile
+		_add_water(tile,key)
+	_sync_decoration(tile,key)
+	var old := tile.get_node_or_null("Floor")
+	if needs_floor.has(key) and old == null:
+		var floor_body := StaticBody3D.new()
+		floor_body.name = "Floor"
+		var col := CollisionShape3D.new()
+		col.shape = tile.mesh.create_trimesh_shape()
+		floor_body.add_child(col)
+		tile.add_child(floor_body)
+	elif old != null and not needs_floor.has(key):
+		tile.remove_child(old)
+		old.queue_free()
+
+func _sync_decoration(tile: MeshInstance3D,key: Vector2i) -> void:
+	var distance:=maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var decoration:=tile.get_node_or_null("Decoration")
+	if distance<=DECOR_RADIUS and decoration==null:
+		_decorate(tile,key)
+	elif distance>DECOR_RADIUS+1 and decoration!=null:
+		decoration.queue_free()
+
+func _mesh(key: Vector2i) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	var roads := PackedVector2Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	# Reuse the heightfield samples for vertex positions and normals. Sampling each
+	# vertex's surrounding terrain independently used to recalculate the same noise
+	# many times on adjacent mesh cells and streaming tile borders.
+	var sample_stride := STEPS+3
+	var height_samples := PackedFloat32Array()
+	height_samples.resize(sample_stride*sample_stride)
+	for sample_z in range(-1,STEPS+2):
+		for sample_x in range(-1,STEPS+2):
+			var sample_point := Vector2(key*TILE)+Vector2(sample_x,sample_z)*Survey.CELL
+			height_samples[(sample_z+1)*sample_stride+sample_x+1]=Survey.elevation(sample_point)
+	for j in STEPS+1:
+		for i in STEPS+1:
+			var local := Vector2(i,j)*Survey.CELL
+			var p := Vector2(key*TILE)+local
+			var sample_index := (j+1)*sample_stride+i+1
+			var h := height_samples[sample_index]
+			vertices.append(Vector3(local.x,h,local.y))
+			var tint := Survey.plant_tint(p,h)
+			colors.append(tint)
+			roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
+			normals.append(Vector3(height_samples[sample_index-1]-height_samples[sample_index+1],
+				Survey.CELL*2.0,
+				height_samples[sample_index-sample_stride]-height_samples[sample_index+sample_stride]).normalized())
+			if i<STEPS and j<STEPS:
+				var a := j*(STEPS+1)+i
+				indices.append_array(PackedInt32Array([a,a+1,a+STEPS+1,a+1,a+STEPS+2,a+STEPS+1]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=vertices
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_COLOR]=colors
+	arrays[Mesh.ARRAY_TEX_UV2]=roads
+	arrays[Mesh.ARRAY_INDEX]=indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
+
+func _add_water(tile: MeshInstance3D,key: Vector2i) -> void:
+	var base := Vector2(key*TILE)
+	var site := Rect2(base,Vector2.ONE*TILE)
+	if not Atlas.BOUNDS.intersects(site): return
+	if not Atlas.supports_atlas_water(site): return
+	var step := QUAY_WATER_STEP if _detail_water(site) else WATER_STEP
+	var grid := ceili(float(TILE)/step)+1
+	var edge_neighbors := [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]
+	var coarse_edges: Array[bool] = []
+	for direction: Vector2 in edge_neighbors:
+		var adjacent := Rect2(base+direction*TILE,site.size)
+		coarse_edges.append(step<WATER_STEP and not _detail_water(adjacent))
+	var samples := PackedVector3Array()
+	samples.resize(grid*grid)
+	var wet := false
+	for row in grid:
+		for col in grid:
+			var point := base+Vector2(col,row)*step
+			var sample := _water_sample(point)
+			# Match the neighbouring eight-metre mesh along the outer seam.
+			if (col==0 and coarse_edges[0]) or (col==grid-1 and coarse_edges[1]):
+				sample = _water_edge_sample(point,Vector2.DOWN,sample)
+			if (row==0 and coarse_edges[2]) or (row==grid-1 and coarse_edges[3]):
+				sample = _water_edge_sample(point,Vector2.RIGHT,sample)
+			if sample.y<=0.0: continue
+			samples[row*grid+col] = sample
+			wet = true
+	if not wet: return
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in grid-1:
+		for col in grid-1:
+			var first := row*grid+col
+			var quad := [samples[first],samples[first+1],samples[first+grid],samples[first+grid+1]]
+			var surface_sample := Vector3.ZERO
+			for sample: Vector3 in quad:
+				if sample.y > 0.0:
+					surface_sample = sample
+					break
+			if surface_sample.y == 0.0: continue
+			var separated := false
+			for sample: Vector3 in quad:
+				if sample.y>0.0 and sample.y!=surface_sample.y and absf(sample.x-surface_sample.x)>6.0:
+					separated = true
+					break
+			if not separated:
+				_water_quad(surface,quad,surface_sample,Vector2(col,row)*step,step,false)
+			else:
+				var kinds := {}
+				for sample: Vector3 in quad:
+					if sample.y>0.0 and not kinds.has(sample.y): kinds[sample.y] = sample
+				for sample: Vector3 in kinds.values():
+					_water_quad(surface,quad,sample,Vector2(col,row)*step,step,true)
+	var water := MeshInstance3D.new()
+	water.name = "AtlasWater"
+	water.mesh = surface.commit()
+	water.material_override = atlas_water
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tile.add_child(water)
+
+func _detail_water(site: Rect2) -> bool:
+	return site.intersects(_quay_water_detail) or site.intersects(_headwater_detail)
+
+func _water_sample(point: Vector2) -> Vector3:
+	var kind := Atlas.water_kind(point)
+	return Vector3(Atlas.water_level(point),kind,0.0) if kind!=Atlas.WATER_NONE else Vector3.ZERO
+
+func _water_edge_sample(point: Vector2,axis: Vector2,current: Vector3) -> Vector3:
+	var offset := fposmod(point.dot(axis),float(WATER_STEP))
+	if offset<.001: return current
+	var ends := point-axis*offset
+	var left := _water_sample(ends)
+	var right := _water_sample(ends+axis*WATER_STEP)
+	if left.y<=0.0: return right
+	if right.y<=0.0: return left
+	if left.y!=right.y and absf(left.x-right.x)>6.0: return current
+	var t := offset/float(WATER_STEP)
+	return Vector3(lerpf(left.x,right.x,t),left.y if t<.5 else right.y,0.0)
+
+func _water_quad(surface: SurfaceTool,quad: Array,anchor: Vector3,offset: Vector2,step: int,separated: bool) -> void:
+	for corner: int in [0,1,2,1,3,2]:
+		var sample: Vector3 = quad[corner]
+		if sample.y==0.0 or (separated and sample.y!=anchor.y): sample = Vector3(anchor.x,anchor.y,0.0)
+		surface.set_uv(Vector2(sample.y,1.0 if separated else .0))
+		surface.add_vertex(Vector3(offset.x+float(corner%2)*step,sample.x,offset.y+float(corner>>1)*step))
+
+func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(hash(Vector3i(key.x,key.y,Survey.SEED)))
+	var trees: Array[Transform3D] = []
+	var pines: Array[Transform3D] = []
+	var willows: Array[Transform3D] = []
+	var stones: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	var decoration:=Node3D.new()
+	decoration.name="Decoration"
+	tile.add_child(decoration)
+	var midpoint := Vector2(key*TILE)+Vector2.ONE*TILE*.5
+	if Atlas.terrain_weight(midpoint)>.65:
+		_decorate_atlas(decoration,key,rng)
+		return
+	var region := Survey.biome(midpoint)
+	if region<0: return
+	# Hash tile coordinates instead of laying variations in repeated diagonal bands.
+	var tile_variant := posmod(hash(Vector3i(key.x,key.y,region+Survey.SEED)),Field.VARIANTS)
+	var tile_distance:=maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var distant_tile:=tile_distance>3
+	var sample_count := (40 if region==1 else 18) if distant_tile else (128 if region==1 else (56 if region==2 else (42 if region==3 else 48)))
+	for i in sample_count:
+		var offset := Vector2(rng.randf(),rng.randf())*TILE
+		var p := Vector2(key*TILE)+offset
+		if not Survey.hunt_contains(p) or Survey.camp_at(p,27)>=0 or p.distance_to(Survey.DRINK)<14 or Survey.on_road(p,Survey.HUNT_ROAD,6.5) or Survey.on_road(p,Survey.FORD_ROAD,5.0): continue
+		if Survey.river_surface_contains(p,5.0): continue
+		var normal:=Survey.floor_normal(p)
+		if not distant_tile and i%5==1:
+			var size:=rng.randf_range(.85,2.0)
+			stones.append(Field.stone_placement(offset,Survey.floor_at(p),normal,rng.randf_range(0.0,TAU),size))
+		elif not distant_tile and i%3==0:
+			var flower_size:=rng.randf_range(.82,1.2)
+			var flower_basis:=Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,rng.randf_range(0.0,TAU))
+			flowers.append(Transform3D(flower_basis.scaled(Vector3.ONE*flower_size),Vector3(offset.x,Survey.floor_at(p)-.035,offset.y)))
+		else:
+			if normal.y<.74: continue
+			var canopy_noise:=Survey._terrain_noise(p,.0032)*.68+Survey._terrain_noise(p,.012)*.32
+			var canopy_patch:=smoothstep(.31,.72,canopy_noise)
+			var sparse_cover:=.10 if region==0 else (.40 if region==1 else (.18 if region==2 else .08))
+			if rng.randf()>lerpf(sparse_cover,1.0,canopy_patch): continue
+			var tree_size:=rng.randf_range(.72,1.38) if distant_tile else rng.randf_range(.92,2.15)
+			var tree:=Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*tree_size),Vector3(offset.x,Survey.floor_at(p)-.06,offset.y))
+			var roll:=rng.randf()
+			var near_river:=Survey.river_weight(p.y)>.08 and absf(p.x-Survey.river_x(p.y))<92.0
+			var model:=Field.Model.BROADLEAF
+			if region==1:
+				model=Field.Model.WILLOW if near_river and roll<.54 else (Field.Model.PINE if roll>.88 else Field.Model.BROADLEAF)
+			elif region==2:
+				model=Field.Model.PINE if roll<.76 else Field.Model.BROADLEAF
+			elif region==3:
+				model=Field.Model.PINE
+			elif near_river:
+				model=Field.Model.WILLOW if roll<.58 else Field.Model.BROADLEAF
+			if model==Field.Model.PINE: pines.append(tree)
+			elif model==Field.Model.WILLOW: willows.append(tree)
+			else: trees.append(tree)
+	if not trees.is_empty(): Field.batch(decoration,Field.Model.BROADLEAF,trees,tile_variant,790.0)
+	if not pines.is_empty(): Field.batch(decoration,Field.Model.PINE,pines,posmod(tile_variant+1,Field.VARIANTS),790.0)
+	if not willows.is_empty(): Field.batch(decoration,Field.Model.WILLOW,willows,posmod(tile_variant+2,Field.VARIANTS),790.0)
+	var stone_variant:=0 if region==0 else (2 if region==1 else 1)
+	if not stones.is_empty(): Field.batch(decoration,Field.Model.STONES,stones,stone_variant,200.0)
+	if not flowers.is_empty(): Field.batch(decoration,Field.Model.FLOWERS,flowers,posmod(tile_variant+1,Field.VARIANTS),120.0)
+	var grasses: Array[Transform3D]=[]
+	var grass_count:=320 if tile_distance<=3 else 0
+	for i in grass_count:
+		var offset:=Vector2(rng.randf(),rng.randf())*TILE
+		var p:=Vector2(key*TILE)+offset
+		if not Survey.hunt_contains(p) or Survey.camp_at(p,25)>=0 or Survey.on_road(p,Survey.HUNT_ROAD,3.35) or Survey.on_road(p,Survey.FORD_ROAD,2.45): continue
+		if Survey.river_surface_contains(p,7.0): continue
+		var size:=rng.randf_range(.72,1.28)
+		var normal:=Survey.floor_normal(p)
+		var frame:=Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,rng.randf_range(0.0,TAU))
+		grasses.append(Transform3D(frame.scaled(Vector3(size,size*rng.randf_range(.82,1.18),size)),
+			Vector3(offset.x,Survey.floor_at(p)-.04,offset.y)))
+	if not grasses.is_empty(): Field.batch(decoration,Field.Model.GRASS,grasses,tile_variant,170.0)
+
+func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) -> void:
+	var base := Vector2(key*TILE)
+	var distance := maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var sets: Dictionary[int,Array] = {}
+	var variant := posmod(hash(key),Field.VARIANTS)
+	for i in (37 if distance>3 else 148):
+		var offset := Vector2(rng.randf(),rng.randf())*TILE
+		var p := base+offset
+		if Atlas.terrain_weight(p)<.62 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
+		if Atlas.road_at(p)>.11: continue
+		var parcel := (p-Survey.Harbor.town).abs()
+		if parcel.x<96.0 and parcel.y<60.0: continue
+		if p.distance_squared_to(Survey.Harbor.shore)<28.0*28.0: continue
+		if Survey.Harbor.in_moon_windows(p): continue
+		var region := Atlas.region_at(p)
+		if Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p) or Winter.tended(p) or Frontier.tended(p): continue
+		var woodland := Woodland.spring_canopy(p)
+		var h := Survey.floor_at(p)
+		var normal := Survey.floor_normal(p)
+		if h<.75 or normal.y<.67: continue
+		var roll := rng.randf()
+		var climate := .5+.24*sin(p.x*.015+p.y*.011)+.25*cos(p.x*.008-p.y*.017)
+		var model := Field.Model.GRASS
+		var scale := rng.randf_range(.8,1.26)
+		if normal.y<.82 or (h>230.0 and region==8):
+			if distance>3 or roll>.18: continue
+			model = Field.Model.STONES
+			scale *= 1.4
+		elif region in [0,1,2,3,5,7,8] and roll<climate * (.54 if region==0 else .27)+woodland*.30:
+			model = Field.Model.PINE if region in [2,5,8] else Field.Model.BROADLEAF
+			if region in [1,7] and i%3!=0: model = Field.Model.WILLOW
+			scale *= rng.randf_range(1.12,2.45)
+		elif distance>3:
+			continue
+		elif roll>0.93:
+			model = Field.Model.FLOWERS
+		var frame := Basis(Vector3.UP,rng.randf_range(0,TAU))
+		if model == Field.Model.GRASS or model == Field.Model.FLOWERS:
+			frame = Basis(Quaternion(Vector3.UP,normal))*frame
+		var placement := Transform3D(frame.scaled(Vector3.ONE*scale),Vector3(offset.x,h-.055,offset.y))
+		if not sets.has(model): sets[model] = []
+		sets[model].append(placement)
+	for model: int in sets:
+		var views: Array[Transform3D] = []
+		views.assign(sets[model])
+		var reach := 820.0 if model in [Field.Model.BROADLEAF,Field.Model.PINE,Field.Model.WILLOW] else 175.0
+		Field.batch(parent,model,views,variant,reach)

@@ -18,6 +18,7 @@ const CampView := preload("res://games/cultivation/cultivation_pine_camp_view.gd
 const WaypointView := preload("res://games/cultivation/cultivation_waypoint_view.gd")
 const FerryView := preload("res://games/cultivation/cultivation_ferry_view.gd")
 const RoadView := preload("res://games/cultivation/cultivation_road_view.gd")
+const ROAD_LAMP := preload("res://games/cultivation/assets/models/yunling_stone_lamp.glb")
 const WaterView := preload("res://games/cultivation/cultivation_water_view.gd")
 const CityView := preload("res://games/cultivation/cultivation_city_view.gd")
 const CityPracticeView := preload("res://games/cultivation/cultivation_city_practice_view.gd")
@@ -206,6 +207,7 @@ func _ruins(cover: LoadingScreen = null) -> void:
 	_build_pine_master()
 	_build_pine_lookout()
 	_build_waypoints()
+	_build_roadside_lanterns()
 	_build_wish_gate_markers()
 	ferry_view = FerryView.build(self, ground_height)
 	road_view = RoadView.build(self, road_height_at)
@@ -500,6 +502,80 @@ func _build_city_landmarks() -> void:
 func _build_waypoints() -> void:
 	for site: Dictionary in Data.Waypoints.SITES.values():
 		WaypointView.build(self, site, _ground(site.point))
+
+func _build_roadside_lanterns() -> void:
+	const LAMP_SPACING := 82.0
+	const MIN_LAMP_GAP := 34.0
+	const SIDE_OFFSET := 2.45
+	var root := Node3D.new()
+	root.name = "RoadsideLanterns"
+	add_child(root)
+	var placed: Array[Vector2] = []
+	var index := 0
+	var sites := Data.atlas_sites()
+	for edge: Array in Data.Waypoints.routes():
+		var start: Dictionary = Data.site(str(edge[0]))
+		var finish: Dictionary = Data.site(str(edge[1]))
+		if start.is_empty() or finish.is_empty():
+			continue
+		var route := Journey.road_path(start.point, finish.point, str(edge[0]))
+		var next_distance := 24.0
+		var walked := 0.0
+		for point_index in range(1, route.size()):
+			var a: Vector2 = route[point_index - 1]
+			var b: Vector2 = route[point_index]
+			var length := a.distance_to(b)
+			if length < 0.001:
+				continue
+			while next_distance < walked + length:
+				var center := a.lerp(b, (next_distance - walked) / length)
+				next_distance += LAMP_SPACING
+				if not Journey.bridge_at(center).is_empty():
+					continue
+				var near_landmark := false
+				for site: Dictionary in sites.values():
+					if center.distance_squared_to(site.point) < 18.0 * 18.0:
+						near_landmark = true
+						break
+				if near_landmark:
+					continue
+				var crowded := false
+				for other: Vector2 in placed:
+					if center.distance_squared_to(other) < MIN_LAMP_GAP * MIN_LAMP_GAP:
+						crowded = true
+						break
+				if crowded:
+					continue
+				var tangent := a.direction_to(b)
+				var across := tangent.orthogonal()
+				var pair: Array[Vector2] = [center + across * SIDE_OFFSET, center - across * SIDE_OFFSET]
+				var elevations: Array[float] = []
+				var pair_is_grounded := true
+				for foot: Vector2 in pair:
+					var height := ground_height(foot.x, foot.y)
+					var cross_slope := absf(ground_height(foot.x + 0.65, foot.y) - ground_height(foot.x - 0.65, foot.y))
+					var along_slope := absf(ground_height(foot.x, foot.y + 0.65) - ground_height(foot.x, foot.y - 0.65))
+					if height < -1.76 or maxf(cross_slope, along_slope) > 0.72:
+						pair_is_grounded = false
+						break
+					elevations.append(height)
+				if not pair_is_grounded or elevations.size() != 2 or absf(elevations[0] - elevations[1]) > 1.10:
+					continue
+				for side in pair.size():
+					var foot := pair[side]
+					var lamp := Landmark.place(root, ROAD_LAMP, Vector3(foot.x, elevations[side], foot.y), 0.0, 0.80)
+					lamp.name = "RoadLantern_%02d_%s" % [index, "L" if side == 0 else "R"]
+					var glow := OmniLight3D.new()
+					glow.name = "WarmRoadGlow"
+					glow.position.y = 2.05
+					glow.light_color = Color("f4c982")
+					glow.light_energy = 0.32
+					glow.omni_range = 6.4
+					glow.shadow_enabled = false
+					lamp.add_child(glow)
+				placed.append(center)
+				index += 1
+			walked += length
 
 func place_street_house(parent: Node3D, style: String, variant: int, center: Vector2, preferred: Vector2) -> Node3D:
 	var reserved: Array = []

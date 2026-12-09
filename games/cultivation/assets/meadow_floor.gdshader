@@ -10,8 +10,8 @@ uniform bool frontier_crags = false;
 uniform bool frontier_horizon = false;
 uniform vec4 near_frontier;
 uniform bool alpine_range = false;
-uniform sampler2D terrain_pigment : filter_nearest, repeat_disable;
-uniform sampler2D terrain_masks : filter_nearest, repeat_disable;
+uniform sampler2D terrain_pigment : filter_linear, repeat_disable;
+uniform sampler2D terrain_masks : filter_linear, repeat_disable;
 uniform bool outcrop = false;
 uniform bool bare_slate = false;
 uniform bool paving = false;
@@ -45,7 +45,9 @@ void fragment() {
 	// Groups of broad, soft brush marks carry the grass color past its geometry range.
 	vec2 p = field * vec2(0.86, 1.16);
 	float wash = sin(0.88 * p.x + 1.4 * sin(0.63 * p.y)) * cos(0.50 * p.y - 0.37 * p.x);
-	float strokes = sin(5.0 * p.y + 2.1 * p.x + sin(2.3 * p.x)) * cos(0.92 * p.x - 0.76 * p.y);
+	float stroke_phase = 5.0 * p.y + 2.1 * p.x + sin(2.3 * p.x);
+	float strokes = sin(stroke_phase) * cos(0.92 * p.x - 0.76 * p.y);
+	strokes *= 1.0 - smoothstep(.30, 1.5, fwidth(stroke_phase));
 	float verge = smoothstep(1.1, 2.9, abs(field.x + 4.0 * sin(0.08 * field.y)));
 	vec3 hue = mix(vec3(0.96, 1.01, 1.025), vec3(1.065, 1.02, 0.94), 0.5 + 0.5 * wash);
 	vec3 grass = COLOR.rgb * mix(vec3(1.0), hue * (0.98 + 0.052 * wash + 0.016 * strokes), verge);
@@ -87,7 +89,7 @@ void fragment() {
 	if (alpine_range || frontier_crags) {
 		vec3 n = normalize(slope_normal);
 		float top = max(n.y, 0.0);
-		float stone_mask = 1.0-smoothstep(.46,.82,top + .055*wash);
+		float stone_mask = 1.0-smoothstep(.47,.86,top + .044*wash);
 		if (outcrop) {
 			shore = 1.0;
 			stone_mask = 1.0 - .62*smoothstep(.77,.97,top) * (.65+.35*clearing);
@@ -103,19 +105,23 @@ void fragment() {
 		vec3 rock = texture(limestone, warp.zy * vec2(.052,-.061)+shift).rgb * weights.x
 				  + texture(limestone, warp.xz * .078+shift).rgb * weights.y
 				  + texture(limestone, warp.xy * vec2(.057,-.061)+shift).rgb * weights.z;
-		// Broad colour planes keep cliffs readable behind the small toy silhouettes.
-		rock = mix(vec3(.47,.56,.59),rock,.28);
+		// Dipping beds cross the whole rock face, while turf gathers on the benches.
+		float bed_warp = 1.08*sin(.068*field.x+.075*field.y) + .53*sin(.15*field.y-.092*field.x);
+		float bed_phase = elevation*.33 + field.x*.13 - field.y*.082 + bed_warp;
+		float beds = sin(bed_phase) * .62 + sin(bed_phase*.47+1.3) * .38;
+		float shelves = smoothstep(.14,.74,beds);
+		float basin = sin(.125*field.x+.060*field.y) * cos(.093*field.y-.074*field.x);
+		vec3 slate = mix(vec3(.172,.230,.255), vec3(.315,.337,.316), .31 + .46*shelves + .13*basin);
+		rock = mix(slate, rock * vec3(.77,.83,.86), .48);
+		rock *= 1.0 - .14*smoothstep(.55,.91,sin(bed_phase+1.0))*(1.0-.42*top);
 		float damp = (1.0-smoothstep(-1.5,11.0,elevation)) * (1.0-smoothstep(12.0,31.0,length(field-vec2(8.,-192.))));
-		float fissure = sin(warp.x*.32 + warp.z*.24 + sin(elevation*.16)) +
-			 .6*cos(field.x*.66-field.y*.23) + .38*wash;
-		// Thin dipping seams emerge through the hillside before the bare cliff begins.
-		float stratum = sin(elevation*.63+field.x*.23+field.y*.13+distortion.x*1.4);
-		float ledge = smoothstep(.48,.92,stratum)*smoothstep(.30,1.16,fissure);
-		stone_mask = max(stone_mask,.59*ledge*(1.0-smoothstep(.68,.90,top)));
-		float moss = smoothstep(-.02,.86,fissure) * smoothstep(.20,.72,top + .23*damp);
-		rock *= mix(vec3(.78,.84,.89),vec3(.45,.68,.66),damp);
-		rock = mix(rock,rock*vec3(.65,.80,.53),moss*.64);
-		rock *= mix(1.0,.78,smoothstep(.52,.91,dot(n,normalize(vec3(-.535,.682,-.499)))));
+		float bank_turf = (1.0-smoothstep(31.0,68.0,elevation))*smoothstep(.21,.70,top);
+		float ledge = max(shelves*smoothstep(.35,.81,top),bank_turf*.62) * smoothstep(-.80,.28,basin + .25*wash);
+		stone_mask = max(stone_mask,.42*shelves*(1.0-smoothstep(.66,.90,top)));
+		rock = mix(rock,rock*vec3(.68,.96,.72),ledge*.76);
+		rock *= mix(vec3(1.0),vec3(.59,.77,.74),damp*.68);
+		vec3 dry_turf = mix(rock*vec3(.71,.90,.75),grass,.58);
+		grass = mix(grass,dry_turf,(1.0-smoothstep(.56,.94,top))*.74);
 		grass = mix(grass,rock,stone_mask);
 		float snow = 0.0;
 		vec3 powder = vec3(0.0);
@@ -189,13 +195,14 @@ void fragment() {
 		turf=0.0;
 	}
 	meadow_cover = turf * shore;
-	// Large coloured panels follow the continuous terrain and fade before they alias.
-	vec2 panel_uv = field * 0.68;
-	vec2 edge = min(fract(panel_uv), 1.0-fract(panel_uv));
-	vec2 aa = max(fwidth(panel_uv), vec2(0.001));
-	vec2 line = 1.0-smoothstep(vec2(0.0), aa+0.009, edge);
-	float seam = max(line.x,line.y)*(1.0-smoothstep(0.03,0.22,max(aa.x,aa.y)));
 	vec3 ground_color = meadow_skylight(mix(bed, grass, shore), meadow_cover);
-	ALBEDO = mix(ground_color, floor(ground_color*19.0+0.5)/19.0,0.26)*(1.0-0.078*seam);
+	if (alpine_range) {
+		float view_distance = distance(CAMERA_POSITION_WORLD,vec3(field.x,elevation,field.y));
+		float aerial = smoothstep(63.0,235.0,view_distance);
+		float valley = (1.0-smoothstep(11.0,67.0,elevation)) * aerial;
+		ground_color = mix(ground_color, ground_color*vec3(.78,.94,1.13), aerial*.66);
+		ground_color = mix(ground_color,vec3(.28,.41,.49),valley*.19);
+	}
+	ALBEDO = ground_color;
 	ROUGHNESS = 1.0;
 }

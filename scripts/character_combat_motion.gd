@@ -2,8 +2,14 @@ extends RefCounted
 ## Wind-up, contact and follow-through targets in the shared rig's -Z facing space.
 
 const DURATIONS := {"slash": 0.28, "heavy": 0.32, "thrust": 0.28, "cast": 0.28, "guard": 0.32,
-	"punch": 0.37, "flinch": 0.30, "lantern": 0.42, "finch": 0.34, "bow_release": 0.32}
+	"punch": 0.37, "flinch": 0.30, "lantern": 0.42, "finch": 0.34, "bow_release": 0.32, "door_push": 0.68}
 const POSES := {
+	"door_push": {
+		"left": [Vector3(-.29,-.16,-.24), Vector3(-.18,.14,-.93), Vector3(-.27,-.09,-.55)],
+		"right": [Vector3(.34,-.45,-.17), Vector3(.32,-.39,-.25), Vector3(.36,-.44,-.19)],
+		"tool": [Vector3(.20,.94,.18), Vector3(.17,.93,-.24), Vector3(.20,.97,.11)],
+		"torso": [Vector3(.015,-.04,0), Vector3(.12,.14,.04), Vector3(.02,.05,0)],
+	},
 	"bow_release": {
 		"right": [Vector3(.19,.16,-.88), Vector3(.17,.17,-.95), Vector3(.23,.11,-.83)],
 		"left": [Vector3(.33,.16,-.49), Vector3(.18,.26,-.18), Vector3(-.12,.24,.02)],

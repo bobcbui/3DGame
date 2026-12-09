@@ -30,7 +30,10 @@ func _check() -> void:
 	assert(_check_natural_trails())
 	_check_gate_captions()
 	assert(await _check_third_person_controls())
-	assert(await _check_crossing_support())
+	if not await _check_crossing_support():
+		push_error("A bridge route was not usable")
+		quit(1)
+		return
 	assert(await _check_water())
 	_check_crossing_help()
 	print("MORPH_CULTIVATION_WALK_ORDER_OK")
@@ -215,10 +218,12 @@ func _check_crossing_support() -> bool:
 		var north := _support_at(end)
 		assert(not south.is_empty() and not north.is_empty(), "Missing bank approach at " + bridge.id)
 		assert(not Data.WeaponArts.is_submerged(south.position) and not Data.WeaponArts.is_submerged(north.position))
-		for endpoints in [[south.position, north.position], [north.position, south.position]]:
+		for direction_index in 2:
+			var endpoints: Array = [[south.position, north.position], [north.position, south.position]][direction_index]
 			var route := WalkRoute.find(game, endpoints[0], endpoints[1])
-			assert(not route.is_empty(), "One-way or blocked crossing " + bridge.id)
-			assert(_route_collider_names(endpoints[0], route).has(collider), "Route did not cross " + bridge.id)
+			print("BRIDGE_ROUTE id=%s direction=%d start=%s end=%s points=%d" % [bridge.id, direction_index, endpoints[0], endpoints[1], route.size()])
+			if route.is_empty() or not _route_collider_names(endpoints[0], route).has(collider):
+				return false
 		assert(game._party_ground_landing(center, false).distance_to(center) < 0.10, "Unsafe party landing on " + bridge.id)
 	return true
 

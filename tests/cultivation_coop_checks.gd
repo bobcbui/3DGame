@@ -10,7 +10,6 @@ const REALM := "sand"
 const WEAPON := "wish_kiln_pike"
 const HOST_NAME := "砂门同行"
 const GUEST_NAME := "临晷剑客"
-const READY_HP := 322
 
 var role := ""
 var rendezvous := ""
@@ -19,6 +18,8 @@ var profile_path := ""
 var save_path := ""
 var prefs_path := ""
 var game: Session
+var last_strike_health_before := 0
+var last_strike_health_after := 0
 
 func _initialize() -> void:
 	var arguments := OS.get_cmdline_user_args()
@@ -62,7 +63,7 @@ func _check_host() -> bool:
 	assert(game.coop.run_id == 0 and not game.progress.realm_clears.has(REALM))
 	var first := _read("guest_first_attack")
 	var reduced_health := int(first.hp)
-	assert(reduced_health > 0 and reduced_health < READY_HP)
+	assert(reduced_health > 0 and reduced_health < int(first.before))
 	_press(KEY_G)
 	_click("RealmSelect_trial")
 	_click("RealmMode_trial_normal")
@@ -97,7 +98,7 @@ func _check_host() -> bool:
 	assert(await _wait_mark("guest_saw_teammate"))
 	assert(await _strike_once(KEY_J))
 	var remaining := _total_health()
-	assert(remaining < reduced_health and remaining > 0)
+	assert(remaining < last_strike_health_before and remaining > 0)
 	_mark("host_struck", {"hp": remaining})
 	assert(await _wait_mark("guest_saw_strike"))
 	assert(await _finish_fight())
@@ -126,7 +127,7 @@ func _check_guest() -> bool:
 	assert(await _wait(func(): return game.party.mode == "guest" and _overworld_teammate_visible(), "guest room handshake did not finish"))
 	assert(await _open_realm("normal"))
 	assert(await _wait(func(): return _arena_ready(3), "guest arena never subscribed"))
-	assert(game.coop_teammates.is_empty() and _total_health() == READY_HP)
+	assert(game.coop_teammates.is_empty() and not game.enemies.is_empty() and _total_health() > 0)
 	var guardian := game.enemies.back() as Enemy
 	await _walk_toward(Vector2(guardian.position.x, guardian.position.z + 3.8), 0.35)
 	assert(await _wait(func():
@@ -136,9 +137,9 @@ func _check_guest() -> bool:
 	assert(await _strike_once(KEY_1))
 	var original_run: int = game.coop.run_id
 	var reduced_health := _total_health()
-	assert(reduced_health < READY_HP and reduced_health > 0)
+	assert(reduced_health < last_strike_health_before and reduced_health > 0)
 	await _walk_toward(Vector2(Data.TRIAL_ENTRY.x, Data.TRIAL_ENTRY.z), 0.45)
-	_mark("guest_first_attack", {"run": original_run, "hp": reduced_health})
+	_mark("guest_first_attack", {"run": original_run, "hp": reduced_health, "before": last_strike_health_before})
 	assert(await _wait_mark("host_separate_run"))
 	assert(game.coop.run_id == original_run and game.coop_teammates.is_empty())
 	assert(_total_health() == reduced_health and game.oath_id.is_empty())
@@ -262,11 +263,14 @@ func _leave_realm() -> bool:
 	return await _wait(func(): return not game.in_trial and game.coop.run_id == 0, "realm did not close")
 
 func _strike_once(key: Key) -> bool:
-	var before := _total_health()
 	assert(await _approach_enemy(4.15))
 	await create_timer(0.14).timeout
+	last_strike_health_before = _total_health()
 	_press(key)
-	return await _wait(func(): return _total_health() < before, "normal attack failed to change shared health")
+	var changed := await _wait(func(): return _total_health() < last_strike_health_before,
+		"normal attack failed to change shared health")
+	last_strike_health_after = _total_health()
+	return changed
 
 func _finish_fight() -> bool:
 	var deadline := Time.get_ticks_msec() + 25000

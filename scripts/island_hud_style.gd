@@ -54,6 +54,11 @@ static func draw_hud_corners(canvas: CanvasItem, extent: Vector2) -> void:
 		canvas.draw_colored_polygon(blade, Color("c7aa70b0"))
 		canvas.draw_line(base, base + Vector2(4,4) * inward, Color("f7e4aa"), 0.9, true)
 
+static func draw_location_sprig(canvas: Control) -> void:
+	canvas.draw_polyline(PackedVector2Array([Vector2(2, 18), Vector2(22, 17), Vector2(38, 13), Vector2(50, 6)]), HUD_FRAME, 1.0, true)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(25, 16), Vector2(32, 8), Vector2(42, 6), Vector2(35, 13)]), HUD_FRAME)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(38, 13), Vector2(45, 10), Vector2(52, 11), Vector2(47, 14)]), HUD_FRAME)
+
 static func hud_button_skin(control: BaseButton, emphasis := false, pad := Vector2(9, 4), radius := 8) -> void:
 	button_skin(control, emphasis, pad)
 	var base := Color("ffcf83") if emphasis else Color("244957ee")
@@ -86,3 +91,10 @@ static func button_skin(control: BaseButton, emphasis := false, pad := Vector2(1
 	control.add_theme_color_override("font_hover_pressed_color", ink)
 	control.add_theme_color_override("font_focus_color", ink)
 	control.add_theme_color_override("font_disabled_color", Color("879488"))
+
+static func clear_shortcut_surface(control: Button) -> void:
+	control.flat = true
+	control.focus_mode = Control.FOCUS_NONE
+	var empty := StyleBoxEmpty.new()
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		control.add_theme_stylebox_override(state, empty)

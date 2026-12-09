@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled, world_vertex_coords;
 #include "res://games/cultivation/assets/meadow_wind.gdshaderinc"
 
+uniform vec3 canopy_tint = vec3(1.0);
+uniform float canopy_fill = 0.0;
+
 varying vec3 surface_pos;
 varying vec3 paint_normal;
 varying float foliage;
@@ -25,7 +28,8 @@ void fragment() {
 	float leaf = smoothstep(0.12,0.60,foliage);
 	float fringe = smoothstep(.85,.98,foliage);
 	crown *= mix(vec3(.81,.88,.82),vec3(.67,.80,.70),fringe);
-	ALBEDO = COLOR.rgb * mix(vec3(bark), crown, leaf);
+	ALBEDO = COLOR.rgb * mix(vec3(bark), crown * canopy_tint, leaf);
+	EMISSION = ALBEDO * vec3(.61,.84,1.02) * (canopy_fill * leaf);
 	NORMAL = normalize(mat3(VIEW_MATRIX) * paint_normal);
 	ROUGHNESS = 1.0;
 }

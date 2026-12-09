@@ -7,7 +7,8 @@ class RemoteLook extends Look:
 	func _is_remote_windows() -> bool:
 		return true
 
-var game: Session
+var game
+var lakeside := false
 var start_cursor: Vector2i
 
 func _initialize() -> void:
@@ -25,7 +26,8 @@ func _run() -> void:
 		quit()
 		return
 	start_cursor = DisplayServer.mouse_get_position()
-	game = Session.new()
+	lakeside = "--lakeside" in OS.get_cmdline_user_args()
+	game = preload("res://games/princess/princess_session.gd").new() if lakeside else Session.new()
 	if simulate:
 		game._mouse_look = RemoteLook.new()
 	print("Windows RDP camera test, simulated session detection: ", simulate)
@@ -35,7 +37,11 @@ func _run() -> void:
 	root.add_child(game)
 	if not game.initial_content_built: await game.initial_content_ready
 	# Exercise edge hold at the timber office with its eave beside the camera.
-	game._ground_teleport(game.Way.LEDGER+Vector2(0,-2.1),0)
+	if lakeside:
+		game._walk_to(game.estate.ground(Vector2(1,11))+Vector3.UP*.08)
+		game._update_location()
+	else:
+		game._ground_teleport(game.Way.LEDGER+Vector2(0,-2.1),0)
 	root.grab_focus()
 	for i in 12: await process_frame
 	if not root.has_focus() or Input.mouse_mode != Input.MOUSE_MODE_CONFINED_HIDDEN:
@@ -53,8 +59,8 @@ func _run() -> void:
 		game._update_camera(1.0)
 		var turn := 0.0
 		var camera_turn := 0.0
-		var previous := game.yaw
-		var camera_previous := game.camera.rotation.y
+		var previous: float = game.yaw
+		var camera_previous: float = game.camera.rotation.y
 		# Advance five seconds without sending any further mouse packets.
 		for frame in 300:
 			_tick()
@@ -70,14 +76,14 @@ func _run() -> void:
 			_finish("horizontal turning changed the pitch")
 			return
 		_place_cursor(edge - Vector2i(direction * 3, 0))
-		var stopped := game.yaw
+		var stopped: float = game.yaw
 		for i in 15: _tick()
 		if absf(angle_difference(stopped, game.yaw)) > 0.002:
 			_finish("camera continued after an inward mouse movement")
 			return
 	_place_cursor(Vector2i(center.x, size.y - 1))
 	for i in 100: _tick()
-	var tilted := game.pitch
+	var tilted: float = game.pitch
 	for i in 20:
 		_tick()
 		if not is_equal_approx(game.pitch, tilted):
@@ -87,10 +93,12 @@ func _run() -> void:
 	if tilted < 1.0 or game.pitch >= tilted:
 		_finish("camera could not tilt back from the limit")
 		return
-	game.journal.open_page("map")
-	var released_yaw := game.yaw
+	if lakeside: game._show("map")
+	else: game.journal.open_page("map")
+	var released_yaw: float = game.yaw
 	_place_cursor(Vector2i(1, center.y))
-	game.journal.close_page()
+	if lakeside: game._show("")
+	else: game.journal.close_page()
 	for i in 12: _tick()
 	if absf(angle_difference(released_yaw, game.yaw)) > 0.002:
 		_finish("stale edge motion after closing map")

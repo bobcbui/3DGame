@@ -353,7 +353,7 @@ func _build_left(nickname: String) -> void:
 	sprig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sprig.custom_minimum_size = Vector2(53, 21)
 	sprig.size_flags_vertical = Control.SIZE_SHRINK_END
-	sprig.draw.connect(func(): _draw_location_sprig(sprig))
+	sprig.draw.connect(func(): UiStyle.draw_location_sprig(sprig))
 	heading.add_child(sprig)
 	column.add_child(heading)
 	nickname_label = label(nickname, 17, PAPER)
@@ -378,12 +378,6 @@ func _build_left(nickname: String) -> void:
 	party_count_label.name = "PartyWorldStatus"
 	party_count_label.hide()
 	column.add_child(party_count_label)
-
-func _draw_location_sprig(canvas: Control) -> void:
-	var gold := UiStyle.HUD_FRAME
-	canvas.draw_polyline(PackedVector2Array([Vector2(2, 18), Vector2(22, 17), Vector2(38, 13), Vector2(50, 6)]), gold, 1.0, true)
-	canvas.draw_colored_polygon(PackedVector2Array([Vector2(25, 16), Vector2(32, 8), Vector2(42, 6), Vector2(35, 13)]), gold)
-	canvas.draw_colored_polygon(PackedVector2Array([Vector2(38, 13), Vector2(45, 10), Vector2(52, 11), Vector2(47, 14)]), gold)
 
 func _build_rank_progress(parent: VBoxContainer) -> void:
 	rank_button = button("", "", _toggle_rank_details)
@@ -612,7 +606,7 @@ func _build_status() -> void:
 	var prompt := HBoxContainer.new()
 	prompt.add_theme_constant_override("separation", 9)
 	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_interaction_keycap = _keycap(OS.get_keycode_string(Data.INTERACT_KEY), true)
+	_interaction_keycap = _keycap(OS.get_keycode_string(Data.INTERACT_KEY))
 	prompt.add_child(_interaction_keycap)
 	interaction_label = label("", 16, PAPER)
 	interaction_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -665,7 +659,7 @@ func _build_jump_button(parent: HBoxContainer) -> void:
 	jump_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	jump_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(jump_status)
-	content.add_child(_keycap("Alt", false))
+	content.add_child(_keycap("Alt"))
 	var inset := margin(content, 6, 2, 6, 2)
 	inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	jump_button.add_child(inset)
@@ -779,7 +773,9 @@ func update_loadout(medicine_cooldown: float, sealed := false) -> void:
 		var weapon_id: String = prepared[index]
 		var key := weapon_keys[index]
 		key.disabled = weapon_id.is_empty()
-		key.set_pressed_no_signal(index == active_slot and (sandbox or not practice_weapon_borrowed))
+		var is_active := index == active_slot and (sandbox or not practice_weapon_borrowed)
+		key.set_pressed_no_signal(is_active)
+		_set_hotkey_color(key, GOLD if is_active else (SAGE if key.disabled else PAPER))
 		key.tooltip_text = "空法器栏 · 按 B 配置" if key.disabled else str(Data.Equipment.weapon(weapon_id).name)
 	var usable := not sealed and medicine_cooldown <= 0.0
 	for index in medicine_keys.size():
@@ -787,6 +783,7 @@ func update_loadout(medicine_cooldown: float, sealed := false) -> void:
 		var stock := progress.count(medicine)
 		var key := medicine_keys[index]
 		key.disabled = not usable or medicine.is_empty() or stock <= 0
+		_set_hotkey_color(key, SAGE if key.disabled else PAPER)
 		key.tooltip_text = "空丹药栏 · 按 B 配置" if medicine.is_empty() else "%s ×%d" % [Data.ITEMS[medicine][0], stock]
 	medicine_status.text = "封药" if sealed else ("%.1fs" % medicine_cooldown if medicine_cooldown > 0.0 else "丹药")
 
@@ -826,13 +823,16 @@ func _build_quick_menu() -> void:
 
 func _shortcut(caption: String, key: String, glyph: String, action: Callable, filled := false, quest_badge := false) -> Button:
 	var control := button("", "", action, filled)
-	UiStyle.hud_button_skin(control, filled)
+	if key.is_empty():
+		UiStyle.hud_button_skin(control, filled)
+	else:
+		UiStyle.clear_shortcut_surface(control)
 	control.tooltip_text = "%s · %s" % [caption, key]
 	control.custom_minimum_size.y = 38 if filled else 34
 	var content := HBoxContainer.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override("separation", 5)
-	var tint := UiStyle.INK if filled else PAPER
+	var tint := PAPER if not key.is_empty() else UiStyle.INK if filled else PAPER
 	if not glyph.is_empty():
 		content.add_child(_glyph(glyph, tint, 18))
 	var points := 15 if filled else 14
@@ -842,7 +842,8 @@ func _shortcut(caption: String, key: String, glyph: String, action: Callable, fi
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.custom_minimum_size.x = ceilf(get_theme_default_font().get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x)
 	content.add_child(title)
-	content.add_child(_keycap(key, filled))
+	if not key.is_empty():
+		content.add_child(_keycap(key))
 	if quest_badge:
 		_quest_quick = control
 		_add_quest_badge(content)
@@ -891,17 +892,10 @@ func refresh_quest_rewards() -> void:
 	_quest_quick.tooltip_text = "任务 · L" if ready == 0 else "任务 · L · %d 项待领取" % ready
 	_quest_ready_badge.visible = ready > 0
 
-func _keycap(key: String, highlighted: bool) -> Control:
-	var chip := PanelContainer.new()
-	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var fill := Color("27372c") if highlighted else Color("14271ff0")
-	var border := Color("b99b6e") if highlighted else Color("a9956c")
-	chip.add_theme_stylebox_override("panel", UiStyle.surface(fill, border, 5, Vector2(5, 1)))
+func _keycap(key: String) -> Label:
 	var caption := label(key, 12, PAPER)
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.add_child(caption)
-	return chip
+	return caption
 
 func _add_loadout_keys(parent: HBoxContainer, keys: Array, controls: Array[Button], action: Callable, prefix: String) -> void:
 	for index in keys.size():
@@ -912,9 +906,13 @@ func _add_loadout_keys(parent: HBoxContainer, keys: Array, controls: Array[Butto
 		control.custom_minimum_size = Vector2(26, 25)
 		control.add_theme_font_size_override("font_size", 14)
 		control.toggle_mode = prefix == "CombatWeapon"
-		UiStyle.hud_button_skin(control, false, Vector2(4, 1), 5)
+		UiStyle.clear_shortcut_surface(control)
 		parent.add_child(control)
 		controls.append(control)
+
+func _set_hotkey_color(control: Button, tint: Color) -> void:
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color", "font_focus_color"]:
+		control.add_theme_color_override(state, tint)
 
 func _glyph(id: String, tint: Color, extent: int) -> TextureRect:
 	var glyph := TextureRect.new()

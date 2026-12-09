@@ -31,8 +31,6 @@ func _ready() -> void:
 	_previous_fps = Engine.max_fps
 	_prepare_audio_bus()
 	_load_options()
-	if _previous_mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
-		values.fullscreen = true
 	_apply_audio()
 	Engine.max_fps = int(values.fps_limit)
 	apply_display()

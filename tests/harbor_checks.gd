@@ -38,6 +38,7 @@ func _run() -> void:
 	print("MORPH_HARBOR_ENTRY_OK")
 
 	await _drive(city)
+	assert(City.SpaceInventory.new(_profile_path).count(City.SpaceInventory.TOURING) == 1)
 	await _swim(city)
 	await _fight(city)
 	_tap(KEY_ESCAPE)
@@ -187,5 +188,9 @@ func _key(code: Key, down: bool) -> void:
 
 func _clean() -> void:
 	preload("res://tests/cosmetic_fixture.gd").clear(_profile_path)
+	for suffix: String in [".harbor.json", ".space.json"]:
+		var sidecar := _profile_path.get_basename() + suffix
+		if FileAccess.file_exists(sidecar):
+			DirAccess.remove_absolute(sidecar)
 	if FileAccess.file_exists(_profile_path):
 		DirAccess.remove_absolute(_profile_path)

@@ -5,6 +5,7 @@ const Profile = preload("res://scripts/character_profile.gd")
 const Game = preload("res://scripts/exploration.gd")
 const EntryResource = preload("res://scripts/game_entry.gd")
 const Cultivation = preload("res://games/cultivation/cultivation_session.gd")
+const Princess = preload("res://games/princess/princess_session.gd")
 const Atlas = preload("res://games/cultivation/cultivation_map.gd")
 const Shooter = preload("res://games/shooter/shooter_session.gd")
 const Ruin = preload("res://games/shooter/ruin_session.gd")
@@ -61,13 +62,16 @@ func _check_flow() -> void:
 	assert(_hover_cursor(lobby_preview, Input.CURSOR_DRAG, native_mouse))
 	await _check_lobby_navigation(hub.screen, native_mouse)
 
-	assert(hub.GAMES[0].title == "萝莉修仙传")
+	assert(hub.GAMES[0].title == "我的空间")
+	var legacy_cultivation := "legacy-cultivation" in OS.get_cmdline_user_args()
 	var legacy_deck := "deck-training" in OS.get_cmdline_user_args()
 	var play_buttons: Array[String] = ["PlayCultivation", "PlayCargoShip"]
 	for i in play_buttons.size():
 		var play := hub.screen.find_child(play_buttons[i], true, false) as Button
 		assert(_hover_cursor(play, Input.CURSOR_POINTING_HAND, native_mouse))
-		if i==1 and legacy_deck:
+		if i==0 and legacy_cultivation:
+			hub._launch(preload("res://games/cultivation/game.tres"))
+		elif i==1 and legacy_deck:
 			var training := (hub.GAMES[1] as Resource).duplicate() as EntryResource
 			training.scene_path="res://games/shooter/game.tscn"
 			hub._launch(training)
@@ -81,7 +85,7 @@ func _check_flow() -> void:
 		assert(meter.get_global_rect().end == root.get_visible_rect().end and meter.size.x == root.get_visible_rect().size.x)
 		await hub.game_entered
 		var game := hub.screen as Game
-		assert((game is Cultivation and i == 0) or (game is Shooter and i == 1))
+		assert(((game is Princess or game is Cultivation) and i == 0) or (game is Shooter and i == 1))
 		assert(game.profile_path == save_path)
 		assert(game.character.settings == saved)
 		assert(game.world_cursor.mouse_default_cursor_shape == Control.CURSOR_CROSS)
@@ -89,13 +93,20 @@ func _check_flow() -> void:
 		for frame in 35:
 			await physics_frame
 		assert(game.player.is_on_floor())
-		assert(game.camera.get_cull_mask_value(2) == (not game.first_person))
+		var in_first_person: bool = game._first_person_view() if game is Princess else game.first_person
+		assert(game.camera.get_cull_mask_value(2) == (not in_first_person))
 		if game is Ruin:
 			assert(game.pointer_captured and game.district.gate_points.size() == 4)
 			assert(_check_shooter_viewmodel(game))
 			assert(game.find_child("RuinHealth", true, false).value == 100)
 		elif game is Shooter:
 			assert(legacy_deck and await _check_shooter(game,game.viewport.get_parent(),native_mouse))
+		elif game is Princess:
+			assert(game._locked and not game.hud.aim_mark.visible)
+			game._show("map")
+			assert(game.hud.map_panel.visible and not game._locked)
+			game._show("")
+			assert(game._locked)
 		else:
 			var pointer := root.get_visible_rect().size * Vector2(0.40, 0.44)
 			var help := game.journal.find_child("HelpButton", true, false) as Button
@@ -148,13 +159,16 @@ func _check_flow() -> void:
 		if game is Cultivation:
 			assert(_check_cultivation_settings(game))
 			assert(hub.screen.name == "Lobby" and Engine.max_fps == lobby_fps)
-			(hub.screen.find_child("PlayCultivation", true, false) as Button).pressed.emit()
+			hub._launch(preload("res://games/cultivation/game.tres"))
 			await hub.game_entered
 			var reloaded := hub.screen as Cultivation
 			assert(reloaded.settings.values.volume == 37 and Engine.max_fps == 120)
 			assert(is_equal_approx(reloaded.viewport.scaling_3d_scale, 0.85))
 			(reloaded.journal.find_child("CultivationSettingsButton", true, false) as Button).pressed.emit()
 			(reloaded.journal.find_child("CultivationExitButton", true, false) as Button).pressed.emit()
+		elif game is Princess:
+			assert(game.hud.menu.visible and not game._locked)
+			game.hud.exit_requested.emit()
 		else:
 			assert(hub.screen == game and not (game as Shooter).pointer_captured)
 			_shooter_key(KEY_ESCAPE, true, true)
@@ -803,7 +817,7 @@ func _mouse_button(point: Vector2, button: MouseButton, pressed: bool) -> void:
 	root.push_input(event, true)
 
 func _clean_fixture() -> void:
-	preload("res://tests/cosmetic_fixture.gd").clear(save_path)
+	preload("cosmetic_fixture.gd").clear(save_path)
 	for file: String in [save_path, preferences_path, progress_path]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)

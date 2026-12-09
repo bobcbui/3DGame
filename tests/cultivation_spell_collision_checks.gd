@@ -265,6 +265,8 @@ func _mount(title: String, background := false) -> Session:
 	root.add_child(game)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
 	for slot in ARTS.size():
+		if not game.progress.learned(ARTS[slot]):
+			assert(game.progress.learn(ARTS[slot]))
 		assert(game.progress.assign(ARTS[slot], slot))
 	if background:
 		game.hide()

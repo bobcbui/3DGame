@@ -11,8 +11,8 @@ const DROP := "abyss_moon"
 const ODD_DROP := "sun_dial"
 const PINE_MEDICINE := "pine_balm"
 const ORIGIN := Vector2(0, 25)
-const TIDE_BAR := ["tide_echo", "barrier", "", "spark", "restore", "seal", ""]
-const EMPTY_HAND_BAR := ["dash", "restore", "", "", "", "", ""]
+const TIDE_BAR := ["tide_echo", "barrier", "gust", "spark", "restore", "seal", "fan"]
+const EMPTY_HAND_BAR := ["dash", "restore", "barrier", "gust", "spark", "seal", "fan"]
 
 var profile_path := "user://cultivation_trade_check_%d.json" % OS.get_process_id()
 var save_path := profile_path.get_basename() + ".cultivation.json"

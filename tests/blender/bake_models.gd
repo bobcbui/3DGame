@@ -36,13 +36,18 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	assert(args.size() == 2 and args[0] in ["capture", "pack"])
+	assert(args.size() in [2, 3] and args[0] in ["capture", "pack"])
 	packing = args[0] == "pack"
 	corners = FileAccess.get_file_as_bytes(args[1].path_join("chamfer.bin")).to_vector3_array()
 	assert(not corners.is_empty())
 	stream = FileAccess.open(args[1].path_join("lods.bin" if packing else "surfaces.bin"),
 		FileAccess.READ if packing else FileAccess.WRITE)
 	assert(stream != null)
+	if args.size() == 3:
+		assert(args[2] == "harbor_car")
+		_harbor_car()
+		_finish(args[0])
+		return
 	var gear := MeshLibrary.new()
 	for slot in ["hat", "backpack", "glasses"]:
 		for row: Array in Wardrobe.ITEMS[slot]:
@@ -106,14 +111,17 @@ func _run() -> void:
 	_bake_scene(gun, "res://games/shooter/assets/models/carbine.scn", true)
 	_vehicles()
 	_course_and_defense()
+	_finish(args[0])
+
+func _finish(mode: String) -> void:
 	if packing and stream.get_position() != stream.get_length():
 		failed = true
 		push_error("Unused Blender surfaces")
 	stream.close()
-	print("MODEL_BAKE ", args[0], " surfaces=", surface_id, " success=", not failed)
+	print("MODEL_BAKE ", mode, " surfaces=", surface_id, " success=", not failed)
 	quit(1 if failed else 0)
 
-func _vehicles() -> void:
+func _harbor_car() -> void:
 	var car := HarborCar.new()
 	car.name = "CarBody"
 	car.build(Color.WHITE)
@@ -122,6 +130,9 @@ func _vehicles() -> void:
 	_name_parts(car.brake_lamps, "Brake")
 	car.set_script(null)
 	_bake_scene(car, "res://games/harbor/assets/models/car.scn", true)
+
+func _vehicles() -> void:
+	_harbor_car()
 	var kart := Kart.new()
 	kart.name = "KartBody"
 	kart.build(Color.WHITE)

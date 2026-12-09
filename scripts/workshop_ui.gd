@@ -173,7 +173,7 @@ func workshop_brand() -> HBoxContainer:
 	mark.custom_minimum_size = Vector2(43, 43)
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(mark)
-	var word := label("小妹宇宙", 28, CREAM)
+	var word := label("牛马宇宙", 28, CREAM)
 	word.add_theme_font_override("font", _brand_font)
 	word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(word)

@@ -58,6 +58,8 @@ func _join() -> bool:
 	assert(await _wait(func(): return host.coop_trial and host.coop.run_id > 0))
 	_press(KEY_G)
 	assert(game.journal.active_page == "challenges")
+	_button("RealmSelect_bell").pressed.emit()
+	await process_frame
 	_button("RealmMode_bell_normal").pressed.emit()
 	assert(await _wait(func(): return game.coop_trial and game.coop.run_id == host.coop.run_id and not game.coop.frame.is_empty()))
 	arena = host.coop._arenas[host.coop.run_id]

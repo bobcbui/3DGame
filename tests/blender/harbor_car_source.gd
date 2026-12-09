@@ -13,6 +13,7 @@ func build(tint: Color) -> void:
 	var edge := _material(tint.darkened(0.24), 0.36)
 	edge.resource_name = "BodyTrim"
 	var glass := _material(Color("#314b54"), 0.23)
+	glass.resource_name = "CabinGlass"
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rubber := _material(Color("#1b2226"), 0.83)
 	var bright := _material(Color("#afb3a7"), 0.31)
@@ -25,6 +26,7 @@ func build(tint: Color) -> void:
 
 	# The longitudinal sections narrow at the ends and rise over each axle.
 	_body_shell(paint)
+	_cabin(rubber, bright)
 	var cream := _material(Color("#f9edd3"), 0.36)
 	var amber := _material(Color("#eca14d"), 0.34)
 	var low := [Vector3(-0.763,0.905,-0.99), Vector3(0.763,0.905,-0.99),
@@ -96,7 +98,42 @@ func _body_shell(paint: Material) -> void:
 		var axle_distance := minf(absf(z+1.28),absf(z-1.22))
 		var bottom := .332 + sqrt(maxf(0.0,.363*.363-axle_distance*axle_distance))
 		rings.append(_ring(z,half_width,bottom,roofline,.092))
-	_loft(rings,paint)
+	_loft(rings,paint,true)
+
+func _cabin(lining: Material, trim: Material) -> void:
+	var upholstery := _material(Color("#48615f"), .86)
+	var piping := _material(Color("#c5b897"), .80)
+	_box(self, Vector3(0,.421,-.04), Vector3(1.56,.10,1.73), lining)
+	for side: float in [-1, 1]:
+		_box(self, Vector3(side * .751,.678,-.04), Vector3(.077,.48,1.71), upholstery)
+		var x := side * .34
+		_box(self, Vector3(x,.444,.026), Vector3(.50,.095,.51), upholstery)
+		var back := _box(self, Vector3(x,.69,.245), Vector3(.50,.49,.12), upholstery)
+		back.rotation.x = .13
+		_box(self, Vector3(x,.98,.268), Vector3(.285,.190,.135), upholstery)
+		for edge: float in [-.191, .191]:
+			var seam := _box(self, Vector3(x+edge,.698,.179), Vector3(.011,.35,.012), piping)
+			seam.rotation.x = .13
+	_box(self, Vector3(0,.77,.697), Vector3(1.46,.37,.16), upholstery)
+	_box(self, Vector3(0,.887,-.743), Vector3(1.47,.117,.29), lining)
+	_box(self, Vector3(-.34,.956,-.649), Vector3(.36,.129,.09), upholstery)
+	for x: float in [-.41, -.275]:
+		_box(self, Vector3(x,.976,-.594), Vector3(.089,.055,.012), piping)
+	var wheel := TorusMesh.new()
+	wheel.inner_radius = .135
+	wheel.outer_radius = .164
+	wheel.rings = 32
+	wheel.ring_segments = 8
+	var column := MeshInstance3D.new()
+	column.mesh = wheel
+	column.material_override = lining
+	column.position = Vector3(-.34,.97,-.43)
+	column.rotation.x = 1.16
+	add_child(column)
+	for i in 3:
+		var angle := float(i) * TAU / 3.0
+		var end := column.position + column.basis * Vector3(cos(angle) * .143, 0, sin(angle) * .143)
+		_strut(column.position, end, .025, trim)
 
 func _ring(z: float, w: float, bottom: float, top: float, rim: float) -> PackedVector3Array:
 	var lower := bottom + minf(.039,(top-bottom)*.22)
@@ -105,7 +142,7 @@ func _ring(z: float, w: float, bottom: float, top: float, rim: float) -> PackedV
 		Vector3(-w,upper,z),Vector3(-w+rim,top-.01,z),Vector3(0,top+.007,z),
 		Vector3(w-rim,top-.01,z),Vector3(w,upper,z),Vector3(w,lower,z),Vector3(w-rim,bottom,z)])
 
-func _loft(rings: Array[PackedVector3Array], material: Material) -> void:
+func _loft(rings: Array[PackedVector3Array], material: Material, open_cabin := false) -> void:
 	var skin := SurfaceTool.new()
 	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
 	skin.set_material(material)
@@ -114,6 +151,8 @@ func _loft(rings: Array[PackedVector3Array], material: Material) -> void:
 		var a := rings[row]
 		var b := rings[row+1]
 		for i in count:
+			if open_cabin and i in [3,4] and a[0].z >= -.881 and b[0].z <= .791:
+				continue
 			var j := (i+1)%count
 			for p in [a[i],a[j],b[j],a[i],b[j],b[i]]:
 				skin.add_vertex(p)

@@ -38,17 +38,26 @@ def mix(a, b, t):
     return a + (b-a)*t
 
 
-def shore(x, z):
+def shore(x, z, trail_distance):
     for (za, wa, ca), (zb, wb, cb) in zip(SHORES, SHORES[1:]):
         if za <= z <= zb:
             t = (z-za)/(zb-za)
             width = mix(wa, wb, t)
             ripple = min(1, width/28)*(3.3*math.sin(z*.12)+2*math.sin(z*.27+x*.037))
-            # Foothills below the western summits spread out into the sea.
-            skirt = (15*math.exp(-((z+278)/18)**2) + 26*math.exp(-((z+139)/29)**2)) if x < -35 else 0
-            if x < -35:
-                skirt += 9.0*math.exp(-((z+124)/10.0)**2)
-            return min(width+skirt-abs(x-mix(ca, cb, t))+ripple, z-Z0, -64-z)
+            west = smooth(-32,-53,x)
+            skirt = 15*math.exp(-((z+278)/18)**2) + 26*math.exp(-((z+139)/29)**2) + 9*math.exp(-((z+124)/10)**2)
+            central = width-abs(x-mix(ca,cb,t))+ripple
+            mainland = central+west*skirt
+            previous = central+(skirt if x < -35 else 0)
+            # The southern ridges end at two offset headlands with an inlet between them.
+            headland = -20
+            for cx,cz,rx,rz,lean in [(-69,-133,25,29,.36),(-43,-130,19,27,-.28)]:
+                across,along = x-cx-lean*(z-cz),z-cz
+                radius = math.hypot(across/rx,along/rz)
+                headland = max(headland,(1-radius)*min(rx,rz)+.85*math.cos(z*.46+x*.29))
+            # Keep the original coast margin at the historic stair and switchback bearings.
+            blended = mix(previous,max(mainland,headland),smooth(5,15,trail_distance))
+            return min(blended,z-Z0,-64-z)
     return -20
 
 
@@ -131,9 +140,9 @@ def limestone_summits(x, z, floor):
     for cx,cz,rx,rz,yaw,base,rise in [
         (-80,-166,19,11,.40,35,50), (-89,-177,13,19,-.55,37,56),
         (-35,-138,16,9,-.54,41,56), (-20,-153,8,14,-.63,19,46),
-        (-103,-259,18,10,.32,31,48), (43,-250,27,12,-.77,27,36),
-        (67,-254,13,10,-.46,25,59), (104,-221,14,22,.68,20,39),
-        (-22,-199,14,16,-.46,13,31)]:
+        (-103,-259,18,10,.32,31,48), (43,-250,27,16,-.77,25,33),
+        (64,-250,19,15,-.46,22,42), (76,-258,19,16,-.25,20,30),
+        (104,-221,19,22,.68,20,33), (-22,-199,14,16,-.46,13,31)]:
         dx,dz = x-cx,z-cz
         if max(abs(dx),abs(dz)) > 1.9*max(rx,rz):
             continue
@@ -212,8 +221,40 @@ def snow_ridge(x, z, height, distance, grade):
     return mix(height,crest,blend)
 
 
+def south_face(x, z, height, trail_distance, bridge_distance):
+    # Rounded lower spurs support the snow ridge. Cut gullies between them
+    # and break the cliff into dipping bands instead of a single coastal wall.
+    weight = (smooth(-176,-146,z)*(1-smooth(-105,-99,z))*
+              smooth(-126,-105,x)*(1-smooth(-25,-14,x)))
+    weight *= smooth(6.5,19,trail_distance)*smooth(7,18,bridge_distance)
+    if weight <= 0:
+        return height
+    spurs = []
+    for cx,cz,rx,rz,rise,lean in [
+        (-88,-154,24,32,66,-.37), (-67,-141,17,31,80,.30),
+        (-50,-147,18,37,96,-.10), (-33,-144,15,28,63,-.31),
+    ]:
+        along = z-cz
+        across = x-cx-lean*along-2.1*math.sin(along*.16)
+        extent = math.hypot(across/rx,along/rz)
+        spurs.append(rise*(1-smooth(.14,1.30,extent)))
+    # The two lower foothills overlap the exposed face in front of the snow ridge.
+    for cx,cz,rx,rz,rise,lean in [(-77,-127,24,23,44,.53),(-40,-122,19,21,34,-.35)]:
+        across = x-cx-lean*(z-cz)
+        extent = math.hypot(across/rx,(z-cz)/rz)
+        spurs.append(rise*(1-smooth(.26,1.07,extent)))
+    crown = max(spurs)
+    toe = smooth(5,25,crown)*(1-smooth(73,92,crown))
+    shoulder = math.sin(.154*x-.082*z) + .35*math.cos(.25*z+.083*x)
+    bedding = .137*crown+.081*x-.044*z+.61*math.sin(x*.11-z*.097)
+    ledges = 2.65*(smooth(-.40,.94,math.sin(bedding))-.45)
+    relief = 1.9*shoulder+ledges
+    return mix(height,2.2+crown+relief*toe,weight)
+
+
 def landscape(x, z):
-    margin = shore(x,z)
+    d, grade = closest_trail(x,z)
+    margin = shore(x,z,d)
     if margin <= -5:
         return BED, 1000
     ridge = max(h*math.exp(-1.45*(((x-cx)/w)**2+((z-cz)/d)**2))
@@ -259,7 +300,6 @@ def landscape(x, z):
         channel = smooth(7,2,abs(x-spring_x(z)))*smooth(-231,-225,z)
         channel_floor = 22.4+.12*(-196-z)
         height = mix(height, channel_floor if z<=-196 else mix(channel_floor,-5.6,(z+196)/2), channel)
-    d, grade = closest_trail(x,z)
     # A weathered spur splits the exposed face above the eastern switchbacks.
     # The wide lower bench and oblique gullies meet the trail below at grade.
     if 15 < x < 108 and -267 < z < -151:
@@ -285,6 +325,7 @@ def landscape(x, z):
     if x < -25 and -178 < z < -105:
         shoulder_y = 94 - .64*math.hypot(x+54,(z+140)*1.1) - .018*((x+54)**2+(z+140)**2)
         height = max(height, shoulder_y + .85*undulation)
+    height = south_face(x,z,height,d,bridge_distance)
     height = mix(grade, height, smooth(2.3,9.5,d))
     height = snow_ridge(x,z,height,d,grade)
     # Grade the populated court gently; level only individual foundations and the west lot.
@@ -323,7 +364,8 @@ def landscape(x, z):
                 bed=mix(a[2],b[2],t)-.36
                 height=mix(bed+.75*smooth(width,width+1.9,offset),height,smooth(width+.35,width+2.4,offset))
                 break
-    return mix(BED, height, smooth(-5,7,margin)), d
+    foreshore = smooth(5,15,d)*smooth(-174,-142,z)*smooth(-17,-42,x)*(1-smooth(-114,-101,z))
+    return mix(BED,height,smooth(-5,mix(7,22,foreshore),margin)), d
 
 
 def png(name, rows, channels):
@@ -351,8 +393,9 @@ def heightfield():
             slope = math.hypot(dx,dz)
             x,z = X0+i*STEP,Z0+j*STEP
             grass = color_mix((145,180,92),(89,148,106),smooth(4,47,h))
-            rock = color_mix((111,132,132),(192,192,164),.5+.5*math.sin(h*1.9+x*.05))
-            color = color_mix(grass,rock,max(smooth(.42,1.08,slope),.66*smooth(36,56,h)))
+            strata = .5+.5*math.sin(h*.15+.075*x-.039*z+.74*math.sin(x*.07-z*.10))
+            rock = color_mix((105,125,131),(158,165,150),strata)
+            color = color_mix(grass,rock,max(smooth(.42,1.08,slope),.52*smooth(41,68,h)))
             if abs(x+92.5) <= 11.7 and abs(z+229) <= 10.2:
                 color = color_mix((147,169,102), (161,180,111), .5+.5*math.sin(x*.16+z*.08))
             snow = smooth(75,92,h + 2.6*math.sin(z*.31+x*.09))*(1-.38*smooth(.8,2,slope))

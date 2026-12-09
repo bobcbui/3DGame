@@ -361,7 +361,7 @@ func _new_session(profile: String, label: String) -> Session:
 
 func _play() -> void:
 	assert(hub.screen.name == "Lobby")
-	_click(hub.screen, "PlayCultivation")
+	hub._launch(preload("res://games/cultivation/game.tres"))
 	await hub.game_entered
 	game = hub.screen as Session
 	assert(is_instance_valid(game) and game.profile_path == path)

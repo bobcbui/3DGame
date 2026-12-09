@@ -33,7 +33,9 @@ var _recoil := 0.0
 var _cycle_left := 0.0
 var _flash_left := 0.0
 var _reload_active := false
-var _arm_profile: Dictionary = {}
+var _wearer: FirstPersonArms.Avatar
+var _key_light: DirectionalLight3D
+var _fill_light: DirectionalLight3D
 var _fixed := false
 
 func _ready() -> void:
@@ -61,8 +63,8 @@ func _ready() -> void:
 	environment.ambient_light_color = Color("d5e8ed")
 	environment.ambient_light_energy = 0.66
 	view_camera.environment = environment
-	_add_light(Vector3(-31, -27, -12), Color("fff0de"), 1.14)
-	_add_light(Vector3(22, 139, 0), Color("91d3e5"), 0.43)
+	_key_light = _add_light(Vector3(-31, -27, -12), Color("fff0de"), 1.14)
+	_fill_light = _add_light(Vector3(22, 139, 0), Color("91d3e5"), 0.43)
 	pivot = Node3D.new()
 	pivot.name = "WeaponRig"
 	pivot.position = HIP_POSITION
@@ -71,7 +73,7 @@ func _ready() -> void:
 	stage.size_changed.connect(_fit_frame)
 	_fit_frame()
 
-func equip(profile: Dictionary, id := WeaponModel.Arsenal.CARBINE) -> void:
+func equip(avatar: FirstPersonArms.Avatar, id := WeaponModel.Arsenal.CARBINE) -> void:
 	if is_instance_valid(weapon):
 		pivot.remove_child(weapon)
 		weapon.queue_free()
@@ -82,17 +84,36 @@ func equip(profile: Dictionary, id := WeaponModel.Arsenal.CARBINE) -> void:
 	weapon = WeaponModel.make(id) as WeaponModel
 	_fixed=id==WeaponModel.Arsenal.EMPLACEMENT
 	pivot.add_child(weapon)
-	if not is_instance_valid(arms) or _arm_profile!=profile:
-		if is_instance_valid(arms):
-			pivot.remove_child(arms)
-			arms.queue_free()
-		arms=FirstPersonArms.build(profile,Vector3.ZERO,weapon.support)
-		pivot.add_child(arms)
-		_arm_profile=profile.duplicate(true)
+	if avatar != _wearer:
+		if is_instance_valid(_wearer):
+			_wearer.clothing_fit_changed.disconnect(_refresh_arms)
+		_wearer = avatar
+		_wearer.clothing_fit_changed.connect(_refresh_arms)
+		_refresh_arms()
 	else:
 		FirstPersonArms.set_support_pose(arms,weapon.support,0.0)
 		FirstPersonArms.set_trigger_pressure(arms,0.0)
 	aim_weight=0.0
+
+func _refresh_arms() -> void:
+	if is_instance_valid(arms):
+		pivot.remove_child(arms)
+		arms.queue_free()
+	arms = FirstPersonArms.build(_wearer, Vector3.ZERO, weapon.support)
+	pivot.add_child(arms)
+
+func match_outdoor_light(camera: Camera3D, environment: Environment, sun: DirectionalLight3D, moon: DirectionalLight3D) -> void:
+	view_camera.environment.ambient_light_color = environment.ambient_light_color
+	view_camera.environment.ambient_light_energy = environment.ambient_light_energy
+	var camera_space := camera.global_basis.inverse()
+	_copy_light(_key_light, sun, camera_space)
+	_copy_light(_fill_light, moon, camera_space)
+
+func _copy_light(light: DirectionalLight3D, source: DirectionalLight3D, camera_space: Basis) -> void:
+	light.basis = camera_space * source.global_basis
+	light.light_color = source.light_color
+	light.light_energy = source.light_energy
+	light.visible = source.visible
 
 func look_moved(relative: Vector2) -> void:
 	_sway_target = (_sway_target + relative * 0.00050).limit_length(0.065)
@@ -186,9 +207,10 @@ func _set_reload_pose(progress: float) -> void:
 	hand += Vector3(-0.012, -0.026, 0.0) * sin(PI * reach_weight)
 	FirstPersonArms.set_support_pose(arms, hand, reach_weight, Basis.from_euler(turn))
 
-func _add_light(angles: Vector3, tint: Color, energy: float) -> void:
+func _add_light(angles: Vector3, tint: Color, energy: float) -> DirectionalLight3D:
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = angles
 	light.light_color = tint
 	light.light_energy = energy
 	stage.add_child(light)
+	return light

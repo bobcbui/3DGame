@@ -8,7 +8,7 @@ const Progress := preload("res://games/cultivation/cultivation_progress.gd")
 const Session := preload("res://games/cultivation/cultivation_session.gd")
 const TITLES := ["炼气初期", "炼气中期", "炼气后期", "筑基初期", "筑基后期", "金丹初成"]
 const THRESHOLDS := [0, 60, 150, 290, 490, 800]
-const HEALTH := [190, 210, 224, 244, 266, 290]
+const HEALTH := [100, 120, 134, 154, 176, 200]
 const DAMAGE := [0, 5, 10, 16, 23, 30]
 const WEAPON := "red_spear"
 const ART := "spear_thrust"
@@ -63,19 +63,20 @@ func _check_boundaries_and_legacy() -> bool:
 		"items": {WEAPON: 1}, "slots": [ART, "", "", "", "", "", ""]}, legacy_path) == OK)
 	var older := Progress.new(legacy_path)
 	assert(older.xp == 489 and older.slots[0] == ART and older.count(WEAPON) == 1)
-	assert(_check_summary(older, 3))
+	assert(_check_summary(older, 3, Data.health_cap(3, older.skill_levels)))
 	older.xp = 947
 	assert(older.save() == OK)
 	var resaved := Progress.new(legacy_path)
-	assert(resaved.xp == 947 and _check_summary(resaved, 5))
+	assert(resaved.xp == 947 and _check_summary(resaved, 5, Data.health_cap(5, resaved.skill_levels)))
 	return true
 
-func _check_summary(progress: Progress, rank: int) -> bool:
+func _check_summary(progress: Progress, rank: int, expected_health := -1) -> bool:
 	var summary := progress.rank_summary()
 	var capped := rank == THRESHOLDS.size() - 1
 	var required: int = 0 if capped else THRESHOLDS[rank + 1] - THRESHOLDS[rank]
 	var current: int = 0 if capped else progress.xp - THRESHOLDS[rank]
-	assert(progress.rank_index() == rank and progress.rank() == TITLES[rank] and progress.max_health() == HEALTH[rank])
+	var health: int = HEALTH[rank] if expected_health < 0 else expected_health
+	assert(progress.rank_index() == rank and progress.rank() == TITLES[rank] and progress.max_health() == health)
 	assert(summary.index == rank and summary.title == TITLES[rank] and summary.capped == capped)
 	assert(summary.health_bonus == HEALTH[rank] - HEALTH[0] and summary.damage_bonus == DAMAGE[rank])
 	assert(summary.current == current and summary.required == required and summary.remaining == required - current)
@@ -95,7 +96,8 @@ func _check_hud_and_open_content() -> bool:
 	assert(not details.is_visible_in_tree())
 
 	for art: String in Data.SKILLS:
-		assert(game.progress.learned(art), "%s was locked at rank zero" % art)
+		assert(game.progress.learned(art) == (art in Data.STARTER_ARTS), "%s starter availability was wrong" % art)
+	assert(game.progress.learn("storm_canon"))
 	_press(KEY_K)
 	assert(game.journal.active_page == "skills")
 	var search := _control("SkillSearch") as LineEdit
@@ -228,7 +230,11 @@ func _prepare_spear(session: Session) -> void:
 	session._select_weapon(0)
 	assert(progress.held_weapon() == WEAPON)
 	for pair: Array in [[ART, 0], ["restore", 1], ["guard", 2], ["barrier", 3]]:
+		if not progress.learned(pair[0]):
+			assert(progress.learn(pair[0]))
 		assert(progress.assign(pair[0], pair[1]))
+	if not progress.learned(PASSIVE):
+		assert(progress.learn(PASSIVE))
 	assert(progress.change_skill_level(ART, true) and progress.change_skill_level(PASSIVE, true))
 	assert(progress.skill_level(ART) == 2 and progress.skill_level(PASSIVE) == 2)
 	session._refresh_hud()

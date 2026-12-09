@@ -6,7 +6,7 @@ const CURRENT := "avatar://current"
 const SHARED := "公共角色与装扮"
 const TITLES := {
 	"market_roof":"星渡街市歇山顶",
-	"Victoria_Rubin": "维多利亚", "Sendagaya_Shino": "千驮谷筱",
+	"Victoria_Rubin": "维多利亚", "Rosewatch_Adventurer": "王城男性角色", "Sendagaya_Shino": "千驮谷筱",
 	"yunling_ancient_ginkgo": "云岭古银杏", "yunling_chain_bridge": "云岭锁链桥",
 	"yunling_lotus": "云岭荷花", "yunling_pavilion": "云岭亭", "sect_main_hall": "萝莉宗主殿",
 	"relic_ginkgo_sword": "银杏灵剑", "relic_firefly_staff": "流萤法杖", "relic_ember_finch": "烬羽灵铳",

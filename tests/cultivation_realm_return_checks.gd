@@ -55,7 +55,7 @@ func _check_solo() -> bool:
 	assert(game.journal._realm_map_state.exit == game._return_site())
 	var world_atlas := game.journal.find_child("RealmOverworldButton", true, false) as Button
 	world_atlas.pressed.emit()
-	assert(game.journal.page_content.get_child(0).name == "AtlasChart")
+	assert(game.journal.page_content.find_child("AtlasChart", true, false) != null)
 	assert(game.journal.player_map == origin)
 	game.journal.close_page()
 	var before := _combat_progress(game)

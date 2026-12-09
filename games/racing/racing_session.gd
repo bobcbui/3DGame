@@ -377,11 +377,18 @@ func _finish() -> void:
 	_motor.stream_paused = true
 	var new_record := _save_result()
 	cosmetic_earned.emit("mint_jacket")
+	var collection:=preload("res://scripts/cosmetic_collection.gd")
+	collection.grant(profile_path,"weapon_skin_rally")
+	cosmetic_earned.emit("weapon_skin_rally")
+	var share := preload("res://scripts/space_inventory.gd")
+	var unlocked := share.new(profile_path).award_once("racing_finished", {share.SPRINT: 1})
 	if earned_place == 1:
 		cosmetic_earned.emit("round_gold")
 	racing_hud.show_count("")
 	racing_hud.show_menu("刷新最快纪录" if new_record else "比赛结束",
-		"第 %d / 4 名  ·  总成绩 %s\n最快单圈 %s" % [earned_place, Dash.time_text(elapsed), Dash.time_text(quickest_lap)], "再跑一场", false)
+		"第 %d / 4 名  ·  总成绩 %s\n最快单圈 %s%s%s" % [earned_place, Dash.time_text(elapsed), Dash.time_text(quickest_lap),
+		"\n已解锁我的空间竞速卡丁车" if unlocked else "",
+		"\n获得武器涂装：赛道夕照"], "再跑一场", false)
 	_update_pointer()
 
 func _standing() -> int:

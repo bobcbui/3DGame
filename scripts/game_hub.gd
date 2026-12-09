@@ -30,7 +30,7 @@ class LobbyTabBar extends TabBar:
 
 const ROOM := preload("res://assets/lobby/bedroom.webp")
 const CHERRIES := preload("res://assets/lobby/cherry-orbit.svg")
-const LOBBY_HERO := preload("res://assets/terrace/island-hero.png")
+const LOBBY_HERO := preload("res://games/princess/assets/estate_cover.webp")
 const GALLERY_ART := {
 	&"PlayCultivation": LOBBY_HERO,
 	&"PlayCargoShip": preload("res://games/shooter/assets/ruin_cover.webp"),
@@ -43,7 +43,7 @@ const GALLERY_ART := {
 
 signal game_entered
 const GAMES: Array[Entry] = [
-	preload("res://games/cultivation/game.tres"),
+	preload("res://games/princess/game.tres"),
 	preload("res://games/town/game.tres"),
 	preload("res://games/shooter/game.tres"),
 	preload("res://games/harbor/game.tres"),
@@ -67,7 +67,7 @@ var _owned_cosmetics := {}
 var _pending_cosmetics := {}
 
 func _ready() -> void:
-	get_window().title = "小妹宇宙 · 游戏大厅"
+	get_window().title = "牛马宇宙 · 游戏大厅"
 	_build_theme()
 	workshop_background()
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -108,7 +108,7 @@ func _lobby_header() -> PanelContainer:
 	mark.custom_minimum_size = Vector2(45, 45)
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(mark)
-	var brand := label("小妹宇宙", 28, Album.INK)
+	var brand := label("牛马宇宙", 28, Album.INK)
 	brand.add_theme_font_override("font", _brand_font)
 	row.add_child(brand)
 	var divider := VSeparator.new()
@@ -264,7 +264,7 @@ func _show_welcome() -> void:
 	input.grab_focus()
 
 func _show_lobby(initial_tab := LobbyTab.GAMES) -> void:
-	get_window().title = "小妹宇宙 · 游戏大厅"
+	get_window().title = "牛马宇宙 · 游戏大厅"
 	Inventory.restore_game_rewards(profile_path)
 	_owned_cosmetics = Profile.Collection.owned(profile_path, profile.wardrobe)
 	var root := VBoxContainer.new()
@@ -328,7 +328,6 @@ func _show_lobby(initial_tab := LobbyTab.GAMES) -> void:
 		stage_area.set_anchor(SIDE_TOP, 0.045 if editing else 0.130, true)
 		stage_area.set_anchor(SIDE_BOTTOM, 1.0 if editing else 0.847, true)
 	tabs.tab_changed.connect(_change_lobby_tab.bind(tabs, pages, catalog, preview, nickname, frame_preview))
-	preview.avatar.direct_light_gain = 1.05
 	lobby_avatar = preview.avatar
 	lobby_avatar.rotation.y = -0.06
 	lobby_avatar.build(profile)
@@ -685,8 +684,12 @@ func _launch(entry: Entry) -> void:
 	game.character_data = profile.duplicate(true)
 	game.loading_screen = cover
 	game.cosmetic_earned.connect(_unlock_cosmetic)
-	game.exit_requested.connect(_show_lobby)
-	get_window().title = "小妹宇宙 · " + entry.title
+	game.exit_requested.connect(func():
+		var saved := Profile.read(profile_path)
+		if not saved.is_empty():
+			profile = saved
+		_show_lobby())
+	get_window().title = "牛马宇宙 · " + entry.title
 	_mount(game)
 	if not game.initial_content_built:
 		await game.initial_content_ready
@@ -708,6 +711,9 @@ func _unlock_cosmetic(id: String) -> void:
 		return
 	_pending_cosmetics.erase(id)
 	_owned_cosmetics[id] = true
+	if id.begins_with("weapon_skin_"):
+		_cosmetic_notice("武器涂装已收入庄园武器库 · " + str(Profile.Collection.source(id)))
+		return
 	if error == OK:
 		for slot: String in Profile.Wardrobe.SLOTS:
 			var item := Profile.Wardrobe.item(slot, id, Profile.fit_style(profile))

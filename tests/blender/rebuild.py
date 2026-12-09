@@ -128,6 +128,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", required=True, type=Path, help="Godot 4.7 executable")
     parser.add_argument("--blender", type=Path, default=BLENDER)
+    parser.add_argument("--lakeside", action="store_true", help="Rebuild the lakeside manor, galleries, grounds and collectibles")
     parser.add_argument("--characters-in", type=Path, help="Optional directory of original VRoid GLBs")
     parser.add_argument("--rebuild-base", action="store_true", help="Also rebuild the underlying legacy mesh banks before rebuilding the illustrated scenery")
     parser.add_argument("--character-detail", action="store_true", help="Rebake high-detail characters and any new fitted garments")
@@ -136,6 +137,12 @@ def main():
         parser.error("--characters-in requires --rebuild-base")
     with tempfile.TemporaryDirectory(prefix="morph-meshes-") as temp:
         stage = Path(temp)
+        if options.lakeside:
+            blender(options.blender, TOOLS / "lakeside_manor.py", [], stage)
+            blender(options.blender, TOOLS / "estate_fieldwork.py", [], stage)
+            blender(options.blender, TOOLS / "estate_pastimes.py", [], stage)
+            godot(options.godot, ["--editor", "--import"], stage / "lakeside-import.log")
+            return
         if not options.rebuild_base:
             if options.character_detail:
                 build_character_detail(options, stage)

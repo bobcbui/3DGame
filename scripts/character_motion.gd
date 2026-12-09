@@ -51,6 +51,8 @@ var fall_speed := 0.0
 var landing_age := 1.0
 var impact := 0.0
 var anticipation := 0.0
+var low_stance := false
+var _stance_depth := 0.0
 var ground_normal := Vector3.UP
 var contact_body: CharacterBody3D
 var _foot_ray := PhysicsRayQueryParameters3D.new()
@@ -231,10 +233,11 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	if grounded:
 		phase = fposmod(phase + speed * delta / (stride * scale_y), 1.0)
 	var landing := impact * smoothstep(0.0, 0.065, landing_age) * (1.0 - smoothstep(0.065, 0.26, landing_age))
+	_stance_depth = move_toward(_stance_depth, .35 * leg_scale if low_stance else 0.0, 2.7 * delta)
 	var offset := _gait_sample(GaitTrack.HIPS_OFFSET) * leg_scale * ground_blend
 	offset.x *= lerpf(0.82, 1.0, run)
 	offset.y += 0.006 * leg_scale * ground_blend * (1.0 - run)
-	offset.y -= 0.105 * anticipation + 0.135 * landing + idle_stance.y * 0.24
+	offset.y -= _stance_depth + 0.105 * anticipation + 0.135 * landing + idle_stance.y * 0.24
 	if is_instance_valid(contact_body):
 		if not grounded or _last_support_origin.distance_squared_to(contact_body.global_position) > 2.25:
 			for limb in limbs:
@@ -247,7 +250,7 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	var hip_angles := _gait_sample(GaitTrack.HIPS_ANGLES) * ground_blend
 	var shoulders := _gait_sample(GaitTrack.CHEST_ANGLES) * ground_blend
 	var gaze := _gait_sample(GaitTrack.HEAD_ANGLES) * ground_blend
-	var forward_lean := lean + 0.16 * run * ground_blend + 0.22 * anticipation + 0.23 * landing + 0.10 * airborne * apex
+	var forward_lean := lean + _stance_depth*.65 + 0.16 * run * ground_blend + 0.22 * anticipation + 0.23 * landing + 0.10 * airborne * apex
 	rig.set_bone_pose_rotation(pelvis, Quaternion.from_euler(hip_angles))
 	rig.set_bone_pose_rotation(spine, Quaternion.from_euler(Vector3(-forward_lean, 0, turn * weight)))
 	var breath := sin(elapsed * 1.65) * 0.012 * (1.0 - ground_blend)
@@ -677,6 +680,29 @@ func _pose_firearm_arm(limb: Limb, shoulder: Vector3, wrist: Vector3, hand_basis
 	rig.set_bone_pose_rotation(limb.arm, parent.inverse() * upper_rotation)
 	rig.set_bone_pose_rotation(limb.elbow, upper_rotation.inverse() * forearm_rotation)
 	rig.set_bone_pose_rotation(limb.hand, forearm_rotation.inverse() * hand_rotation)
+
+func pose_rider(stride: float, mount: Transform3D) -> void:
+	# Aim the boots at the stirrups and the wrists at the reins after idle pose evaluation.
+	rig.set_bone_pose_position(pelvis, rest_hips + Vector3(0,-.042,0))
+	rig.set_bone_pose_rotation(spine, Quaternion(Vector3.RIGHT,-.05-.12*stride))
+	for limb in limbs:
+		var foot := rig.to_local(mount * Vector3(limb.side*.435,1.025,.041))
+		var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
+		var span := parent.affine_inverse() * foot - rig.get_bone_rest(limb.thigh).origin
+		var reach := clampf(span.length(),.08,(limb.upper_length+limb.lower_length)*.998)
+		var axis := span.normalized()
+		var knee_plane := Vector3(-limb.side*.34,0,-1).slide(axis).normalized()
+		var along := (limb.upper_length**2-limb.lower_length**2+reach**2)/(2.0*reach)
+		var upper := axis*along+knee_plane*sqrt(maxf(0.0,limb.upper_length**2-along**2))
+		var thigh := Quaternion(limb.upper.normalized(),upper.normalized())
+		var shin := Quaternion(limb.lower.normalized(),thigh.inverse()*(axis*reach-upper).normalized())
+		rig.set_bone_pose_rotation(limb.thigh,thigh)
+		rig.set_bone_pose_rotation(limb.shin,shin)
+		rig.set_bone_pose_rotation(limb.foot,(parent.basis.get_rotation_quaternion()*thigh*shin).inverse())
+		var rein := rig.to_local(mount * Vector3(limb.side*.270,2.018,.243))
+		var wrist := (rein-rig.get_bone_global_pose(limb.arm).origin)/(limb.arm_length+limb.forearm_length)
+		_pose_combat_arm(limb,wrist,Basis.IDENTITY,1.0)
+
 
 func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: float, landing: float) -> void:
 	var swing := -cos(cycle * TAU - 0.22) * weight * lerpf(0.27, 0.73, run)

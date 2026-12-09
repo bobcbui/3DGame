@@ -21,6 +21,8 @@ func _initialize() -> void:
 
 func _check() -> void:
 	var game := _mount("开卷试客")
+	for id: String in ARTS:
+		assert(game.progress.learn(id), "Test fixture must unlock foundation art " + id)
 	game.set_physics_process(false)
 	assert(_check_catalog(game))
 	assert(_check_actives(game))
@@ -149,6 +151,8 @@ func _check_solo_reactions(game: Session) -> bool:
 func _check_room_reactions() -> bool:
 	var guest := _mount("同游试客")
 	var host := _mount("同游房主", true)
+	for id: String in ARTS:
+		assert(guest.progress.learn(id), "Test guest must unlock foundation art " + id)
 	assert(guest.progress.assign("counter", 0) and guest.progress.assign("lotus", 1))
 	var point: Vector2 = Data.Stations.CAMPS[CAMP].point
 	guest._ground_teleport(point + Vector2(0.0, 3.6), 0.0)
@@ -174,6 +178,7 @@ func _check_room_reactions() -> bool:
 	assert(_authority_strike(hunter, patrol))
 	assert(await _wait(func(): return _received_reactions(guest, host, hunter, guest.wild.frame), "Wild reactions did not replicate"))
 	_press(KEY_G)
+	_click(guest, "RealmSelect_sand")
 	_click(guest, "RealmMode_sand_normal")
 	assert(await _wait(func(): return guest.coop.run_id > 0 and guest.coop.frame.has("participants"), "Guest did not enter the shared realm"))
 	var arena: Arena = host.coop._arenas[guest.coop.run_id]
@@ -232,6 +237,7 @@ func _enter(game: Session) -> void:
 	if game.in_trial:
 		game._leave_trial()
 	_press(KEY_G)
+	_click(game, "RealmSelect_sand")
 	_click(game, "RealmMode_sand_normal")
 	assert(game.active_realm == "sand" and game.practice == null)
 	for foe: Enemy in game.enemies:

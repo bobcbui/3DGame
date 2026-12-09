@@ -6,6 +6,7 @@ const Collection := Profile.Collection
 const Wardrobe := Profile.Wardrobe
 signal try_on(slot: int, item_index: int)
 const Album := preload("res://scripts/lobby_album.gd")
+const SpaceInventory := preload("res://scripts/space_inventory.gd")
 const SLOT_SYMBOLS := {"head": "hat", "hair": "spark", "face": "face", "robe": "top", "waist": "hanger", "back": "backpack"}
 
 var item_title := Label.new()
@@ -29,10 +30,13 @@ static func restore_game_rewards(profile_path: String) -> void:
 			grants.append("jogger")
 		if score is int and score >= Collection.RUN_GOLD:
 			grants.append("amber_shoes")
+			grants.append("weapon_skin_runner")
 	if record.load(base + ".racing.cfg") == OK:
 		var seconds: Variant = record.get_value("record", "seconds", 0)
 		if (seconds is int or seconds is float) and is_finite(seconds) and seconds > 0:
 			grants.append("mint_jacket")
+			grants.append("weapon_skin_rally")
+			SpaceInventory.new(profile_path).award_once("racing_finished", {SpaceInventory.SPRINT: 1})
 	if record.load(base + ".courier.cfg") == OK:
 		var day: Variant = record.get_value("rider", "day", 1)
 		if day is int and day > 1:

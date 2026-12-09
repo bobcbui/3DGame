@@ -326,6 +326,7 @@ func _mount(title: String, background := false) -> Session:
 	root.add_child(game)
 	assert(game.progress.path.is_empty() and game.settings.settings_path.is_empty())
 	assert(game.progress.assign("restore", 2))
+	assert(game.progress.learn("guard"))
 	assert(game.progress.assign("guard", 3))
 	if background:
 		game.hide()

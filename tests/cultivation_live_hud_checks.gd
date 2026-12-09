@@ -31,6 +31,7 @@ func _check() -> void:
 	quit()
 
 func _check_help(game: Session) -> bool:
+	_check_shortcut_hint_skin(game)
 	_press(game, KEY_F1)
 	assert(game.journal.active_page == "help")
 	var search := game.journal.find_child("HelpSearch", true, false) as LineEdit
@@ -43,6 +44,22 @@ func _check_help(game: Session) -> bool:
 			func(label: Label): return str(titles[query]) in label.text), "Help did not find " + query)
 	_press(game, KEY_ESCAPE)
 	return game.journal.active_page.is_empty()
+
+func _check_shortcut_hint_skin(game: Session) -> void:
+	var states := ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]
+	var probe: Button = game.journal._shortcut("快捷键检查", "M", "map", Callable())
+	assert(probe.flat, "Cultivation shortcut button is not flat")
+	for state: String in states:
+		assert(probe.get_theme_stylebox(state) is StyleBoxEmpty, "Cultivation shortcut has a visible surface: " + state)
+	assert(probe.find_children("*", "Label", true, false).any(func(node: Label): return node.text == "M"))
+	probe.free()
+	assert(game.journal._keycap("M") is Label, "Cultivation key hint is not plain text")
+	for controls: Array[Button] in [game.journal.weapon_keys, game.journal.medicine_keys]:
+		for index in controls.size():
+			assert(controls[index].flat, "Combat loadout hotkey is not flat: " + controls[index].name)
+			for state: String in states:
+				assert(controls[index].get_theme_stylebox(state) is StyleBoxEmpty,
+					"Combat loadout hotkey has a visible surface: " + controls[index].name + " / " + state)
 
 func _check_minimap(game: Session) -> bool:
 	assert(not game.in_trial and game.progress.realm_clears.is_empty())
@@ -237,7 +254,7 @@ func _enter_sand(game: Session) -> bool:
 func _check_health(game: Session, hp: int, capacity: int, phase: int) -> bool:
 	var hud := game.journal.boss_hud
 	assert(hud.name == "BossStatus" and hud.visible and hud.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(_label(game, "BossTitle").text == game.realm_guardian.display_name)
+	assert(_label(game, "BossTitle").text == str(game.realm_guardian.boss_status().title))
 	assert(_label(game, "BossPhase").text == ("第一阶段" if phase == 1 else "第二阶段"))
 	assert(_label(game, "BossHealthText").text == "%d / %d" % [hp, capacity])
 	var current := _bar(game, "BossHealthBar")
