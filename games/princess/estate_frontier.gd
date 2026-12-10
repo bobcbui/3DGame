@@ -18,6 +18,7 @@ const Rock := preload("res://games/princess/assets/lakeside_limestone.glb")
 const Maple := preload("res://games/defense/assets/models/maple.glb")
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
 const SaltArch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
+const Surf := preload("res://games/princess/assets/estate_coast_surf.gdshader")
 const SaltWindmill := preload("res://games/princess/assets/atlas_woodland_windmill.glb")
 const SaltWindmillSails := preload("res://games/princess/assets/atlas_woodland_windmill_sails.glb")
 const SaltFall := preload("res://games/princess/assets/estate_spring_fall.gdshader")
@@ -216,17 +217,82 @@ static func _lavender(world,root: Node3D,center: Vector2,rng: RandomNumberGenera
 	if patch!=null: patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _black_beach(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
+	var shore_path: Array[Vector2] = [at+Vector2(20,24),at+Vector2(27,18),at+Vector2(39,9),
+		at+Vector2(52,0),at+Vector2(68,-12)]
+	var distant_arch_at := at+Vector2(89,-6)
+	var arch_sightline: Array[Vector2] = [at+Vector2(24,24),distant_arch_at]
 	var reefs: Array[Transform3D] = []
 	for i in 130:
 		var p := at+Vector2(rng.randf_range(-22.8,58.26),rng.randf_range(-16.97,37.5))
-		if Atlas.road_at(p)>.18 or is_finite(Atlas.deck_at(p,2.88)): continue
+		if Atlas.road_at(p)>.18 or is_finite(Atlas.deck_at(p,2.88)) or _beach_path_distance(p,shore_path)<5.2 or _beach_path_distance(p,arch_sightline)<5.5: continue
 		var y: Vector3 = world.ground(p)
 		if y.y < -1.27 or y.y>6.4: continue
 		var s := rng.randf_range(.24,1.68)
 		var form := Vector3(s,rng.randf_range(.42,1.68)*s,s)
 		reefs.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(form),y-Vector3.UP*.18))
 	Kit._batch(world,root,Basalt,"BlackStoneTidalReefs",reefs,215.0)
-	_house(world,root,Shed,at+Vector2(-11.1,-6.8),.68,.96,"BasaltCoveShed")
+	_beach_path(world,root,shore_path)
+	_house(world,root,Shed,at+Vector2(35,0),.68,.78,"BasaltCoveShed")
+	_garden(world,root,at+Vector2(20,8),rng,21.0,130)
+	var distant_arch: Node3D = world.Landmark.place(root,Uplands.RockArch,world.ground(distant_arch_at)-Vector3.UP*.18,1.84,2.0)
+	distant_arch.name = "BlackBeachFarSeaArch"
+	for detail: MeshInstance3D in distant_arch.find_children("*","MeshInstance3D",true,false):
+		detail.material_override = Uplands._weathered_stone(Color("666e70"),.48)
+		if detail.mesh!=null and detail.mesh.get_surface_count()>0: detail.create_trimesh_collision()
+	for foam: Vector2 in [Vector2(14,43),Vector2(30,34),Vector2(45,23)]:
+		_beach_wash(root,at+foam,Vector2(18.0,3.6),.74)
+
+static func _beach_path_distance(point: Vector2,route: Array[Vector2]) -> float:
+	var closest := INF
+	for index in range(1,route.size()):
+		var first := route[index-1]
+		var span := route[index]-first
+		var along := clampf((point-first).dot(span)/maxf(span.length_squared(),.001),0.0,1.0)
+		closest = minf(closest,point.distance_to(first+span*along))
+	return closest
+
+static func _beach_path(world,root: Node3D,route: Array[Vector2]) -> void:
+	var mesh_builder := SurfaceTool.new()
+	mesh_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in range(1,route.size()):
+		var first := route[index-1]
+		var last := route[index]
+		var direction := first.direction_to(last)
+		var side := direction.orthogonal()*1.30
+		var steps := maxi(1,ceili(first.distance_to(last)/1.25))
+		for step in steps:
+			var a := first.lerp(last,float(step)/steps)
+			var b := first.lerp(last,float(step+1)/steps)
+			var left_a: Vector3 = world.ground(a+side)+Vector3.UP*.095
+			var right_a: Vector3 = world.ground(a-side)+Vector3.UP*.095
+			var left_b: Vector3 = world.ground(b+side)+Vector3.UP*.095
+			var right_b: Vector3 = world.ground(b-side)+Vector3.UP*.095
+			for vertex: Vector3 in [left_a,left_b,right_a,right_a,left_b,right_b]:
+				mesh_builder.add_vertex(vertex)
+	mesh_builder.generate_normals()
+	var path := MeshInstance3D.new()
+	path.name = "BlackBasaltCoastTrail"
+	path.mesh = mesh_builder.commit()
+	path.material_override = Uplands._weathered_stone(Color("343b3e"),.68)
+	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(path)
+	path.create_trimesh_collision()
+
+static func _beach_wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:
+	if Atlas.water_kind(at)==Atlas.WATER_NONE: return
+	var surf := MeshInstance3D.new()
+	surf.name = "BlackBeachBreakingSurf"
+	var plane := PlaneMesh.new()
+	plane.size = extent
+	surf.mesh = plane
+	var paint := ShaderMaterial.new()
+	paint.shader = Surf
+	surf.material_override = paint
+	surf.position = Vector3(at.x,Atlas.water_level(at)+.046,at.y)
+	surf.rotation.y = angle
+	surf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surf.visibility_range_end = 260.0
+	root.add_child(surf)
 
 static func _saltworks(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var rows: Array[Transform3D] = []

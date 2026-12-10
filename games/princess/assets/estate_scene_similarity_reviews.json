@@ -571,10 +571,10 @@
       "note": "薰衣草花丛、坡地和黄昏远山可辨；实机花带较疏，原图石路、围栏和右侧小屋更突出。"
     },
     "95": {
-      "model_similarity_percent": 34,
-      "layout_similarity_percent": 31,
-      "overall_similarity_percent": 33,
-      "note": "海滩黑石、岩块和海岸区域略有对应；实机镜头未见海水，原图沿海黑石路和崖顶建筑更明显。"
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 60,
+      "overall_similarity_percent": 48,
+      "note": "实机已补出中央黑石岸路、右侧海面、左侧屋舍与礁柱及右侧远处石拱，主要左右关系已对应；原图崖顶建筑、白浪和天然海蚀拱崖仍有差异，布局未达90%。"
     },
     "96": {
       "model_similarity_percent": 35,

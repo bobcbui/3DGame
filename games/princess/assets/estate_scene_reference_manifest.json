@@ -7004,30 +7004,30 @@
 				1487.75
 			],
 			"camera_aim_offset_from_map_pin_m": [
-				-4.92999267578125,
-				13.8499755859375
+				50.0,
+				2.0
 			],
 			"camera_aim_world_m": [
-				354.570007324219,
-				4.42042016983032,
-				1501.59997558594
+				409.5,
+				2.94698429107666,
+				1489.75
 			],
 			"camera_eye_world_m": [
-				364.5,
-				5.23392963409424,
-				1479.75
+				383.5,
+				4.62105369567871,
+				1511.75
 			],
 			"camera_forward_world": [
-				-0.413740277290344,
+				0.763386309146881,
 				0.0,
-				0.910394966602325
+				-0.645942270755768
 			],
-			"camera_fov_deg": 56.0,
-			"camera_heading_deg": 204.44,
-			"camera_pitch_deg": -1.94,
+			"camera_fov_deg": 64.0,
+			"camera_heading_deg": 49.76,
+			"camera_pitch_deg": -2.81,
 			"camera_stand_offset_from_map_pin_m": [
-				5.0,
-				-8.0
+				24.0,
+				24.0
 			],
 			"capture_time_hours": 13.6,
 			"comparison_game_image": "artifacts/estate-map-reference-review/game/095.jpg",
@@ -7042,13 +7042,13 @@
 			"name": "黑石海滩",
 			"region_id": 9,
 			"similarity_review": {
-				"layout_similarity_percent": 31.0,
+				"layout_similarity_percent": 60.0,
 				"layout_target_percent": 90,
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
-				"model_similarity_percent": 34.0,
+				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "海滩黑石、岩块和海岸区域略有对应；实机镜头未见海水，原图沿海黑石路和崖顶建筑更明显。",
-				"overall_similarity_percent": 33.0,
+				"note": "实机已补出中央黑石岸路、右侧海面、左侧屋舍与礁柱及右侧远处石拱，主要左右关系已对应；原图崖顶建筑、白浪和天然海蚀拱崖仍有差异，布局未达90%。",
+				"overall_similarity_percent": 48.0,
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
@@ -7056,17 +7056,17 @@
 			"source_image": "10-frontiers/095-黑石海滩.png",
 			"standing_height_offset_m": 0.0,
 			"standing_position_world_m": [
-				364.5,
-				3.08392977714539,
-				1479.75
+				383.5,
+				2.47105383872986,
+				1511.75
 			],
 			"standing_surface": "自然地面",
 			"surface_entry_world_xz_m": [
-				364.5,
-				1479.75
+				383.5,
+				1511.75
 			],
 			"type": "grounded_scene_view",
-			"view_description": "黑石沙滩内侧，沿黑色岩柱与白浪交界"
+			"view_description": "站在海岸石路近海侧，沿玄武岩岸线望向右侧远处石拱，海面在右、屋舍与礁柱在左"
 		},
 		{
 			"atlas_pixel": [
