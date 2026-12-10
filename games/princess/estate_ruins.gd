@@ -98,14 +98,42 @@ static func _place(world,root: Node3D,asset: PackedScene,at: Vector2,angle: floa
 
 static func _court(world,root: Node3D,at: Vector2) -> void:
 	var lawn := at+Vector2(-11.8,14.5)
-	_surface(world,root,lawn,Vector2(10.4,14.0),"CloisterCourt",.11)
-	for row in [[Vector2(-11,5),PI*.5],[Vector2(-10.0,15.8),PI*.5],[Vector2(-5.0,27.5),0.12],[Vector2(2.5,24.7),.31]]:
-		var section := _place(world,root,Cloister,lawn+row[0]*.57,row[1],1.14,.91)
+	_surface(world,root,lawn,Vector2(17.0,2.8),"CloisterCourt",.11)
+	for row in [[Vector2(-11,5),PI*.5],[Vector2(-10.0,15.8),PI*.5],[Vector2(-10.0,27.0),PI*.5]]:
+		var section := _place(world,root,Cloister,lawn+row[0]*.57,row[1],1.0,.91)
 		_frame_feet(world,section,2.86,1.03,3.35)
 		_vines(world,section,[Vector3(-2.64,4.89,.61),Vector3(2.72,3.91,-.59)])
-	world.Landmark.place(root,Oak,world.ground(lawn+Vector2(-12.5,13.1))-root.position,.48,.91)
+	var rose_window_at := lawn+Vector2(-8.0,17.0)
+	var rose_window := _place(world,root,Ring,rose_window_at,.10,1.10,.86)
+	rose_window.name = "MossCourtRoseWindow"
+	_frame_feet(world,rose_window,3.51,.9,3.18)
+	_vines(world,rose_window,[Vector3(-2.1,5.78,.50),Vector3(2.28,5.98,.56)])
+	var steps: Array[Transform3D] = []
+	for i in 12:
+		var step := lawn+Vector2(-1.0,6.0+(float(i)+.5)*1.20)
+		var basis := Basis(Vector3.UP,.10)*Basis.from_scale(Vector3(1.22,1.0,.97))
+		steps.append(Transform3D(basis,world.ground(step)-root.position+Vector3.UP*.055))
+	Kit._batch(world,root,StoneStep,"RoseWindowGardenSteps",steps,395.0)
+	(root.get_node("RoseWindowGardenSteps") as MultiMeshInstance3D).material_override = _skin(root.position.y,WetStone,.49)
+	world.Landmark.place(root,Oak,world.ground(lawn+Vector2(-15.5,13.1))-root.position,.48,.91)
+	_court_flora(world,root,lawn)
 	for p: Vector2 in [lawn+Vector2(-2.5,16),lawn+Vector2(4.5,10.7),lawn+Vector2(-6.8,4.0)]:
 		_place(world,root,Stump,p,p.x*.03,.76,.82)
+
+static func _court_flora(world,root: Node3D,lawn: Vector2) -> void:
+	var grass: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	for i in 156:
+		var angle := float(i)*2.399
+		var radius := sqrt((float(i)+.5)/156.0)
+		var p := lawn+Vector2(cos(angle)*16.0*radius,sin(angle)*16.5*radius)
+		if absf(p.x-lawn.x)<4.6 or Atlas.road_at(p)>.24 or world.Geo.floor_normal(p).y<.78: continue
+		var size := .72+.10*float(i%5)
+		var pose := Transform3D(Basis(Vector3.UP,angle).scaled(Vector3.ONE*size),world.ground(p)-root.position)
+		if i%3==0: flowers.append(pose)
+		else: grass.append(pose)
+	world.Field.batch(root,world.Field.Model.GRASS,grass,2,150.0)
+	world.Field.batch(root,world.Field.Model.FLOWERS,flowers,2,150.0)
 
 static func _aqueduct(world,root: Node3D,at: Vector2) -> void:
 	var row := _place(world,root,Aqueduct,at,-2.48,1.38,.64,Color("adae9e"),-.30)

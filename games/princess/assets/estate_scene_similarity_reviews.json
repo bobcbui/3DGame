@@ -313,10 +313,10 @@
       "note": "月下桥道、石栏和远处瀑布方向相近；实机水岸收窄，原图桥拱、店屋和水面占比更大。"
     },
     "51": {
-      "model_similarity_percent": 32,
-      "layout_similarity_percent": 32,
-      "overall_similarity_percent": 32,
-      "note": "遗迹石拱、绿坡和石铺地面可对应；原图花草庭院与圆形窗拱更丰富，实机机位偏高且前景裸地较多。"
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 43,
+      "overall_similarity_percent": 40,
+      "note": "实机已呈现草坪、石路、左侧拱廊、右后方圆窗和台阶，连续台地修复了原址陡坡；原图廊屋、窗饰与花草密度更丰富，布局仍未达90%。"
     },
     "52": {
       "model_similarity_percent": 36,

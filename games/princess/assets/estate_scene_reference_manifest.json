@@ -3748,30 +3748,30 @@
 				-473.5
 			],
 			"camera_aim_offset_from_map_pin_m": [
-				-11.8000030517578,
-				14.5
+				-12.0,
+				28.0
 			],
 			"camera_aim_world_m": [
-				-169.800003051758,
-				16.1079807281494,
-				-459.0
+				-170.0,
+				16.5557994842529,
+				-445.5
 			],
 			"camera_eye_world_m": [
-				-156.0,
-				23.31418800354,
-				-444.5
+				-188.0,
+				13.7079095840454,
+				-459.5
 			],
 			"camera_forward_world": [
-				-0.689405739307404,
+				0.789352238178253,
 				0.0,
-				-0.724375426769257
+				0.613940596580505
 			],
-			"camera_fov_deg": 56.0,
-			"camera_heading_deg": 316.42,
-			"camera_pitch_deg": -19.8,
+			"camera_fov_deg": 60.0,
+			"camera_heading_deg": 127.87,
+			"camera_pitch_deg": 7.12,
 			"camera_stand_offset_from_map_pin_m": [
-				2.0,
-				29.0
+				-30.0,
+				14.0
 			],
 			"capture_time_hours": 14.3,
 			"comparison_game_image": "artifacts/estate-map-reference-review/game/051.jpg",
@@ -3786,13 +3786,13 @@
 			"name": "苔绿石庭",
 			"region_id": 5,
 			"similarity_review": {
-				"layout_similarity_percent": 32.0,
+				"layout_similarity_percent": 43.0,
 				"layout_target_percent": 90,
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
-				"model_similarity_percent": 32.0,
+				"model_similarity_percent": 35.0,
 				"model_target_percent": 30,
-				"note": "遗迹石拱、绿坡和石铺地面可对应；原图花草庭院与圆形窗拱更丰富，实机机位偏高且前景裸地较多。",
-				"overall_similarity_percent": 32.0,
+				"note": "实机已呈现草坪、石路、左侧拱廊、右后方圆窗和台阶，连续台地修复了原址陡坡；原图廊屋、窗饰与花草密度更丰富，布局仍未达90%。",
+				"overall_similarity_percent": 40.0,
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
@@ -3800,17 +3800,17 @@
 			"source_image": "06-ruins/051-苔绿石庭.png",
 			"standing_height_offset_m": 0.0,
 			"standing_position_world_m": [
-				-156.0,
-				21.1141872406006,
-				-444.5
+				-188.0,
+				12.0079097747803,
+				-459.5
 			],
 			"standing_surface": "自然地面",
 			"surface_entry_world_xz_m": [
-				-156.0,
-				-444.5
+				-188.0,
+				-459.5
 			],
 			"type": "grounded_scene_view",
-			"view_description": "石庭南侧草路，朝苔墙、拱券与院内树木"
+			"view_description": "站在苔绿石庭西侧草地，沿石路看拱廊、台阶与北侧圆窗遗迹"
 		},
 		{
 			"atlas_pixel": [

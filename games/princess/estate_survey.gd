@@ -180,9 +180,23 @@ static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
 
 static func elevation(p: Vector2) -> float:
 	var weight := Atlas.terrain_weight(p)
-	if weight >= .999: return Atlas.height_at(p)
-	if weight <= .001: return _estate_elevation(p)
-	return lerpf(_estate_elevation(p),Atlas.height_at(p),weight)
+	var height := _estate_elevation(p)
+	if weight >= .999:
+		height = Atlas.height_at(p)
+	elif weight > .001:
+		height = lerpf(height,Atlas.height_at(p),weight)
+	return _ruin_court_terrace(p,height)
+
+
+static func _ruin_court_terrace(p: Vector2,height: float) -> float:
+	# The surveyed moss court crosses a 20 m raw slope. Blend a walkable garden shelf
+	# into the shared height field so terrain chunks, roads and collision agree.
+	var local := p-Vector2(-158.0,-473.5)
+	var across := 1.0-smoothstep(18.0,28.0,absf(local.x+12.0))
+	var approach := smoothstep(0.0,14.0,local.y)
+	var crest := 1.0-smoothstep(29.0,39.0,local.y)
+	var shelf := across*approach*crest
+	return lerpf(height,12.0,shelf)
 
 static func _estate_elevation(p: Vector2) -> float:
 	# The estate, track and adjoining roads sit on one gently terraced lakeshore.
