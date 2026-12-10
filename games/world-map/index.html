@@ -110,6 +110,9 @@
     .context-key .key-neighbor { background:#d9edf0; }
     .context-key .key-route { width:14px; height:3px; border-radius:2px; background:#ffdf83; }
     .context-key .key-tunnel { width:14px; height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#e3c4ff 0 4px,transparent 4px 7px); }
+    .context-key .key-camera { position:relative; width:14px; height:2px; border-radius:0; background:#75e8eb; }
+    .context-key .key-camera::after { content:""; position:absolute; right:-1px; top:-3px; border-top:4px solid transparent; border-bottom:4px solid transparent; border-left:6px solid #75e8eb; }
+    .context-key .key-entrance { background:transparent; border:2px dashed #d4b9ff; }
     .context-details { min-width:0; }
     #compare-info { color:var(--muted); font-size:14px; }
     #compare-info p { margin:4px 0; }
@@ -198,6 +201,7 @@
         <div class="context-key" aria-label="地图图例">
           <span><i></i>当前地点</span><span><i class="key-neighbor"></i>相邻地点</span>
           <span><i class="key-route"></i>主路</span><span><i class="key-tunnel"></i>洞道</span>
+          <span><i class="key-camera"></i>实机拍摄方向</span><span><i class="key-entrance"></i>地下地点入口</span>
         </div>
       </figure>
       <div class="context-details">
@@ -217,6 +221,20 @@
 
       const { width, height, regions, points, connections, roadTraces } = window.WORLD_MAP;
       const cameras = new Map((window.WORLD_CAMERAS || []).map(camera => [camera.id, camera]));
+      // Captured game views use the pre-expansion world scale. Reproject their
+      // camera XZ positions into atlas pixels around the shared control point.
+      const cameraMapAnchor = { worldX: -128, worldZ: 194, pixelX: 1018, pixelY: 566 };
+      const cameraMetresPerPixel = 3.75;
+      for (const point of points) {
+        const camera = cameras.get(point.id);
+        if (!camera || point.region === 6 || !Array.isArray(camera.eye)) continue;
+        const x = cameraMapAnchor.pixelX + (Number(camera.eye[0]) - cameraMapAnchor.worldX) / cameraMetresPerPixel;
+        const y = cameraMapAnchor.pixelY + (Number(camera.eye[2]) - cameraMapAnchor.worldZ) / cameraMetresPerPixel;
+        if (x >= 0 && x <= width && y >= 0 && y <= height) {
+          point.x = x;
+          point.y = y;
+        }
+      }
       const byId = new Map(points.map(point => [point.id, point]));
       const exits = new Map(points.map(point => [point.id, []]));
       for (const [from, to, mode] of connections) {
@@ -293,11 +311,21 @@
         openComparison(point);
       }
 
+      function setImageWithFallback(image, src, message) {
+        image.onerror = () => {
+          image.onerror = null;
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#152a2d"/><path d="M0 430 Q180 320 360 430 T800 400 V600 H0Z" fill="#234345"/><text x="400" y="290" text-anchor="middle" fill="#e7d6aa" font-size="28" font-family="Microsoft YaHei,sans-serif">${message}</text></svg>`;
+          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          image.alt = message;
+        };
+        image.src = src;
+      }
+
       function openComparison(point) {
         const camera = cameras.get(point.id) || {};
         find("compare-title").textContent = `${number(point.id)} · ${point.name} · 原图 / 实机对照`;
-        find("compare-source").src = point.src;
-        find("compare-game").src = `../../artifacts/estate-map-reference-review/game-full/${number(point.id)}.jpg`;
+        setImageWithFallback(find("compare-source"), point.src, "该地点的参考图尚未收录");
+        setImageWithFallback(find("compare-game"), `../../artifacts/estate-map-reference-review/game-full/${number(point.id)}.jpg`, "该地点尚无实机截图");
         drawLocationContext(point);
         drawNearbyPlaces(point);
         const xyz = values => values ? `(${values.map(v => Number(v).toFixed(2)).join(", ")}) m` : "—";
@@ -379,6 +407,47 @@
           context.stroke();
         }
         context.setLineDash([]);
+        const selectedMapPoint = mapPoint(point);
+        const selectedCanvasPoint = toCanvas(selectedMapPoint);
+        const camera = cameras.get(point.id);
+        if (point.region === 6) {
+          context.beginPath();
+          context.arc(selectedCanvasPoint[0], selectedCanvasPoint[1], 14, 0, Math.PI * 2);
+          context.setLineDash([3, 3]);
+          context.strokeStyle = "#d4b9ff";
+          context.lineWidth = 2;
+          context.stroke();
+          context.setLineDash([]);
+        } else if (camera && Number.isFinite(Number(camera.heading))) {
+          const heading = Number(camera.heading) * Math.PI / 180;
+          const mapLength = Math.max(28, Math.min(72, cropWidth * .16));
+          const tip = mapPoint({
+            x: point.x + Math.sin(heading) * mapLength,
+            y: point.y - Math.cos(heading) * mapLength
+          });
+          const [tipX, tipY] = toCanvas(tip);
+          context.beginPath();
+          context.moveTo(...selectedCanvasPoint);
+          context.lineTo(tipX, tipY);
+          context.strokeStyle = "#75e8eb";
+          context.lineWidth = 3;
+          context.stroke();
+          const angle = Math.atan2(tipY - selectedCanvasPoint[1], tipX - selectedCanvasPoint[0]);
+          context.beginPath();
+          context.moveTo(tipX, tipY);
+          context.lineTo(tipX - Math.cos(angle - .48) * 12, tipY - Math.sin(angle - .48) * 12);
+          context.lineTo(tipX - Math.cos(angle + .48) * 12, tipY - Math.sin(angle + .48) * 12);
+          context.closePath();
+          context.fillStyle = "#75e8eb";
+          context.fill();
+          context.beginPath();
+          context.arc(selectedCanvasPoint[0], selectedCanvasPoint[1], 5, 0, Math.PI * 2);
+          context.fillStyle = "#112326";
+          context.fill();
+          context.strokeStyle = "#75e8eb";
+          context.lineWidth = 2;
+          context.stroke();
+        }
         for (const peer of peers) {
           const position = toCanvas(mapPoint(peer));
           context.beginPath();
