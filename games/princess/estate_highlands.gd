@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Atlas := preload("res://games/princess/estate_atlas.gd")
+const Survey := preload("res://games/princess/estate_survey.gd")
 const Layout := preload("res://games/princess/assets/estate_highland_plan.json")
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Hut := preload("res://games/princess/assets/atlas_highland_pasture_hut.glb")
@@ -11,7 +12,10 @@ const Mark := preload("res://games/princess/assets/atlas_highland_waymarker.glb"
 const Eave := preload("res://games/princess/assets/atlas_highland_rock_eave.glb")
 const Fern := preload("res://games/princess/assets/atlas_cave_ferns.glb")
 const RockArch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
+const TrailShader := preload("res://games/princess/assets/estate_highland_trail.gdshader")
+const RopeRail := preload("res://games/princess/assets/atlas_highland_rope_rail.glb")
 const Maple := preload("res://games/defense/assets/models/maple.glb")
+const Cherry := preload("res://games/cultivation/assets/models/yunling_cherry.glb")
 
 static var _points := _landmarks()
 static var tarn := pixel(Layout.data.tarn[0],Layout.data.tarn[1])
@@ -47,22 +51,25 @@ static func build(world) -> void:
 	root.name = "AtlasHighlands"
 	world.outside.add_child(root)
 	_hut(world,root)
-	_lookout(world,root,"SunriseTerrace",pixel(814,191.1),.29,8.9)
+	_lookout(world,root,"SunriseTerrace",pixel(839,204),.29,8.9)
 	_lookout(world,root,"CliffOutpost",pixel(978.9,215.6),-.72,7.75)
+	_mountain_path(world,root)
 	_stairs(world,root)
 	_ledge(world,root)
 	_waterfront(world,root)
 	_redstone(world,root)
+	_cloud_arch(world,root)
 	_cloud_basin(root)
 	_autumn_ridge(world,root)
 	for title: String in _points:
 		var at: Vector2 = _points[title]
-		if title in ["碎石天梯","崖边索桥","高原牧屋","鹰隼岩廊","高山草甸湖"]: continue
+		if title in ["碎石天梯","崖边索桥","高原牧屋","鹰隼岩廊","高山草甸湖","日出观山台"]: continue
 		var sign_at := world.ground(at+Vector2(0,5.5)) as Vector3
 		world.Landmark.place(root,Mark,sign_at,.25,.93)
 		world._placard(root,title,sign_at+Vector3.UP*2.63,Color("fff4d4"),34.0)
 		world._place_lantern(at+Vector2(1,7.25),true)
-		if title in ["云海鞍口","红石峡口","秋色山道","双峰山谷"]: _slope_plants(world,root,at,title)
+		if title in ["盘山石道","云海鞍口","红石峡口","秋色山道","双峰山谷"]:
+			_slope_plants(world,root,at,title,32.0)
 
 static func _hut(world,root: Node3D) -> void:
 	var at := pixel(720,230.0)
@@ -136,6 +143,100 @@ static func _lookout(world,root: Node3D,node_name: String,at: Vector2,yaw: float
 		for z: float in [-1.84,1.84]: world.solid(shelter,Vector3(x,1.9,z),Vector3(.49,3.8,.48))
 	for side: float in [-1.0,1.0]: world._place_lantern(at+Vector2(side*(radius-1.02),-2.08),true)
 	_slope_plants(world,root,at,node_name+"Verge",13.7)
+	if node_name=="SunriseTerrace":
+		var blossom_point := at+Vector2(21.0,-5.0)
+		var blossom: Node3D = world.Landmark.place(root,Cherry,world.ground(blossom_point),.42,1.08)
+		blossom.name = "SunriseTerraceCherry"
+		world.woodland._flower_field(world,root,blossom_point+Vector2(0,2.0),Vector2(8.0,5.2),2,310,235.0,.92)
+
+static func _mountain_path(world,root: Node3D) -> void:
+	var route: Array[Vector2] = []
+	var rows: Array = Layout.data.main
+	for i in range(6,rows.size()): route.append(pixel(rows[i][0],rows[i][1]))
+	var centers := PackedVector3Array()
+	var distances := PackedFloat32Array()
+	var travelled := 0.0
+	for segment in range(1,route.size()):
+		var first := route[segment-1]
+		var last := route[segment]
+		var length := first.distance_to(last)
+		var divisions := maxi(1,ceili(length/2.2))
+		for step in divisions:
+			var at := first.lerp(last,float(step)/divisions)
+			centers.append(_terrain_surface(at)+Vector3.UP*.27)
+			distances.append(travelled+length*float(step)/divisions)
+		travelled += length
+	var endpoint: Vector2 = route.back()
+	centers.append(_terrain_surface(endpoint)+Vector3.UP*.27)
+	distances.append(travelled)
+	var origin := centers[0]
+	var paving := SurfaceTool.new()
+	paving.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rails: Array[Transform3D] = []
+	for i in range(centers.size()-1):
+		var before: Vector3 = centers[maxi(0,i-1)]
+		var after: Vector3 = centers[mini(centers.size()-1,i+2)]
+		var here: Vector3 = centers[i]
+		var next: Vector3 = centers[i+1]
+		var segment_mid := Vector2(here.x,here.z).lerp(Vector2(next.x,next.z),.5)
+		var stair_axis := stair_foot.direction_to(stair_head)
+		var stair_projection := clampf((segment_mid-stair_foot).dot(stair_axis),0.0,stair_foot.distance_to(stair_head))
+		var stair_center := stair_foot+stair_axis*stair_projection
+		if segment_mid.distance_to(stair_center)<3.8: continue
+		var direction := Vector2(after.x-before.x,after.z-before.z).normalized()
+		var side := Vector2(direction.y,-direction.x)*2.0
+		var left_a: Vector2 = Vector2(here.x,here.z)-side
+		var right_a: Vector2 = Vector2(here.x,here.z)+side
+		var left_b: Vector2 = Vector2(next.x,next.z)-side
+		var right_b: Vector2 = Vector2(next.x,next.z)+side
+		var a_left: Vector3 = _terrain_surface(left_a)+Vector3.UP*.27-origin
+		var a_right: Vector3 = _terrain_surface(right_a)+Vector3.UP*.27-origin
+		var b_left: Vector3 = _terrain_surface(left_b)+Vector3.UP*.27-origin
+		var b_right: Vector3 = _terrain_surface(right_b)+Vector3.UP*.27-origin
+		var start_distance := distances[i]
+		var end_distance := distances[i+1]
+		for vertex: Array in [[a_left,start_distance,0.0],[b_left,end_distance,0.0],[a_right,start_distance,5.1],
+				[a_right,start_distance,5.1],[b_left,end_distance,0.0],[b_right,end_distance,5.1]]:
+			paving.set_uv(Vector2(vertex[1],vertex[2]))
+			paving.add_vertex(vertex[0])
+		if start_distance<180.0 and i%2==0:
+			for edge: float in [-1.0,1.0]:
+				var rail_side := Vector3(side.x,0,side.y)*edge*2.55
+				var rail_a := _terrain_surface(Vector2(here.x,here.z))+Vector3.UP*.36+rail_side
+				var rail_b := _terrain_surface(Vector2(next.x,next.z))+Vector3.UP*.36+rail_side
+				rails.append(Kit._module(rail_a,rail_b,3.0))
+	paving.generate_normals()
+	var stones := MeshInstance3D.new()
+	stones.name = "HighlandFlagstoneTrail"
+	stones.mesh = paving.commit()
+	var trail_paint := ShaderMaterial.new()
+	trail_paint.shader = TrailShader
+	stones.material_override = trail_paint
+	stones.position = origin
+	root.add_child(stones)
+	stones.create_trimesh_collision()
+	Kit._batch(world,root,RopeRail,"WindingPathRopeRails",rails,420.0)
+
+
+static func _terrain_surface(point: Vector2) -> Vector3:
+	# Follow the same two triangles used by the streamed terrain tile. Sampling the
+	# continuous heightfield here can put a thin path underneath the rendered mesh.
+	var cell := Survey.CELL
+	var tile := float(128)
+	var tile_origin := (point/tile).floor()*tile
+	var local := point-tile_origin
+	var grid := (local/cell).floor()*cell
+	var fraction := (local-grid)/cell
+	var h00 := Survey.elevation(tile_origin+grid)
+	var h10 := Survey.elevation(tile_origin+grid+Vector2(cell,0))
+	var h01 := Survey.elevation(tile_origin+grid+Vector2(0,cell))
+	var h11 := Survey.elevation(tile_origin+grid+Vector2(cell,cell))
+	var height: float
+	if fraction.y <= 1.0-fraction.x:
+		height = h00+fraction.x*(h10-h00)+fraction.y*(h01-h00)
+	else:
+		height = h10*(1.0-fraction.y)+h11*(fraction.x+fraction.y-1.0)+h01*(1.0-fraction.x)
+	return Vector3(point.x,height,point.y)
 
 static func _ledge(world,root: Node3D) -> void:
 	var point := eave_approach+Vector2(0,-2.1)
@@ -151,6 +252,9 @@ static func _ledge(world,root: Node3D) -> void:
 	Kit._batch(world,root,Kit.TimberRail,"FalconLedgeRailing",rail,380.0)
 	world._placard(root,"鹰隼岩廊",world.ground(eave_approach+Vector2(11.9,3.1))+Vector3.UP*2.2,Color("fff3dd"),35.0)
 	world._place_lantern(eave_approach+Vector2(4.1,5.4),true)
+	var shelter_at := eave_approach+Vector2(-8.0,3.0)
+	var shelter: Node3D = world.Landmark.place(root,Lookout,world.ground(shelter_at),-.68,.48)
+	shelter.name = "FalconLedgeShelter"
 	_slope_plants(world,root,eave_approach,"FalconLedgeVerge",15.7)
 
 static func _weathered_stone(palette: Color,relief: float) -> ShaderMaterial:
@@ -166,6 +270,17 @@ static func _waterfront(world,root: Node3D) -> void:
 	var side := pixel(652.4,238.0)
 	var bank: Vector3 = world.ground(side)
 	world.Landmark.place(root,Lookout,bank,.65,.68)
+	var arch_point := pixel(638.0,240.0)
+	var arch_base: Vector3 = world.ground(arch_point)
+	if Atlas.water_kind(arch_point)!=Atlas.WATER_NONE:
+		arch_base.y=maxf(arch_base.y,Atlas.water_level(arch_point)+.35)
+	var lake_arch: Node3D = world.Landmark.place(root,RockArch,arch_base-Vector3.UP*.25,1.88,.76)
+	lake_arch.name = "AlpineLakeStoneArch"
+	var lake_stone := _weathered_stone(Color("8293a0"),.58)
+	for part: MeshInstance3D in lake_arch.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count(): part.set_surface_override_material(i,lake_stone)
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.create_trimesh_collision()
 	world._placard(root,"高山草甸湖",world.ground(north+Vector2(4,8))+Vector3.UP*2.32,Color("fff3dd"),32.0)
 	world._place_lantern(side+Vector2(2.5,-.3),true)
 	_slope_plants(world,root,tarn+Vector2(0,-13),"TarnMarginalFerns",29.0)
@@ -182,6 +297,10 @@ static func _redstone(world,root: Node3D) -> void:
 		for i in part.mesh.get_surface_count():
 			part.set_surface_override_material(i,_weathered_stone(palettes[i%4],.78))
 		part.create_trimesh_collision()
+	var hut_at := pixel(943.0,350.0)
+	var hut: Node3D = world.Landmark.place(root,Hut,world.ground(hut_at)-Vector3.UP*.06,.48,.65)
+	hut.name = "RedstoneCanyonWayhouse"
+	_slope_plants(world,root,hut_at,"RedstoneCanyonVerge",20.0)
 
 static func _cloud_basin(root: Node3D) -> void:
 	var at := pixel(824,176)
@@ -201,6 +320,17 @@ static func _cloud_basin(root: Node3D) -> void:
 		mist.set_shader_parameter("offset",float(i)*3.17)
 		deck.material_override = mist
 		root.add_child(deck)
+
+static func _cloud_arch(world,root: Node3D) -> void:
+	var at := pixel(806.0,209.0)
+	var base: Vector3 = world.ground(at)
+	var arch: Node3D = world.Landmark.place(root,RockArch,base-Vector3.UP*.5,1.88,.95)
+	arch.name = "CloudSaddleDistantArch"
+	var pale_stone := _weathered_stone(Color("8196a4"),.52)
+	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count(): part.set_surface_override_material(i,pale_stone)
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.create_trimesh_collision()
 
 static func _autumn_ridge(world,root: Node3D) -> void:
 	var site: Array = Layout.data.branches[5]
@@ -251,3 +381,7 @@ static func _slope_plants(world,root: Node3D,center: Vector2,label: String,radiu
 	world.Field.batch(root,world.Field.Model.GRASS,grass,int(abs(hash(label)))%3,148.0)
 	world.Field.batch(root,world.Field.Model.FLOWERS,meadow,int(abs(hash(label)))%3,142.0)
 	world.Field.batch(root,world.Field.Model.STONES,boulders,int(abs(hash(label)))%3,235.0)
+
+
+
+

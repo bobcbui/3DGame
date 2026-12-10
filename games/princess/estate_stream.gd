@@ -32,6 +32,7 @@ func _init() -> void:
 	ground_material.shader=preload("res://games/princess/assets/lakeside_ground.gdshader")
 	ground_material.set_shader_parameter("grain",preload("res://games/cultivation/assets/meadow_turf.webp"))
 	ground_material.set_shader_parameter("cliff_grain",preload("res://games/cultivation/assets/yunling_limestone.webp"))
+	ground_material.set_shader_parameter("highland_bounds",Vector4(-2070.0,-1260.0,-120.0,-514.0))
 	atlas_water.shader = preload("res://games/princess/assets/estate_atlas_water.gdshader")
 	Atlas.bind_water_field(atlas_water)
 	var legacy := Atlas.ORIGINAL_WATER
@@ -277,7 +278,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 	var tile_variant := posmod(hash(Vector3i(key.x,key.y,region+Survey.SEED)),Field.VARIANTS)
 	var tile_distance:=maxi(absi(key.x-center.x),absi(key.y-center.y))
 	var distant_tile:=tile_distance>3
-	var sample_count := (40 if region==1 else 18) if distant_tile else (128 if region==1 else (56 if region==2 else (42 if region==3 else 48)))
+	var sample_count := (52 if region==1 else 24) if distant_tile else (144 if region==1 else (68 if region==2 else (50 if region==3 else 64)))
 	for i in sample_count:
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
 		var p := Vector2(key*TILE)+offset
@@ -295,7 +296,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 			if normal.y<.74: continue
 			var canopy_noise:=Survey._terrain_noise(p,.0032)*.68+Survey._terrain_noise(p,.012)*.32
 			var canopy_patch:=smoothstep(.31,.72,canopy_noise)
-			var sparse_cover:=.10 if region==0 else (.40 if region==1 else (.18 if region==2 else .08))
+			var sparse_cover:=.20 if region==0 else (.46 if region==1 else (.25 if region==2 else .12))
 			if rng.randf()>lerpf(sparse_cover,1.0,canopy_patch): continue
 			var tree_size:=rng.randf_range(.72,1.38) if distant_tile else rng.randf_range(.92,2.15)
 			var tree:=Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*tree_size),Vector3(offset.x,Survey.floor_at(p)-.06,offset.y))
@@ -320,7 +321,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 	if not stones.is_empty(): Field.batch(decoration,Field.Model.STONES,stones,stone_variant,200.0)
 	if not flowers.is_empty(): Field.batch(decoration,Field.Model.FLOWERS,flowers,posmod(tile_variant+1,Field.VARIANTS),120.0)
 	var grasses: Array[Transform3D]=[]
-	var grass_count:=320 if tile_distance<=3 else 0
+	var grass_count:=400 if tile_distance<=3 else 0
 	for i in grass_count:
 		var offset:=Vector2(rng.randf(),rng.randf())*TILE
 		var p:=Vector2(key*TILE)+offset

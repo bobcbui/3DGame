@@ -108,6 +108,12 @@ var _map_caption: Label
 var _map_range: Label
 var _map_heading: Label
 var _map_detail: Label
+var _map_scene_row: HBoxContainer
+var _map_scene_region: OptionButton
+var _map_scenes: OptionButton
+var _map_scene_note: Label
+var _map_mark_scene: Button
+var _map_catalog_below := false
 var _health_value: Label
 var _energy_value: Label
 var _health_meter: ProgressBar
@@ -446,7 +452,7 @@ func _layout() -> void:
 	_place(_prompt, Vector2(-129, -bottom - combat_min.y - 51), Vector2(258, 39))
 	var chart_width := clampf(size.x - 2.0 * edge - 45.0, 435, 812)
 	var chart_height := clampf(size.y - 2.0 * edge - 180.0, 280, 570)
-	chart.custom_minimum_size = Vector2(chart_width - 28.0, chart_height - 118.0)
+	chart.custom_minimum_size = Vector2(chart_width - 28.0, chart_height - 180.0)
 	_place(map_panel, Vector2(-chart_width*.5, -chart_height*.5), Vector2(chart_width, chart_height))
 
 func update_build(active: bool, inventory: Inventory) -> void:
@@ -516,7 +522,14 @@ func update_map(position: Vector3, indoors: bool, yaw: float, upper := false, be
 	mini.set_waypoint(point)
 	chart.set_waypoint(point)
 	_map_caption.text = "舆图 · " + area.text
-	_map_heading.text = "地下洞网 · 出入口" if below else (("庄园地图 · 二楼" if upper else "庄园地图 · 一楼") if indoors else "庄园地图 · 湖畔庄园")
+	_map_heading.text = "地下洞网 · 出入口" if below else (("庄园地图 · 二楼" if upper else "庄园地图 · 一楼") if indoors else "大世界舆图")
+	_map_scene_row.visible = not indoors
+	_map_scene_note.visible = not indoors
+	if _map_catalog_below!=below:
+		_map_catalog_below = below
+		_map_scene_region.disabled = below
+		_map_scene_region.select(7 if below else 0)
+		_fill_scene_options(6 if below else -1)
 	if point.is_finite():
 		_map_range.text = "途标 %d 米" % roundi(mini.at.distance_to(point))
 		_map_detail.text = _map_range.text + " · 右键清除"
@@ -616,6 +629,29 @@ func _map_box() -> void:
 		chart.set_waypoint(point)
 		mini.set_waypoint(point)
 		update_map(Vector3(chart.at.x, 0, chart.at.y), chart.inside, chart.heading, chart.upper_floor,chart.underground))
+	chart.scene_selected.connect(_select_scene.bind(false))
+	_map_scene_row = HBoxContainer.new()
+	_map_scene_row.add_theme_constant_override("separation",8)
+	_map_scene_region = OptionButton.new()
+	_map_scene_region.add_theme_font_override("font",Map.FONT)
+	_map_scene_region.add_item("全部区域",-1)
+	for region: Dictionary in Map.Atlas.DATA.data.regions:
+		_map_scene_region.add_item(region.short,int(region.id))
+	_map_scene_region.item_selected.connect(func(index: int): _fill_scene_options(index-1))
+	_map_scene_row.add_child(_map_scene_region)
+	_map_scenes = OptionButton.new()
+	_map_scenes.add_theme_font_override("font",Map.FONT)
+	_map_scenes.fit_to_longest_item = false
+	_map_scenes.size_flags_horizontal = SIZE_EXPAND_FILL
+	_map_scenes.item_selected.connect(func(index: int): _select_scene(_map_scenes.get_item_id(index),true))
+	_map_scene_row.add_child(_map_scenes)
+	_map_mark_scene = _shortcut("标记机位", "", "", _mark_scene)
+	_map_scene_row.add_child(_map_mark_scene)
+	_map_scene_note = label("",13,Style.HUD_LIGHT)
+	_map_scene_note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	stack.add_child(_map_scene_row)
+	stack.add_child(_map_scene_note)
+	_fill_scene_options(-1)
 	stack.add_child(chart)
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 8)
@@ -634,6 +670,37 @@ func _map_box() -> void:
 	footer.add_child(close)
 	stack.add_child(footer)
 	map_panel = _modal(stack, PRESET_CENTER)
+
+func _fill_scene_options(region: int) -> void:
+	chart.set_scene_region(region)
+	_map_scenes.clear()
+	_map_scenes.add_item("选择场景与机位",0)
+	for view: Dictionary in Map.Views.entries().values():
+		if region<0 or view.region==region:
+			_map_scenes.add_item("%03d  %s" % [view.id,view.name],view.id)
+	_map_scenes.select(0)
+	_select_scene(0,false)
+
+func _select_scene(id: int,focus: bool) -> void:
+	chart.select_scene_view(id,focus)
+	_map_mark_scene.disabled = id==0
+	var index := _map_scenes.get_item_index(id)
+	if index>=0: _map_scenes.select(index)
+	if id==0:
+		_map_scene_note.text = "圆点为场景 · 箭头为拍摄机位 · 采用北 0°、东 90°"
+		_map_scene_note.tooltip_text = ""
+		return
+	var view: Dictionary = Map.Views.entries()[id]
+	var stand: Vector3 = view.stand
+	var note := "站位 %.1f, %.1f, %.1f  ·  %s  ·  方位 %d° / 俯仰 %d°" % [stand.x,stand.y,stand.z,str(view.standing_on),roundi(view.yaw),roundi(view.pitch)]
+	note += "  ·  途标指向洞口" if view.below and not chart.underground else "  ·  "+str(view.note)
+	_map_scene_note.text = note
+	_map_scene_note.tooltip_text = str(view.context)+"\n参考图："+str(view.source)+"\n视场角：%.1f°\n" % float(view.fov)+str(view.note)+"\n"+note
+
+func _mark_scene() -> void:
+	if chart.selected_view>0:
+		var view: Dictionary = Map.Views.entries()[chart.selected_view]
+		chart.waypoint_changed.emit(Map.Views.view_point(view,chart.underground))
 
 func _journal_box() -> void:
 	var stack := _column(11)

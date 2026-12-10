@@ -1151,6 +1151,45 @@ def packed_field(height,kind):
     return np.dstack((meters>>8,meters&255,kind)).astype(np.uint8)
 
 
+def shaded_chart(ground, water):
+    def elevation(field):
+        return (field[:,:,0].astype(np.float32)*256.0+field[:,:,1])*.025-128.0
+
+    height=elevation(ground)
+    region=ground[:,:,2]&15
+    grade=ground[:,:,2]>>4
+    palette=np.array([
+        [103,147,91],[137,159,103],[137,151,122],[171,172,105],[157,162,126],
+        [129,153,107],[128,145,113],[130,157,113],[151,170,158],[169,150,113],
+    ],dtype=np.float32)
+    base=palette[region]
+    dz,dx=np.gradient(height,SCALE)
+    steep=np.hypot(dx,dz)
+    grain=noise(np.random.default_rng(74119),5)
+    fold=noise(np.random.default_rng(9115),17)
+    rock=ease(steep,.37,1.51)*.80
+    stone=np.array([148,157,159],dtype=np.float32)
+    base=mix(base,stone,rock[:,:,None])
+    snow=(region==8)*ease(height,107.0,211.0)*mix(.93,.70,ease(steep,.57,1.80))
+    base=mix(base,np.array([226,238,235]),snow[:,:,None])
+    green_shade=(grain-.47)*.20+(fold-.5)*.19
+    daylight=(.85+dx*.31+dz*.53)/np.sqrt(1.0+steep*steep)
+    shaded=base*np.clip(.66+daylight*.39+green_shade,.59,1.20)[:,:,None]
+    shaded=mix(shaded,np.array([205,183,131]),(grade/15.0*.47)[:,:,None])
+
+    water_kind=water[:,:,2]
+    depth=elevation(water)-height
+    filled=(water_kind>0)&(depth>-.06)
+    water_colors=np.array([[0,0,0],[42,92,112],[64,130,147],[69,145,151],
+        [75,133,121],[98,155,173]],dtype=np.float32)
+    shallow=(1.0-ease(depth,.08,6.6))*(.77+grain*.18)
+    tint=mix(water_colors[water_kind],np.array([126,179,173]),shallow[:,:,None])
+    tint+=((fold-.5)*7.0)[:,:,None]
+    shore=filled&(depth<.67)&(water_kind<=2)
+    tint=mix(tint,np.array([168,196,170]),shore[:,:,None]*.38)
+    return np.clip(np.where(filled[:,:,None],tint,shaded),0.,255.).astype(np.uint8)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--references",type=Path,help="Folder containing the supplied locations.js")
@@ -1180,6 +1219,7 @@ def main():
     path.write_text(json.dumps(data,ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
     png(ASSETS/"estate_atlas_ground.png",terrain)
     png(ASSETS/"estate_atlas_water.png",water)
+    png(ASSETS/"estate_atlas_chart.png",shaded_chart(terrain,water))
     (ASSETS/"estate_atlas_routes.json").write_text(json.dumps(routes,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     print(f"ATLAS_BAKED {len(data['regions'])} regions, {len(data['points'])} places, {len(data['connections'])} links")
 

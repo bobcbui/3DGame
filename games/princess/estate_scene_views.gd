@@ -38,6 +38,7 @@ static func _build() -> Dictionary:
 		var anchor := Harbor.moon_street if id==50 else landmark
 		if below: anchor = Caves.world_xz(Caves.point(Caves.rooms[id].point))
 		var site := anchor+Vector2(row[1][0],row[1][1])
+		if not below: site = _dry_stand_site(site)
 		var look := anchor+Vector2(row[2][0],row[2][1])
 		var lens := DEFAULT_LENS
 		if row.size()>=6: lens = Vector3(row[5][0],row[5][1],row[5][2])
@@ -48,23 +49,82 @@ static func _build() -> Dictionary:
 			eye.y = 7.786893
 			aim.y = 6.800328
 		var delta := aim-eye
+		var flat := Vector2(delta.x,delta.z).length()
 		if id!=50 and delta.length()>0.0:
-			var flat := Vector2(delta.x,delta.z).length()
 			aim.y = clampf(aim.y,eye.y-flat*.36,eye.y+flat*.27)
+		if id==20:
+			# The sea arch is over tide water; terrain sampling at its map pin returns
+			# the seabed, so aim above the waterline instead of under the surface.
+			aim.y = maxf(aim.y,1.7)
+		delta = aim-eye
 		var yaw := fposmod(rad_to_deg(atan2(delta.x,-delta.z)),360.0)
+		var pitch := rad_to_deg(atan2(delta.y,Vector2(delta.x,delta.z).length()))
 		result[id] = {"id":id,"name":source.name,"region":int(source.region),"source":source.src,
 			"context":source.position,"note":row[4],"landmark":landmark,"stand":stand,"eye":eye,
-			"aim":aim,"yaw":yaw,"time":float(row[3]),"fov":lens.z,"below":below,
+			"aim":aim,"yaw":yaw,"pitch":pitch,"standing_on":_standing_surface(site,stand,below),
+			"time":float(row[3]),"fov":lens.z,"below":below,
 			"entry":_surface_entry(stand) if below else site}
 	return result
 
 
 static func _floor(site: Vector2,below: bool) -> Vector3:
 	if below: return Caves.ground(site-Vector2(Caves.origin.x,Caves.origin.z))
+	var roof_walk: Dictionary = Harbor.Layout.data.roof_walk
+	var roof_local := site-Harbor.town
+	var roof_profile: Array = roof_walk.profile
+	if absf(roof_local.y-float(roof_walk.z))<=float(roof_walk.half_width) \
+			and roof_local.x>=float(roof_profile.front()[0]) and roof_local.x<=float(roof_profile.back()[0]):
+		for index in range(1,roof_profile.size()):
+			var first: Array = roof_profile[index-1]
+			var last: Array = roof_profile[index]
+			if roof_local.x>float(last[0]): continue
+			var grade := lerpf(float(first[1]),float(last[1]),inverse_lerp(float(first[0]),float(last[0]),roof_local.x))
+			return Vector3(site.x,grade,site.y)
 	var h := World.Geo.floor_at(site)
 	for surface: float in [Atlas.deck_at(site),Atlas.country_dock_at(site),Atlas.winter_dock_at(site)]:
 		if is_finite(surface): h = maxf(h,surface)
 	return Vector3(site.x,h,site.y)
+
+
+static func _standing_surface(site: Vector2,stand: Vector3,below: bool) -> String:
+	if below: return "洞内地面"
+	var roof_walk: Dictionary = Harbor.Layout.data.roof_walk
+	var roof_local := site-Harbor.town
+	var roof_profile: Array = roof_walk.profile
+	if absf(roof_local.y-float(roof_walk.z))<=float(roof_walk.half_width) \
+			and roof_local.x>=float(roof_profile.front()[0]) and roof_local.x<=float(roof_profile.back()[0]):
+		return "坡城屋顶石阶"
+	for bridge: Atlas.Crossing in Atlas.crossings():
+		if bridge.bounds.has_point(site) and absf(stand.y-Atlas.deck_at(site))<.4:
+			return bridge.title
+	if absf(stand.y-Atlas.country_dock_at(site))<.4: return "乡野栈桥"
+	if absf(stand.y-Atlas.winter_dock_at(site))<.4: return "雪谷木桥"
+	if stand.y-World.Geo.floor_at(site)>1.0: return "抬高的平台或山脊"
+	return "自然地面"
+
+
+static func _dry_stand_site(site: Vector2) -> Vector2:
+	if _stand_site_is_dry(site): return site
+	var best := site
+	var nearest := INF
+	for step in range(1,49):
+		var radius := float(step)*.5
+		for spoke in 24:
+			var candidate := site+Vector2.from_angle(TAU*float(spoke)/24.0)*radius
+			if not _stand_site_is_dry(candidate): continue
+			var score := site.distance_squared_to(candidate)
+			if score>=nearest: continue
+			nearest = score
+			best = candidate
+		if nearest<INF: break
+	return best
+
+
+static func _stand_site_is_dry(site: Vector2) -> bool:
+	if not Atlas.BOUNDS.has_point(site): return false
+	var ground := _floor(site,false).y
+	if Atlas.water_kind(site)!=Atlas.WATER_NONE and ground<Atlas.water_level(site)-.33: return false
+	return true
 
 
 static func _surface_entry(stand: Vector3) -> Vector2:

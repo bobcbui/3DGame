@@ -14,6 +14,7 @@ uniform vec4 river_cliffs;
 uniform vec4 coast_bounds;
 uniform vec4 winter_bounds;
 uniform vec4 winter_valley;
+uniform vec4 highland_bounds;
 uniform vec2 winter_snowline = vec2(112.0,181.0);
 uniform vec4 frontier_dunes;
 uniform vec4 frontier_basalt;
@@ -133,11 +134,12 @@ void fragment() {
 	vec2 woodland_edge = min(location - woodland_bounds.xy, woodland_bounds.zw - location);
 	float woodland = smoothstep(0.0, 112.0, min(woodland_edge.x, woodland_edge.y)) * atlas;
 	vec3 color = mix(cool_grass, sunlit_grass, meadow);
-	float turf_cover = smoothstep(-9.0, 5.0, altitude) * (1.0 - smoothstep(146.0, 198.0, altitude));
+	float turf_cover = smoothstep(-9.0, 5.0, altitude) * (1.0 - smoothstep(205.0, 270.0, altitude));
 	vec3 illustrated_grass = painted_turf * vec3(1.01, 0.98, 1.04);
 	float grass_luma = dot(illustrated_grass, vec3(0.29, 0.57, 0.14));
 	illustrated_grass = mix(vec3(grass_luma), illustrated_grass, 0.84);
-	color = mix(color, illustrated_grass, turf_cover * mix(0.39,0.15,atlas));
+	// Let the hand-painted grass texture break up the height-map tint at game distance.
+	color = mix(color, illustrated_grass, turf_cover * mix(0.48,0.34,atlas));
 	vec3 forest_turf = color * mix(vec3(0.70, 0.89, 0.77), vec3(0.86, 1.03, 0.81), meadow);
 	color = mix(color, forest_turf, woodland * 0.66);
 	color *= 0.96 + (fine - 0.5) * 0.12;
@@ -147,7 +149,9 @@ void fragment() {
 	vec3 dry_blades = color * vec3(1.06, 1.02, 0.94);
 	color = mix(color, dry_blades, dry_speckle * 0.12);
 	float steepness = 1.0 - smoothstep(0.58, 0.88, terrain_normal.y);
-	float highland_rock = smoothstep(54.0, 118.0, altitude) * 0.43;
+	float highland_rock = smoothstep(142.0, 224.0, altitude) * 0.23;
+	vec2 highland_margin = min(location-highland_bounds.xy,highland_bounds.zw-location);
+	float highlands = smoothstep(0.0,62.0,min(highland_margin.x,highland_margin.y))*atlas;
 	float exposed_rock = clamp(steepness * 0.72 + highland_rock, 0.0, 0.76);
 	vec3 stone = mix(color * vec3(0.68, 0.63, 0.55), vec3(0.52, 0.57, 0.59), smoothstep(62.0, 118.0, altitude));
 	float band_phase = location.y * 0.11 + (broad - 0.5) * 2.4 + (patch - 0.5) * 1.8;
@@ -280,6 +284,11 @@ void fragment() {
 	color = mix(color,valley_grass,thaw*winter*smoothstep(0.48,0.85,terrain_normal.y)*0.84);
 	color = mix(color,snowdrifts,packed_snow*(1.0-road_cover*.46));
 	vec3 trail = mix(vec3(0.48,0.39,0.29),vec3(0.67,0.59,0.43),patch * 0.80 + fine * 0.20);
+	float track_grain = field_noise(location * .055) * .52 + field_noise(location * .27) * .32
+		+ texture(cliff_grain,location * .38).g * .16;
+	vec3 mountain_trail = mix(vec3(.37,.30,.22),vec3(.62,.50,.34),track_grain);
+	mountain_trail *= .91 + fine * .13;
+	trail = mix(trail,mountain_trail,highlands*.94);
 	if (woodland > 0.02 && road_cover > 0.05) {
 		float soil = field_noise(location * 0.95) * 0.63 + field_noise(location * 2.45) * 0.37;
 		float fine_stone = texture(cliff_grain, location * 0.64).g;

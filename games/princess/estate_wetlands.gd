@@ -13,10 +13,16 @@ const Net := preload("res://games/princess/assets/atlas_wetlands_net_rack.glb")
 const Shed := preload("res://games/princess/assets/atlas_country_open_shed.glb")
 const Cottage := preload("res://games/princess/assets/atlas_country_farmhouse.glb")
 const Boat := preload("res://games/princess/assets/atlas_country_river_skiff.glb")
+const RiverMill := preload("res://games/princess/assets/atlas_riverside_mill.glb")
+const RiverWheel := preload("res://games/princess/assets/atlas_riverside_wheel.glb")
+const TimberBridge := preload("res://games/princess/assets/field_timber_bridge.glb")
 const Stones := preload("res://games/princess/assets/lakeside_limestone.glb")
+const PavilionOak := preload("res://games/princess/assets/lakeside_round_oak.glb")
 const Arch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
+const SeaArch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
 const Mist := preload("res://games/princess/assets/estate_wetlands_mist.gdshader")
 const Overflow := preload("res://games/princess/assets/estate_wetlands_overflow.gdshader")
+const Waterfall := preload("res://games/princess/assets/estate_spring_fall.gdshader")
 const SITES := [71,72,73,74,75,76,77,78,79,80,14,15,19]
 static var _pins := _places()
 static var _ford := _ford_points()
@@ -107,18 +113,20 @@ static func build(world) -> void:
 			76:
 				_ford_stones(world,root,seed)
 				_bank_stones(world,root,at+Vector2(-10.0,-12.0),seed)
+				_watermill(world,root,at)
 				for side: float in [-1.0,1.0]:
 					_plant(world,root,Iris,"FordIrises%d" % int(side),at+Vector2(-side*6.1,side*11.2),Vector2(19.0,9.4),61,seed)
 			77:
 				_hut(world,root,Shed,at+Vector2(7.3,9.4),.75,1.02,"MeadowRestBarn")
-				_plant(world,root,Kit.Reeds,"AmberPeatTufts",pixel(1010,789),Vector2(46.0,26.0),155,seed)
+				_plant(world,root,Kit.Reeds,"AmberPeatTufts",at+Vector2(-2.0,3.0),Vector2(42.0,25.0),190,seed)
 				_bank_stones(world,root,at+Vector2(2.4,-10.0),seed)
 			78:
 				_pavilion(world,root,at)
-				_willow(world,root,at+Vector2(6.7,-6.2),1.18)
+				_pavilion_oak(world,root,at+Vector2(-1.0,0.0))
 				_bank_stones(world,root,at+Vector2(-8.0,-9.0),seed)
 				_plant(world,root,Iris,"PavilionBankFlowers",at+Vector2(-5.0,3.0),Vector2(32.0,21.0),64,seed)
-				_mist(root,at+Vector2(-17.4,-18.1),Vector2(69.0,23.0),1.17)
+				_pavilion_arch(world,root,at+Vector2(-4.0,34.0))
+				_mist(root,at+Vector2(-2.0,32.0),Vector2(49.0,17.0),1.17)
 			79:
 				_spring(world,root,at)
 				_bank_stones(world,root,at+Vector2(-11.0,7.2),seed)
@@ -134,6 +142,7 @@ static func build(world) -> void:
 			15:
 				_plant(world,root,Kit.Reeds,"EstuaryReedBeds",at+Vector2(1.0,9.0),Vector2(42.0,25.0),172,seed)
 				_moor(world,root,at+Vector2(4.9,12.4),1.19,"EstuarySkiff")
+				_estuary_arch(world,root,at+Vector2(62.0,15.0))
 			19:
 				_plant(world,root,Kit.Reeds,"SandbarSeaGrasses",pixel(1358,790),Vector2(32.0,11.0),127,seed)
 				_moor(world,root,at+Vector2(7.0,-9.8),.63,"SandbarSkiff")
@@ -151,6 +160,8 @@ static func _rock_arch(world,district: Node3D,at: Vector2,yaw: float,scale: floa
 	var base: Vector3 = world.ground(at)
 	var span := Vector2(cos(yaw),-sin(yaw))*(scale*6.5)
 	base.y = minf(world.ground(at-span).y,world.ground(at+span).y)+scale*.77
+	if title=="LakeFogWaterfallArch" and Atlas.water_kind(at)!=Atlas.WATER_NONE:
+		base.y = maxf(base.y,Atlas.water_level(at)-.80)
 	var arch: Node3D = world.Landmark.place(district,Arch,base,yaw,scale)
 	arch.name = title
 	var palette := [Color("999d91"),Color("808a84"),Color("8a9182"),Color("a6a98f")]
@@ -243,21 +254,121 @@ static func _bank_stones(world,root: Node3D,center: Vector2,rng: RandomNumberGen
 static func _ford_stones(world,root: Node3D,rng: RandomNumberGenerator) -> void:
 	var stones: Array[Transform3D] = []
 	var forward := _ford[0].direction_to(_ford[-1])
-	for index in 23:
-		var at := _ford[0].lerp(_ford[-1],float(index)/22.0)+forward.orthogonal()*rng.randf_range(-2.95,2.95)
+	for index in 31:
+		var at := _ford[0].lerp(_ford[-1],float(index)/30.0)+forward.orthogonal()*rng.randf_range(-2.15,2.15)
 		var ground: Vector3 = world.ground(at)
-		var radius := rng.randf_range(.16,.42)
-		var orientation := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(radius,radius*.21,radius*.79))
-		stones.append(Transform3D(orientation,ground-Vector3.UP*.022))
-	Kit._batch(world,root,Stones,"FordGravelBars",stones,140.0)
+		var radius := rng.randf_range(.48,.91)
+		var orientation := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(radius*1.38,radius*.36,radius*.88))
+		if Atlas.water_kind(at)!=Atlas.WATER_NONE:
+			# Keep the stepping slabs visibly breaking the water surface; the old
+			# riverbed offset buried their low-profile mesh beneath the water shader.
+			ground.y = maxf(ground.y,Atlas.water_level(at)+.05)
+		stones.append(Transform3D(orientation,ground-Vector3.UP*.035))
+	Kit._batch(world,root,Stones,"FordSteppingSlabs",stones,140.0)
+
+static func _watermill(world,root: Node3D,at: Vector2) -> void:
+	# The reference for the shallow crossing includes a timber mill and wheel on
+	# the west bank. Keep them beside the ford so the camera sees both shore and
+	# stepping stones without narrowing the traversable crossing.
+	var site := at+Vector2(-21.0,0.0)
+	for candidate: Vector2 in [site,at+Vector2(-25.0,6.0),at+Vector2(-18.0,-9.0)]:
+		if Atlas.water_kind(candidate)==Atlas.WATER_NONE and world.Geo.floor_normal(candidate).y>.72:
+			site = candidate
+			break
+	var base: Vector3 = world.ground(site)
+	var mill: Node3D = world.Landmark.place(root,RiverMill,base-Vector3.UP*.08,-.18,.78)
+	mill.name = "IrisFordWatermill"
+	world.lighting.bind_windows(mill)
+	var rotor := Node3D.new()
+	rotor.name = "IrisFordWheelAxis"
+	rotor.position = base+Vector3(-5.9,.52,2.5)
+	root.add_child(rotor)
+	var wheel: Node3D = world.Landmark.place(rotor,RiverWheel,Vector3.ZERO,0.0,.78)
+	wheel.name = "IrisFordWaterwheel"
 
 static func _pavilion(world,root: Node3D,at: Vector2) -> void:
-	var base: Vector3 = world.ground(at)
+	var pavilion_site := at+Vector2(-15.0,22.0)
+	var base: Vector3 = world.ground(pavilion_site)
+	if Atlas.water_kind(pavilion_site)!=Atlas.WATER_NONE:
+		base.y = maxf(base.y,Atlas.water_level(pavilion_site)+.06)
 	var hut: Node3D = world.Landmark.place(root,Pavilion,base+Vector3.DOWN*.15,0.04)
 	hut.name = "LakeFogPavilion"
+	var boardwalk_site := at+Vector2(-15.0,14.0)
+	var boardwalk_base: Vector3 = world.ground(boardwalk_site)
+	if Atlas.water_kind(boardwalk_site)!=Atlas.WATER_NONE:
+		boardwalk_base.y = maxf(boardwalk_base.y,Atlas.water_level(boardwalk_site)+.15)
+	var boardwalk: Node3D = world.Landmark.place(root,TimberBridge,boardwalk_base,0.0,.48)
+	boardwalk.name = "LakeFogTimberBoardwalk"
+	world.solid(boardwalk,Vector3(0,.62,0),Vector3(9.0,.42,2.5))
+	_pavilion_stone_approach(world,root,at+Vector2(-12.0,-8.0),boardwalk_site)
 	for x: float in [-2.43,2.43]:
 		for z: float in [-1.94,1.94]: world.solid(hut,Vector3(x,1.62,z),Vector3(.44,3.24,.44))
 	world._lamp(base+Vector3.UP*2.80,Color("ffd9a2"),1.06,13.0)
+
+static func _pavilion_oak(world,root: Node3D,at: Vector2) -> void:
+	var base: Vector3 = world.ground(at)
+	var oak: Node3D = world.Landmark.place(root,PavilionOak,base,.22,1.60)
+	oak.name = "LakeFogOverhangingOak"
+	world.solid(root,base+Vector3.UP*1.0,Vector3(1.0,2.0,1.0))
+
+static func _pavilion_stone_approach(world,root: Node3D,first: Vector2,last: Vector2) -> void:
+	var steps: Array[Transform3D] = []
+	var heading := first.direction_to(last)
+	for index in 30:
+		var at := first.lerp(last,float(index)/29.0)+heading.orthogonal()*sin(float(index)*.49)*.45
+		var base: Vector3 = world.ground(at)
+		if Atlas.water_kind(at)!=Atlas.WATER_NONE and base.y<Atlas.water_level(at)-.25:
+			base.y = Atlas.water_level(at)+.04
+		var size := .78+float(index%4)*.10
+		steps.append(Transform3D(Basis(Vector3.UP,float(index)*.41).scaled(Vector3(size*1.55,.22,size*.86)),base-Vector3.UP*.035))
+	Kit._batch(world,root,Stones,"LakeFogStonePath",steps,105.0)
+	var path := root.get_node_or_null("LakeFogStonePath") as MultiMeshInstance3D
+	if path!=null: path.material_override = Uplands._weathered_stone(Color("786f5e"),.91)
+
+static func _pavilion_arch(world,root: Node3D,site: Vector2) -> void:
+	_rock_arch(world,root,site,.61,.94,"LakeFogWaterfallArch")
+	var top: float = maxf(world.ground(site).y+7.6,Atlas.water_level(site)+8.0 if Atlas.water_kind(site)!=Atlas.WATER_NONE else -INF)
+	var water_site := site+Vector2(0.0,8.0)
+	var found_water := Atlas.water_kind(water_site)!=Atlas.WATER_NONE
+	if not found_water:
+		var closest := INF
+		for radius_step in range(1,19):
+			var radius := float(radius_step)*2.0
+			for spoke in 20:
+				var candidate := site+Vector2.from_angle(TAU*float(spoke)/20.0)*radius
+				if Atlas.water_kind(candidate)==Atlas.WATER_NONE: continue
+				var distance := candidate.distance_squared_to(site)
+				if distance>=closest: continue
+				closest = distance
+				water_site = candidate
+				found_water = true
+			if found_water: break
+		if not found_water: return
+	var bottom := Atlas.water_level(water_site)+.08
+	var height := maxf(4.8,top-bottom)
+	var curtain := MeshInstance3D.new()
+	curtain.name = "LakeFogWaterfall"
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(5.6,height)
+	curtain.mesh = mesh
+	var fall := ShaderMaterial.new()
+	fall.shader = Waterfall
+	curtain.material_override = fall
+	curtain.position = Vector3((site.x+water_site.x)*.5,(top+bottom)*.5,(site.y+water_site.y)*.5)
+	curtain.rotation.y = atan2(-20.0,-8.0)
+	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(curtain)
+	var foam := MeshInstance3D.new()
+	foam.name = "LakeFogFallsPlunge"
+	var foam_mesh := PlaneMesh.new()
+	foam_mesh.size = Vector2(11.0,5.6)
+	foam.mesh = foam_mesh
+	foam.position = Vector3(water_site.x,bottom-.035,water_site.y)
+	var surface := ShaderMaterial.new()
+	surface.shader = Overflow
+	foam.material_override = surface
+	foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(foam)
 
 static func _hut(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,size: float,title: String) -> void:
 	var base: Vector3 = world.ground(at)
@@ -296,6 +407,17 @@ static func _fishing_village(world,root: Node3D,at: Vector2,seed: RandomNumberGe
 		for x: float in [-2.3,2.3]: world.solid(rack,Vector3(x,1.25,0),Vector3(.24,2.53,.28))
 	_moor(world,root,at+Vector2(4.6,19.4),1.24,"FishingVillageSkiff")
 	_plant(world,root,Kit.Reeds,"FishingCoveRushes",at+Vector2(0,13.5),Vector2(31.1,15.4),97,seed)
+
+static func _estuary_arch(world,root: Node3D,site: Vector2) -> void:
+	var base: Vector3 = world.ground(site)
+	if Atlas.water_kind(site)!=Atlas.WATER_NONE:
+		base.y = maxf(base.y,Atlas.water_level(site)-.82)
+	var arch: Node3D = world.Landmark.place(root,SeaArch,base,.91,.58)
+	arch.name = "EstuarySandbarArch"
+	var colors := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e")]
+	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			part.set_surface_override_material(i,Uplands._weathered_stone(colors[i%colors.size()],.56))
 
 static func _moor(world,root: Node3D,at: Vector2,yaw: float,title: String) -> void:
 	if Atlas.water_kind(at)==Atlas.WATER_NONE: return

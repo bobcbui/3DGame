@@ -13,9 +13,9 @@ const Lookout := preload("res://games/princess/assets/atlas_highland_lookout.glb
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
 const Fern := preload("res://games/princess/assets/atlas_cave_ferns.glb")
 const Surf := preload("res://games/princess/assets/estate_coast_surf.gdshader")
-const SITES := [13,16,18,20]
+const SITES := [13,16,17,18,20]
 static var _pins := _places()
-static var _cleared := [Atlas.position_of(13),Atlas.position_of(16),Atlas.position_of(18),pixel(1462,309)]
+static var _cleared := [Atlas.position_of(13),Atlas.position_of(16),Atlas.position_of(17),Atlas.position_of(18),pixel(1462,309)]
 var _foam: ShaderMaterial
 var _lantern: Node3D
 var _ray: SpotLight3D
@@ -84,6 +84,7 @@ func build(world) -> void:
 		match id:
 			13: _reef(world,root,at,rng)
 			16: _lighthouse(world,root,at)
+			17: _waterfall(world,root,at)
 			18: _steps(world,root,at)
 			20: _arch(world,root,at)
 		var sign := _verge_point(world,at,id)
@@ -203,23 +204,115 @@ static func _stair_tile(tool: SurfaceTool,inner: Vector2,front: Vector2,far: Vec
 
 func _reef(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var rocks: Array[Transform3D] = []
-	for i in 102:
+	for i in 144:
 		var spot := at+Vector2(rng.randf_range(-13.0,73.0),rng.randf_range(-22.0,41.0))
 		if Atlas.road_at(spot)>.14 or is_finite(Atlas.deck_at(spot,2.8)): continue
 		var base: Vector3 = world.ground(spot)
 		if base.y < -1.75 or base.y>4.8: continue
-		var size := rng.randf_range(.42,1.52)
+		var size := rng.randf_range(.42,1.38)
 		var stratum := Vector3(size*1.18,size*.55,size*.96)
 		rocks.append(Transform3D(Basis(Vector3.UP,rng.randf_range(-.55,.67)).scaled(stratum),base-Vector3.UP*.18))
 		if i%6==0 and absf(base.y-Atlas.water_level(spot))<1.12: _wash(root,spot+Vector2(3.15,.58),Vector2(9.4,3.1),-.48)
 	Kit._batch(world,root,Slab,"ExposedTidalReefs",rocks,215.0)
-	_cottage(world,root,at+Vector2(-14.6,10.8),1.52,.73,"TidekeeperShelter")
-	world.Landmark.place(root,Oak,world.ground(at+Vector2(-10.78,17.1)),.77,1.13)
+	var tide_cluster: Array[Transform3D] = []
+	for i in 9:
+		var spot := at+Vector2(15.0+float(i%3)*3.1,12.0+float(i/3)*4.3+sin(float(i)*1.7)*1.1)
+		if Atlas.road_at(spot)>.14 or is_finite(Atlas.deck_at(spot,2.8)): continue
+		var base: Vector3 = world.ground(spot)
+		var size := .84+float(i%4)*.14
+		tide_cluster.append(Transform3D(Basis(Vector3.UP,float(i)*.91).scaled(Vector3(size*1.16,size*.66,size)),base-Vector3.UP*.19))
+	Kit._batch(world,root,Slab,"NearShoreTidalBoulders",tide_cluster,180.0)
+	_cottage(world,root,at+Vector2(-32.0,6.5),1.52,.58,"TidekeeperShelter")
+	world.Landmark.place(root,Oak,world.ground(at+Vector2(-29.0,18.0)),.77,1.0)
+	var distant_arch_site := at+Vector2(64.0,15.0)
+	var distant_arch_base: Vector3 = world.ground(distant_arch_site)
+	if Atlas.water_kind(distant_arch_site)!=Atlas.WATER_NONE:
+		distant_arch_base.y = maxf(distant_arch_base.y,Atlas.water_level(distant_arch_site)-.82)
+	var distant_arch: Node3D = world.Landmark.place(root,Arch,distant_arch_base,1.08,.48)
+	distant_arch.name = "TidalShelfSeaArch"
+	for part: MeshInstance3D in distant_arch.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			part.set_surface_override_material(i,Ruins._skin(.38,[Color("a5a18f"),Color("c0b495"),Color("b0a281")][i%3],.38))
 	_rails(world,root,at+Vector2(-9.1,8.4),at+Vector2(-16.4,10.2),"ReefWalkRailing")
 
+func _waterfall(world,root: Node3D,at: Vector2) -> void:
+	# The river drops from the high east bank into the lower southern channel here.
+	# Build a broad, animated water curtain on that surveyed break, with a readable lip and plunge pool.
+	var first := at+Vector2(19.0,2.0)
+	var last := at+Vector2(43.0,2.0)
+	var bottom_z := at.y+10.5
+	# Emit the water surface as an indexed triangle strip.
+	var vertices := PackedVector3Array()
+	var texcoords := PackedVector2Array()
+	for index in range(25):
+		var x := lerpf(first.x,last.x,float(index)/24.0)
+		var top := Atlas.water_level(Vector2(x,at.y-1.0))
+		var foot := Atlas.water_level(Vector2(x,bottom_z))+.10
+		vertices.append_array(PackedVector3Array([Vector3(x,top,at.y+1.0),Vector3(x,foot,bottom_z)]))
+		texcoords.append_array(PackedVector2Array([Vector2(float(index)/24.0,0.0),Vector2(float(index)/24.0,1.0)]))
+	var indices := PackedInt32Array()
+	for index in 24:
+		var left := index*2
+		indices.append_array(PackedInt32Array([left,left+2,left+1,left+2,left+3,left+1]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = texcoords
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var curtain := MeshInstance3D.new()
+	curtain.name = "EastBankWaterfallCurtain"
+	curtain.mesh = mesh
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://games/princess/assets/estate_spring_fall.gdshader")
+	curtain.material_override = water
+	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	curtain.visibility_range_end = 280.0
+	root.add_child(curtain)
+	var foam := PlaneMesh.new()
+	foam.size = Vector2(30.0,4.6)
+	var wave := MeshInstance3D.new()
+	wave.name = "WaterfallPlungeFoam"
+	wave.mesh = foam
+	wave.position = Vector3((first.x+last.x)*.5,Atlas.water_level(Vector2((first.x+last.x)*.5,bottom_z))+.06,bottom_z)
+	wave.material_override = _foam
+	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wave.visibility_range_end = 190.0
+	root.add_child(wave)
+	var haze := CPUParticles3D.new()
+	haze.name = "WaterfallMistspray"
+	haze.amount = 64
+	haze.lifetime = 2.4
+	haze.preprocess = 1.1
+	haze.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	haze.emission_box_extents = Vector3(10.0,.25,1.8)
+	haze.direction = Vector3(0.0,1.0,0.0)
+	haze.gravity = Vector3(0.0,-.32,0.0)
+	haze.spread = 44.0
+	haze.initial_velocity_min = .25
+	haze.initial_velocity_max = 1.1
+	haze.scale_amount_min = .13
+	haze.scale_amount_max = .48
+	haze.position = wave.position+Vector3(0.0,.28,-1.5)
+	var mist := QuadMesh.new()
+	mist.size = Vector2(.20,.20)
+	var mist_skin := StandardMaterial3D.new()
+	mist_skin.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mist_skin.albedo_color = Color("d8f7f7a0")
+	mist_skin.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mist_skin.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mist.material = mist_skin
+	haze.mesh = mist
+	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	haze.visibility_range_end = 88.0
+	root.add_child(haze)
+
 func _arch(world,root: Node3D,at: Vector2) -> void:
-	var anchor := pixel(1474,313.8)
-	var monument: Node3D = world.Landmark.place(root,Arch,Vector3(anchor.x,.40,anchor.y),1.39,1.08)
+	# Keep the navigable scene pin, the map landmark, and the built arch on one
+	# surveyed coordinate rather than leaving the image marker down the coast.
+	var anchor := Atlas.position_of(20)
+	var monument: Node3D = world.Landmark.place(root,Arch,Vector3(anchor.x,.40,anchor.y),1.39,.78)
 	monument.name = "SeaCliffLimestoneArch"
 	var colors := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e"),Color("888c85"),Color("b3ab91")]
 	for part: MeshInstance3D in monument.find_children("*","MeshInstance3D",true,false):
@@ -235,6 +328,8 @@ func _arch(world,root: Node3D,at: Vector2) -> void:
 	_rails(world,root,overlook+Vector2(2.82,-3.7),overlook+Vector2(3.55,4.1),"SeaArchLookoutRail")
 	var shade_at := at+Vector2(-7.4,8.1)
 	world.Landmark.place(root,Oak,world.ground(shade_at),.34,1.22)
+	_cottage(world,root,at+Vector2(-38.0,40.0),1.52,.62,"SeaArchCoastHouse")
+	world.Landmark.place(root,Oak,world.ground(at+Vector2(-55.0,40.0)),.31,.82)
 
 func _wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:
 	if Atlas.water_kind(at)==Atlas.WATER_NONE: return

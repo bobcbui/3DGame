@@ -17,6 +17,8 @@ const Puddle := preload("res://games/princess/assets/estate_woodland_puddle.gdsh
 const Bark := preload("res://games/princess/assets/estate_woodland_bark.gdshader")
 const Stone := preload("res://games/princess/assets/estate_ruin_stone.gdshader")
 const Grain := preload("res://games/cultivation/assets/yunling_limestone.webp")
+const RuinArches := preload("res://games/princess/assets/atlas_ruin_three_arches.glb")
+const RuinTower := preload("res://games/princess/assets/atlas_ruin_round_tower.glb")
 
 static var _locations := _places()
 static var _sites: Array[Vector2] = _sites_by_id()
@@ -104,7 +106,7 @@ func build(world) -> void:
 			8: _windmill(world,plot,at)
 			9: _maple_steps(world,plot,at)
 			10: _wet_pines(world,plot,at)
-		if id!=7: _sign(world,plot,Atlas.source_point(id).name,at+_sign_gap(id))
+		# Location names stay on the HUD/map; large physical placards obscure the scenic views.
 		_understory(world,plot,id,at)
 	for path: Array in routes():
 		world.protected_paths.append({"line":path,"clearance":1.45,"reason":"请给林间步道留出通行空间"})
@@ -129,15 +131,22 @@ func _sign(world,root: Node3D,title: String,at: Vector2) -> void:
 	caption.pixel_size = .0065
 
 func _bluebells(world,root: Node3D,at: Vector2) -> void:
-	_rock(world,root,at+Vector2(-9.8,-7.0),-.21,Vector3(1.22,2.24,.89),"WindwardStandingStone")
-	_rock(world,root,at+Vector2(-12.5,-5.42),.64,Vector3(.89,.49,1.21),"StandingStoneFoot")
-	_shelter(world,root,at+Vector2(18.3,-13.4),-1.02,.88,false)
+	_rock(world,root,at+Vector2(17.0,-25.0),-.21,Vector3(.68,3.32,.72),"WindwardStandingStone")
+	_rock(world,root,at+Vector2(6.4,-24.2),.64,Vector3(.86,.49,.91),"StandingStoneFoot")
+	_shelter(world,root,at+Vector2(-17.0,-25.0),-.48,.94,true)
+	_lantern(world,root,at+Vector2(20.0,-17.0),-.18)
+	var framing_oak := _tree(world,root,Oak,at+Vector2(-9.0,5.0),-.42,.94,.82)
+	framing_oak.name = "BluebellTrailFramingOak"
+	_rock(world,root,at+Vector2(-12.0,18.0),.36,Vector3(1.65,.83,1.42),"BluebellForegroundBoulder")
 	_flower_field(world,root,at+Vector2(-7.5,3.1),Vector2(14.5,12.1),2,288,180.0)
 	_flower_field(world,root,at+Vector2(9.3,-4.6),Vector2(10.7,9.4),2,213,180.0)
 
 func _birch_fork(world,root: Node3D,at: Vector2) -> void:
-	var rock := pixel(155.9,468.0)
-	_rock(world,root,rock,.54,Vector3(2.0,1.4,1.91),"ForkErratic")
+	var rock := at+Vector2(0.0,-5.5)
+	_rock(world,root,rock,.54,Vector3(1.28,1.05,1.30),"ForkErratic")
+	var mound_tree := _tree(world,root,Oak,rock+Vector2(0.0,-.35),.16,.24,.55)
+	mound_tree.name = "BirchForkMoundTree"
+	mound_tree.position.y += 1.05
 	for row: Vector4 in [Vector4(-7.9,4.8,.24,1.42),Vector4(-4.6,-7.1,1.28,1.32),Vector4(1.8,-9.2,3.1,1.30),
 		Vector4(6.3,2.6,1.6,1.45),Vector4(12.1,-8.0,3.64,1.27),Vector4(14.7,6.2,5.4,1.2)]:
 		_tree(world,root,Birch,at+Vector2(row.x,row.y),row.z,row.w,.29)
@@ -149,42 +158,78 @@ func _birch_fork(world,root: Node3D,at: Vector2) -> void:
 		var base: Vector3 = world.ground(point)
 		grove.append(_stance(base,angle,Vector3.ONE*(.83+float(i%6)*.088)))
 	Kit._batch(world,root,Birch,"WhiteBirchStand",grove,315.0)
+	_shelter(world,root,at+Vector2(-15.0,-16.0),-.54,.78,true)
 	_lantern(world,root,at+Vector2(-4.4,-2.2),.6)
 
 func _old_oak(world,root: Node3D,at: Vector2) -> void:
 	var old := _tree(world,root,Oak,at+Vector2(6.9,-4.3),2.31,1.32,1.36)
 	old.name = "AncientOak"
-	for x in [4.8,10.6,14.8]: _rock(world,root,at+Vector2(x,1.8+sin(x)*3.3),x,Vector3(.62,.39,.68),"OakRootStone")
-	_shelter(world,root,at+Vector2(-10.6,4.8),.18,.82,true)
+	for x in [4.8,10.6,14.8]: _rock(world,root,at+Vector2(x,1.8+sin(x)*3.3),x,Vector3(.34,.24,.38),"OakRootStone")
+	_shelter(world,root,at+Vector2(-25.0,4.8),.18,.82,true)
+	var ruin_site := at+Vector2(-27.0,-10.0)
+	var arches: Node3D = world.Landmark.place(root,RuinArches,world.ground(ruin_site),-.13,.68)
+	arches.name = "AncientOakHorizonRuins"
+	var tower_site := at+Vector2(-37.0,-14.0)
+	var tower: Node3D = world.Landmark.place(root,RuinTower,world.ground(tower_site),.16,.64)
+	tower.name = "AncientOakHorizonTower"
 	_flower_field(world,root,at+Vector2(5.9,-6.8),Vector2(14.8,13.9),0,224,142.0)
 
 func _pasture(world,root: Node3D,at: Vector2) -> void:
 	var pasture := at+Vector2(15.4,-25.9)
-	_shelter(world,root,pasture+Vector2(8.5,-9.5),.18,1.21,true)
+	_shelter(world,root,at+Vector2(-17.0,-32.0),.18,1.05,true)
+	var gate_oak := _tree(world,root,Oak,at+Vector2(-8.0,-7.0),-.30,1.42,1.10)
+	gate_oak.name = "PastureGateFramingOak"
 	var rails: Array[Transform3D] = []
 	var front := at+Vector2(0,-11.0)
 	for line: Array in [[front+Vector2(-8.1,3.1),front+Vector2(-3.9,0)],
 		[front+Vector2(4.2,0),front+Vector2(32.1,-.9)],[front+Vector2(32.1,-.9),front+Vector2(39.7,-21.4)],
 		[front+Vector2(39.7,-21.4),front+Vector2(34.4,-39.1)],[front+Vector2(34.4,-39.1),front+Vector2(8.0,-43.5)]]:
 		_fence(world,root,rails,line[0],line[1],.91)
+	for line: Array in [[front+Vector2(-3.70,0.0),front+Vector2(-1.20,0.0)],[front+Vector2(1.20,0.0),front+Vector2(3.70,0.0)]]:
+		_fence(world,root,rails,line[0],line[1],.91)
 	Kit._batch(world,root,Kit.TimberRail,"PastureSplitRails",rails,360.0)
-	for gap in [-4.15,4.15]:
+	for gap in [-1.20,1.20]:
 		_rock(world,root,front+Vector2(gap,.09),.28,Vector3(.37,.34,.33),"PastureGateHingeStone")
 	_lantern(world,root,front+Vector2(4.18,-1.0),1.48)
 	_flower_field(world,root,pasture,Vector2(21.2,18.3),0,248,175.0)
 
 func _mossy_path(world,root: Node3D,at: Vector2) -> void:
-	for row: Vector4 in [Vector4(-9.4,-3.5,1.21,1.33),Vector4(4.16,-7.83,-1.52,1.29),Vector4(-11.06,5.8,.7,.86),
-		Vector4(5.75,6.1,-.51,1.09),Vector4(12.1,1.62,2.27,1.22)]:
+	for row: Vector4 in [Vector4(-17.0,11.5,.42,1.38),Vector4(-1.0,3.3,-.52,1.88),Vector4(-14.0,-4.0,.7,1.26),
+		Vector4(3.0,-12.0,-.51,1.55),Vector4(12.1,-12.0,2.27,1.22)]:
 		_rock(world,root,at+Vector2(row.x,row.y),row.z,Vector3(row.w,row.w,.87*row.w),"MossyErratic")
-	_shelter(world,root,at+Vector2(21.1,3.9),2.16,.79,false)
-	_lantern(world,root,at+Vector2(-4.79,3.19),1.0)
+	_shelter(world,root,at+Vector2(-25.0,-16.0),-.32,.78,true)
+	var ruin_site := at+Vector2(-8.0,-28.0)
+	var arches: Node3D = world.Landmark.place(root,RuinArches,world.ground(ruin_site),-.10,.64)
+	arches.name = "MossyPassageDistantArch"
+	var tower: Node3D = world.Landmark.place(root,RuinTower,world.ground(ruin_site)+Vector3.UP*5.2,.12,.54)
+	tower.name = "MossyPassageHillTower"
+	_paved_trail(world,root,at+Vector2(0.0,22.0),at+Vector2(-8.0,-28.0),"MossyPassageStoneTrail")
+	_lantern(world,root,at+Vector2(-19.0,-12.0),1.0)
+
+func _paved_trail(world,root: Node3D,first: Vector2,last: Vector2,title: String) -> void:
+	var tiles: Array[Transform3D] = []
+	var direction := first.direction_to(last)
+	var yaw := atan2(direction.x,direction.y)
+	for index in 25:
+		var t := (float(index)+.35)/25.0
+		var at := first.lerp(last,t)+direction.orthogonal()*sin(float(index)*.61)*.42
+		var base: Vector3 = world.ground(at)
+		var size := .65+float(index%4)*.06
+		tiles.append(Transform3D(Basis(Vector3.UP,yaw+sin(float(index)*.73)*.16).scaled(Vector3(size,.40,size*1.44)),base+Vector3.UP*.045))
+	Kit._batch(world,root,Uplands.Steps,title,tiles,260.0)
+	var trail := root.get_node_or_null(NodePath(title)) as MultiMeshInstance3D
+	if trail!=null: trail.material_override = _stone
 
 func _mist_edge(world,root: Node3D,at: Vector2) -> void:
-	_shelter(world,root,at+Vector2(-10.2,-7.9),.46,1.06,false)
+	_shelter(world,root,at+Vector2(-28.0,-8.0),.18,.91,true)
+	var framing_oak := _tree(world,root,Oak,at+Vector2(-12.0,10.0),-.44,1.02,.84)
+	framing_oak.name = "MistEdgeFramingOak"
+	var arch_site := at+Vector2(-15.0,-71.0)
+	var arch: Node3D = world.Landmark.place(root,RuinArches,world.ground(arch_site),-.15,.57)
+	arch.name = "MistEdgeHorizonArch"
 	var rails: Array[Transform3D] = []
-	_fence(world,root,rails,at+Vector2(4.8,-7.1),at+Vector2(18.8,-21.9),.86)
-	_fence(world,root,rails,at+Vector2(18.8,-21.9),at+Vector2(27.5,-24.5),.86)
+	_fence(world,root,rails,at+Vector2(1.0,-18.0),at+Vector2(24.0,-39.0),.86)
+	_fence(world,root,rails,at+Vector2(24.0,-39.0),at+Vector2(38.0,-51.0),.86)
 	Kit._batch(world,root,Kit.TimberRail,"ForestBoundaryFence",rails,290.0)
 	for i in 3:
 		var low := at+Vector2(17.0+i*29.7,-42.6-i*10.4)
@@ -221,12 +266,14 @@ func _fern_walk(world,root: Node3D,at: Vector2) -> void:
 		world.solid(root,foot+Vector3.UP*.25,Vector3(1.15,.50,1.15))
 	for bank: Vector2 in [Vector2(10.8,12.6),Vector2(-12.9,-9.2),Vector2(-9.4,9.95)]:
 		_rock(world,root,at+bank,bank.angle(),Vector3(1.48,.71,1.22),"FernCreekBankStone")
+	_shelter(world,root,at+Vector2(-4.0,8.0),.18,.80,true)
+	_lantern(world,root,at+Vector2(-4.0,-8.0),.30)
 	_sign(world,root,"蕨谷栈道",at+Vector2(16.0,4.3))
 
 func _windmill(world,root: Node3D,at: Vector2) -> void:
 	var side := pixel(420.25,552.80)
 	var base: Vector3 = world.ground(side)
-	var body: Node3D = world.Landmark.place(root,Windmill,base-.08*Vector3.UP,-.45,1.25)
+	var body: Node3D = world.Landmark.place(root,Windmill,base-.08*Vector3.UP,-.45,.98)
 	body.name = "WhiteFlowerWindmill"
 	world._finish_stone(body)
 	world.lighting.bind_windows(body)
@@ -267,6 +314,9 @@ func _maple_steps(world,root: Node3D,at: Vector2) -> void:
 		trees.append(_stance(base,theta,Vector3.ONE*(1.00+float(i%6)*.131)))
 	Kit._batch(world,root,Uplands.Maple,"CopperMapleGrove",trees,465.0)
 	_rock(world,root,at+Vector2(-9.2,10.2),-.51,Vector3(1.65,1.19,1.29),"MapleStairRock")
+	var arch_site := at+Vector2(-23.0,24.0)
+	var arch: Node3D = world.Landmark.place(root,RuinArches,world.ground(arch_site),.08,.58)
+	arch.name = "MapleStairHorizonArch"
 	_lantern(world,root,at+Vector2(3.1,2.6),1.61)
 
 func _wet_pines(world,root: Node3D,at: Vector2) -> void:
@@ -275,8 +325,11 @@ func _wet_pines(world,root: Node3D,at: Vector2) -> void:
 		var theta := float(i)*2.399963
 		var point := at+Vector2.from_angle(theta)*(9.0+float(i%16)*2.43)
 		if not _free_ground(world,point,.75): continue
-		pines.append(_stance(world.ground(point),theta,Vector3.ONE*(1.15+float(i%7)*.127)))
+		pines.append(_stance(world.ground(point),theta,Vector3.ONE*(.91+float(i%7)*.094)))
 	world.Field.batch(root,world.Field.Model.PINE,pines,2,475.0)
+	var arch_site := at+Vector2(33.0,-10.0)
+	var arch: Node3D = world.Landmark.place(root,RuinArches,world.ground(arch_site),-.06,.62)
+	arch.name = "RainyPineHorizonArch"
 	var quartz := ShaderMaterial.new()
 	quartz.shader = Puddle
 	quartz.set_shader_parameter("daylight",world.lighting.sky_material.get_shader_parameter("daylight"))

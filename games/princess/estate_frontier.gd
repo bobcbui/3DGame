@@ -17,6 +17,10 @@ const Shed := preload("res://games/princess/assets/atlas_country_open_shed.glb")
 const Rock := preload("res://games/princess/assets/lakeside_limestone.glb")
 const Maple := preload("res://games/defense/assets/models/maple.glb")
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
+const SaltArch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
+const SaltWindmill := preload("res://games/princess/assets/atlas_woodland_windmill.glb")
+const SaltWindmillSails := preload("res://games/princess/assets/atlas_woodland_windmill_sails.glb")
+const SaltFall := preload("res://games/princess/assets/estate_spring_fall.gdshader")
 const FIRST := 91
 const END := 101
 static var _pins := _places()
@@ -98,7 +102,9 @@ static func build(world) -> void:
 			96:
 				var outlook := pixel(512,895)
 				world.Landmark.place(root,Oak,world.ground(outlook),.19,1.05)
-			97: _saltworks(world,root,at,rng)
+			97:
+				_saltworks(world,root,at,rng)
+				_salt_windmill(world,root,at+Vector2(10.0,5.0))
 			98: _oasis(world,root,at,rng)
 			99:
 				_house(world,root,Shelter,at+Vector2(-5.8,9.4),-.58,1.30,"FrontierWeatherShelter")
@@ -225,9 +231,63 @@ static func _black_beach(world,root: Node3D,at: Vector2,rng: RandomNumberGenerat
 static func _saltworks(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var rows: Array[Transform3D] = []
 	var heaps: Array[Transform3D] = []
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color("c9bea8")
+	rim_mat.roughness = .88
+	var pan_colors := [Color("65b5c5"),Color("cf8ead"),Color("69b7bd"),Color("c983a0")]
+	var pan_index := 0
 	for row: Array in Plan.data.salt_pans:
 		var center := pixel(row[0],row[1])
 		var extent := Vector2(row[2],row[3])*Atlas.METRES_PER_PIXEL
+		var pan := MeshInstance3D.new()
+		pan.name = "ShallowSaltPan%02d" % pan_index
+		var pan_mesh := PlaneMesh.new()
+		pan_mesh.size = extent*.94
+		pan_mesh.subdivide_width = 12
+		pan_mesh.subdivide_depth = 12
+		var pan_arrays := pan_mesh.get_mesh_arrays()
+		var pan_vertices: PackedVector3Array = pan_arrays[Mesh.ARRAY_VERTEX]
+		var pan_ground: Vector3 = world.ground(center)
+		for vertex_index in pan_vertices.size():
+			var vertex := pan_vertices[vertex_index]
+			var sample: Vector3 = world.ground(center+Vector2(vertex.x,vertex.z))
+			vertex.y = sample.y-pan_ground.y+.08
+			pan_vertices[vertex_index] = vertex
+		pan_arrays[Mesh.ARRAY_VERTEX] = pan_vertices
+		var draped_mesh := ArrayMesh.new()
+		draped_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,pan_arrays)
+		pan.mesh = draped_mesh
+		var pan_material := StandardMaterial3D.new()
+		pan_material.albedo_color = pan_colors[pan_index%pan_colors.size()]
+		pan_material.roughness = .27
+		pan_material.metallic = .035
+		pan_material.emission_enabled = true
+		pan_material.emission = pan_colors[pan_index%pan_colors.size()].darkened(.50)
+		pan_material.emission_energy_multiplier = .16
+		pan.material_override = pan_material
+		pan.position = Vector3(center.x,maxf(pan_ground.y,float(row[4]))+.045,center.y)
+		pan.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(pan)
+		var rim := Node3D.new()
+		rim.name = "SaltPanStoneFrame%02d" % pan_index
+		rim.position = Vector3(center.x,pan.position.y+.20,center.y)
+		root.add_child(rim)
+		var long_edge := BoxMesh.new()
+		long_edge.size = Vector3(extent.x*.94,.34,.28)
+		var short_edge := BoxMesh.new()
+		short_edge.size = Vector3(.28,.34,extent.y*.94)
+		for side: float in [-1.0,1.0]:
+			var horizontal := MeshInstance3D.new()
+			horizontal.mesh = long_edge
+			horizontal.material_override = rim_mat
+			horizontal.position.z = side*extent.y*.47
+			rim.add_child(horizontal)
+			var vertical := MeshInstance3D.new()
+			vertical.mesh = short_edge
+			vertical.material_override = rim_mat
+			vertical.position.x = side*extent.x*.47
+			rim.add_child(vertical)
+		pan_index += 1
 		for side: float in [-1.0,1.0]:
 			for n in 9:
 				var f := lerpf(-1.0,1.0,float(n)/8.0)
@@ -247,7 +307,115 @@ static func _saltworks(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator
 	snow.albedo_color = Color("e8dfd8")
 	snow.roughness = .84
 	(root.get_node("EvaporatedSaltHeaps") as MultiMeshInstance3D).material_override = snow
-	_house(world,root,Shed,at+Vector2(5.9,7.9),-2.15,.88,"SaltHarvestShed")
+	_house(world,root,Shed,at+Vector2(-24.0,12.0),-2.15,.93,"SaltHarvestShed")
+	_ground_ribbon(world,root,"SaltworksDirtTrack",[at+Vector2(-10.0,-40.0),at+Vector2(-11.0,-23.0),at+Vector2(-18.0,-6.0),at+Vector2(-24.0,12.0)],3.2,Color("827058"))
+	var cliff := at+Vector2(13.0,20.0)
+	var arch: Node3D = world.Landmark.place(root,SaltArch,world.ground(cliff)+Vector3.UP*.22,0.0,.68)
+	arch.name = "SaltworksSeaCliffArch"
+	var palette := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e"),Color("888c85"),Color("b3ab91")]
+	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
+		for surface_index in part.mesh.get_surface_count():
+			part.set_surface_override_material(surface_index,Uplands._weathered_stone(palette[surface_index%palette.size()],.38))
+	_salt_arch_fall(world,root,cliff)
+
+static func _salt_windmill(world,root: Node3D,site: Vector2) -> void:
+	var base: Vector3 = world.ground(site)
+	if Atlas.water_kind(site)!=Atlas.WATER_NONE and base.y<Atlas.water_level(site)-.25:
+		for radius_step in range(1,19):
+			var found := false
+			for spoke in 24:
+				var candidate := site+Vector2.from_angle(TAU*float(spoke)/24.0)*float(radius_step)*2.0
+				var floor_point: Vector3 = world.ground(candidate)
+				if Atlas.water_kind(candidate)!=Atlas.WATER_NONE and floor_point.y<Atlas.water_level(candidate)-.25: continue
+				site = candidate
+				base = floor_point
+				found = true
+				break
+			if found: break
+	var tower: Node3D = world.Landmark.place(root,SaltWindmill,base,-.45,1.02)
+	tower.name = "SaltworksWindmill"
+	world._finish_stone(tower)
+	world.lighting.bind_windows(tower)
+	var axle := Node3D.new()
+	axle.name = "SaltworksWindmillAxle"
+	axle.position = Vector3(0,5.16,2.84)
+	tower.add_child(axle)
+	var sails: Node3D = world.Landmark.place(axle,SaltWindmillSails,Vector3.ZERO)
+	sails.name = "SaltworksWindmillSails"
+	sails.rotation.z = .29
+
+static func _ground_ribbon(world,root: Node3D,title: String,points: Array[Vector2],width: float,color: Color) -> void:
+	var centers := PackedVector2Array()
+	for segment in range(1,points.size()):
+		var first := points[segment-1]
+		var last := points[segment]
+		var distance := first.distance_to(last)
+		var steps := maxi(1,ceili(distance/1.5))
+		for index in steps:
+			centers.append(first.lerp(last,float(index)/float(steps)))
+	centers.append(points.back())
+	var mesh_builder := SurfaceTool.new()
+	mesh_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in range(centers.size()-1):
+		var first := centers[index]
+		var last := centers[index+1]
+		var tangent := first.direction_to(last)
+		var side := tangent.orthogonal()*width*.5
+		var left_first := first+side
+		var right_first := first-side
+		var left_last := last+side
+		var right_last := last-side
+		var a: Vector3 = world.ground(left_first)+Vector3.UP*.035
+		var b: Vector3 = world.ground(left_last)+Vector3.UP*.035
+		var c: Vector3 = world.ground(right_first)+Vector3.UP*.035
+		var d: Vector3 = world.ground(right_last)+Vector3.UP*.035
+		mesh_builder.add_vertex(a)
+		mesh_builder.add_vertex(b)
+		mesh_builder.add_vertex(c)
+		mesh_builder.add_vertex(c)
+		mesh_builder.add_vertex(b)
+		mesh_builder.add_vertex(d)
+	mesh_builder.generate_normals()
+	var ribbon := MeshInstance3D.new()
+	ribbon.name = title
+	ribbon.mesh = mesh_builder.commit()
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = .96
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ribbon.material_override = material
+	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ribbon)
+
+static func _salt_arch_fall(world,root: Node3D,site: Vector2) -> void:
+	var water_site := site+Vector2(10.0,9.0)
+	if Atlas.water_kind(water_site)==Atlas.WATER_NONE:
+		var closest := INF
+		for radius_step in range(1,20):
+			for spoke in 24:
+				var candidate := site+Vector2.from_angle(TAU*float(spoke)/24.0)*float(radius_step)*2.0
+				if Atlas.water_kind(candidate)==Atlas.WATER_NONE: continue
+				var distance := candidate.distance_squared_to(site)
+				if distance>=closest: continue
+				closest = distance
+				water_site = candidate
+			if closest<INF: break
+		if closest==INF: return
+	var bottom := Atlas.water_level(water_site)+.08
+	var top := maxf(world.ground(site).y+7.8,bottom+5.0)
+	var curtain := MeshInstance3D.new()
+	curtain.name = "SaltCliffWaterfall"
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(6.2,top-bottom)
+	curtain.mesh = sheet
+	var material := ShaderMaterial.new()
+	material.shader = SaltFall
+	curtain.material_override = material
+	curtain.position = Vector3((site.x+water_site.x)*.5,(top+bottom)*.5,(site.y+water_site.y)*.5)
+	curtain.rotation.y = 2.66
+	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	curtain.visibility_range_end = 300.0
+	root.add_child(curtain)
 
 static func _oasis(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var trees: Array[Transform3D] = []

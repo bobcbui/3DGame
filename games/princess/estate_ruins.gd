@@ -133,12 +133,12 @@ static func _aqueduct(world,root: Node3D,at: Vector2) -> void:
 
 static func _column_field(world,root: Node3D,at: Vector2) -> void:
 	var pieces: Array[Transform3D] = []
-	for i in 23:
+	for i in 31:
 		var vector := Vector2.from_angle(float(i)*2.399)
-		var radius := 8.0+2.23*sqrt(i+1.0)
+		var radius := 7.8+2.45*sqrt(i+1.0)
 		var location := at+vector*radius
 		if Atlas.road_at(location)>.26: continue
-		var basis := Basis(Vector3.UP,i*.51)*Basis.from_scale(Vector3(.55+.085*(i%5),.57+.17*(i%6),.53+.071*(i%5)))
+		var basis := Basis(Vector3.UP,i*.51)*Basis.from_scale(Vector3(.62+.075*(i%5),1.12+.24*(i%6),.60+.068*(i%5)))
 		pieces.append(Transform3D(basis,world.ground(location)-root.position))
 	Kit._batch(world,root,Stump,"BrokenColumnDrums",pieces,380.0)
 	(root.get_node("BrokenColumnDrums") as MultiMeshInstance3D).material_override = _skin(root.position.y,WetStone,.83)

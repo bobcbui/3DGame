@@ -8,12 +8,14 @@ const SEA := Color("365d63")
 const Atlas := World.Geo.Atlas
 const Harbor := World.Geo.Harbor
 const Caves := World.Underground.Plan
+const Views := preload("res://games/princess/estate_scene_views.gd")
+const ATLAS_CHART_PATH := "res://games/princess/assets/estate_atlas_chart.png"
 const WATER_TINTS := [SEA,Color("376d81"),Color("448b8b"),Color("6abdb1"),Color("678c75"),Color("85c8d7")]
 const INDOOR_SITE := Rect2(World.CASTLE_SITE-Vector2(21,12),Vector2(42,52))
 const OUTDOOR_SITE := World.Geo.BOUNDS
-const OUTDOOR_PINS := World.PINS
 const INDOOR_PINS := {"客厅":Vector2.ZERO,"卧室":Vector2(12,-3),"书房":Vector2(-12,-3),"衣帽间":Vector2(-12,3),"庭院":Vector2(0,6),"楼梯":Vector2(4.8,2.8),"藏书大厅":Vector2(0,-15)}
 static var _relief: Texture2D
+static var _atlas_chart: Texture2D
 static var _cave_relief: Texture2D
 static var _race_path := World.race_curve()
 static var _headland_path := World.Geo.route_points(World.Geo.HEADLAND_GRADE)
@@ -22,8 +24,9 @@ static var _dock_approach := World.Geo.route_points(Harbor.island_approach)
 static var _country_dock := World.Geo.route_points(Atlas.country_dock_grade())
 static var _winter_dock := World.Geo.route_points(Atlas.winter_dock_grade())
 static var _gondola_stations := World.Frontier.Gondola.map_stations()
-static var _outdoor_pins := _outdoor_map_pins()
+static var _outdoor_pins := Views.outdoor_pins()
 signal waypoint_changed(point: Vector2)
+signal scene_selected(id: int)
 
 var at := Vector2.ZERO
 var inside := false
@@ -37,6 +40,8 @@ var _map_pan := Vector2.ZERO
 var _zoom := 1.0
 var _drag := false
 var _drag_distance := 0.0
+var view_region := -1
+var selected_view := 0
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP if overview else MOUSE_FILTER_IGNORE
@@ -67,6 +72,23 @@ func reset_view() -> void:
 	_drag = false
 	queue_redraw()
 
+func select_scene_view(id: int,focus := true) -> void:
+	selected_view = id
+	if focus and id>0:
+		var view: Dictionary = Views.entries()[id]
+		var stand := Views.view_point(view,underground)
+		var place := _scene_marker(view)
+		var separation := place.distance_to(stand)
+		var fit := _frame().size/_site().size
+		var close_up := minf(fit.x,fit.y)*maxf(150.0,separation*2.25)
+		_zoom = clampf(_frame().size.x/maxf(1.0,close_up),2.1,27.0)
+		_map_pan = place.lerp(stand,.48)-_site().get_center()
+	queue_redraw()
+
+func set_scene_region(region: int) -> void:
+	view_region = region
+	queue_redraw()
+
 func _frame() -> Rect2:
 	var inset := 4.0 if overview else 0.0
 	return Rect2(Vector2.ONE * inset, size - Vector2.ONE * inset * 2.0)
@@ -85,7 +107,7 @@ func _center() -> Vector2:
 
 func _site() -> Rect2:
 	if underground: return Rect2(Caves.world_xz(Caves.bounds.position),Caves.bounds.size)
-	return INDOOR_SITE if inside else OUTDOOR_SITE
+	return INDOOR_SITE if inside else Atlas.BOUNDS
 
 func project(point: Vector2) -> Vector2:
 	return _frame().get_center() + (point - _center()) * _scale()
@@ -136,6 +158,7 @@ func _draw() -> void:
 		if title=="白石崖": caption="白石崖 · 白虎 Lv.18"
 		var pin: Vector2 = pins[title]
 		_draw_pin(frame,pin,caption)
+	if overview and not inside: _draw_scenes(frame)
 	if waypoint.is_finite():
 		_draw_waypoint(frame)
 	if not inside:
@@ -174,6 +197,15 @@ func _draw_surface(frame: Rect2) -> void:
 		var relief := _relief
 		var density := Vector2(relief.get_size()) / extent.size
 		draw_texture_rect_region(relief, clipped, Rect2((clipped.position - extent.position) * density, clipped.size * density))
+	var atlas_area := Rect2(project(Atlas.BOUNDS.position),Atlas.BOUNDS.size*_scale())
+	var region := frame.intersection(atlas_area)
+	if region.has_area():
+		if _atlas_chart == null:
+			var image := Image.load_from_file(ATLAS_CHART_PATH)
+			if not image.is_empty(): _atlas_chart = ImageTexture.create_from_image(image)
+		if _atlas_chart != null:
+			var density := Vector2(_atlas_chart.get_size())/atlas_area.size
+			draw_texture_rect_region(_atlas_chart,region,Rect2((region.position-atlas_area.position)*density,region.size*density))
 
 func _draw_atlas_regions(frame: Rect2) -> void:
 	for region: Dictionary in Atlas.DATA.data.regions:
@@ -233,6 +265,7 @@ func _draw_underground(frame: Rect2) -> void:
 		_draw_pin(frame,Caves.world_xz(Caves.point(room.point)),Caves.room_name(id))
 	for portal: Dictionary in Caves.Layout.data.portals:
 		_draw_portal(frame,Caves.world_xz(Caves.arrival_at(portal)),"出洞 · "+Caves.Atlas.source_point(int(portal.place)).name if _scale()>2.75 else "")
+	if overview: _draw_scenes(frame)
 	if waypoint.is_finite(): _draw_waypoint(frame)
 	var marker := project(at)
 	if frame.grow(-10).has_point(marker): _draw_player(marker)
@@ -262,28 +295,56 @@ static func _bake_cave_chart() -> ImageTexture:
 			chart.set_pixel(x,y,tint)
 	return ImageTexture.create_from_image(chart)
 
-static func _outdoor_map_pins() -> Dictionary:
-	var result := OUTDOOR_PINS.duplicate()
-	result.merge(Harbor.places)
-	result.merge(World.Highlands.pins())
-	result.merge(World.Ruins.pins())
-	result.merge(World.Riverside.pins())
-	result.merge(World.Woodland.pins())
-	result.merge(World.Country.pins())
-	result.merge(World.Wetlands.pins())
-	result.merge(World.Coast.pins())
-	result.merge(World.Winter.pins())
-	result.merge(World.Frontier.pins())
-	var causeway := World.Geo.LAKE_BRIDGE_PATH
-	result[Atlas.source_point(12).name] = causeway[causeway.size()/2]
-	for bridge: Atlas.Crossing in Atlas.crossings():
-		if bridge.title!=Atlas.source_point(50).name: continue
-		var center := bridge.grade[bridge.grade.size()/2]
-		result[bridge.title] = Vector2(center.x,center.z)
-		break
-	result[Harbor.PORT_NAME] = Harbor.port_board
-	result[Harbor.ISLAND_NAME] = Harbor.ISLAND_BOARD
-	result["湖港城镇"] = Harbor.town
+func _scene_marker(view: Dictionary) -> Vector2:
+	if underground:
+		return Caves.world_xz(Caves.point(Caves.rooms[view.id].point))
+	return view.landmark
+
+
+func _scene_shown(view: Dictionary) -> bool:
+	return (not underground or view.below) and (view_region<0 or view.region==view_region)
+
+
+func _draw_scenes(frame: Rect2) -> void:
+	var entries := Views.entries()
+	for view: Dictionary in entries.values():
+		if not _scene_shown(view): continue
+		var position := project(_scene_marker(view))
+		if not frame.grow(-9.0).has_point(position): continue
+		var tint := Color(Atlas.DATA.data.regions[view.region].color).lightened(.15)
+		draw_circle(position,4.1,SHADOW)
+		draw_circle(position,2.6,tint)
+	if not entries.has(selected_view): return
+	var active: Dictionary = entries[selected_view]
+	if not _scene_shown(active): return
+	var landmark := _scene_marker(active)
+	var station := Views.view_point(active,underground)
+	_draw_line(frame,landmark,station,Color("e3f1ea9c"),1.25)
+	_draw_pin(frame,landmark,"%03d  %s" % [selected_view,active.name])
+	var icon := project(station)
+	if not frame.grow(-14.0).has_point(icon): return
+	draw_circle(icon,8.5,SHADOW,true,-1,true)
+	if active.below and not underground:
+		draw_colored_polygon(PackedVector2Array([icon+Vector2.UP*6,icon+Vector2.RIGHT*5,
+			icon+Vector2.DOWN*6,icon+Vector2.LEFT*5]),Color("dcbdfd"))
+		_draw_text(icon+Vector2(11,5),"洞口",Color("dcbdfd"),12)
+		return
+	var forward := Vector2.UP.rotated(deg_to_rad(active.yaw))
+	var side := forward.orthogonal()
+	draw_colored_polygon(PackedVector2Array([icon+forward*10,icon-forward*5+side*5,
+		icon-forward*3,icon-forward*5-side*5]),Color("b5ffde"))
+
+
+func _pick_scene(pixel: Vector2) -> int:
+	if inside: return 0
+	var best := 8.0
+	var result := 0
+	for view: Dictionary in Views.entries().values():
+		if not _scene_shown(view): continue
+		var distance := project(_scene_marker(view)).distance_to(pixel)
+		if distance>=best: continue
+		best = distance
+		result = view.id
 	return result
 
 func _draw_atlas_crossings(frame: Rect2) -> void:
@@ -418,7 +479,9 @@ func _gui_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				if event.pressed: _drag_distance = 0.0
 				elif _drag and _drag_distance < 5.0:
-					waypoint_changed.emit(_select_point(event.position))
+					var id := _pick_scene(event.position)
+					if id>0: scene_selected.emit(id)
+					else: waypoint_changed.emit(_select_point(event.position))
 				_drag = event.pressed
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed: waypoint_changed.emit(Vector2.INF)
@@ -428,7 +491,7 @@ func _gui_input(event: InputEvent) -> void:
 		_drag_distance += event.relative.length()
 	else:
 		return
-	var limit := _site().size
+	var limit := _site().size if inside or underground else OUTDOOR_SITE.size
 	_map_pan = _map_pan.clamp(-limit, limit)
 	queue_redraw()
 	accept_event()

@@ -1,0 +1,609 @@
+{
+  "reviewed": {
+    "3": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 58,
+      "note": "古橡树、左侧小屋、林道和远处石拱已入镜；原图瀑布城景缺失，树干与拱桥的画面占比仍有差异，布局未达90%。"
+    },
+    "78": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 42,
+      "overall_similarity_percent": 39,
+      "note": "湖岸、木亭和浅滩都有出现；实机木亭靠右且平台较小，原图桥亭和雾气主导画面。"
+    },
+    "97": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 55,
+      "overall_similarity_percent": 46,
+      "note": "盐田水面、土路和圆形地标有对应；实机石拱比例更大，原图盐池边缘、木屋和田埂更丰富。"
+    },
+    "1": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 70,
+      "overall_similarity_percent": 53,
+      "note": "立石、左侧屋舍与弯路可辨认；近景树干遮挡过多，路向与原图不同，远景瀑布拱桥缺失，布局未达90%。"
+    },
+    "2": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 72,
+      "overall_similarity_percent": 54,
+      "note": "中央石丘与树、桦林和路径可辨认；双岔路、左侧屋舍及远景水体位置仍与原图有明显差异，布局未达90%。"
+    },
+    "4": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 57,
+      "note": "牧屋、围栏、门口和草坡均可辨认；实机门框不够突出，围栏与原图的前后关系仍有差异，布局未达90%。"
+    },
+    "5": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 76,
+      "overall_similarity_percent": 57,
+      "note": "林间小屋、石路、夹道巨石和远拱已入镜；右侧巨石仍遮住部分步道和拱桥，布局未达90%。"
+    },
+    "6": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 82,
+      "overall_similarity_percent": 59,
+      "note": "黄昏屋舍、林路、右侧围栏和远处石拱已入镜；树干遮挡较重，路与远景拱桥比例仍不同，布局未达90%。"
+    },
+    "7": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 84,
+      "overall_similarity_percent": 61,
+      "note": "木桥、横跨步道的倒木、溪水和左侧屋舍构图接近；倒木与叶冠偏大并遮住步道，右侧灯位不明显，布局未达90%。"
+    },
+    "8": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 74,
+      "overall_similarity_percent": 56,
+      "note": "风车、附属屋和花田已入镜；参考中的山顶风车、起伏地形与双向分岔路在实机中没有对应出来，布局未达90%。"
+    },
+    "9": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 82,
+      "overall_similarity_percent": 59,
+      "note": "红枫林、石阶与远处拱桥可辨认；拱桥被树冠遮挡且偏右，原图左侧洞口与屋舍缺失，布局未达90%。"
+    },
+    "10": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 82,
+      "overall_similarity_percent": 59,
+      "note": "松林土路、积水和远处石拱已入镜；近景枝叶遮挡及拱桥位置、规模与原图不同，布局未达90%。"
+    },
+    "11": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 74,
+      "overall_similarity_percent": 54,
+      "note": "干岸、桥身与河道同框；桥体仍像过长高架，原图的短石拱、前景土路和桥头比例不同，布局未达90%。"
+    },
+    "12": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 86,
+      "overall_similarity_percent": 62,
+      "note": "长堤居中通向岛岸，左侧湖水、树列和城堡都入镜；栏墙明显高于原图，岛上建筑聚集位置略偏，布局未达90%。"
+    },
+    "13": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 86,
+      "overall_similarity_percent": 61,
+      "note": "左侧树屋、浅滩石块、右侧海拱与远海形成对应构图；近岸步道和潮池形状仍有差异，布局未达90%。"
+    },
+    "14": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 57,
+      "note": "房屋位于右侧，左侧晒网架与木栈桥入镜，后方海岸开阔；原图石路和村落密度不足，布局未达90%。"
+    },
+    "15": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 57,
+      "note": "芦苇、栈桥、河口水面和右侧石拱均入镜；栈桥前景占比过大，沙洲路径和浅水分汊不够明显，布局未达90%。"
+    },
+    "16": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 72,
+      "overall_similarity_percent": 54,
+      "note": "灯塔与守塔屋可辨认，山路作前景；原图的双侧海湾、岩岸和道路弯线缺失，布局未达90%。"
+    },
+    "17": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 86,
+      "overall_similarity_percent": 62,
+      "note": "左侧树木、木屋与右侧瀑布形成相近的左右关系；平台过宽且缺少原图护栏和溪谷远景，布局未达90%。"
+    },
+    "18": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 57,
+      "note": "弧形石阶和临水平台清晰入镜，远岸可见；原图的右侧水池、瀑布和左侧石屋缺失，布局未达90%。"
+    },
+    "19": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 76,
+      "overall_similarity_percent": 56,
+      "note": "斜向木栈桥和海面已入镜；原图近处浅水沙滩、桥下桩列与岸上石路不足，布局未达90%。"
+    },
+    "20": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 76,
+      "overall_similarity_percent": 57,
+      "note": "左侧树木、岸坡与右侧海拱已入镜；拱门仍偏大，原图房屋、岸路与拱门距离关系不同，布局未达90%。"
+    },
+    "21": {
+      "model_similarity_percent": 32,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 45,
+      "note": "弯坡、草地和远山的方向能对应；实机路面与原图的绕山层次、崖边结构和前景建筑仍有差距。"
+    },
+    "22": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 64,
+      "overall_similarity_percent": 50,
+      "note": "石拱、山坡和云海地貌已入镜；原图拱门更靠中景，实机山体占比偏大。"
+    },
+    "23": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 70,
+      "overall_similarity_percent": 53,
+      "note": "山野屋舍与开阔天空能对应；原图近处房屋和林地比例更高，实机空地较宽。"
+    },
+    "24": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 66,
+      "overall_similarity_percent": 50,
+      "note": "石阶、山路与高峰方向可辨；阶梯和主路相交处已打开，远景层次仍不同。"
+    },
+    "25": {
+      "model_similarity_percent": 33,
+      "layout_similarity_percent": 63,
+      "overall_similarity_percent": 48,
+      "note": "山谷、树木和开阔地形对应；原图树群更密且村落更清楚。"
+    },
+    "26": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 57,
+      "note": "索桥横跨山谷的主体关系清楚；实机桥位居中且更对称，原图的桥头和岸线更丰富。"
+    },
+    "27": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 71,
+      "overall_similarity_percent": 53,
+      "note": "红岩拱门、峡谷路和山坡可辨；原图拱门更接近画面中心，实机道路较宽。"
+    },
+    "28": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 75,
+      "overall_similarity_percent": 56,
+      "note": "湖岸、石拱和远山已入镜；岸边树木遮挡部分拱门，原图水面占比更大。"
+    },
+    "29": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 71,
+      "overall_similarity_percent": 53,
+      "note": "高处平台、树木和日落山景方向相近；原图平台与灯具细节更多。"
+    },
+    "30": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 79,
+      "overall_similarity_percent": 58,
+      "note": "岩檐、观景小亭和山谷的前后关系已建立；原图亭屋规模更大，远景层叠更密。"
+    },
+    "31": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 44,
+      "overall_similarity_percent": 39,
+      "note": "农舍与麦地位于相近两侧，远山也在正前方；实机近景空地过宽，原图土路、木门和远处石拱瀑布更突出。"
+    },
+    "32": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 43,
+      "overall_similarity_percent": 39,
+      "note": "梯田和灌渠都有呈现，农舍位于左侧；实机房屋被画面裁切，原图石渠前景和层叠田埂更清晰。"
+    },
+    "33": {
+      "model_similarity_percent": 30,
+      "layout_similarity_percent": 55,
+      "overall_similarity_percent": 43,
+      "note": "果园行列和篱笆位置基本对应；实机树冠偏块状，原图白花树、石墙和园路更丰富。"
+    },
+    "34": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 49,
+      "overall_similarity_percent": 42,
+      "note": "农舍与南瓜菜畦均已呈现；实机农舍居中且土路弱，原图房屋靠右、两侧菜畦夹出道路。"
+    },
+    "35": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 51,
+      "overall_similarity_percent": 43,
+      "note": "葡萄垄和坡地能对应；实机葡萄叶偏大，原图石墙、廊架和远处石拱更突出。"
+    },
+    "36": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 46,
+      "overall_similarity_percent": 40,
+      "note": "村舍、围栏和远山方向相近；实机路面与原图村道缺少连贯透视，房屋偏向右侧。"
+    },
+    "37": {
+      "model_similarity_percent": 33,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 41,
+      "note": "蔬菜畦与水渠均可辨；实机菜畦位于坡面且房屋、桥和园路关系不同。"
+    },
+    "38": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 47,
+      "overall_similarity_percent": 41,
+      "note": "渡口木构与陆侧路口已入镜；实机告示柱过大，原图水面、系船柱和木筏占比更高。"
+    },
+    "39": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 47,
+      "note": "蜂箱院墙和遮棚可辨，整体位置关系接近；实机果树、花丛和蜂箱细节较少。"
+    },
+    "40": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 44,
+      "overall_similarity_percent": 39,
+      "note": "村口双侧房屋与道路对应；实机未表现雨后湿石路和暖灯，原图街巷更收拢。"
+    },
+    "41": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 68,
+      "overall_similarity_percent": 53,
+      "note": "石板广场、左侧摊位和右侧拱廊位置对应；实机树屋更大，远景石拱不明显，画面光照偏暗。"
+    },
+    "42": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 80,
+      "overall_similarity_percent": 58,
+      "note": "巷道、两侧房屋和上行石阶构图接近；实机建筑立面更密，原图树影与花坛更丰富。"
+    },
+    "43": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 75,
+      "overall_similarity_percent": 56,
+      "note": "运河、拱廊和沿水步道关系接近；实机廊檐更低更长，原图水面更宽、石柱更轻盈。"
+    },
+    "44": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 62,
+      "overall_similarity_percent": 49,
+      "note": "庭院广场与阶梯平台可辨；实机大树遮住部分中心景物，原图环形花圃与石钟景观更突出。"
+    },
+    "45": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 70,
+      "overall_similarity_percent": 54,
+      "note": "工坊街、红叶树与水车形成相近主轴；实机街面更宽，原图店面和暖色光影更密集。"
+    },
+    "46": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 74,
+      "overall_similarity_percent": 56,
+      "note": "高处石栏步道、亭台和远处圆拱主体关系接近；实机亭台比例偏大，镜头已左移避开步道角色。"
+    },
+    "47": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 80,
+      "overall_similarity_percent": 58,
+      "note": "院落围绕中心树木和石凳展开，构图接近；实机墙面与屋顶更规整，原图树冠和花坛细节更多。"
+    },
+    "48": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 70,
+      "overall_similarity_percent": 54,
+      "note": "夜间庭院、暖灯和周边房屋均可辨；实机中央圆拱偏醒目，原图门廊与屋舍层次更丰富。"
+    },
+    "49": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 82,
+      "overall_similarity_percent": 59,
+      "note": "有顶拱廊、沿水石柱与仓库墙面关系接近；实机屋檐占比偏大，原图能看到更多水面与船只。"
+    },
+    "50": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 58,
+      "note": "月下桥道、石栏和远处瀑布方向相近；实机水岸收窄，原图桥拱、店屋和水面占比更大。"
+    },
+    "51": {
+      "model_similarity_percent": 32,
+      "layout_similarity_percent": 32,
+      "overall_similarity_percent": 32,
+      "note": "遗迹石拱、绿坡和石铺地面可对应；原图花草庭院与圆形窗拱更丰富，实机机位偏高且前景裸地较多。"
+    },
+    "52": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 44,
+      "overall_similarity_percent": 40,
+      "note": "三拱石渠的形体和透视关系可辨；实机镜头贴近拱洞，原图能看到连续远近拱门与林荫土路。"
+    },
+    "53": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 41,
+      "note": "断柱、石板路和山丘组成相近遗迹区；原图花坡与圆环遗址更突出，实机空地较宽。"
+    },
+    "54": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 57,
+      "overall_similarity_percent": 47,
+      "note": "古道石门、土路与侧方瀑布可辨；实机门洞轮廓更规整，原图石块破损和植被密度更高。"
+    },
+    "55": {
+      "model_similarity_percent": 32,
+      "layout_similarity_percent": 30,
+      "overall_similarity_percent": 31,
+      "note": "沙地遗址和石铺广场有少量对应；实机木棚、柳树占画面较大，原图拱廊和远处圆拱是主体。"
+    },
+    "56": {
+      "model_similarity_percent": 32,
+      "layout_similarity_percent": 38,
+      "overall_similarity_percent": 35,
+      "note": "溪水、残墙与石拱均出现；实机前景拱柱遮挡视线，原图岸边土路、木桥和墙体关系更清楚。"
+    },
+    "57": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 55,
+      "overall_similarity_percent": 45,
+      "note": "圆形石门、藤蔓和远处树木构图可对应；实机拱门偏厚且偏方，原图近处树冠和花草更密。"
+    },
+    "58": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 60,
+      "overall_similarity_percent": 49,
+      "note": "夜间水岸、断桥石拱和岸边灯光相近；实机断桥形体较完整，原图桥面与沿岸石路更长。"
+    },
+    "59": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 36,
+      "overall_similarity_percent": 35,
+      "note": "高台石铺地与藤蔓拱形地标能对应；原图有建筑、登高台阶和夕照，实机以空旷平台为主。"
+    },
+    "60": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 36,
+      "overall_similarity_percent": 35,
+      "note": "湖岸草地和石柱遗迹对应；原图多根倾斜石碑围成阵列，实机石柱数量少且树木占据中心。"
+    },
+    "61": {
+      "model_similarity_percent": 40,
+      "layout_similarity_percent": 44,
+      "overall_similarity_percent": 42,
+      "note": "钟乳石顶、石柱和暖灯能对应洞廊；实机洞厅更开阔，原图路径朝明亮出口延伸。"
+    },
+    "62": {
+      "model_similarity_percent": 40,
+      "layout_similarity_percent": 60,
+      "overall_similarity_percent": 50,
+      "note": "天窗、洞顶和中央树木有对应关系；实机天窗呈圆孔，原图洞内草坡与采光光束更突出。"
+    },
+    "63": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 78,
+      "overall_similarity_percent": 58,
+      "note": "地下河、木栈道和岸边栏杆基本对位；原图水面更宽，洞顶光线与岸边木屋更丰富。"
+    },
+    "64": {
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 48,
+      "note": "采石洞、木架和矿道轨迹可辨；实机空间偏宽，原图上坡出口和石砌墙更清楚。"
+    },
+    "65": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 50,
+      "overall_similarity_percent": 44,
+      "note": "石笋大厅和暖色照明能对应；实机石笋排列更规则，原图中景通道与高低变化更明显。"
+    },
+    "66": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 52,
+      "overall_similarity_percent": 45,
+      "note": "地下蓄水池和拱廊结构对应；实机水池占比过大，原图石岸步道、天窗和拱柱更突出。"
+    },
+    "67": {
+      "model_similarity_percent": 38,
+      "layout_similarity_percent": 40,
+      "overall_similarity_percent": 39,
+      "note": "海蚀洞、洞口和水域均已呈现；实机看不到明亮海面，原图沙滩、岸光和洞外岛屿层次更强。"
+    },
+    "68": {
+      "model_similarity_percent": 42,
+      "layout_similarity_percent": 65,
+      "overall_similarity_percent": 54,
+      "note": "蓝色晶体和洞穴空间相近；实机晶体更几何化，原图岩壁、土路和晶簇尺寸更自然。"
+    },
+    "69": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 40,
+      "overall_similarity_percent": 37,
+      "note": "地下休息台、长凳和石地面可辨；实机未呈现原图的蓝色水池、台阶和遮棚布局。"
+    },
+    "70": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 43,
+      "overall_similarity_percent": 39,
+      "note": "洞口、湿地植被和石阶关系可对应；实机出口更像圆形门洞，原图洞顶下的开阔溪谷与木棚更明显。"
+    },
+    "71": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 60,
+      "overall_similarity_percent": 48,
+      "note": "浅湾水面、岸边木栈和荷花位置相近；实机栈道较宽，原图石拱瀑布与近岸荷叶更突出。"
+    },
+    "72": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 62,
+      "overall_similarity_percent": 49,
+      "note": "雾湾木栈道和水面构图接近；实机晨雾不明显，原图远处石拱、树屋和浮桥层次更丰富。"
+    },
+    "73": {
+      "model_similarity_percent": 33,
+      "layout_similarity_percent": 36,
+      "overall_similarity_percent": 35,
+      "note": "柳树与水岸草地可对应；实机柳树较稀疏，原图树荫下的弯曲石路和岸边栏杆缺失。"
+    },
+    "74": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 50,
+      "overall_similarity_percent": 43,
+      "note": "水杉林、木道与小屋形成相似方向；实机树干更细直，原图秋色、岸边木桩和水面更丰富。"
+    },
+    "75": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 40,
+      "overall_similarity_percent": 37,
+      "note": "水面、石桥和岸边树木已入镜；实机树冠遮住桥景，原图石桥位于更开阔的中景。"
+    },
+    "76": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 32,
+      "overall_similarity_percent": 33,
+      "note": "浅水、菖蒲和岸边小屋可对应；实机水域更宽且没有清楚的可踏浅滩石路。"
+    },
+    "77": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 36,
+      "overall_similarity_percent": 35,
+      "note": "泥炭草地、木屋和远山有少量对应；原图石环遗迹、金色草甸与弯曲步道缺失。"
+    },
+    "79": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 32,
+      "overall_similarity_percent": 33,
+      "note": "湿地水面、岸石与草丛可辨；实机未呈现原图的层叠石泉、瀑布与沿岸园路。"
+    },
+    "80": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 55,
+      "overall_similarity_percent": 45,
+      "note": "夜色、芦苇、水面和木栈道关系相近；原图是弯曲岸边土路，实机木桥更长更直。"
+    },
+    "81": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 41,
+      "note": "雪林土路、松树和高山能对应；实机房屋、瀑布与林下花草缺失，近景雪面较空。"
+    },
+    "82": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 42,
+      "note": "冰湖岸线、雪地和松树位置相近；实机湖面未结冰，原图岸边石路和木屋更醒目。"
+    },
+    "83": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 42,
+      "overall_similarity_percent": 38,
+      "note": "雪岭哨屋、山坡和针叶树可辨；实机小屋偏右且周围空地较大，原图石阶与围栏更突出。"
+    },
+    "84": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 46,
+      "overall_similarity_percent": 40,
+      "note": "雪桥、护栏与水面都入镜；实机站位已移到干燥南岸，水面仍未结冰，原图岸边木屋和雪路更多。"
+    },
+    "85": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 32,
+      "overall_similarity_percent": 33,
+      "note": "针叶林和雪坡可对应；原图黄昏暖色、红色林木与山谷纵深在实机中缺失。"
+    },
+    "86": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 47,
+      "note": "冰瀑、雪崖、松树和山路位置相近；实机瀑布更像整齐水道，原图岩壁纹理更自然。"
+    },
+    "87": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 63,
+      "overall_similarity_percent": 50,
+      "note": "雪线石阶、山坡和哨屋构图可辨；实机后方雪峰过于平滑，原图远处冰环与道路层次更强。"
+    },
+    "88": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 42,
+      "note": "积雪山村、石板地和木屋有对应；实机村舍数量偏少，原图巷道与屋檐形成更强包围感。"
+    },
+    "89": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 47,
+      "note": "湖畔夜色、木栈和灯柱关系接近；原图有雪地岸路、木屋和远处瀑布，实机以码头平台为主。"
+    },
+    "90": {
+      "model_similarity_percent": 33,
+      "layout_similarity_percent": 30,
+      "overall_similarity_percent": 32,
+      "note": "山谷、草坡和松树略有对应；原图雪后暖谷有林间小路、村舍和石拱，实机开阔坡地为主。"
+    },
+    "91": {
+      "model_similarity_percent": 32,
+      "layout_similarity_percent": 38,
+      "overall_similarity_percent": 35,
+      "note": "红叶温泉、水面和岸石可对应；实机缺少木屋、池边石路和小瀑布，池塘地形更空旷。"
+    },
+    "92": {
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 47,
+      "note": "风蚀石柱、土路与山坡关系接近；实机石柱更规整，原图植被、破损岩层和高低错落更多。"
+    },
+    "93": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 38,
+      "overall_similarity_percent": 36,
+      "note": "草甸、山地和圆环遗迹已入镜；实机圆环贴近镜头且被裁切，原图远近层次与园路更完整。"
+    },
+    "94": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 58,
+      "overall_similarity_percent": 47,
+      "note": "薰衣草花丛、坡地和黄昏远山可辨；实机花带较疏，原图石路、围栏和右侧小屋更突出。"
+    },
+    "95": {
+      "model_similarity_percent": 34,
+      "layout_similarity_percent": 31,
+      "overall_similarity_percent": 33,
+      "note": "海滩黑石、岩块和海岸区域略有对应；实机镜头未见海水，原图沿海黑石路和崖顶建筑更明显。"
+    },
+    "96": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 40,
+      "overall_similarity_percent": 38,
+      "note": "石梁、栏杆和跨谷桥面可对应；实机峡谷落差与瀑布缺失，桥体更像平直高架。"
+    },
+    "98": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 56,
+      "overall_similarity_percent": 46,
+      "note": "沙丘、棕榈与绿洲水面都出现；实机绿洲缺少石滩、瀑布和房舍，沙地空旷度更高。"
+    },
+    "99": {
+      "model_similarity_percent": 33,
+      "layout_similarity_percent": 37,
+      "overall_similarity_percent": 35,
+      "note": "风雨亭、坡地和草甸可对应；实机天气晴朗，原图的降雨、石墙和远处石拱缺失。"
+    },
+    "100": {
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 36,
+      "overall_similarity_percent": 36,
+      "note": "高索道木架和山顶位置可辨；实机远景、吊篮与海岛峭壁没有充分入镜，原图整体更开阔。"
+    },
+    "overview": {
+      "layout_similarity_percent": 42,
+      "overall_similarity_percent": 42,
+      "note": "北部雪山、东侧海岸、中央湖河和南部农田的区域关系大体对应；岛屿轮廓、河道走向、村镇聚集位置和地标密度仍有明显差异。"
+    }
+  }
+}
