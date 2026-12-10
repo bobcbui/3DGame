@@ -41,6 +41,9 @@
     #world-layer { position: absolute; left: 0; top: 0; height: 100%; width: auto; aspect-ratio: 3/2; transform-origin: top left; }
     .terrain { display: block; }
     #routes { pointer-events: none; }
+    .map-zoom-controls { position:absolute; z-index:4; left:12px; top:12px; display:grid; gap:5px; }
+    .map-zoom-controls button { width:34px; height:34px; padding:0; border:1px solid #d9c391; border-radius:8px; color:#f8edcc; background:#13232ae8; font-size:20px; line-height:1; box-shadow:0 2px 7px #0710148c; }
+    .map-zoom-controls button:hover { background:#284249; }
     #markers button {
       position: absolute; left: var(--x); top: var(--y);
       transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
@@ -64,6 +67,7 @@
     .route-toggle { display: flex; align-items: center; gap: 5px; cursor: pointer; }
     .layer-toggle { display: flex; align-items: center; gap: 6px; }
     .layer-toggle select { border: 1px solid var(--line); border-radius: 7px; background: #13232a; padding: 5px 8px; }
+    #cursor-coordinate { color:#f3dfb8; font-variant-numeric:tabular-nums; }
     .map-overview { position: absolute; z-index: 3; right: 12px; top: 54px; width: clamp(148px, 18vw, 238px); aspect-ratio: 3 / 2; border: 1px solid #d9c391; border-radius: 9px; overflow: hidden; background: #13232a; box-shadow: 0 4px 18px #071014ad; }
     .map-overview img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .map-overview svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -143,6 +147,10 @@
             <canvas id="routes" width="1536" height="1024" aria-hidden="true"></canvas>
             <div id="markers" aria-label="地图地点"></div>
           </div>
+          <div class="map-zoom-controls" role="group" aria-label="地图缩放">
+            <button type="button" id="zoom-in" aria-label="放大地图" title="放大">＋</button>
+            <button type="button" id="zoom-out" aria-label="缩小地图" title="缩小">−</button>
+          </div>
           <span class="north" aria-label="北方朝上">北 ↑</span>
           <div class="map-overview" id="map-overview" hidden aria-label="全岛位置总览">
             <img id="overview-terrain" src="world-terrain-island.png" alt="全岛位置总览">
@@ -161,7 +169,8 @@
               <option value="game">游戏地形与路线</option>
             </select>
           </label>
-          <span id="map-hint">选择地区；点击地点查看局部地形、路线和实机图</span>
+          <span id="cursor-coordinate" aria-hidden="true">地图坐标：将鼠标移入地图</span>
+          <span id="map-hint">滚轮缩放 · 拖动浏览 · 选择地区查看地点</span>
         </figcaption>
       </figure>
       <aside aria-label="场景浏览">
@@ -234,6 +243,7 @@
       const context = contextCanvas.getContext("2d");
       const nearbyPlaces = find("nearby-places");
       const terrainLayer = find("terrain-layer");
+      const cursorCoordinate = find("cursor-coordinate");
       const dialog = find("compare-dialog");
       let panX = 0, panY = 0, mapZoom = 1, drag = null;
       let activeId = null;
@@ -389,7 +399,8 @@
       }
 
       function updateOverview() {
-        const active = activeRegion !== null || search.value.trim() !== "";
+        const active = activeRegion !== null || search.value.trim() !== ""
+          || Math.abs(mapZoom - 1) > .01 || Math.abs(panX) > 1 || Math.abs(panY) > 1;
         overview.hidden = !active;
         if (!active) return;
         const rect = mapViewport.getBoundingClientRect();
@@ -412,6 +423,42 @@
           overviewActive.setAttribute("cx", position.x);
           overviewActive.setAttribute("cy", position.y);
         }
+      }
+
+      function updateMapTransform() {
+        mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`;
+        mapLayer.style.setProperty("--marker-scale", 1 / mapZoom);
+        mapLayer.style.setProperty("--label-scale", mapZoom);
+        updateOverview();
+      }
+
+      function zoomAt(nextZoom, localX, localY) {
+        const next = Math.max(.65, Math.min(6, nextZoom));
+        if (Math.abs(next - mapZoom) < .001) return;
+        const pointX = (localX - panX) / mapZoom;
+        const pointY = (localY - panY) / mapZoom;
+        panX = localX - pointX * next;
+        panY = localY - pointY * next;
+        mapZoom = next;
+        updateMapTransform();
+      }
+
+      function updateCursorCoordinate(event) {
+        const rect = mapViewport.getBoundingClientRect();
+        const imageX = ((event.clientX - rect.left - panX) / mapZoom) / mapLayer.offsetWidth * width;
+        const imageY = ((event.clientY - rect.top - panY) / mapZoom) / mapLayer.offsetHeight * height;
+        const pixel = gameTerrain
+          ? { x: imageX, y: imageY }
+          : { x: (imageX - 215) / .84, y: (imageY - 119) / .82 };
+        const nearest = points.reduce((best, point) => {
+          const distance = Math.hypot(point.x - pixel.x, point.y - pixel.y);
+          return distance < best.distance ? { point, distance } : best;
+        }, { point: null, distance: Infinity });
+        const inBounds = pixel.x >= 0 && pixel.x <= width && pixel.y >= 0 && pixel.y <= height;
+        const place = nearest.distance < 22 ? ` · ${nearest.point.name}` : "";
+        cursorCoordinate.textContent = inBounds
+          ? `地图坐标：${Math.round(pixel.x)}, ${Math.round(pixel.y)}${place}`
+          : "地图坐标：海域";
       }
 
       function setPinPosition(el, data, color) {
@@ -555,9 +602,10 @@
         list.replaceChildren(...(overview ? regions.map(regionRow)
           : matches.map(point => placeRow(point, "list", term ? regions[point.region].short : number(point.id)))));
         results.textContent = overview ? "地区" : `${matches.length} 个地点`;
-        find("map-hint").textContent = overview ? "选择地区；点击地点查看局部地形、路线和实机图"
-          : activeRegion === 6 ? "虚线表示地下通道"
-          : term ? "搜索结果已标在地图上" : regions[activeRegion].name;
+        find("map-hint").textContent = overview ? "滚轮缩放 · 拖动浏览 · 选择地区查看地点"
+          : activeRegion === 6 ? "虚线表示地下通道 · 滚轮缩放"
+          : term ? "搜索结果已标在地图上 · 滚轮缩放"
+          : `${regions[activeRegion].name} · 点击地点看详情 · 滚轮缩放`;
         drawRoutes();
       }
 
@@ -574,7 +622,26 @@
       find("show-all").addEventListener("click", () => selectRegion(null));
       find("compare-close").addEventListener("click", () => dialog.close());
       mapViewport.addEventListener("pointerdown", event => { if (event.target.closest("button")) return; drag = {x:event.clientX,y:event.clientY,panX,panY}; mapViewport.classList.add("dragging"); mapViewport.setPointerCapture(event.pointerId); });
-      mapViewport.addEventListener("pointermove", event => { if (!drag) return; panX = drag.panX + event.clientX - drag.x; panY = drag.panY + event.clientY - drag.y; mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`; updateOverview(); });
+      mapViewport.addEventListener("pointermove", event => {
+        if (event.target.closest(".map-zoom-controls, .map-overview, .north")) {
+          cursorCoordinate.textContent = "地图坐标：将鼠标移入地图";
+          return;
+        }
+        updateCursorCoordinate(event);
+        if (!drag) return;
+        panX = drag.panX + event.clientX - drag.x;
+        panY = drag.panY + event.clientY - drag.y;
+        updateMapTransform();
+      });
+      mapViewport.addEventListener("pointerleave", () => { cursorCoordinate.textContent = "地图坐标：将鼠标移入地图"; });
+      mapViewport.addEventListener("wheel", event => {
+        if (event.target.closest("button")) return;
+        event.preventDefault();
+        const rect = mapViewport.getBoundingClientRect();
+        zoomAt(mapZoom * Math.exp(-event.deltaY * .001), event.clientX - rect.left, event.clientY - rect.top);
+      }, { passive:false });
+      find("zoom-in").addEventListener("click", () => zoomAt(mapZoom * 1.25, mapViewport.clientWidth * .5, mapViewport.clientHeight * .5));
+      find("zoom-out").addEventListener("click", () => zoomAt(mapZoom / 1.25, mapViewport.clientWidth * .5, mapViewport.clientHeight * .5));
       const endDrag = () => { drag = null; mapViewport.classList.remove("dragging"); };
       mapViewport.addEventListener("pointerup", endDrag); mapViewport.addEventListener("pointercancel", endDrag);
       showRoutes.addEventListener("change", drawRoutes);
