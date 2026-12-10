@@ -274,9 +274,9 @@ void fragment() {
 	float thaw = 1.0-smoothstep(0.26,1.25,length(valley));
 	float west_frost = 1.0-smoothstep(470.0,1160.0,location.x-winter_bounds.x);
 	float dusting = smoothstep(winter_snowline.x-54.0-west_frost*36.0,winter_snowline.y-west_frost*42.0,altitude);
-	float drift = dusting * (1.04 + (broad-0.5)*0.22+(patch-0.5)*0.30);
-	drift *= smoothstep(0.44,0.87,terrain_normal.y)*(1.0-thaw*0.87);
-	float packed_snow = smoothstep(0.13,0.78,drift)*winter;
+	float snow_patch = (0.82 + (broad-0.5)*0.16 + (patch-0.5)*0.12)*dusting;
+	snow_patch *= mix(0.42,1.0,smoothstep(0.12,0.70,terrain_normal.y));
+	float packed_snow = clamp((1.0-thaw)*snow_patch,0.0,1.0)*winter;
 	vec3 snow = mix(vec3(0.72, 0.78, 0.77), vec3(0.91, 0.88, 0.79), broad * 0.58 + patch * 0.42);
 	color = mix(color, snow, snow_line * 0.62);
 	vec3 snowdrifts = mix(vec3(0.64,0.74,0.77),vec3(0.91,0.93,0.90),0.31+fine*0.41+meadow*0.22);
@@ -339,6 +339,9 @@ void fragment() {
 	vec3 mountain_haze = mix(vec3(0.48,0.63,0.71),vec3(0.58,0.63,0.77),lakeside);
 	float haze_amount = mix(mix(0.32,0.13,ridge_detail),.52,lakeside*.64);
 	color = mix(color, mountain_haze, aerial_perspective * haze_amount);
+	float warm_valley_grass = thaw*winter*smoothstep(0.18,0.74,terrain_normal.y)*(1.0-road_cover*.82);
+	color = mix(color,valley_grass,warm_valley_grass*.88);
+	color = mix(color,snowdrifts,packed_snow*(1.0-road_cover*.68));
 	ALBEDO = paint_gate_flagstones(location,color,fine);
 	ROUGHNESS = 0.97;
 	SPECULAR = 0.08;

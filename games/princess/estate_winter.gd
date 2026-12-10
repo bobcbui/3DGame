@@ -67,8 +67,8 @@ static func build(world) -> void:
 	var far := pixel(1179,225)
 	var thaw := Atlas.position_of(90)
 	world.stream.ground_material.set_shader_parameter("winter_bounds",Vector4(corner.x,corner.y,far.x,far.y))
-	world.stream.ground_material.set_shader_parameter("winter_valley",Vector4(thaw.x,thaw.y,152.0,84.0))
-	world.stream.ground_material.set_shader_parameter("winter_snowline",Vector2(Plan.data.snowline[0],Plan.data.snowline[1]))
+	world.stream.ground_material.set_shader_parameter("winter_valley",Vector4(thaw.x+12.0,thaw.y-8.0,24.0,14.0))
+	world.stream.ground_material.set_shader_parameter("winter_snowline",Vector2(4.0,86.0))
 	for id in range(FIRST,END):
 		var root := Node3D.new()
 		root.name = "Winter%d" % id
@@ -104,9 +104,10 @@ static func build(world) -> void:
 				_pier(world,root)
 				_house(world,root,House,at+Vector2(5.4,9.1),2.88,1.08,"WinterLakeInn")
 			90:
-				_house(world,root,WarmCottage,at+Vector2(-8.8,8.7),.33,.94,"WarmValleyFarmhouse")
+				_house(world,root,WarmCottage,at+Vector2(13.0,-8.0),.33,.78,"WarmValleyFarmhouse")
 				Uplands._slope_plants(world,root,at+Vector2(-4.3,5.6),"ThawingValleyGrass",31.0)
 		_fir_grove(world,root,at,rng,id)
+		if id==90: _warm_valley_view(world,root,at)
 		var sign := _sign_point(world,at,id)
 		world.Landmark.place(root,Uplands.Mark,world.ground(sign),.44,.74)
 		world._placard(root,Atlas.source_point(id).name,world.ground(sign)+Vector3.UP*2.15,Color("ffe9c6"),58.0)
@@ -121,6 +122,110 @@ static func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,
 	var width := 7.62 if asset==Watchhouse else 5.52
 	var depth := 5.50 if asset==Watchhouse else 4.75
 	world.solid(house,Vector3(0,2.04,0),Vector3(width,4.21,depth))
+
+static func _warm_valley_view(world,root: Node3D,at: Vector2) -> void:
+	var route: Array[Vector2] = [at+Vector2(-6,-4),at+Vector2(2,-1),at+Vector2(14,2),
+		at+Vector2(25,6),at+Vector2(33,10),at+Vector2(40,12)]
+	var track := SurfaceTool.new()
+	track.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var travelled := 0.0
+	for segment in range(1,route.size()):
+		var first := route[segment-1]
+		var last := route[segment]
+		var direction := first.direction_to(last)
+		var divisions := maxi(1,ceili(first.distance_to(last)/1.8))
+		var span := first.distance_to(last)
+		for step in divisions:
+			var a := first.lerp(last,float(step)/divisions)
+			var b := first.lerp(last,float(step+1)/divisions)
+			var side := direction.orthogonal()*2.45
+			var along_a := travelled+span*float(step)/divisions
+			var along_b := travelled+span*float(step+1)/divisions
+			for vertex: Array in [[a-side,Vector2(along_a,0.0)],[b-side,Vector2(along_b,0.0)],
+					[a+side,Vector2(along_a,4.9)],[a+side,Vector2(along_a,4.9)],
+					[b-side,Vector2(along_b,0.0)],[b+side,Vector2(along_b,4.9)]]:
+				track.set_uv(vertex[1])
+				track.add_vertex(world.ground(vertex[0])-root.position+Vector3.UP*.105)
+		travelled += span
+	track.generate_normals()
+	var road := MeshInstance3D.new()
+	road.name = "WarmValleyWindingStoneRoad"
+	road.mesh = track.commit()
+	var road_paint := ShaderMaterial.new()
+	road_paint.shader = Uplands.TrailShader
+	road.material_override = road_paint
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(road)
+	road.create_trimesh_collision()
+
+	var arch_at := at+Vector2(38,12)
+	var arch_yaw := atan2(-.956,-.293)
+	var arch_base: Vector3 = world.ground(arch_at)+Vector3.UP*2.5
+	var arch: Node3D = world.Landmark.place(root,Uplands.RockArch,arch_base,arch_yaw,1.72)
+	arch.name = "WarmValleyDistantStoneArch"
+	var arch_stone := Uplands._weathered_stone(Color("a7a7a0"),.42)
+	for detail: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
+		detail.material_override = arch_stone
+		detail.create_trimesh_collision()
+	_warm_valley_waterfall(world,root,arch_at+Vector2(-4,-2),arch_yaw)
+
+	var ridge_firs: Array[Transform3D] = []
+	for index in 12:
+		var angle := TAU*float(index)/12.0
+		var at_ridge := at+Vector2(31,37)+Vector2(cos(angle)*11.5,sin(angle)*8.0)
+		var base: Vector3 = world.ground(at_ridge)
+		var scale := 1.02+float(index%4)*.13
+		ridge_firs.append(Transform3D(Basis(Vector3.UP,angle*.83).scaled(Vector3.ONE*scale),base-Vector3.UP*.12))
+	Kit._batch(world,root,Fir,"WarmValleySnowyRidgeFirs",ridge_firs,525.0)
+
+static func _warm_valley_waterfall(world,root: Node3D,at: Vector2,yaw: float) -> void:
+	var base: Vector3 = world.ground(at)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := 18
+	for row in rows:
+		var y0 := float(row)/rows*20.0
+		var y1 := float(row+1)/rows*20.0
+		var width0 := 3.4+2.7*float(row)/rows
+		var width1 := 3.4+2.7*float(row+1)/rows
+		var left0 := -width0+sin(y0*.38)*.25
+		var right0 := width0+sin(y0*.42+1.1)*.25
+		var left1 := -width1+sin(y1*.38)*.25
+		var right1 := width1+sin(y1*.42+1.1)*.25
+		for vertex: Array in [[Vector3(left0,y0,0),Vector2(0,float(row)/rows)],
+				[Vector3(right0,y0,0),Vector2(1,float(row)/rows)],
+				[Vector3(left1,y1,0),Vector2(0,float(row+1)/rows)],
+				[Vector3(right0,y0,0),Vector2(1,float(row)/rows)],
+				[Vector3(right1,y1,0),Vector2(1,float(row+1)/rows)],
+				[Vector3(left1,y1,0),Vector2(0,float(row+1)/rows)]]:
+			surface.set_uv(vertex[1])
+			surface.add_vertex(vertex[0])
+	surface.generate_normals()
+	var waterfall := MeshInstance3D.new()
+	waterfall.name = "WarmValleyCascade"
+	waterfall.mesh = surface.commit()
+	waterfall.position = base-root.position+Vector3.UP*1.0
+	waterfall.rotation.y = yaw
+	var paint := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = """
+		shader_type spatial;
+		render_mode unshaded, cull_disabled, blend_mix;
+		void fragment() {
+			float ripple = sin(UV.x * 64.0 + sin(UV.y * 14.0 + TIME * 1.7) * 1.7);
+			float foam = smoothstep(0.42, 0.93, sin(UV.y * 38.0 - TIME * 2.3 + UV.x * 19.0) * 0.5 + 0.5);
+			float edge = smoothstep(0.0, 0.10, UV.x) * smoothstep(0.0, 0.10, 1.0 - UV.x);
+			float falloff = smoothstep(0.0,0.055,UV.y) * (1.0-smoothstep(0.91,1.0,UV.y));
+			vec3 water = mix(vec3(0.24, 0.63, 0.72), vec3(0.78, 0.92, 0.91), foam * 0.5 + max(ripple, 0.0) * 0.08);
+			ALBEDO = water;
+			EMISSION = water * 0.12;
+			ALPHA = edge * falloff * (0.31 + foam * 0.31);
+		}
+	"""
+	paint.shader = shader
+	waterfall.material_override = paint
+	waterfall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(waterfall)
 
 static func _village(world,root: Node3D,at: Vector2) -> void:
 	for arrangement: Array in [

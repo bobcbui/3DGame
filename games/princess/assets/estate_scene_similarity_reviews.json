@@ -541,10 +541,10 @@
       "note": "湖畔夜色、木栈和灯柱关系接近；原图有雪地岸路、木屋和远处瀑布，实机以码头平台为主。"
     },
     "90": {
-      "model_similarity_percent": 33,
-      "layout_similarity_percent": 30,
-      "overall_similarity_percent": 32,
-      "note": "山谷、草坡和松树略有对应；原图雪后暖谷有林间小路、村舍和石拱，实机开阔坡地为主。"
+      "model_similarity_percent": 37,
+      "layout_similarity_percent": 54,
+      "overall_similarity_percent": 45,
+      "note": "实机已补出左侧暖屋、弯曲道路、远景石拱、瀑布与右侧雪坡，主要构图关系可辨；紫色雪松和高山城市轮廓仍未复刻，布局未达90%。"
     },
     "91": {
       "model_similarity_percent": 32,

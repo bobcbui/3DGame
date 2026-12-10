@@ -6634,13 +6634,13 @@
 				-1182.25
 			],
 			"camera_aim_offset_from_map_pin_m": [
-				11.0,
-				5.0
+				40.0,
+				12.0
 			],
 			"camera_aim_world_m": [
-				-237.0,
-				116.672836303711,
-				-1177.25
+				-208.0,
+				114.716636657715,
+				-1170.25
 			],
 			"camera_eye_world_m": [
 				-257.0,
@@ -6648,13 +6648,13 @@
 				-1185.25
 			],
 			"camera_forward_world": [
-				0.928476691246033,
+				0.956199944019318,
 				0.0,
-				0.371390670537949
+				0.292714267969131
 			],
 			"camera_fov_deg": 56.0,
-			"camera_heading_deg": 111.8,
-			"camera_pitch_deg": -1.24,
+			"camera_heading_deg": 107.02,
+			"camera_pitch_deg": -2.71,
 			"camera_stand_offset_from_map_pin_m": [
 				-9.0,
 				-3.0
@@ -6672,13 +6672,13 @@
 			"name": "雪后暖谷",
 			"region_id": 8,
 			"similarity_review": {
-				"layout_similarity_percent": 30.0,
+				"layout_similarity_percent": 54.0,
 				"layout_target_percent": 90,
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
-				"model_similarity_percent": 33.0,
+				"model_similarity_percent": 37.0,
 				"model_target_percent": 30,
-				"note": "山谷、草坡和松树略有对应；原图雪后暖谷有林间小路、村舍和石拱，实机开阔坡地为主。",
-				"overall_similarity_percent": 32.0,
+				"note": "实机已补出左侧暖屋、弯曲道路、远景石拱、瀑布与右侧雪坡，主要构图关系可辨；紫色雪松和高山城市轮廓仍未复刻，布局未达90%。",
+				"overall_similarity_percent": 45.0,
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
@@ -6696,7 +6696,7 @@
 				-1185.25
 			],
 			"type": "grounded_scene_view",
-			"view_description": "暖谷西口，沿向阳尽雪线和远处草坡"
+			"view_description": "暖谷西口步道站位，沿弯曲山道看左侧木屋、中央石拱瀑布和右侧雪松坡"
 		},
 		{
 			"atlas_pixel": [
