@@ -82,6 +82,13 @@ static func position_of(id: int) -> Vector2:
 	var point:=source_point(id)
 	return to_world(Vector2(point.x,point.y)) if not point.is_empty() else Vector2.INF
 
+static func ruin_tree_clearance(point: Vector2) -> bool:
+	# The ruin scene supplies hand-dressed ground cover around its landmarks; keep
+	# procedural trees out of the architecture and surveyed camera approaches.
+	for id in range(51,61):
+		if point.distance_squared_to(position_of(id))<44.0*44.0: return true
+	return false
+
 static func terrain_weight(point: Vector2) -> float:
 	if not BOUNDS.has_point(point): return 0.0
 	var edge := (point-BOUNDS.position).min(BOUNDS.end-point)

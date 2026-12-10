@@ -349,7 +349,7 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		if p.distance_squared_to(Survey.Harbor.shore)<28.0*28.0: continue
 		if Survey.Harbor.in_moon_windows(p): continue
 		var region := Atlas.region_at(p)
-		if Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p) or Winter.tended(p) or Frontier.tended(p): continue
+		if Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p) or Winter.tended(p) or Frontier.tended(p) or Atlas.ruin_tree_clearance(p): continue
 		var woodland := Woodland.spring_canopy(p)
 		var h := Survey.floor_at(p)
 		var normal := Survey.floor_normal(p)

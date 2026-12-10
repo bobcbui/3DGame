@@ -18,13 +18,14 @@ header_start = html.index('<header class="hero">')
 header_end = html.index("</header>", header_start)
 header = html[header_start:header_end]
 paragraphs = re.findall(r"<p>.*?</p>", header)
-if len(paragraphs) >= 3:
-    header = header.replace(paragraphs[1], "<p>逐张并排对照原图与游戏视图。整体相似度≥30%作为本轮完成门槛；模型和布局分项保留，便于后续回看。</p>")
-    paragraphs = re.findall(r"<p>.*?</p>", header)
-    header = header.replace(paragraphs[2], "<p>记录模型相似度、布局相似度、整体相似度，以及实际站立点和相机视角。</p>")
+if len(paragraphs) >= 2:
+    header = header.replace(
+        paragraphs[1],
+        "<p>逐张并排对照原图与游戏视图。整体相似度≥30%可暂时放一边；模型相似度≥30%、布局相似度≥90%继续单独跟踪，保留未达项和原始分数。</p>",
+    )
 targets_start = header.index('<div class="targets">')
 targets_end = header.index("</div>", targets_start) + len("</div>")
-targets = '<div class="targets"><span class="pill">整体验收 ≥ 30%</span><span class="pill">模型分项记录</span><span class="pill">布局分项记录</span><span class="pill" id="review-progress"></span></div>'
+targets = '<div class="targets"><span class="pill">整体 ≥ 30%</span><span class="pill">模型 ≥ 30%</span><span class="pill">布局 ≥ 90%</span><span class="pill" id="overall-progress"></span><span class="pill" id="model-progress"></span><span class="pill" id="layout-progress"></span></div>'
 header = header[:targets_start] + targets + header[targets_end:]
 html = html[:header_start] + header + html[header_end:]
 
@@ -41,5 +42,12 @@ summary_end = html.index("</p>", summary_start) + len("</p>")
 summary = f'<p class="summary">俯视总览：布局相似度 {layout_label}；整体相似度 {overall_label}。模型分数不适用。{overview_review.get("note", "")}</p>'
 html = html[:summary_start] + summary + html[summary_end:]
 gallery_path.write_text(html, encoding="utf-8")
-passed_count = sum(record.get("similarity_review", {}).get("status") == "pass" for record in rows)
-print(f"Updated gallery data for {len(rows)} locations; {passed_count} meet the 30% overall threshold.")
+overall_count = sum(record.get("similarity_review", {}).get("status") == "pass" for record in rows)
+model_count = sum((record.get("similarity_review", {}).get("model_similarity_percent") or 0) >= 30 for record in rows)
+layout_count = sum((record.get("similarity_review", {}).get("layout_similarity_percent") or 0) >= 90 for record in rows)
+html = html.replace(
+    'const passed=rows.filter(r=>r.similarity_review?.status==="pass").length;document.getElementById("review-progress").textContent=`整体达标 ${passed}/${rows.length} 张`;',
+    'const overallPassed=rows.filter(r=>r.similarity_review?.status==="pass").length;const modelPassed=rows.filter(r=>(r.similarity_review?.model_similarity_percent||0)>=30).length;const layoutPassed=rows.filter(r=>(r.similarity_review?.layout_similarity_percent||0)>=90).length;document.getElementById("overall-progress").textContent=`整体 ${overallPassed}/${rows.length}`;document.getElementById("model-progress").textContent=`模型 ${modelPassed}/${rows.length}`;document.getElementById("layout-progress").textContent=`布局 ${layoutPassed}/${rows.length}`;'
+)
+gallery_path.write_text(html, encoding="utf-8")
+print(f"Updated {len(rows)} locations: overall {overall_count}, model {model_count}, layout {layout_count} meet their thresholds.")

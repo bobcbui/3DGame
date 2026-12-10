@@ -152,14 +152,137 @@ static func _gateway(world,root: Node3D,at: Vector2) -> void:
 		_place(world,root,Monolith,at+nearby,nearby.x*.17,.51,.72)
 
 static func _sand_plaza(world,root: Node3D,at: Vector2) -> void:
-	_surface(world,root,at+Vector2(2.6,10.5),Vector2(14.8,11.2),"SandstonePlaza",.095,true)
-	for p: Vector2 in [Vector2(-11.3,15.5),Vector2(-4.6,19.6),Vector2(2.1,22.0),Vector2(8.8,24.5)]:
-		var section := _place(world,root,Cloister,at+p,.35,1.06,.14,WarmStone,-.19)
+	# Keep the sightline from the southern approach open: the original pavilion sat
+	# directly in front of the ruin and filled most of the camera view.
+	_surface(world,root,at+Vector2(1.0,22.0),Vector2(13.5,31.0),"SandstonePlaza",.095,true)
+	# A narrow arcade recedes along the left edge of the square, matching the
+	# foreground colonnade in the reference without blocking the central route.
+	for i in 5:
+		var z := 11.0+float(i)*7.4
+		var p := Vector2(18.0-(z-11.0)*.80,z)
+		var section := _place(world,root,Cloister,at+p,atan2(-.80,1.0),1.05,.18,WarmStone,-.16)
 		_frame_feet(world,section,2.86,.94,3.31)
-	var canopy := at+Vector2(7.3,16.1)
-	world.Landmark.place(root,Shade,world.ground(canopy)-root.position,.2,.84)
-	for p: Vector2 in [Vector2(19.3,-3.6),Vector2(22.7,2.1),Vector2(14.9,-10.3)]:
+		if i%2==0: _vines(world,section,[Vector3(-2.64,4.89,.61),Vector3(2.72,3.91,-.59)])
+	var arcade_roof := at+Vector2(21.0,15.0)
+	var shelter: Node3D = world.Landmark.place(root,Shade,world.ground(arcade_roof)-root.position,
+		atan2(-.80,1.0),.66)
+	shelter.name = "WesternArcadeShelter"
+	# Open flagstone axis leads from the viewer to a freestanding, distant arch.
+	var arch_at := at+Vector2(-10.0,31.0)
+	var arch := _place(world,root,Gate,arch_at,.04,1.52,.34,WarmStone,5.2)
+	arch.name = "SandstoneHorizonArch"
+	_frame_feet(world,arch,4.47,.92,3.18)
+	_sandstone_crown(world,root,arch_at,.04,5.2)
+	_sand_steps(world,root,at)
+	_sand_cascade(world,root,at+Vector2(-10.0,35.0))
+	for p: Vector2 in [Vector2(-19.0,9.0),Vector2(-18.0,20.0),Vector2(-16.0,31.0)]:
+		_place(world,root,Stump,at+p,.12*p.x,.91,.35,WarmStone,-.24)
+	for p: Vector2 in [Vector2(22.0,-3.6),Vector2(24.0,2.1),Vector2(20.0,-10.3)]:
 		_place(world,root,Stump,at+p,.16*p.x,.86,.22,WarmStone,-.28)
+
+static func _sand_steps(world,root: Node3D,at: Vector2) -> void:
+	var first := at+Vector2(-7.0,12.0)
+	var heading := Vector2(-.43,.90).normalized()
+	var yaw := atan2(heading.x,heading.y)
+	for i in 24:
+		var point := first+heading*(float(i)*1.03)
+		var ground: Vector3 = world.ground(point)
+		var base: Vector3 = ground-root.position
+		var size := Vector3(5.6,.30,1.32)
+		var body: StaticBody3D = world.solid(root,base+Vector3.UP*size.y*.5,size)
+		body.rotation.y = yaw
+		body.name = "SandstoneRise%02d" % i
+		var tread := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = size
+		tread.mesh = box
+		tread.material_override = _skin(ground.y,WarmStone,.12)
+		body.add_child(tread)
+	# Low retaining stones keep the stair edge readable while leaving its approach open.
+	for side: float in [-1.0,1.0]:
+		for i in range(0,24,3):
+			var point := first+heading*(float(i)*1.03)+heading.orthogonal()*side*3.2
+			_place(world,root,Stump,point,yaw,.48,.62,WarmStone,-.12)
+	var wall_start := first-heading.orthogonal()*8.4
+	for i in 9:
+		var point := wall_start+heading*(float(i)*3.2)
+		var ground: Vector3 = world.ground(point)
+		var wall_size := Vector3(1.5,4.2,3.5)
+		var wall_body: StaticBody3D = world.solid(root,ground-root.position+Vector3.UP*wall_size.y*.5,wall_size)
+		wall_body.rotation.y = yaw
+		wall_body.name = "SandstoneRetainingWall%02d" % i
+		var masonry := MeshInstance3D.new()
+		var block := BoxMesh.new()
+		block.size = wall_size
+		masonry.mesh = block
+		masonry.material_override = _skin(ground.y+wall_size.y*.5,WarmStone,.20)
+		wall_body.add_child(masonry)
+
+static func _sandstone_crown(world,root: Node3D,at: Vector2,yaw: float,lift: float) -> void:
+	var ground: Vector3 = world.ground(at)
+	var origin := ground-root.position+Vector3.UP*lift
+	var count := 11
+	var radius := 4.55
+	var rise := 4.35
+	var size := Vector3(1.46,1.02,1.48)
+	for i in count:
+		var angle := PI*(float(i)+.5)/count
+		var local := Vector3(cos(angle)*radius,rise+sin(angle)*radius,0.0)
+		var body: StaticBody3D = world.solid(root,origin+Basis(Vector3.UP,yaw)*local,size)
+		body.rotation.y = yaw
+		body.rotation.z = angle+PI*.5
+		body.name = "SandstoneVoussoir%02d" % i
+		var block := MeshInstance3D.new()
+		var stone := BoxMesh.new()
+		stone.size = size
+		block.mesh = stone
+		block.material_override = _skin(ground.y+lift+rise+radius*.72,WarmStone,.36)
+		body.add_child(block)
+
+static func _sand_cascade(world,root: Node3D,at: Vector2) -> void:
+	var base: Vector3 = world.ground(at)
+	var curtain := MeshInstance3D.new()
+	curtain.name = "DistantWaterfall"
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := 18
+	for row in rows:
+		var y0 := float(row)/rows*22.0
+		var y1 := float(row+1)/rows*22.0
+		var left0 := -3.5-3.3*float(row)/rows+sin(y0*.39)*.32
+		var right0 := 3.5+3.3*float(row)/rows+sin(y0*.43+1.1)*.32
+		var left1 := -3.5-3.3*float(row+1)/rows+sin(y1*.39)*.32
+		var right1 := 3.5+3.3*float(row+1)/rows+sin(y1*.43+1.1)*.32
+		for vertex: Array in [[Vector3(left0,y0,0),Vector2(0,float(row)/rows)],
+				[Vector3(right0,y0,0),Vector2(1,float(row)/rows)],
+				[Vector3(left1,y1,0),Vector2(0,float(row+1)/rows)],
+				[Vector3(right0,y0,0),Vector2(1,float(row)/rows)],
+				[Vector3(right1,y1,0),Vector2(1,float(row+1)/rows)],
+				[Vector3(left1,y1,0),Vector2(0,float(row+1)/rows)]]:
+			surface.set_uv(vertex[1])
+			surface.add_vertex(vertex[0])
+	surface.generate_normals()
+	curtain.mesh = surface.commit()
+	curtain.position = base-root.position+Vector3.UP*2.0
+	var water := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = """
+		shader_type spatial;
+		render_mode unshaded, cull_disabled, blend_mix;
+		void fragment() {
+		float streak = sin(UV.x * 72.0 + sin(UV.y * 13.0 + TIME * 1.8) * 2.0);
+		float foam = smoothstep(0.36, 0.94, sin(UV.y * 42.0 - TIME * 2.6 + UV.x * 21.0) * 0.5 + 0.5);
+		float edge = smoothstep(0.0, 0.12, UV.x) * smoothstep(0.0, 0.12, 1.0 - UV.x);
+		vec3 water = mix(vec3(0.23, 0.68, 0.78), vec3(0.72, 0.94, 0.94), foam * 0.56 + max(streak, 0.0) * 0.10);
+			ALBEDO = water;
+		EMISSION = water * 0.16;
+		ALPHA = edge * (0.35 + foam * 0.34);
+		}
+	"""
+	water.shader = shader
+	curtain.material_override = water
+	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(curtain)
 
 static func _brook_wall(world,root: Node3D,at: Vector2) -> void:
 	var wall := at+Vector2(4,18)
@@ -262,7 +385,6 @@ static func _surface(world,root: Node3D,at: Vector2,radius: Vector2,title: Strin
 		for col in grid.x:
 			var first := at-radius+Vector2(col,row)*extent
 			if ((first+extent*.5-at)/radius).length_squared()>1.05: continue
-			if sand and (col*7+row*5)%17<3: continue
 			for corner: Vector2 in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
 				var local := first+corner*extent-at
 				var p := at+local.rotated(-yaw)

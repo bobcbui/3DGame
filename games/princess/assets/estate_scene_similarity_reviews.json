@@ -337,10 +337,10 @@
       "note": "古道石门、土路与侧方瀑布可辨；实机门洞轮廓更规整，原图石块破损和植被密度更高。"
     },
     "55": {
-      "model_similarity_percent": 32,
-      "layout_similarity_percent": 30,
-      "overall_similarity_percent": 31,
-      "note": "沙地遗址和石铺广场有少量对应；实机木棚、柳树占画面较大，原图拱廊和远处圆拱是主体。"
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 72,
+      "overall_similarity_percent": 54,
+      "note": "已补入左侧石廊、中央拱门与瀑布、右侧阶梯挡墙和连续石铺路，主要左右关系与原图接近；远景崖顶层次、木构廊檐比例和拱门高度仍有差异，布局未达90%。"
     },
     "56": {
       "model_similarity_percent": 32,
