@@ -108,7 +108,7 @@ static func _dry_stand_site(site: Vector2) -> Vector2:
 	var best := site
 	var nearest := INF
 	for step in range(1,49):
-		var radius := float(step)*.5
+		var radius := float(step)*.5*(Atlas.MAP_METRES_PER_PIXEL/Atlas.DETAIL_METRES_PER_PIXEL)
 		for spoke in 24:
 			var candidate := site+Vector2.from_angle(TAU*float(spoke)/24.0)*radius
 			if not _stand_site_is_dry(candidate): continue

@@ -9,10 +9,14 @@ const COUNTRY := preload("res://games/princess/assets/estate_country_plan.json")
 const WINTER := preload("res://games/princess/assets/estate_winter_plan.json")
 const COUNTRY_DOCK_WIDTH := 1.84
 const WINTER_DOCK_WIDTH := 1.72
-const METRES_PER_PIXEL := 3.75
-const ORIGIN := Vector2(-3945.5,-1928.5)
+const METRES_PER_PIXEL := 37.5 # Tenfold world span; placed models retain their authored scale.
+const MAP_METRES_PER_PIXEL := METRES_PER_PIXEL
+const DETAIL_METRES_PER_PIXEL := 3.75 # Local dimensions authored in metres inside landmark plans.
+const MAP_ANCHOR_PIXEL := Vector2(1018.0,566.0)
+const MAP_ANCHOR_WORLD := Vector2(-128.0,194.0)
+const ORIGIN := MAP_ANCHOR_WORLD-MAP_ANCHOR_PIXEL*MAP_METRES_PER_PIXEL
 const SIZE := Vector2i(1537,1025)
-const BOUNDS := Rect2(ORIGIN,Vector2(1536,1024)*METRES_PER_PIXEL)
+const BOUNDS := Rect2(ORIGIN,Vector2(1536,1024)*MAP_METRES_PER_PIXEL)
 const CASTLE_CLEARANCE := Rect2(-555,-560,740,854)
 const HUNT_CLEARANCE := Rect2(-490,-2085,740,1525)
 const HIGHLAND_CLEARANCE := Rect2(-2070,-1260,1950,746)
@@ -61,16 +65,16 @@ class Crossing extends RefCounted:
 	var bounds: Rect2
 
 static func to_world(pixel: Vector2) -> Vector2:
-	return ORIGIN+pixel*METRES_PER_PIXEL
+	return ORIGIN+pixel*MAP_METRES_PER_PIXEL
 
 static func to_pixel(point: Vector2) -> Vector2:
-	return (point-ORIGIN)/METRES_PER_PIXEL
+	return (point-ORIGIN)/MAP_METRES_PER_PIXEL
 
 static func bind_water_field(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("atlas_ground",GROUND)
 	material.set_shader_parameter("atlas_hydrology",WATER)
 	material.set_shader_parameter("atlas_origin",ORIGIN)
-	material.set_shader_parameter("atlas_spacing",METRES_PER_PIXEL)
+	material.set_shader_parameter("atlas_spacing",MAP_METRES_PER_PIXEL)
 
 static func source_point(id: int) -> Dictionary:
 	if _points.is_empty():
@@ -91,26 +95,15 @@ static func ruin_tree_clearance(point: Vector2) -> bool:
 
 static func terrain_weight(point: Vector2) -> float:
 	if not BOUNDS.has_point(point): return 0.0
-	var edge := (point-BOUNDS.position).min(BOUNDS.end-point)
-	var margin := minf(edge.x,edge.y)
-	if margin <= 1.0: return 0.0
 	var preserve := minf(_distance_to_rect(point,CASTLE_CLEARANCE),_distance_to_rect(point,HUNT_CLEARANCE))
-	var interior := (point-HIGHLAND_CLEARANCE.position).min(HIGHLAND_CLEARANCE.end-point)
-	var highland := smoothstep(0.0,36.0,interior.x)*smoothstep(0.0,58.0,interior.y)
-	var winter := _parcel_weight(point,WINTER_CLEARANCE,47.0)
-	var ruins := maxf(_parcel_weight(point,RUIN_APPROACH,33.0),_parcel_weight(point,RUIN_PLATEAU,52.0))
-	ruins = maxf(ruins,maxf(_parcel_weight(point,RUIN_PASS,32.0),_parcel_weight(point,RUIN_SHORE,47.0)))
-	ruins = maxf(ruins,_parcel_weight(point,RUIN_WEST_LINK,32.0))
-	return smoothstep(1.0,110.0,margin)*maxf(smoothstep(0.0,100.0,preserve),maxf(winter,maxf(highland,ruins)))
+	return smoothstep(0.0,100.0,preserve)
 
 static func _parcel_weight(point: Vector2,area: Rect2,fade: float) -> float:
 	var inside := (point-area.position).min(area.end-point)
 	return smoothstep(0.0,fade,minf(inside.x,inside.y))
 
 static func supports_atlas_water(site: Rect2) -> bool:
-	if not CASTLE_CLEARANCE.encloses(site) and not HUNT_CLEARANCE.encloses(site): return true
-	return HIGHLAND_CLEARANCE.intersects(site) or WINTER_CLEARANCE.intersects(site) or RUIN_APPROACH.intersects(site) \
-		or RUIN_PLATEAU.intersects(site) or RUIN_SHORE.intersects(site)
+	return BOUNDS.intersects(site)
 
 static func height_at(point: Vector2) -> float:
 	_prepare()

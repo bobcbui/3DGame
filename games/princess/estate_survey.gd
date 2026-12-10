@@ -9,7 +9,7 @@ const TARN := Rect2(-1450, -2900, 500, 300)
 const CLIFF := Rect2(920, -4180, 500, 200)
 const GROUNDS := Rect2(-555, -560, 730, 638)
 const PIER := Rect2(-1.8,68,3.6,22)
-const BOUNDS := Rect2(-3946,-5610,6446,7521)
+const BOUNDS := Atlas.BOUNDS
 const GATE := Vector2(0, -560)
 const CAMPS := [Vector2(0,-576), Vector2(-380,-1510), Vector2(490,-3030), Vector2(120,-4740)]
 const BRIDGE := Vector2(-251,-1590)
@@ -185,6 +185,9 @@ static func elevation(p: Vector2) -> float:
 		height = Atlas.height_at(p)
 	elif weight > .001:
 		height = lerpf(height,Atlas.height_at(p),weight)
+	if weight > .001:
+		# Restore metre-scale surface detail after the atlas expands tenfold in world space.
+		height += ((_terrain_noise(p,.032)-.5)*5.2+(_terrain_noise(p,.11)-.5)*1.1)*weight
 	return _ruin_court_terrace(p,height)
 
 

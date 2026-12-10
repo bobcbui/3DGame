@@ -2304,10 +2304,10 @@
       ]
     ]
   ],
-  "metresPerPixel": 3.75,
+  "metresPerPixel": 37.5,
   "origin": [
-    -3945.5,
-    -1928.5
+    -38303.0,
+    -21031.0
   ],
   "topography": {
     "mainRiver": [

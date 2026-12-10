@@ -10,7 +10,8 @@ import numpy as np
 
 ASSETS = Path(__file__).resolve().parents[2] / "games/princess/assets"
 WIDTH, DEPTH, SCALE = 1536, 1024, 3.75
-ORIGIN = np.array([-128., 194.]) - np.array([1018., 566.]) * SCALE
+MAP_SCALE = 37.5
+ORIGIN = np.array([-128., 194.]) - np.array([1018., 566.]) * MAP_SCALE
 COAST = [
     (945,-36),(1101,33),(1197,67),(1286,57),(1395,29),(1457,59),(1487,140),
     (1458,204),(1484,277),(1464,327),(1476,380),(1446,422),(1419,451),
@@ -71,7 +72,7 @@ def source_atlas(path):
     ids = {point["id"] for point in data["points"]}
     assert len(ids) == len(data["points"])
     assert all(a in ids and b in ids and a != b for a,b,_ in data["connections"])
-    data["metresPerPixel"] = SCALE
+    data["metresPerPixel"] = MAP_SCALE
     data["origin"] = ORIGIN.tolist()
     return data
 
@@ -307,11 +308,11 @@ def grade_walkways(land,wet,px,py,road,terraces,routes,points,track_width=(.72,1
 def gorge_crossing(land,span,title="崖边索桥",style="rope",extra_bounds=(864.,893.),sag=1.7):
     path=[]
     for a,b in zip(span,span[1:]):
-        steps=max(2,int(np.ceil(np.linalg.norm(np.array(b[:2])-a[:2])*SCALE/2.5)))
+        steps=max(2,int(np.ceil(np.linalg.norm(np.array(b[:2])-a[:2])*MAP_SCALE/2.5)))
         path.extend([mix(np.array(a,dtype=float),np.array(b,dtype=float),i/steps) for i in range(steps)])
     rows=np.array(path+[span[-1]])
     ground=floor_at(land,rows[:,:2])
-    distance=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(rows[:,:2],axis=0),axis=1))*SCALE]
+    distance=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(rows[:,:2],axis=0),axis=1))*MAP_SCALE]
     t=np.clip((rows[:,0]-span[1][0])/(span[-2][0]-span[1][0]),0.0,1.0)
     deck=rows[:,2]-sag*np.sin(t*np.pi)**2
     support=ground+.043
@@ -336,10 +337,10 @@ def height_at(grid,points):
 
 def floor_at(grid,points):
     # Interpolate the same 4 m triangles that Godot uses for ground and collision.
-    absolute=points*SCALE+ORIGIN
+    absolute=points*MAP_SCALE+ORIGIN
     corner=np.floor(absolute/4.)*4.
     x,y=((absolute-corner)/4.).T
-    heights=[height_at(grid,(corner+offset-ORIGIN)/SCALE) for offset in ([0,0],[4,0],[0,4],[4,4])]
+    heights=[height_at(grid,(corner+offset-ORIGIN)/MAP_SCALE) for offset in ([0,0],[4,0],[0,4],[4,4])]
     a,b,c,d=heights
     return np.where(x+y<=1.,a*(1.-x-y)+b*x+c*y,d*(x+y-1.)+b*(1.-y)+c*(1.-x))
 
@@ -1163,7 +1164,7 @@ def shaded_chart(ground, water):
         [129,153,107],[128,145,113],[130,157,113],[151,170,158],[169,150,113],
     ],dtype=np.float32)
     base=palette[region]
-    dz,dx=np.gradient(height,SCALE)
+    dz,dx=np.gradient(height,MAP_SCALE)
     steep=np.hypot(dx,dz)
     grain=noise(np.random.default_rng(74119),5)
     fold=noise(np.random.default_rng(9115),17)
@@ -1199,6 +1200,8 @@ def main():
         data=source_atlas(args.references/"locations.js")
     else:
         data=json.loads(path.read_text(encoding="utf-8"))
+    data["metresPerPixel"] = MAP_SCALE
+    data["origin"] = ORIGIN.tolist()
     port=json.loads((ASSETS/"estate_harbor_plan.json").read_text(encoding="utf-8"))
     bridge=port["moon_street"]
     bridge_pin=next(point for point in data["points"] if point["id"]==50)
@@ -1216,7 +1219,7 @@ def main():
     terrain,water,routes=fields(data,port,highland,ruins,river,woodland,country,wetlands,coastal,winter,frontier)
     crest=bridge["bridge"][len(bridge["bridge"])//2]
     bridge_pin["x"],bridge_pin["y"]=(np.array(bridge["pixels"])+np.array(crest[:2])/SCALE).tolist()
-    path.write_text(json.dumps(data,ensure_ascii=False,indent=1)+"\n",encoding="utf-8")
+    path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     png(ASSETS/"estate_atlas_ground.png",terrain)
     png(ASSETS/"estate_atlas_water.png",water)
     png(ASSETS/"estate_atlas_chart.png",shaded_chart(terrain,water))
