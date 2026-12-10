@@ -132,6 +132,9 @@ static func build(world) -> void:
 				_bank_stones(world,root,at+Vector2(-11.0,7.2),seed)
 				_plant(world,root,Lily,"SpringPoolLeaves",pixel(1068,770),Vector2(15.0,11.0),46,seed,true)
 				_plant(world,root,Iris,"SpringIrisBanks",at,Vector2(23.0,18.0),88,seed)
+				var fall_site := at+Vector2(-10.0,-25.0)
+				_pavilion_stone_approach(world,root,at+Vector2(5.0,7.0),fall_site+Vector2(0.0,8.0))
+				_pavilion_arch(world,root,fall_site,.84,10.0)
 			80:
 				_plant(world,root,Kit.Reeds,"MoonlitReedBanks",at+Vector2(8.7,-3.2),Vector2(48.0,23.0),218,seed)
 				_mist(root,at+Vector2(-3.6,-19.0),Vector2(56.0,18.0),.59)
@@ -333,9 +336,9 @@ static func _pavilion_stone_approach(world,root: Node3D,first: Vector2,last: Vec
 	var path := root.get_node_or_null("LakeFogStonePath") as MultiMeshInstance3D
 	if path!=null: path.material_override = Uplands._weathered_stone(Color("786f5e"),.91)
 
-static func _pavilion_arch(world,root: Node3D,site: Vector2) -> void:
-	_rock_arch(world,root,site,.61,.94,"LakeFogWaterfallArch")
-	var top: float = maxf(world.ground(site).y+7.6,Atlas.water_level(site)+8.0 if Atlas.water_kind(site)!=Atlas.WATER_NONE else -INF)
+static func _pavilion_arch(world,root: Node3D,site: Vector2,arch_scale := .94,fall_height := 7.6) -> void:
+	_rock_arch(world,root,site,.61,arch_scale,"LakeFogWaterfallArch")
+	var top: float = maxf(world.ground(site).y+fall_height,Atlas.water_level(site)+fall_height if Atlas.water_kind(site)!=Atlas.WATER_NONE else -INF)
 	var water_site := site+Vector2(0.0,8.0)
 	var found_water := Atlas.water_kind(water_site)!=Atlas.WATER_NONE
 	if not found_water:
@@ -357,7 +360,7 @@ static func _pavilion_arch(world,root: Node3D,site: Vector2) -> void:
 	var curtain := MeshInstance3D.new()
 	curtain.name = "LakeFogWaterfall"
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(5.6,height)
+	mesh.size = Vector2(5.6*arch_scale/.94,height)
 	curtain.mesh = mesh
 	var fall := ShaderMaterial.new()
 	fall.shader = Waterfall
@@ -369,7 +372,7 @@ static func _pavilion_arch(world,root: Node3D,site: Vector2) -> void:
 	var foam := MeshInstance3D.new()
 	foam.name = "LakeFogFallsPlunge"
 	var foam_mesh := PlaneMesh.new()
-	foam_mesh.size = Vector2(11.0,5.6)
+	foam_mesh.size = Vector2(11.0*arch_scale/.94,5.6*arch_scale/.94)
 	foam.mesh = foam_mesh
 	foam.position = Vector3(water_site.x,bottom-.035,water_site.y)
 	var surface := ShaderMaterial.new()

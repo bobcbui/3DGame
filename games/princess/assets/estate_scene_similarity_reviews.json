@@ -475,10 +475,10 @@
       "note": "泥炭草地、木屋和远山有少量对应；原图石环遗迹、金色草甸与弯曲步道缺失。"
     },
     "79": {
-      "model_similarity_percent": 34,
-      "layout_similarity_percent": 32,
-      "overall_similarity_percent": 33,
-      "note": "湿地水面、岸石与草丛可辨；实机未呈现原图的层叠石泉、瀑布与沿岸园路。"
+      "model_similarity_percent": 35,
+      "layout_similarity_percent": 43,
+      "overall_similarity_percent": 40,
+      "note": "实机已补入远端石拱瀑布和石路，并保留左侧泉石、右侧栈道与浅池关系；原图的多层泉池、木亭与沿岸园路更丰富，水面仍偏宽。"
     },
     "80": {
       "model_similarity_percent": 35,

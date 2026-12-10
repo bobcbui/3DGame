@@ -5820,30 +5820,30 @@
 				947.75
 			],
 			"camera_aim_offset_from_map_pin_m": [
-				0.0,
-				0.0
+				-27.0,
+				-25.0
 			],
 			"camera_aim_world_m": [
-				82.0,
-				3.11500000953674,
-				947.75
+				55.0,
+				-2.31332492828369,
+				922.75
 			],
 			"camera_eye_world_m": [
-				87.0,
-				3.87816905975342,
-				954.75
+				96.0,
+				3.60300588607788,
+				955.75
 			],
 			"camera_forward_world": [
-				-0.581238210201263,
+				-0.77901166677475,
 				0.0,
-				-0.813733458518982
+				-0.627009391784668
 			],
 			"camera_fov_deg": 56.0,
-			"camera_heading_deg": 324.46,
-			"camera_pitch_deg": -5.07,
+			"camera_heading_deg": 308.83,
+			"camera_pitch_deg": -6.41,
 			"camera_stand_offset_from_map_pin_m": [
-				5.0,
-				7.0
+				14.0,
+				8.0
 			],
 			"capture_time_hours": 13.7,
 			"comparison_game_image": "artifacts/estate-map-reference-review/game/079.jpg",
@@ -5858,13 +5858,13 @@
 			"name": "石泉湿地",
 			"region_id": 7,
 			"similarity_review": {
-				"layout_similarity_percent": 32.0,
+				"layout_similarity_percent": 43.0,
 				"layout_target_percent": 90,
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
-				"model_similarity_percent": 34.0,
+				"model_similarity_percent": 35.0,
 				"model_target_percent": 30,
-				"note": "湿地水面、岸石与草丛可辨；实机未呈现原图的层叠石泉、瀑布与沿岸园路。",
-				"overall_similarity_percent": 33.0,
+				"note": "实机已补入远端石拱瀑布和石路，并保留左侧泉石、右侧栈道与浅池关系；原图的多层泉池、木亭与沿岸园路更丰富，水面仍偏宽。",
+				"overall_similarity_percent": 40.0,
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
@@ -5872,17 +5872,17 @@
 			"source_image": "08-wetlands/079-石泉湿地.png",
 			"standing_height_offset_m": 0.0,
 			"standing_position_world_m": [
-				87.0,
-				1.7281688451767,
-				954.75
+				96.0,
+				1.45300567150116,
+				955.75
 			],
 			"standing_surface": "自然地面",
 			"surface_entry_world_xz_m": [
-				87.0,
-				954.75
+				96.0,
+				955.75
 			],
 			"type": "grounded_scene_view",
-			"view_description": "石泉上岸平台，朝分层浅池与泉口"
+			"view_description": "站在石泉南侧石路外沿，朝瀑布泉池与远端石拱"
 		},
 		{
 			"atlas_pixel": [
