@@ -265,6 +265,8 @@ static func _ford_stones(world,root: Node3D,rng: RandomNumberGenerator) -> void:
 			ground.y = maxf(ground.y,Atlas.water_level(at)+.05)
 		stones.append(Transform3D(orientation,ground-Vector3.UP*.035))
 	Kit._batch(world,root,Stones,"FordSteppingSlabs",stones,140.0)
+	var crossing := root.get_node_or_null("FordSteppingSlabs") as MultiMeshInstance3D
+	if crossing!=null: crossing.material_override = Uplands._weathered_stone(Color("858b83"),.82)
 
 static func _watermill(world,root: Node3D,at: Vector2) -> void:
 	# The reference for the shallow crossing includes a timber mill and wheel on
@@ -276,15 +278,21 @@ static func _watermill(world,root: Node3D,at: Vector2) -> void:
 			site = candidate
 			break
 	var base: Vector3 = world.ground(site)
-	var mill: Node3D = world.Landmark.place(root,RiverMill,base-Vector3.UP*.08,-.18,.78)
+	var mill: Node3D = world.Landmark.place(root,RiverMill,base-Vector3.UP*.08,-.18,.94)
 	mill.name = "IrisFordWatermill"
 	world.lighting.bind_windows(mill)
 	var rotor := Node3D.new()
 	rotor.name = "IrisFordWheelAxis"
 	rotor.position = base+Vector3(-5.9,.52,2.5)
 	root.add_child(rotor)
-	var wheel: Node3D = world.Landmark.place(rotor,RiverWheel,Vector3.ZERO,0.0,.78)
+	var wheel: Node3D = world.Landmark.place(rotor,RiverWheel,Vector3.ZERO,0.0,.94)
 	wheel.name = "IrisFordWaterwheel"
+	var bank_tree: Array[Transform3D] = []
+	for candidate: Vector2 in [at+Vector2(18,0),at+Vector2(25,-4),at+Vector2(30,13)]:
+		if Atlas.water_kind(candidate)!=Atlas.WATER_NONE: continue
+		bank_tree.append(Transform3D(Basis(Vector3.UP,.26).scaled(Vector3.ONE*1.8),world.ground(candidate)))
+		break
+	world.Field.batch(root,world.Field.Model.BROADLEAF,bank_tree,1,260.0)
 
 static func _pavilion(world,root: Node3D,at: Vector2) -> void:
 	var pavilion_site := at+Vector2(-15.0,22.0)

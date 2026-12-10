@@ -463,10 +463,10 @@
       "note": "水面、石桥和岸边树木已入镜；实机树冠遮住桥景，原图石桥位于更开阔的中景。"
     },
     "76": {
-      "model_similarity_percent": 34,
-      "layout_similarity_percent": 32,
-      "overall_similarity_percent": 33,
-      "note": "浅水、菖蒲和岸边小屋可对应；实机水域更宽且没有清楚的可踏浅滩石路。"
+      "model_similarity_percent": 36,
+      "layout_similarity_percent": 48,
+      "overall_similarity_percent": 43,
+      "note": "实机已把左岸水车、前景浅水、斜向踏石、菖蒲和远处石拱纳入同一机位；水面仍较宽且均匀，原图右岸大树和更丰富的浅滩纹理尚未对应。"
     },
     "77": {
       "model_similarity_percent": 34,

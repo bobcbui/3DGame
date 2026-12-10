@@ -5598,12 +5598,12 @@
 				794.0
 			],
 			"camera_aim_offset_from_map_pin_m": [
-				-5.0,
+				0.0,
 				0.0
 			],
 			"camera_aim_world_m": [
-				422.0,
-				1.41972506046295,
+				427.0,
+				1.37233328819275,
 				794.0
 			],
 			"camera_eye_world_m": [
@@ -5612,13 +5612,13 @@
 				809.0
 			],
 			"camera_forward_world": [
-				-0.749837875366211,
+				-0.624695062637329,
 				0.0,
-				-0.661621630191803
+				-0.780868828296661
 			],
-			"camera_fov_deg": 75.0,
-			"camera_heading_deg": 311.42,
-			"camera_pitch_deg": -5.39,
+			"camera_fov_deg": 60.0,
+			"camera_heading_deg": 321.34,
+			"camera_pitch_deg": -6.49,
 			"camera_stand_offset_from_map_pin_m": [
 				12.0,
 				15.0
@@ -5636,13 +5636,13 @@
 			"name": "菖蒲浅渡",
 			"region_id": 7,
 			"similarity_review": {
-				"layout_similarity_percent": 32.0,
+				"layout_similarity_percent": 48.0,
 				"layout_target_percent": 90,
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
-				"model_similarity_percent": 34.0,
+				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "浅水、菖蒲和岸边小屋可对应；实机水域更宽且没有清楚的可踏浅滩石路。",
-				"overall_similarity_percent": 33.0,
+				"note": "实机已把左岸水车、前景浅水、斜向踏石、菖蒲和远处石拱纳入同一机位；水面仍较宽且均匀，原图右岸大树和更丰富的浅滩纹理尚未对应。",
+				"overall_similarity_percent": 43.0,
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
@@ -5660,7 +5660,7 @@
 				809.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "浅渡东南岸干地，斜看水轮、踏石与湿地浅流"
+			"view_description": "站在浅渡东南岸干地，面向西北侧水车与浅流踏石"
 		},
 		{
 			"atlas_pixel": [
