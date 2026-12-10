@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>世界大地图</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      background: #101d23;
+      color: #ecf1ee;
+      --muted: #adc1c3;
+      --gold: #e9c78e;
+      --line: #37515a;
+      --panel: #1a2b32;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    button, input, select { font: inherit; color: inherit; }
+    button, select { cursor: pointer; }
+    button, a, input, select { -webkit-tap-highlight-color: transparent; }
+    :focus-visible { outline: 2px solid #ffe1a6; outline-offset: 3px; }
+    a { color: var(--gold); text-underline-offset: 4px; }
+    main { height: 100dvh; margin: 0 auto; padding: 12px; overflow: hidden; }
+    h1, h2, p { margin: 0; }
+    h2 { font-size: 19px; line-height: 1.4; }
+    .atlas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px); gap: 12px; height: 100%; min-height: 0; }
+    figure, aside { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    .atlas > figure { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+    .map {
+      width: 100%; height: 100%; position: relative; isolation: isolate;
+      border-radius: 11px; overflow: hidden; background: #154653;
+      cursor: grab; touch-action: none; user-select: none;
+    }
+    .map.dragging { cursor: grabbing; }
+    .terrain, #routes, #markers { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #world-layer { position: absolute; left: 0; top: 0; height: 100%; width: auto; aspect-ratio: 3/2; transform-origin: top left; }
+    .terrain { display: block; }
+    #routes { pointer-events: none; }
+    #markers button {
+      position: absolute; left: var(--x); top: var(--y);
+      transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
+      border: 1px solid var(--pin); background: #12242af0; color: #f4f7ef; box-shadow: 0 2px 7px #0a1616a1;
+    }
+    #markers button:hover, #markers button:focus-visible { z-index: 2; background: #26444b; }
+    #markers .region-pin { border-radius: 99px; padding: 4px 9px; font-size: clamp(11px, 1.1vw, 15px); white-space: nowrap; }
+    #markers .place-pin { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+    #markers .place-pin::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pin); }
+    #markers .place-pin[aria-pressed="true"] { outline: 2px solid #f8f4df; z-index: 2; }
+    .north {
+      position: absolute; right: 12px; top: 12px; padding: 4px 8px; border-radius: 6px;
+      color: #eff8f5; background: #12242ad8; pointer-events: none;
+    }
+    figcaption { padding: 9px 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--muted); }
+    .atlas > figure > figcaption { position: absolute; z-index: 4; left: 12px; bottom: 12px; max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: 9px; background: #13232aeb; }
+    .map-control, .control {
+      border: 1px solid var(--line); border-radius: 7px; background: #13232a; padding: 5px 10px;
+    }
+    .map-control:hover, .control:hover { border-color: var(--gold); }
+    .route-toggle { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+    input[type="checkbox"] { accent-color: var(--gold); }
+    aside { padding: 13px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .filter { display: grid; gap: 8px; }
+    .filter .control { width: 100%; min-height: 42px; }
+    #results { min-height: 23px; margin: 8px 0 4px; color: var(--muted); font-size: 13px; }
+    .list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; padding: 3px 4px 4px; margin: 0 -4px; display: grid; gap: 4px; }
+    .list button {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      text-align: left; padding: 7px 9px; border: 1px solid transparent; border-radius: 6px;
+      background: #223839;
+    }
+    .list button small { color: var(--muted); }
+    .list button[aria-current="true"], .list button:hover { border-color: var(--gold); background: #2c4141; }
+    .list-label { display: flex; align-items: center; gap: 8px; }
+    .swatch { width: 9px; height: 9px; border-radius: 50%; background: var(--pin); }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    dialog { width:min(1180px,96vw); max-height:94vh; padding:18px; border:1px solid #627477; border-radius:16px; color:#ecf1ee; background:#142329; box-shadow:0 22px 80px #000b; }
+    dialog::backdrop { background:#071014d9; backdrop-filter:blur(5px); }
+    .compare-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+    .compare-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .compare-pair figure { background:#0b1519; padding:8px; border-radius:9px; }
+    .compare-pair figcaption { color:var(--muted); padding:0 0 6px; }
+    .compare-pair img { display:block; width:100%; max-height:52vh; aspect-ratio:4/3; object-fit:contain; background:#091114; border-radius:6px; }
+    #compare-info { margin-top:12px; color:var(--muted); font-size:14px; }
+    #compare-info p { margin:4px 0; }
+    @media (max-width: 800px) {
+      .atlas { grid-template-columns: minmax(0, 1fr) minmax(155px, 34%); }
+      aside { width: 100%; }
+      .filter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    }
+    @media (max-width: 460px) {
+      main { padding: 6px; }
+      .atlas { gap: 6px; }
+      aside { padding: 7px; }
+      .filter { grid-template-columns: 1fr; }
+      #markers .region-pin { padding: 2px 5px; }
+      #markers .place-pin { width: 21px; height: 21px; }
+      .north { right: 5px; top: 5px; font-size: 11px; padding: 2px 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="atlas">
+      <figure aria-label="地表与地下地点分布">
+        <div class="map">
+          <div id="world-layer">
+            <img class="terrain" src="world-terrain.png" width="1536" height="1024" alt="雪岭融水穿过高原和城镇，在东南湿地汇入海湾。森林和田园位于西岸，遗迹和海崖位于东岸。">
+            <canvas id="routes" width="1536" height="1024" aria-hidden="true"></canvas>
+            <div id="markers" aria-label="地图地点"></div>
+          </div>
+          <span class="north" aria-label="北方朝上">北 ↑</span>
+        </div>
+        <figcaption>
+          <button type="button" class="map-control" id="show-all">地图总览</button>
+          <label class="route-toggle"><input id="show-routes" type="checkbox" checked>显示主路</label>
+          <span id="map-hint">选择地区或搜索地点</span>
+        </figcaption>
+      </figure>
+      <aside aria-label="场景浏览">
+        <div class="filter">
+          <label for="search" class="visually-hidden">搜索地点</label>
+          <input id="search" class="control" type="search" placeholder="按名称或编号搜索">
+          <label for="region" class="visually-hidden">选择地区</label>
+          <select id="region" class="control"><option value="">所有地区</option></select>
+        </div>
+        <p id="results" role="status"></p>
+        <div id="location-list" class="list" aria-label="搜索结果"></div>
+      </aside>
+    </div>
+  </main>
+  <dialog id="compare-dialog" aria-labelledby="compare-title">
+    <div class="compare-head"><h2 id="compare-title"></h2><button class="control" id="compare-close" type="button">关闭</button></div>
+    <div class="compare-pair">
+      <figure><figcaption>参考原图</figcaption><img id="compare-source" alt="参考原图"></figure>
+      <figure><figcaption>游戏实机视图</figcaption><img id="compare-game" alt="游戏实机视图"></figure>
+    </div>
+    <div id="compare-info"></div>
+  </dialog>
+  <script src="locations.js"></script>
+  <script src="cameras.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const { width, height, regions, points, connections, roadTraces } = window.WORLD_MAP;
+      const cameras = new Map((window.WORLD_CAMERAS || []).map(camera => [camera.id, camera]));
+      const byId = new Map(points.map(point => [point.id, point]));
+      const exits = new Map(points.map(point => [point.id, []]));
+      for (const [from, to, mode] of connections) {
+        exits.get(from).push({ id: to, mode });
+        exits.get(to).push({ id: from, mode });
+      }
+
+      const find = id => document.getElementById(id);
+      const mapLayer = find("world-layer");
+      const mapMarkers = find("markers");
+      const search = find("search");
+      const regionInput = find("region");
+      const list = find("location-list");
+      const results = find("results");
+      const showRoutes = find("show-routes");
+      const canvas = find("routes").getContext("2d");
+      const mapViewport = document.querySelector(".map");
+      const dialog = find("compare-dialog");
+      let panX = 0, panY = 0, mapZoom = 1, drag = null;
+      let activeId = null;
+      let activeRegion = null;
+
+      const number = id => String(id).padStart(3, "0");
+      const pinStyle = (el, color) => el.style.setProperty("--pin", color);
+      const button = () => Object.assign(document.createElement("button"), { type: "button" });
+      const small = value => Object.assign(document.createElement("small"), { textContent: value });
+
+      function focusMapPin(id) {
+        mapMarkers.querySelector(`[data-place="${id}"]`)?.focus();
+      }
+
+      function focusListItem(id) {
+        list.querySelector(`[data-place="${id}"]`)?.focus();
+      }
+
+      function selectRegion(region) {
+        activeRegion = region;
+        activeId = null;
+        regionInput.value = region === null ? "" : String(region);
+        search.value = "";
+        render();
+      }
+
+      function selectPlace(point, source) {
+        activeId = point.id;
+        activeRegion = point.region;
+        regionInput.value = String(point.region);
+        search.value = "";
+        render();
+        if (source === "map") focusMapPin(point.id);
+        if (source === "list") focusListItem(point.id);
+        openComparison(point);
+      }
+
+      function openComparison(point) {
+        const camera = cameras.get(point.id) || {};
+        find("compare-title").textContent = `${number(point.id)} · ${point.name} · 原图 / 实机对照`;
+        find("compare-source").src = point.src;
+        find("compare-game").src = `../../artifacts/estate-map-reference-review/game-full/${number(point.id)}.jpg`;
+        const xyz = values => values ? `(${values.map(v => Number(v).toFixed(2)).join(", ")}) m` : "—";
+        const prompt = `原创二次元半写实 3D 实时游戏画面；${point.position}；${camera.view || "按参考图的机位和地标布局还原"}；保留当前世界地图地形与道路关系。`;
+        find("compare-info").innerHTML = `<p><b>地点：</b>${point.position}</p><p><b>站立地面：</b>${camera.standing || "自然地面"}　<b>拍摄时刻：</b>${camera.time ?? "—"} h</p><p><b>相机眼位：</b>${xyz(camera.eye)}　<b>取景目标：</b>${xyz(camera.aim)}</p><p><b>机位角度：</b>朝向 ${camera.heading == null ? "—" : Number(camera.heading).toFixed(1)+"°"}，俯仰 ${camera.pitch == null ? "—" : Number(camera.pitch).toFixed(1)+"°"}，FOV ${camera.fov ?? "—"}°</p><p><b>场景提示词：</b>${prompt}</p>`;
+        if (!dialog.open) dialog.showModal();
+      }
+
+      function setPinPosition(el, data, color) {
+        el.style.setProperty("--x", `${data.x / width * 100}%`);
+        el.style.setProperty("--y", `${data.y / height * 100}%`);
+        pinStyle(el, color);
+      }
+
+      function regionPin(region) {
+        const el = button();
+        el.className = "region-pin";
+        el.textContent = region.short;
+        el.title = region.name;
+        el.setAttribute("aria-label", region.name);
+        el.addEventListener("click", () => {
+          selectRegion(region.id);
+          list.querySelector("button")?.focus();
+        });
+        setPinPosition(el, region, region.color);
+        return el;
+      }
+
+      function placePin(point) {
+        const el = button();
+        el.className = "place-pin";
+        el.title = point.name + " · " + point.position;
+        el.dataset.place = point.id;
+        el.setAttribute("aria-label", point.name);
+        el.setAttribute("aria-pressed", activeId === point.id);
+        el.addEventListener("click", () => selectPlace(point, "map"));
+        setPinPosition(el, point, regions[point.region].color);
+        return el;
+      }
+
+      function regionRow(region) {
+        const row = button();
+        const label = Object.assign(document.createElement("span"), { className: "list-label" });
+        const swatch = Object.assign(document.createElement("i"), { className: "swatch" });
+        swatch.setAttribute("aria-hidden", "true");
+        pinStyle(swatch, region.color);
+        label.append(swatch, region.name);
+        row.append(label, small(`${points.filter(point => point.region === region.id).length} 处`));
+        row.addEventListener("click", () => {
+          selectRegion(region.id);
+          list.querySelector("button")?.focus();
+        });
+        return row;
+      }
+
+      function placeRow(point, type, label) {
+        const row = button();
+        row.dataset.place = point.id;
+        row.append(point.name, small(label));
+        if (point.id === activeId) row.setAttribute("aria-current", "true");
+        row.addEventListener("click", () => selectPlace(point, type));
+        return row;
+      }
+
+      function stroke(trace, color, lineWidth, dash = []) {
+        canvas.beginPath();
+        canvas.moveTo(...trace[0]);
+        for (const pair of trace.slice(1)) canvas.lineTo(...pair);
+        canvas.strokeStyle = color;
+        canvas.lineWidth = lineWidth;
+        canvas.setLineDash(dash);
+        canvas.stroke();
+      }
+
+      function drawRoutes() {
+        canvas.clearRect(0, 0, width, height);
+        if (!showRoutes.checked) return;
+        canvas.lineJoin = "round";
+        canvas.lineCap = "round";
+        for (const trace of roadTraces) {
+          stroke(trace, "#443820a6", 7);
+          stroke(trace, "#ffe7b2c9", 3);
+        }
+        if (activeRegion !== 6) return;
+        for (const [from, to, mode] of connections) {
+          if (mode !== "洞道") continue;
+          const start = byId.get(from);
+          const end = byId.get(to);
+          stroke([[start.x, start.y], [end.x, end.y]], "#302746df", 7, [10, 10]);
+          stroke([[start.x, start.y], [end.x, end.y]], "#ddc6f9", 3, [10, 10]);
+        }
+      }
+
+      function fitMap(locations) {
+        panX = 0; panY = 0; mapZoom = 1;
+        if (locations.length === 0) {
+          mapLayer.style.transform = "translate(0px, 0px) scale(1)";
+          mapLayer.style.removeProperty("--marker-scale");
+          return;
+        }
+        const xs = locations.map(point => point.x);
+        const ys = locations.map(point => point.y);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const rect = mapViewport.getBoundingClientRect();
+        const layerWidth = mapLayer.offsetWidth;
+        const layerHeight = mapLayer.offsetHeight;
+        mapZoom = Math.max(1, Math.min(3.4, rect.width / (layerWidth * (maxX - minX + 220) / width), rect.height / (layerHeight * (maxY - minY + 180) / height)));
+        const centerX = (minX + maxX) * .5 / width * layerWidth;
+        const centerY = (minY + maxY) * .5 / height * layerHeight;
+        panX = rect.width * .5 - centerX * mapZoom;
+        panY = rect.height * .5 - centerY * mapZoom;
+        mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`;
+        mapLayer.style.setProperty("--marker-scale", 1 / mapZoom);
+      }
+
+      function render() {
+        const term = search.value.trim().toLowerCase();
+        const overview = activeRegion === null && !term;
+        const exact = term && points.find(point => point.name === term || number(point.id) === term);
+        const matches = exact ? [exact] : points.filter(point => {
+          if (term) {
+            return point.name.includes(term) || number(point.id).includes(term)
+              || regions[point.region].name.includes(term) || point.position.includes(term);
+          }
+          return point.region === activeRegion;
+        });
+        mapMarkers.replaceChildren(...(overview ? regions.map(regionPin) : matches.map(placePin)));
+        fitMap(overview ? [] : matches);
+        list.replaceChildren(...(overview ? regions.map(regionRow)
+          : matches.map(point => placeRow(point, "list", term ? regions[point.region].short : number(point.id)))));
+        results.textContent = overview ? "地区" : `${matches.length} 个地点`;
+        find("map-hint").textContent = overview ? "选择地区或搜索地点"
+          : activeRegion === 6 ? "虚线表示地下通道"
+          : term ? "搜索结果已标在地图上" : regions[activeRegion].name;
+        drawRoutes();
+      }
+
+      for (const region of regions) regionInput.add(new Option(region.name, region.id));
+      regionInput.addEventListener("change", () => selectRegion(regionInput.value === "" ? null : Number(regionInput.value)));
+      find("show-all").addEventListener("click", () => selectRegion(null));
+      find("compare-close").addEventListener("click", () => dialog.close());
+      mapViewport.addEventListener("pointerdown", event => { if (event.target.closest("button")) return; drag = {x:event.clientX,y:event.clientY,panX,panY}; mapViewport.classList.add("dragging"); mapViewport.setPointerCapture(event.pointerId); });
+      mapViewport.addEventListener("pointermove", event => { if (!drag) return; panX = drag.panX + event.clientX - drag.x; panY = drag.panY + event.clientY - drag.y; mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`; });
+      const endDrag = () => { drag = null; mapViewport.classList.remove("dragging"); };
+      mapViewport.addEventListener("pointerup", endDrag); mapViewport.addEventListener("pointercancel", endDrag);
+      showRoutes.addEventListener("change", drawRoutes);
+      search.addEventListener("input", () => {
+        activeRegion = null;
+        activeId = null;
+        regionInput.value = "";
+        render();
+      });
+      find("compare-source").addEventListener("error", event => {
+        const img = event.currentTarget;
+        const fallback = `../../artifacts/estate-map-reference-review/source/${number(activeId)}.jpg`;
+        if (!img.src.endsWith(fallback.replaceAll("../", ""))) img.src = fallback;
+        else img.alt = "原图未找到：请检查本地参考图片目录";
+      });
+      find("compare-game").addEventListener("error", event => { event.currentTarget.alt = "实机截图未找到：该地点尚未完成截图"; });
+      render();
+    })();
+  </script>
+</body>
+</html>
