@@ -43,6 +43,7 @@ signal build_requested
 signal placement_requested(item: String)
 signal item_hovered(item: String)
 signal mark_requested
+signal map_teleport_requested(view_id: int, region_id: int)
 signal gallery_route_requested
 var marks_readout: Label
 var junction_readout: Label
@@ -113,6 +114,7 @@ var _map_scene_region: OptionButton
 var _map_scenes: OptionButton
 var _map_scene_note: Label
 var _map_mark_scene: Button
+var _map_teleport: Button
 var _map_catalog_below := false
 var _health_value: Label
 var _energy_value: Label
@@ -535,7 +537,7 @@ func update_map(position: Vector3, indoors: bool, yaw: float, upper := false, be
 		_map_detail.text = _map_range.text + " · 右键清除"
 	else:
 		_map_range.text = ""
-		_map_detail.text = "拖动查看 · 滚轮缩放 · 单击设置途标"
+		_map_detail.text = "拖动查看 · 滚轮缩放 · 点选区域后传送 · 单击其他位置设途标"
 
 func _dialogue_box() -> void:
 	var stack := _column(10)
@@ -630,6 +632,7 @@ func _map_box() -> void:
 		mini.set_waypoint(point)
 		update_map(Vector3(chart.at.x, 0, chart.at.y), chart.inside, chart.heading, chart.upper_floor,chart.underground))
 	chart.scene_selected.connect(_select_scene.bind(false))
+	chart.region_selected.connect(_choose_map_region)
 	_map_scene_row = HBoxContainer.new()
 	_map_scene_row.add_theme_constant_override("separation",8)
 	_map_scene_region = OptionButton.new()
@@ -637,7 +640,7 @@ func _map_box() -> void:
 	_map_scene_region.add_item("全部区域",-1)
 	for region: Dictionary in Map.Atlas.DATA.data.regions:
 		_map_scene_region.add_item(region.short,int(region.id))
-	_map_scene_region.item_selected.connect(func(index: int): _fill_scene_options(index-1))
+	_map_scene_region.item_selected.connect(func(index: int): _choose_map_region(_map_scene_region.get_item_id(index)))
 	_map_scene_row.add_child(_map_scene_region)
 	_map_scenes = OptionButton.new()
 	_map_scenes.add_theme_font_override("font",Map.FONT)
@@ -646,7 +649,14 @@ func _map_box() -> void:
 	_map_scenes.item_selected.connect(func(index: int): _select_scene(_map_scenes.get_item_id(index),true))
 	_map_scene_row.add_child(_map_scenes)
 	_map_mark_scene = _shortcut("标记机位", "", "", _mark_scene)
+	_map_mark_scene.size_flags_horizontal = SIZE_SHRINK_END
+	_map_mark_scene.custom_minimum_size.x = 100
 	_map_scene_row.add_child(_map_mark_scene)
+	_map_teleport = _shortcut("传送", "", "", _request_map_teleport,true)
+	_map_teleport.size_flags_horizontal = SIZE_SHRINK_END
+	_map_teleport.custom_minimum_size.x = 82
+	_map_teleport.tooltip_text = "前往所选区域的场景，并记住这个落点"
+	_map_scene_row.add_child(_map_teleport)
 	_map_scene_note = label("",13,Style.HUD_LIGHT)
 	_map_scene_note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(_map_scene_row)
@@ -675,15 +685,31 @@ func _fill_scene_options(region: int) -> void:
 	chart.set_scene_region(region)
 	_map_scenes.clear()
 	_map_scenes.add_item("选择场景与机位",0)
+	var first_id := 0
 	for view: Dictionary in Map.Views.entries().values():
 		if region<0 or view.region==region:
 			_map_scenes.add_item("%03d  %s" % [view.id,view.name],view.id)
-	_map_scenes.select(0)
-	_select_scene(0,false)
+			if first_id==0: first_id=int(view.id)
+	var index := _map_scenes.get_item_index(first_id)
+	_map_scenes.select(index if index>=0 else 0)
+	_select_scene(first_id,false)
+
+func _choose_map_region(region: int) -> void:
+	var index := _map_scene_region.get_item_index(region)
+	if index>=0: _map_scene_region.select(index)
+	_fill_scene_options(region)
+	chart.focus_region(region)
+
+func focus_map_region(region: int) -> void:
+	_choose_map_region(region)
+
+func _request_map_teleport() -> void:
+	map_teleport_requested.emit(_map_scenes.get_selected_id(),_map_scene_region.get_selected_id())
 
 func _select_scene(id: int,focus: bool) -> void:
 	chart.select_scene_view(id,focus)
 	_map_mark_scene.disabled = id==0
+	_map_teleport.disabled = id==0
 	var index := _map_scenes.get_item_index(id)
 	if index>=0: _map_scenes.select(index)
 	if id==0:

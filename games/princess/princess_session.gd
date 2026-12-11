@@ -5,6 +5,7 @@ const Journal := preload("res://games/princess/princess_progress.gd")
 const Horse := preload("res://games/princess/princess_mount.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
+const Map := preload("res://games/princess/princess_map.gd")
 const Motion := preload("res://scripts/character_motion.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
@@ -91,6 +92,7 @@ var _charge_held := false
 var _charge_time := 0.0
 var _notice := 0.0
 var _readout := 0.0
+var _resume_map_region := -1
 
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
@@ -136,7 +138,106 @@ func _attach_initial_world(world: Node3D) -> void:
 	estate.update_gate_signs(indoors)
 
 func _spawn_position() -> Vector3:
+	var saved: Variant = inventory.preference("last_map_teleport",{})
+	if saved is Dictionary and not saved.is_empty():
+		var point := Vector2(float(saved.get("x",INF)),float(saved.get("z",INF)))
+		if _safe_map_point(point):
+			indoors=false
+			underground=false
+			_resume_map_region=int(saved.get("region",_region_for_map_point(point)))
+			if _resume_map_region<0 or _resume_map_region>=Estate.Geo.Atlas.DATA.data.regions.size():
+				_resume_map_region=_region_for_map_point(point)
+			yaw=float(saved.get("yaw",yaw))
+			estate.stream.follow(point,true,true)
+			var floor := estate.ground(point).y
+			var saved_height := float(saved.get("y",floor+.10))
+			var height := saved_height if saved_height>=floor and saved_height-floor<=4.5 else floor+.10
+			return Vector3(point.x,height,point.y)
 	return estate.castle_point(Vector3(12,.12,-1) if journal.rested else Vector3(0,.12,3.8))
+
+func _safe_map_point(point: Vector2) -> bool:
+	return point.is_finite() and Estate.Geo.Atlas.BOUNDS.has_point(point) \
+		and Estate.Geo.playable(point) and Estate.Geo.wading_depth(point)<.18
+
+func _region_for_map_point(point: Vector2) -> int:
+	var nearest := INF
+	var result := -1
+	for region: Dictionary in Estate.Geo.Atlas.DATA.data.regions:
+		var anchor := Estate.Geo.Atlas.to_world(Vector2(region.x,region.y))
+		var gap := point.distance_squared_to(anchor)
+		if gap>=nearest: continue
+		nearest=gap
+		result=int(region.id)
+	return result
+
+func _store_map_return_point(point: Vector3, region: int, facing: float) -> void:
+	if not _safe_map_point(Vector2(point.x,point.z)): return
+	if region<0 or region>=Estate.Geo.Atlas.DATA.data.regions.size():
+		region=_region_for_map_point(Vector2(point.x,point.z))
+	inventory.set_preference("last_map_teleport",{
+		"x":point.x,"y":point.y,"z":point.z,"yaw":facing,"region":region})
+
+func _map_destination(view: Dictionary) -> Vector3:
+	var point: Vector2
+	var height := 0.0
+	if view.below:
+		point=view.entry
+		height=Estate.Geo.floor_at(point)
+	else:
+		point=Vector2(view.stand.x,view.stand.z)
+		height=view.stand.y
+	if not _safe_map_point(point): return Vector3.INF
+	var ground := estate.ground(point).y
+	if height<ground or height-ground>4.5: height=ground
+	return Vector3(point.x,height+.10,point.y)
+
+func _teleport_map_view(view_id: int, region: int) -> void:
+	if _in_transit():
+		_note("请先下船或离开索道，再使用区域传送")
+		return
+	var entries := Map.Views.entries()
+	var selected: Dictionary = entries.get(view_id,{})
+	if not selected.is_empty() and region>=0 and int(selected.region)!=region:
+		selected={}
+	var destination := _map_destination(selected) if not selected.is_empty() else Vector3.INF
+	if not destination.is_finite():
+		var nearest := INF
+		var anchor := Vector2.ZERO
+		if not selected.is_empty():
+			anchor=Vector2(selected.entry.x,selected.entry.y) if selected.below else Vector2(selected.stand.x,selected.stand.z)
+		elif region>=0 and region<Estate.Geo.Atlas.DATA.data.regions.size():
+			var row: Dictionary=Estate.Geo.Atlas.DATA.data.regions[region]
+			anchor=Estate.Geo.Atlas.to_world(Vector2(row.x,row.y))
+		for candidate: Dictionary in entries.values():
+			if region>=0 and int(candidate.region)!=region: continue
+			var target := _map_destination(candidate)
+			if not target.is_finite(): continue
+			var gap := Vector2(target.x,target.z).distance_squared_to(anchor)
+			if gap>=nearest: continue
+			nearest=gap
+			selected=candidate
+			destination=target
+	if not destination.is_finite():
+		_note("这个区域暂时没有安全传送点")
+		return
+	if activities.car: activities.leave_car(self)
+	if mounted:
+		_dismount(true)
+		_return_horse_to_stable()
+	region=int(selected.region)
+	indoors=false
+	underground=false
+	estate.update_gate_signs(false)
+	combat.clear()
+	_clear_weapon_input()
+	if is_instance_valid(weapon_hand): weapon_hand.visible=true
+	var facing := deg_to_rad(float(selected.yaw)) if not selected.below else yaw
+	_show("")
+	_walk_to(destination,facing)
+	_resume_map_region=region
+	_store_map_return_point(destination,region,facing)
+	_refresh()
+	_note("已抵达%s · 下次进入会从此处继续" % str(selected.name))
 
 func _finish_session_setup() -> void:
 	camera.fov = 59.0
@@ -167,7 +268,9 @@ func _finish_session_setup() -> void:
 	room.activity_received.connect(func(kind: String, values: Dictionary, actor: String): activities.receive(self, kind, values, actor))
 	_room_changed()
 	_update_daylight(0.0, true)
+	estate.update_gate_signs(indoors)
 	_refresh()
+	if _resume_map_region>=0: hud.focus_map_region(_resume_map_region)
 	if not is_loading(): _loading_visibility_changed()
 
 func _hud() -> void:
@@ -178,6 +281,7 @@ func _hud() -> void:
 	var tracks:=clampi(int(inventory.preference("white_crag_track",0)),0,Estate.Geo.TIGER_TRAIL.size()-1)
 	if tracks>0 and inventory.count(Inventory.TIGER_CLOTH)==0: hud._waypoints[0]=Estate.Geo.TIGER_TRAIL[tracks]
 	hud.close_requested.connect(func(): _show(""))
+	hud.map_teleport_requested.connect(_teleport_map_view)
 	hud.page_requested.connect(_toggle_page)
 	hud.exit_requested.connect(_exit)
 	hud.skill_requested.connect(func(index: int):
@@ -1639,6 +1743,10 @@ func _refresh() -> void:
 
 func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()
+	if is_instance_valid(inventory) and is_instance_valid(player) and not indoors and not underground \
+			and not _in_transit() and not mounted and not activities.car:
+		var point := Vector2(player.global_position.x,player.global_position.z)
+		if _safe_map_point(point): _store_map_return_point(player.global_position,_region_for_map_point(point),yaw)
 	_mouse_look.set_released(true)
 
 func _display_trophy() -> void:
