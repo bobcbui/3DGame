@@ -28,7 +28,10 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 			var section := _loft_section(sections, local.y)
 			var radial := Vector2(local.x / maxf(section.y, 0.001), (local.z - section.w) / maxf(section.z, 0.001)).length() - 1.0
 			var cap := maxf(float(sections[0].x) - local.y, local.y - float(sections[-1].x))
-			return maxf(radial * minf(section.y, section.z), cap)
+			var fold := float(field.get("fold_strength", 0.0))
+			if fold != 0.0:
+				fold *= sin(local.y * 65.0 + absf(local.x) * 35.0) * exp(-pow((local.y - 1.05) / 0.08, 2.0)) * smoothstep(0.02, 0.12, absf(local.x))
+			return maxf(radial * minf(section.y, section.z) - fold, cap)
 		"segment":
 			var a: Vector3 = field.start
 			var b: Vector3 = field.end
@@ -173,7 +176,7 @@ static func island_height(x: float, z: float) -> float:
 	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
 
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35) -> ArrayMesh:
-	var step := clampf(requested_step, 0.004, 2.0)
+	var step := clampf(requested_step, 0.0015, 2.0)
 	var nx := maxi(2, ceili(bounds.size.x / step) + 1)
 	var ny := maxi(2, ceili(bounds.size.y / step) + 1)
 	var nz := maxi(2, ceili(bounds.size.z / step) + 1)

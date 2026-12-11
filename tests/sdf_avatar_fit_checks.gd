@@ -45,5 +45,24 @@ func _run() -> void:
 			avatar.queue_free()
 			await process_frame
 			index += 1
+	await _check_loose_hair()
 	print("SDF fit checks: ", failures.size(), " failures")
 	quit(0 if failures.is_empty() else 1)
+
+func _check_loose_hair() -> void:
+	var data := Profile.defaults("female")
+	data.hair_length = 100.0
+	var avatar := Avatar.new()
+	root.add_child(avatar)
+	avatar.build(data)
+	var hair: MeshInstance3D = avatar.find_child("LayeredHairLocks", true, false)
+	var vertices: PackedVector3Array = hair.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var overlap := 0
+	for vertex: Vector3 in vertices:
+		var point: Vector3 = avatar._head.transform * vertex
+		if point.y > 1.34 and point.y < 1.49 and point.z < 0.133:
+			overlap += 1
+	_check(overlap == 0, "Loose long hair must clear the upper back")
+	print("Loose long hair upper-back overlap=", overlap)
+	avatar.queue_free()
+	await process_frame

@@ -7,6 +7,8 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool jacket_panel = false;
 uniform vec4 panel_tint : source_color = vec4(1.0);
+uniform bool garment_hem = false;
+uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
 varying vec3 authored_position;
 
@@ -26,6 +28,10 @@ void fragment() {
         float feather = max(fwidth(authored_position.y) * 0.7, 0.0005);
         float panel = 1.0 - smoothstep(seam - feather, seam + feather, authored_position.y);
         ALBEDO = painted_colour * mix(tint.rgb, panel_tint.rgb, panel);
+    }
+    if (garment_hem) {
+        float band = smoothstep(0.916, 0.920, authored_position.y) * (1.0 - smoothstep(0.949, 0.953, authored_position.y));
+        ALBEDO = mix(ALBEDO, painted_colour * hem_tint.rgb, band);
     }
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
