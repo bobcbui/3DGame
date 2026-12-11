@@ -25,12 +25,7 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 			# Authored cross-sections make waists, joints and jaws continuous.
 			# Sections are (height, half width, half depth, depth offset).
 			var sections: Array = field.sections
-			var section: Vector4 = sections[0]
-			for i in range(sections.size() - 1):
-				var a: Vector4 = sections[i]
-				var b: Vector4 = sections[i + 1]
-				if local.y >= a.x:
-					section = a.lerp(b, smoothstep(a.x, b.x, local.y))
+			var section := _loft_section(sections, local.y)
 			var radial := Vector2(local.x / maxf(section.y, 0.001), (local.z - section.w) / maxf(section.z, 0.001)).length() - 1.0
 			var cap := maxf(float(sections[0].x) - local.y, local.y - float(sections[-1].x))
 			return maxf(radial * minf(section.y, section.z), cap)
@@ -136,6 +131,36 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 			return maxf(horizontal - float(field.get("width", 1.6)) * 0.5,
 				absf(local.y - road_y) - float(field.get("thickness", 0.10)) * 0.5)
 	return 100000.0
+
+static func _loft_section(sections: Array, height: float) -> Vector4:
+	if height <= float(sections[0].x): return sections[0]
+	if height >= float(sections[-1].x): return sections[-1]
+	for i in range(sections.size() - 1):
+		var a: Vector4 = sections[i]
+		var b: Vector4 = sections[i + 1]
+		if height > b.x: continue
+		var previous: Vector4 = sections[maxi(0, i - 1)]
+		var following: Vector4 = sections[mini(sections.size() - 1, i + 2)]
+		var span := b.x - a.x
+		var slope := (b - a) / span
+		var m0 := (b - previous) / (b.x - previous.x)
+		var m1 := (following - a) / (following.x - a.x)
+		# Limit the tangents so shoulders and cheeks stay inside authored radii.
+		for channel in range(1, 4):
+			if absf(slope[channel]) < 0.000001:
+				m0[channel] = 0.0
+				m1[channel] = 0.0
+			else:
+				var limit := 3.0 * absf(slope[channel])
+				m0[channel] = signf(slope[channel]) * clampf(m0[channel] * signf(slope[channel]), 0.0, limit)
+				m1[channel] = signf(slope[channel]) * clampf(m1[channel] * signf(slope[channel]), 0.0, limit)
+				if i > 0 and (a[channel] - previous[channel]) * slope[channel] <= 0.0: m0[channel] = 0.0
+				if i + 2 < sections.size() and (following[channel] - b[channel]) * slope[channel] <= 0.0: m1[channel] = 0.0
+		var t := (height - a.x) / span
+		var t2 := t * t
+		var t3 := t2 * t
+		return a * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * span * (t3 - 2.0 * t2 + t) + b * (-2.0 * t3 + 3.0 * t2) + m1 * span * (t3 - t2)
+	return sections[-1]
 
 static func island_height(x: float, z: float) -> float:
 	var radius := Vector2(x / 25.0, z / 24.0).length()
@@ -311,6 +336,20 @@ static func _add_vertex(surface: SurfaceTool, point: Vector3, source_normal: Vec
 
 static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color, field := {}) -> Color:
 	match palette:
+		"portrait_skin":
+			var front := smoothstep(-0.015, -0.095, point.z)
+			var cheeks := exp(-pow((absf(point.x) - 0.086) / 0.042, 2.0) - pow((point.y - 0.080) / 0.038, 2.0)) * front
+			var blush := cheeks * float(field.get("blush", 0.4)) * 0.25
+			var tint := base.lerp(Color("d98889"), blush)
+			# Sparse freckles use deterministic coordinates rather than image assets.
+			var freckle := pow(maxf(0.0, sin(point.x * 760.0) * cos(point.y * 690.0)), 20.0)
+			return tint.lerp(Color("956649"), freckle * cheeks * float(field.get("freckles", 0.0)) * 0.24)
+		"iris":
+			var eye_height := maxf(float(field.get("eye_open", 0.025)), 0.001)
+			var radial := Vector2(point.x / 0.018, point.y / (eye_height * 0.88)).length()
+			var rim := smoothstep(0.70, 1.0, radial)
+			var shade := clampf(point.y / eye_height * 0.26, -0.16, 0.24)
+			return base.darkened(maxf(0.0, shade) + rim * 0.38).lightened(maxf(0.0, -shade) * 0.30)
 		"jacket":
 			var split := 1.205 - absf(point.x) * 0.12
 			var accent: Color = field.get("accent_color", Color("eee0c8"))

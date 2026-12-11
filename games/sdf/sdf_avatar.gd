@@ -8,6 +8,7 @@ const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const CACHE_LIMIT := 192
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}
+static var _fabric_normal: ImageTexture
 
 var settings: Dictionary
 var _body: Node3D
@@ -113,15 +114,18 @@ func _build_head(wardrobe: Dictionary) -> void:
 	_head = _pivot(_body, "Head", Vector3(0, 1.60, 0.005))
 	_head.scale = Vector3(lerpf(0.93, 1.07, float(settings.face_width) / 100.0), lerpf(0.94, 1.06, float(settings.face_length) / 100.0), 1)
 	var jaw := lerpf(0.081, 0.104, float(settings.jaw) / 100.0)
+	var chin := lerpf(0.050, 0.068, float(settings.chin) / 100.0)
+	var cheek := lerpf(0.123, 0.139, float(settings.cheek_fullness) / 100.0)
 	var head_shape := _loft([
-		Vector4(-0.065, 0.025, 0.035, -0.012), Vector4(-0.043, 0.056, 0.066, -0.008),
-		Vector4(0.005, jaw, 0.093, 0), Vector4(0.08, 0.129, 0.121, 0),
+		Vector4(-0.064, 0.025, 0.035, -0.012), Vector4(-0.040, chin, 0.066, -0.008),
+		Vector4(0.005, jaw, 0.093, 0), Vector4(0.08, cheek, 0.121, 0),
 		Vector4(0.16, 0.143, 0.132, 0), Vector4(0.24, 0.141, 0.13, 0.007),
 		Vector4(0.305, 0.107, 0.105, 0.010), Vector4(0.345, 0.025, 0.035, 0.012),
 	])
 	var ears: Array = [head_shape]
-	for side in [-1.0, 1.0]: ears.append(_ellipsoid(Vector3(side * 0.139, 0.112, 0.0), Vector3(0.027, 0.046, 0.022)))
-	_part(_head, "FaceAndEars", {"op": "smooth_union", "smoothness": 0.016, "children": ears}, AABB(Vector3(-0.18, -0.08, -0.155), Vector3(0.36, 0.45, 0.32)), 0.014, _skin, "skin")
+	for side in [-1.0, 1.0]: ears.append(_ellipsoid(Vector3(side * 0.139, 0.112, 0.0), Vector3(0.020, 0.037, 0.018)))
+	var face_field := {"op": "smooth_union", "smoothness": 0.020, "children": ears, "palette":"portrait_skin", "blush":float(settings.blush) / 100.0, "freckles":float(settings.freckles) / 100.0}
+	_part(_head, "FaceAndEars", face_field, AABB(Vector3(-0.18, -0.08, -0.155), Vector3(0.36, 0.45, 0.32)), 0.010, _skin, "skin")
 	var eye_space := lerpf(0.055, 0.069, float(settings.eye_space) / 100.0)
 	var eye_size := lerpf(0.89, 1.10, float(settings.eye_size) / 100.0)
 	var eye_height := 0.130 + (float(settings.eye_height) - 50.0) * 0.00018
@@ -131,20 +135,30 @@ func _build_head(wardrobe: Dictionary) -> void:
 		eye.scale = Vector3.ONE * eye_size
 		eye.rotation.z = -side * (float(settings.eye_tilt) - 50.0) * 0.0011
 		_part(eye, "Sclera", _ellipsoid(Vector3.ZERO, Vector3(0.041, eye_open, 0.014)), AABB(Vector3(-0.048, -0.037, -0.020), Vector3(0.096, 0.074, 0.04)), 0.006, Color("fff4eb"), "eye")
-		_part(eye, "Iris", _ellipsoid(Vector3(0, 0, -0.013), Vector3(0.018, eye_open * 0.88, 0.006)), AABB(Vector3(-0.024, -0.032, -0.024), Vector3(0.048, 0.064, 0.020)), 0.004, Color(settings.eye_color), "eye")
-		_part(eye, "Pupil", _ellipsoid(Vector3(0, 0.001, -0.019), Vector3(0.007, eye_open * 0.66, 0.004)), AABB(Vector3(-0.012, -0.025, -0.025), Vector3(0.024, 0.050, 0.012)), 0.004, Color("172433"), "eye")
+		var iris := _ellipsoid(Vector3(0, 0, -0.013), Vector3(0.018, eye_open * 0.88, 0.006))
+		iris.palette = "iris"
+		iris.eye_open = eye_open
+		_part(eye, "Iris", iris, AABB(Vector3(-0.024, -0.032, -0.024), Vector3(0.048, 0.064, 0.020)), 0.004, Color(settings.eye_color), "eye")
+		var pupil_scale := lerpf(0.8, 1.16, float(settings.pupil_size) / 100.0)
+		_part(eye, "Pupil", _ellipsoid(Vector3(0, 0.001, -0.019), Vector3(0.007 * pupil_scale, eye_open * 0.66 * pupil_scale, 0.004)), AABB(Vector3(-0.012, -0.030, -0.025), Vector3(0.024, 0.060, 0.012)), 0.004, Color("172433"), "eye")
 		_part(eye, "Catchlight", _ellipsoid(Vector3(-0.006, 0.009, -0.023), Vector3(0.005, 0.006, 0.003)), AABB(Vector3(-0.015, -0.002, -0.030), Vector3(0.022, 0.022, 0.016)), 0.004, Color("fffdf8"), "eye")
 		var lid := [_segment(Vector3(-0.037, 0.003, -0.005), Vector3(-0.020, eye_open * 0.93, -0.008), 0.0035), _segment(Vector3(-0.020, eye_open * 0.93, -0.008), Vector3(0.018, eye_open * 0.95, -0.008), 0.0035), _segment(Vector3(0.018, eye_open * 0.95, -0.008), Vector3(0.038, 0.005, -0.005), 0.0035)]
 		_part(eye, "UpperLid", _union(lid), AABB(Vector3(-0.047, -0.003, -0.016), Vector3(0.094, 0.045, 0.026)), 0.004, _hair.darkened(0.45), "hair")
 		var brow_height := eye_height + 0.046 + (float(settings.brow) - 50.0) * 0.0002
-		var brow := _segment(Vector3(side * 0.034, brow_height, -0.123), Vector3(side * 0.095, brow_height + 0.005, -0.110), 0.004 + float(settings.brow_density) * 0.000035, 0.0025)
-		_part(_head, "Brow", brow, AABB(Vector3(-0.115, brow_height - 0.012, -0.14), Vector3(0.23, 0.04, 0.055)), 0.005, _hair.darkened(0.32), "hair")
-	var nose := _ellipsoid(Vector3(0, 0.074, -0.123), Vector3(0.012 + float(settings.nose_width) * 0.00006, 0.024, 0.024))
-	_part(_head, "Nose", nose, AABB(Vector3(-0.027, 0.040, -0.159), Vector3(0.054, 0.070, 0.06)), 0.006, _skin, "skin")
+		var arch := lerpf(0.001, 0.012, float(settings.brow_arch) / 100.0)
+		var thickness := 0.003 + float(settings.brow_density) * 0.000030
+		var brow := [_segment(Vector3(side * 0.034, brow_height, -0.123), Vector3(side * 0.068, brow_height + arch, -0.120), thickness, thickness * 0.8), _segment(Vector3(side * 0.068, brow_height + arch, -0.120), Vector3(side * 0.098, brow_height + 0.002, -0.105), thickness * 0.8, 0.0018)]
+		_part(_head, "Brow", _union(brow), AABB(Vector3(-0.115, brow_height - 0.012, -0.14), Vector3(0.23, 0.04, 0.055)), 0.004, _hair.darkened(0.32), "hair")
+	var nose_y := lerpf(0.064, 0.082, float(settings.nose_height) / 100.0)
+	var nose_depth := lerpf(0.019, 0.030, float(settings.nose_size) / 100.0)
+	var nose := _ellipsoid(Vector3(0, nose_y, -0.123), Vector3(0.012 + float(settings.nose_width) * 0.00006, 0.024, nose_depth))
+	_part(_head, "Nose", nose, AABB(Vector3(-0.027, 0.033, -0.162), Vector3(0.054, 0.082, 0.064)), 0.005, _skin, "skin")
 	var smile := lerpf(0.001, 0.006, clampf((float(settings.smile) - 35.0) / 50.0, 0, 1))
 	var mouth_width := lerpf(0.023, 0.036, float(settings.mouth_width) / 100.0)
-	var mouth := [_segment(Vector3(-mouth_width, 0.018 + smile, -0.103), Vector3(0, 0.018, -0.108), 0.0027), _segment(Vector3(0, 0.018, -0.108), Vector3(mouth_width, 0.018 + smile, -0.103), 0.0027)]
-	_part(_head, "SoftSmile", _union(mouth), AABB(Vector3(-0.045, 0.009, -0.12), Vector3(0.09, 0.026, 0.035)), 0.004, Color(settings.lip_color).darkened(0.15), "skin")
+	var lip_width := lerpf(0.0024, 0.0036, float(settings.lip_fullness) / 100.0)
+	var mouth := [_segment(Vector3(-mouth_width, 0.018 + smile, -0.103), Vector3(0, 0.018, -0.108), lip_width), _segment(Vector3(0, 0.018, -0.108), Vector3(mouth_width, 0.018 + smile, -0.103), lip_width)]
+	var lip_color := _skin.lerp(Color(settings.lip_color).darkened(0.15), lerpf(0.55, 0.95, float(settings.lip_tint) / 100.0))
+	_part(_head, "SoftSmile", _union(mouth), AABB(Vector3(-0.045, 0.009, -0.12), Vector3(0.09, 0.026, 0.035)), 0.004, lip_color, "skin")
 	_build_hair(wardrobe.has("hat"))
 
 func _build_hair(hatted: bool) -> void:
@@ -173,7 +187,9 @@ func _build_hair(hatted: bool) -> void:
 	for i in 9:
 		var x := (float(i) - 4) * 0.031
 		locks.append(_segment(Vector3(x, 0.24, 0.11 - absf(x) * 0.15), Vector3(x * 1.08, 0.20 - back_length - 0.02 * cos(float(i)), 0.135 + 0.02 * sin(float(i))), 0.038, 0.008))
-	_part(_head, "LayeredHairLocks", _union(locks), AABB(Vector3(-0.20, -0.40, -0.18), Vector3(0.40, 0.82, 0.39)), 0.017, _hair, "hair")
+	var lock_field := _union(locks)
+	if hatted: lock_field = {"op":"intersection", "children":[lock_field, {"op":"plane", "height":0.291}]}
+	_part(_head, "LayeredHairLocks", lock_field, AABB(Vector3(-0.20, -0.40, -0.18), Vector3(0.40, 0.82, 0.39)), 0.014, _hair, "hair")
 
 func _build_leg(side: float) -> void:
 	var width := _build_width * lerpf(0.96, 1.05, float(settings.hip_size) / 100.0)
@@ -182,7 +198,8 @@ func _build_leg(side: float) -> void:
 	_part(hip, "ThighCloth", thigh, AABB(Vector3(-0.13, -0.43, -0.13), Vector3(0.26, 0.51, 0.27)), 0.024, _pants, "cloth")
 	var knee := _pivot(hip, "Knee", Vector3(0, -0.39, -0.01))
 	var shin := _loft([Vector4(-0.40, 0.049 * width, 0.057, 0.009), Vector4(-0.30, 0.057 * width, 0.064, 0.02), Vector4(-0.18, 0.066 * width, 0.076, 0.026), Vector4(-0.06, 0.061 * width, 0.068, 0.007), Vector4(0.04, 0.065 * width, 0.068, 0)])
-	_part(knee, "CalfCloth", shin, AABB(Vector3(-0.10, -0.42, -0.09), Vector3(0.20, 0.49, 0.22)), 0.021, _pants, "cloth")
+	shin = {"op":"smooth_union", "smoothness":0.012, "children":[shin, _ellipsoid(Vector3.ZERO, Vector3(0.065 * width, 0.070, 0.069))]}
+	_part(knee, "CalfCloth", shin, AABB(Vector3(-0.10, -0.42, -0.09), Vector3(0.20, 0.51, 0.22)), 0.021, _pants, "cloth")
 	var boot := _loft([Vector4(-0.51, 0.055, 0.115, -0.033), Vector4(-0.47, 0.060, 0.119, -0.037), Vector4(-0.42, 0.053, 0.087, -0.008), Vector4(-0.34, 0.053, 0.063, 0.006)])
 	_part(knee, "ShoeUpper", boot, AABB(Vector3(-0.075, -0.53, -0.175), Vector3(0.15, 0.22, 0.27)), 0.016, _shoes, "leather")
 	_part(knee, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
@@ -196,7 +213,8 @@ func _build_arm(side: float) -> void:
 	_part(shoulder, "UpperSleeve", upper, AABB(Vector3(-0.105, -0.32, -0.10), Vector3(0.21, 0.40, 0.20)), 0.022, _cloth, "cloth")
 	var elbow := _pivot(shoulder, "Elbow", Vector3(0, -0.285, 0))
 	var lower := _loft([Vector4(-0.25, 0.042, 0.047, 0), Vector4(-0.18, 0.052, 0.058, 0), Vector4(-0.07, 0.062, 0.064, -0.003), Vector4(0.035, 0.061, 0.062, 0)])
-	_part(elbow, "ForearmSleeve", lower, AABB(Vector3(-0.08, -0.28, -0.09), Vector3(0.16, 0.34, 0.18)), 0.019, _cloth, "cloth")
+	lower = {"op":"smooth_union", "smoothness":0.010, "children":[lower, _ellipsoid(Vector3.ZERO, Vector3(0.061, 0.063, 0.063))]}
+	_part(elbow, "ForearmSleeve", lower, AABB(Vector3(-0.08, -0.28, -0.09), Vector3(0.16, 0.37, 0.18)), 0.019, _cloth, "cloth")
 	_part(elbow, "Cuff", _box(Vector3(0, -0.246, 0), Vector3(0.090, 0.040, 0.10), 0.018), AABB(Vector3(-0.06, -0.275, -0.065), Vector3(0.12, 0.06, 0.13)), 0.011, _trim, "cloth")
 	var hand := _pivot(elbow, "Hand", Vector3(0, -0.27, 0))
 	var fingers: Array = [_ellipsoid(Vector3(0, -0.042, 0), Vector3(0.039, 0.048, 0.024))]
@@ -252,7 +270,10 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 	_body.rotation.x = -0.035 * _stride + clampf(vertical_speed * 0.0015, -0.025, 0.025)
 
 func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, step: float, color: Color, material_kind: String) -> MeshInstance3D:
-	field.color = color
+	# Only palettes that mix authored colours need colour baked into vertices.
+	# Other parts can share their geometry across all colour choices.
+	var bake_color: bool = str(field.get("palette", "")) in ["portrait_skin", "jacket"]
+	field.color = color if bake_color else Color.WHITE
 	var signature := hash([field, bounds, step])
 	if not _meshes.has(signature):
 		if _meshes.size() >= CACHE_LIMIT: _meshes.clear()
@@ -260,22 +281,47 @@ func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, s
 	var instance := MeshInstance3D.new()
 	instance.name = part_name
 	instance.mesh = _meshes[signature]
-	instance.material_override = _material(material_kind)
+	var sheen := float(settings.hair_sheen) if material_kind == "hair" else float(settings.iris_gloss) if material_kind == "eye" else 50.0
+	instance.material_override = _material(material_kind, sheen, Color.WHITE if bake_color else color)
 	parent.add_child(instance)
 	return instance
 
-static func _material(kind: String) -> StandardMaterial3D:
-	if _materials.has(kind): return _materials[kind]
+static func _material(kind: String, sheen := 50.0, tint := Color.WHITE) -> StandardMaterial3D:
+	var key := "%s:%d:%s" % [kind, roundi(sheen), tint.to_html()]
+	if _materials.has(key): return _materials[key]
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.albedo_color = tint
 	material.roughness = {"skin":0.76, "cloth":0.90, "hair":0.42, "eye":0.17, "metal":0.34, "leather":0.64}.get(kind, 0.8)
+	if kind == "hair": material.roughness = lerpf(0.60, 0.30, sheen / 100.0)
+	if kind == "eye": material.roughness = lerpf(0.25, 0.10, sheen / 100.0)
 	material.metallic = 0.48 if kind == "metal" else 0.0
 	material.metallic_specular = 0.30 if kind in ["skin", "cloth"] else 0.55
 	if kind == "skin":
 		material.backlight_enabled = true
 		material.backlight = Color(0.12, 0.055, 0.035)
-	_materials[kind] = material
+	if kind == "cloth":
+		material.normal_enabled = true
+		material.normal_texture = _cloth_normal()
+		material.normal_scale = 0.14
+		material.uv1_triplanar = true
+		material.uv1_scale = Vector3.ONE * 48.0
+	_materials[key] = material
 	return material
+
+static func _cloth_normal() -> ImageTexture:
+	if _fabric_normal != null: return _fabric_normal
+	var image := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		for x in 64:
+			var thread_x := sin(float(x) * TAU / 16.0)
+			var thread_y := sin(float(y) * TAU / 16.0)
+			var normal := Vector3(thread_x * 0.35, thread_y * 0.35, 1.0).normalized()
+			image.set_pixel(x, y, Color(normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5))
+	image.generate_mipmaps()
+	_fabric_normal = ImageTexture.create_from_image(image)
+	return _fabric_normal
 
 static func _pivot(parent: Node3D, title: String, origin: Vector3) -> Node3D:
 	var pivot := Node3D.new()

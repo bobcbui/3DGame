@@ -20,6 +20,9 @@ func _run() -> void:
 	_check(Mesher.distance(loft, Vector3(0.3, 0.5, 0)) > 0.0, "Loft outside radius must be positive")
 	_check(Mesher.distance(loft, Vector3(0, 1.1, 0)) > 0.0, "Loft end cap must close")
 	_check(absf(Mesher.distance(loft, Vector3(0.1, 0.4999, 0)) - Mesher.distance(loft, Vector3(0.1, 0.5001, 0))) < 0.001, "Loft sections must join continuously")
+	for sample in 101:
+		var section := Mesher._loft_section(loft.sections, float(sample) / 100.0)
+		_check(section.y >= 0.0999 and section.y <= 0.2001, "Smooth sections must not overshoot authored widths")
 	for gender: String in Profile.GENDERS:
 		var data := Profile.defaults(gender)
 		data.merge(Profile.hair_choice(gender, 1), true)
@@ -36,10 +39,13 @@ func _run() -> void:
 			_check(item.mesh != null and item.mesh.get_surface_count() > 0, "Empty generated surface: " + str(item.get_path()))
 			if item.mesh == null or item.mesh.get_surface_count() == 0: continue
 			_check(item.mesh.resource_path.is_empty(), "Avatar must use generated mesh data")
+			_check(item.material_override.vertex_color_is_srgb, "Authored avatar colours need sRGB conversion")
 			var vertices: PackedVector3Array = item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			_check(vertices.size() > 0 and vertices.size() % 3 == 0, "Invalid triangle list")
 			for vertex: Vector3 in vertices:
 				_check(vertex.is_finite(), "Nonfinite generated vertex")
+				if item.name == "LayeredHairLocks":
+					_check(vertex.y <= 0.2911, "Worn hat must trim every hair lock under the brim")
 		avatar.animate(0.1, 6.0, true, 0.0)
 		_check(avatar._stride > 0.0, "Running must engage stride")
 		_check(avatar._knees[1].rotation.x > 0.0, "Swing leg knee must bend")
@@ -50,6 +56,15 @@ func _run() -> void:
 		root.add_child(clone)
 		clone.build(data)
 		_check(clone.find_children("*", "MeshInstance3D", true, false)[0].mesh == original_mesh, "Identical appearances must reuse mesh resources")
+		var original_hair: MeshInstance3D = avatar.find_child("LayeredHairLocks", true, false)
+		var recoloured := data.duplicate(true)
+		recoloured.hair_color = "#785e9a"
+		var recolour_start := Time.get_ticks_msec()
+		clone.build(recoloured)
+		var updated_hair: MeshInstance3D = clone.find_child("LayeredHairLocks", true, false)
+		_check(updated_hair.mesh == original_hair.mesh, "Hair colour changes must not remesh the hairstyle")
+		_check(updated_hair.material_override != original_hair.material_override, "Hair colour changes need a matching material")
+		print("Hair recolour ms=", Time.get_ticks_msec() - recolour_start)
 		var root_count := avatar.get_child_count()
 		avatar.build(data)
 		_check(avatar.get_child_count() == root_count, "Rebuilding must replace the old hierarchy")
