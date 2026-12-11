@@ -4,8 +4,8 @@ extends RefCounted
 ## field and polygonized at runtime; no imported mesh asset is referenced.
 
 const CUBE_CORNERS := [
-	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(1, 1, 0),
-	Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(0, 1, 1), Vector3i(1, 1, 1),
+	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
+	Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1),
 ]
 const TETRAHEDRA := [
 	[0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6],

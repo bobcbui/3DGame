@@ -39,11 +39,11 @@ func build(show_progress := true) -> void:
 	if show_progress:
 		await get_tree().process_frame
 	_add_field(self, "SDFCastlePath", {
-		"op": "road", "width": 2.2, "thickness": 0.18, "lift": 0.10, "palette": "stone",
+		"op": "road", "width": 2.2, "thickness": 0.38, "lift": 0.10, "palette": "stone",
 		"color": Color("#d0bea0"),
 		"points": [Vector2(0, 22), Vector2(-1.0, 18), Vector2(1.0, 15), Vector2(0.0, 12),
 			Vector2(-1.4, 9.5), Vector2(0, 7.0), Vector2(0.0, 4.1)]
-	}, AABB(Vector3(-3.4, -0.2, 3.5), Vector3(6.8, 8.0, 19.2)), 0.22, LIGHT_STONE, false)
+	}, AABB(Vector3(-3.4, -0.2, 3.5), Vector3(6.8, 8.0, 19.2)), 0.18, LIGHT_STONE, false)
 	progress_changed.emit(48.0, "正在以 SDF 生成城堡石墙与屋顶")
 	if show_progress:
 		await get_tree().process_frame

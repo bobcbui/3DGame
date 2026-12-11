@@ -31,7 +31,7 @@ func build(appearance: Dictionary) -> void:
 	var waist := {"op": "rounded_box", "offset": Vector3(0.0, 0.82, 0.0),
 		"size": Vector3(0.55, 0.30, 0.35), "rounding": 0.12}
 	_add_part(_body, {"op": "union", "children": [chest, waist]},
-		AABB(Vector3(-0.48, 0.61, -0.34), Vector3(0.96, 1.0, 0.68)), 0.075, outfit)
+		AABB(Vector3(-0.48, 0.61, -0.34), Vector3(0.96, 1.0, 0.68)), 0.055, outfit)
 
 	var head := Node3D.new()
 	head.name = "SdfHead"
@@ -39,7 +39,7 @@ func build(appearance: Dictionary) -> void:
 	_body.add_child(head)
 	_add_part(head, {"op": "ellipsoid", "offset": Vector3(0, 0.22, 0),
 		"radii": Vector3(0.235, 0.305, 0.218)},
-		AABB(Vector3(-0.31, -0.15, -0.29), Vector3(0.62, 0.78, 0.58)), 0.045, skin)
+		AABB(Vector3(-0.31, -0.15, -0.29), Vector3(0.62, 0.78, 0.58)), 0.032, skin)
 	var long_hair := gender != "male" and float(appearance.get("hair_length", 57.0)) > 48.0
 	var hair_shapes: Array = [
 		{"op": "ellipsoid", "offset": Vector3(0, 0.41, 0.055), "radii": Vector3(0.265, 0.20, 0.245)},
@@ -50,24 +50,24 @@ func build(appearance: Dictionary) -> void:
 	if long_hair:
 		hair_shapes.append({"op": "capsule", "offset": Vector3(0, -0.10, 0.16), "radius": 0.115, "half_segment": 0.28})
 	_add_part(head, {"op": "union", "children": hair_shapes},
-		AABB(Vector3(-0.36, -0.38, -0.28), Vector3(0.72, 0.94, 0.75)), 0.052, hair)
+		AABB(Vector3(-0.36, -0.38, -0.28), Vector3(0.72, 0.94, 0.75)), 0.038, hair)
 	_add_part(head, {"op": "ellipsoid", "offset": Vector3(-0.082, 0.23, -0.193), "radii": Vector3(0.051, 0.061, 0.028)},
-		AABB(Vector3(-0.15, 0.14, -0.24), Vector3(0.14, 0.18, 0.09)), 0.018, Color("#fff5e9"))
+		AABB(Vector3(-0.15, 0.14, -0.24), Vector3(0.14, 0.18, 0.09)), 0.014, Color("#fff5e9"))
 	_add_part(head, {"op": "ellipsoid", "offset": Vector3(0.082, 0.23, -0.193), "radii": Vector3(0.051, 0.061, 0.028)},
-		AABB(Vector3(0.01, 0.14, -0.24), Vector3(0.14, 0.18, 0.09)), 0.018, Color("#fff5e9"))
+		AABB(Vector3(0.01, 0.14, -0.24), Vector3(0.14, 0.18, 0.09)), 0.014, Color("#fff5e9"))
 	_add_part(head, {"op": "ellipsoid", "offset": Vector3(-0.082, 0.226, -0.218), "radii": Vector3(0.028, 0.04, 0.018)},
-		AABB(Vector3(-0.13, 0.16, -0.245), Vector3(0.10, 0.13, 0.05)), 0.016, eyes)
+		AABB(Vector3(-0.13, 0.16, -0.245), Vector3(0.10, 0.13, 0.05)), 0.012, eyes)
 	_add_part(head, {"op": "ellipsoid", "offset": Vector3(0.082, 0.226, -0.218), "radii": Vector3(0.028, 0.04, 0.018)},
-		AABB(Vector3(0.03, 0.16, -0.245), Vector3(0.10, 0.13, 0.05)), 0.016, eyes)
+		AABB(Vector3(0.03, 0.16, -0.245), Vector3(0.10, 0.13, 0.05)), 0.012, eyes)
 	_add_part(head, {"op": "rounded_box", "offset": Vector3(0, 0.095, -0.211), "size": Vector3(0.07, 0.014, 0.016), "rounding": 0.006},
-		AABB(Vector3(-0.07, 0.07, -0.23), Vector3(0.14, 0.05, 0.04)), 0.012, Color("#b96f73"))
+		AABB(Vector3(-0.07, 0.07, -0.23), Vector3(0.14, 0.05, 0.04)), 0.01, Color("#b96f73"))
 
 	_left_leg = _limb("LeftLeg", Vector3(-0.135, 0.79, 0.0), pants, 0.105, 0.235)
 	_right_leg = _limb("RightLeg", Vector3(0.135, 0.79, 0.0), pants, 0.105, 0.235)
 	_add_part(_left_leg, {"op": "rounded_box", "offset": Vector3(0, -0.64, -0.035), "size": Vector3(0.235, 0.14, 0.33), "rounding": 0.055},
-		AABB(Vector3(-0.15, -0.74, -0.22), Vector3(0.30, 0.20, 0.40)), 0.035, Color("#3a3a44"))
+		AABB(Vector3(-0.15, -0.74, -0.22), Vector3(0.30, 0.20, 0.40)), 0.026, Color("#3a3a44"))
 	_add_part(_right_leg, {"op": "rounded_box", "offset": Vector3(0, -0.64, -0.035), "size": Vector3(0.235, 0.14, 0.33), "rounding": 0.055},
-		AABB(Vector3(-0.15, -0.74, -0.22), Vector3(0.30, 0.20, 0.40)), 0.035, Color("#3a3a44"))
+		AABB(Vector3(-0.15, -0.74, -0.22), Vector3(0.30, 0.20, 0.40)), 0.026, Color("#3a3a44"))
 	_left_arm = _arm("LeftArm", Vector3(-0.34, 1.39, 0.0), outfit, skin, -1.0)
 	_right_arm = _arm("RightArm", Vector3(0.34, 1.39, 0.0), outfit, skin, 1.0)
 
@@ -88,7 +88,7 @@ func _limb(part_name: String, origin: Vector3, color: Color, radius: float, half
 	pivot.position = origin
 	add_child(pivot)
 	_add_part(pivot, {"op": "capsule", "offset": Vector3(0, -0.34, 0), "radius": radius, "half_segment": half_segment},
-		AABB(Vector3(-0.18, -0.82, -0.18), Vector3(0.36, 0.98, 0.36)), 0.05, color)
+		AABB(Vector3(-0.18, -0.82, -0.18), Vector3(0.36, 0.98, 0.36)), 0.038, color)
 	return pivot
 
 func _arm(part_name: String, origin: Vector3, cloth: Color, skin: Color, side: float) -> Node3D:
@@ -97,9 +97,9 @@ func _arm(part_name: String, origin: Vector3, cloth: Color, skin: Color, side: f
 	pivot.position = origin
 	add_child(pivot)
 	_add_part(pivot, {"op": "capsule", "offset": Vector3(0, -0.28, 0), "radius": 0.105, "half_segment": 0.20},
-		AABB(Vector3(-0.17, -0.61, -0.17), Vector3(0.34, 0.76, 0.34)), 0.05, cloth)
+		AABB(Vector3(-0.17, -0.61, -0.17), Vector3(0.34, 0.76, 0.34)), 0.038, cloth)
 	_add_part(pivot, {"op": "ellipsoid", "offset": Vector3(0, -0.53, 0), "radii": Vector3(0.082, 0.10, 0.082)},
-		AABB(Vector3(-0.12, -0.65, -0.12), Vector3(0.24, 0.24, 0.24)), 0.035, skin)
+		AABB(Vector3(-0.12, -0.65, -0.12), Vector3(0.24, 0.24, 0.24)), 0.026, skin)
 	pivot.rotation.z = -side * 0.10
 	return pivot
 
