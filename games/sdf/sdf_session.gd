@@ -660,10 +660,6 @@ func _show_notice(text: String) -> void:
 	_notice.text = text
 	_notice_until = Time.get_ticks_msec() + 2800
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_dragging = false
-
 func _exit() -> void:
 	_mouse_look.set_released(true)
 	if self == get_tree().current_scene:

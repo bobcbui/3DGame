@@ -98,7 +98,6 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 			return maxf(maxf(local.y - height, float(field.get("bottom", -2.5)) - local.y), edge)
 		"road":
 			var route: Array = field.get("points", [])
-			var nearest := Vector2(local.x, local.z)
 			var horizontal := 100000.0
 			for i in range(route.size() - 1):
 				var a: Vector2 = route[i]
@@ -109,8 +108,7 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 				var d := Vector2(local.x, local.z).distance_to(closest)
 				if d < horizontal:
 					horizontal = d
-					nearest = closest
-			var road_y := island_height(nearest.x, nearest.y) + float(field.get("lift", 0.10))
+			var road_y := island_height(local.x, local.z) + float(field.get("lift", 0.10))
 			return maxf(horizontal - float(field.get("width", 1.6)) * 0.5,
 				absf(local.y - road_y) - float(field.get("thickness", 0.10)) * 0.5)
 	return 100000.0
@@ -264,13 +262,16 @@ static func _emit_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vect
 	var face := (b - a).cross(c - a)
 	if face.length_squared() < 0.0000001:
 		return
-	if face.dot(average) < 0.0:
+	# Godot treats clockwise triangles as front-facing. Keep the interpolated
+	# normals outward while making the rendered front face point outward too.
+	if face.dot(average) > 0.0:
 		var old_b := b
 		b = c
 		c = old_b
 		var old_nb := nb
 		nb = nc
 		nc = old_nb
+		face = -face
 	_add_vertex(surface, a, na, face, field, base_color)
 	_add_vertex(surface, b, nb, face, field, base_color)
 	_add_vertex(surface, c, nc, face, field, base_color)

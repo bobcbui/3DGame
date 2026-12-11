@@ -112,7 +112,7 @@ func _build_lighting() -> void:
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#bad1d9")
-	environment.ambient_light_energy = 0.62
+	environment.ambient_light_energy = 0.38
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment_node.environment = environment
@@ -121,8 +121,10 @@ func _build_lighting() -> void:
 	sun.name = "SDFSun"
 	sun.rotation_degrees = Vector3(-41, -28, 0)
 	sun.light_color = Color("#ffe5c1")
-	sun.light_energy = 1.25
+	sun.light_energy = 0.75
 	sun.shadow_enabled = true
+	sun.shadow_bias = 0.12
+	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_max_distance = 50.0
 	add_child(sun)
 
