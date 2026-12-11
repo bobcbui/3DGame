@@ -57,7 +57,7 @@ func remote_floors(points: Array) -> void:
 		peers = next
 		center = Vector2i(999,999)
 
-func follow(p: Vector2, immediate := false, warm := false) -> void:
+func plan(p: Vector2) -> void:
 	var at := key_for(p)
 	if center != at:
 		center = at
@@ -89,12 +89,36 @@ func follow(p: Vector2, immediate := false, warm := false) -> void:
 			if (loaded==null or needs_floor.has(k) != loaded.has_node("Floor")) and not queue.has(k):
 				queue.append(k)
 		queue.sort_custom(func(a: Vector2i,b: Vector2i): return a.distance_squared_to(at)<b.distance_squared_to(at))
+
+func follow(p: Vector2, immediate := false, warm := false) -> void:
+	plan(p)
 	var until := Time.get_ticks_usec()+2400
 	while not queue.is_empty():
 		var k := queue.front() as Vector2i
 		if Time.get_ticks_usec()>until and not ((immediate or warm) and needs_floor.has(k)): break
 		queue.pop_front()
 		_load(k)
+
+func landing_chunks_pending() -> int:
+	var remaining := 0
+	for x in range(-1,2):
+		for z in range(-1,2):
+			var tile: MeshInstance3D = tiles.get(center+Vector2i(x,z))
+			if not is_instance_valid(tile) or not tile.has_node("Floor"):
+				remaining += 1
+	return remaining
+
+func load_landing_chunk() -> bool:
+	# Load the nearest missing collision tile only. The rest of the view is
+	# streamed normally after the player arrives.
+	for key: Vector2i in queue:
+		if maxi(absi(key.x-center.x),absi(key.y-center.y)) > 1: continue
+		var tile: MeshInstance3D = tiles.get(key)
+		if is_instance_valid(tile) and tile.has_node("Floor"): continue
+		queue.erase(key)
+		_load(key)
+		return true
+	return false
 
 func _load(key: Vector2i) -> void:
 	var tile: MeshInstance3D = tiles.get(key)

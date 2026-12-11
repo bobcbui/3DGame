@@ -93,6 +93,7 @@ var _charge_time := 0.0
 var _notice := 0.0
 var _readout := 0.0
 var _resume_map_region := -1
+var _teleporting := false
 
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
@@ -221,6 +222,7 @@ func _safe_map_landing(destination: Vector3) -> Vector3:
 	return Vector3.INF
 
 func _teleport_map_view(view_id: int, region: int) -> void:
+	if _teleporting or is_loading(): return
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
 		return
@@ -256,8 +258,31 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	_crouched=false
 	character.motion.low_stance=false
 	_set_capsule(false)
+	_teleporting = true
+	var previous := Vector2(player.global_position.x,player.global_position.z)
+	var was_physics_processing := is_physics_processing()
+	set_physics_process(false)
+	var cover := LoadingScreen.new()
+	cover.build("我的空间",preload("res://games/princess/assets/estate_cover.webp"))
+	add_child(cover)
+	loading_screen = cover
+	_sync_lock()
+	await cover.stage(0,"正在准备传送")
+	var target := Vector2(destination.x,destination.z)
+	estate.stream.plan(target)
+	while estate.stream.landing_chunks_pending()>0:
+		if not estate.stream.load_landing_chunk(): break
+		var ready := 9-estate.stream.landing_chunks_pending()
+		await cover.stage(10.0+ready/9.0*70.0,"正在加载目的地区块 %d / 9" % ready)
+	await cover.stage(85,"正在确认安全落点")
 	destination=await _safe_map_landing(destination)
 	if not destination.is_finite():
+		estate.stream.follow(previous,true,true)
+		loading_screen = null
+		cover.queue_free()
+		set_physics_process(was_physics_processing)
+		_teleporting = false
+		_sync_lock()
 		_note("附近没有空旷的安全落点，请换一个传送点")
 		return
 	region=int(selected.region)
@@ -272,6 +297,12 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	_walk_to(destination,facing)
 	_resume_map_region=region
 	_store_map_return_point(destination,region,facing)
+	await cover.stage(100,"传送完成")
+	loading_screen = null
+	cover.queue_free()
+	set_physics_process(was_physics_processing)
+	_teleporting = false
+	_sync_lock()
 	_refresh()
 	_note("已抵达%s · 下次进入会从此处继续" % str(selected.name))
 
