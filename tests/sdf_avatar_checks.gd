@@ -39,7 +39,7 @@ func _run() -> void:
 			_check(item.mesh != null and item.mesh.get_surface_count() > 0, "Empty generated surface: " + str(item.get_path()))
 			if item.mesh == null or item.mesh.get_surface_count() == 0: continue
 			_check(item.mesh.resource_path.is_empty(), "Avatar must use generated mesh data")
-			_check(item.material_override.vertex_color_is_srgb, "Authored avatar colours need sRGB conversion")
+			_check(item.material_override is ShaderMaterial and item.material_override.shader == Avatar.TOON, "All avatar surfaces must use the anime cel shader")
 			var vertices: PackedVector3Array = item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 			_check(vertices.size() > 0 and vertices.size() % 3 == 0, "Invalid triangle list")
 			for vertex: Vector3 in vertices:
