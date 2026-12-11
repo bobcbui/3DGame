@@ -8,6 +8,7 @@ const Cursor := preload("res://scripts/game_cursor.gd")
 const WindowMouseLook := preload("res://scripts/window_mouse_look.gd")
 const UiStyle := preload("res://games/cultivation/cultivation_ui_style.gd")
 const Glyphs := preload("res://games/cultivation/cultivation_ui_glyphs.gd")
+const HotbarSlot := preload("res://games/cultivation/cultivation_hud_slot.gd")
 const Island := preload("res://games/sdf/sdf_island.gd")
 const SdfAvatar := preload("res://games/sdf/sdf_avatar.gd")
 
@@ -36,6 +37,7 @@ var _tracker_stack: VBoxContainer
 var _task_label: Label
 var _tips_card: PanelContainer
 var _quick_menu: VBoxContainer
+var _combat_row: VBoxContainer
 var _page_shade: ColorRect
 var _page_panel: PanelContainer
 var _page_title: Label
@@ -310,6 +312,7 @@ func _build_hud() -> void:
 	help.add_theme_stylebox_override("normal", UiStyle.surface(Color("#244957ee"), UiStyle.HUD_FRAME, 8, Vector2(8, 3)))
 	_quick_menu.add_child(help)
 	add_child(_quick_menu)
+	_build_combat_hud()
 	_build_page_panel()
 	_notice = label("", 15, IVORY)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -319,6 +322,37 @@ func _build_hud() -> void:
 	add_child(_notice)
 	resized.connect(_layout_hud)
 	_layout_hud()
+
+func _build_combat_hud() -> void:
+	_combat_row = VBoxContainer.new()
+	_combat_row.name = "CombatHud"
+	_combat_row.add_theme_constant_override("separation", 6)
+	var bar := HBoxContainer.new()
+	bar.name = "SkillHotbar"
+	bar.add_theme_constant_override("separation", 8)
+	_combat_row.add_child(bar)
+	for entry: Array in [
+		["Q", "scatter_shot", "集中火力", Color("fddd88")],
+		["E", "pierce", "双发", Color("a0d9f7")],
+		["R", "weapon", "更换弹匣", Color("a0e7c2")],
+		["左键", "ember_shot", "点射", Color("eee0ae")],
+		["4", "line", "稳准一击", Color("c8b2f6")],
+	]:
+		var slot := HotbarSlot.new()
+		slot.setup(entry[0], _skill_unavailable)
+		slot.custom_minimum_size.x = 76.0
+		bar.add_child(slot)
+		slot.update_art(entry[1], {"name": entry[2], "color": entry[3]}, 0.0, 0.0, false)
+		slot.tooltip_text = str(entry[2]) + " · 当前场景暂不可用"
+	var weapon := label("当前场景暂无可用武器", 13, UiStyle.MUTED)
+	weapon.name = "WeaponReadout"
+	weapon.add_theme_color_override("font_outline_color", UiStyle.INK)
+	weapon.add_theme_constant_override("outline_size", 4)
+	_combat_row.add_child(weapon)
+	add_child(_combat_row)
+
+func _skill_unavailable() -> void:
+	_show_notice("当前 SDF 场景暂未接入战斗技能")
 
 func _build_page_panel() -> void:
 	_page_shade = ColorRect.new()
@@ -423,8 +457,11 @@ func _layout_hud() -> void:
 	_place_hud(_tracker_stack, Control.PRESET_TOP_RIGHT, Vector2(-edge - side, edge), tracker_size)
 	_place_hud(_tips_card, Control.PRESET_BOTTOM_LEFT, Vector2(edge, -edge - tips_size.y), tips_size)
 	_place_hud(_quick_menu, Control.PRESET_BOTTOM_RIGHT, Vector2(-edge - side, -edge - quick_size.y), quick_size)
-	_place_hud(_prompt_panel, Control.PRESET_CENTER_BOTTOM, Vector2(-230, -edge - 62.0), Vector2(460, 38))
-	_place_hud(_status, Control.PRESET_CENTER_BOTTOM, Vector2(-190, -edge - 86.0), Vector2(380, 18))
+	var combat_height := _combat_row.get_combined_minimum_size().y
+	var combat_width := minf(500.0, size.x - side * 2.0 - edge * 2.0 - 20.0)
+	_place_hud(_combat_row, Control.PRESET_CENTER_BOTTOM, Vector2(-combat_width * 0.5, -edge - combat_height), Vector2(combat_width, combat_height))
+	_place_hud(_prompt_panel, Control.PRESET_CENTER_BOTTOM, Vector2(-230, -edge - combat_height - 47.0), Vector2(460, 38))
+	_place_hud(_status, Control.PRESET_CENTER_BOTTOM, Vector2(-190, -edge - combat_height - 69.0), Vector2(380, 18))
 	_place_hud(_notice, Control.PRESET_CENTER_TOP, Vector2(-300, edge + 8.0), Vector2(600, 30))
 	var page_size := Vector2(minf(560.0, size.x - edge * 2.0), minf(440.0, size.y - edge * 2.0))
 	_place_hud(_page_panel, Control.PRESET_CENTER, Vector2(-page_size.x * 0.5, -page_size.y * 0.5), page_size)
@@ -537,6 +574,10 @@ func _input(event: InputEvent) -> void:
 			KEY_F:
 				if _page.is_empty() and _pointer_captured:
 					_interact()
+				get_viewport().set_input_as_handled()
+			KEY_Q, KEY_E, KEY_R, KEY_4:
+				if _page.is_empty() and _pointer_captured:
+					_skill_unavailable()
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
