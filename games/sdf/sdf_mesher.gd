@@ -16,10 +16,30 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 	var local := point - Vector3(field.get("offset", Vector3.ZERO))
 	local = local.rotated(Vector3.UP, -float(field.get("rotation_y", 0.0)))
 	local = local.rotated(Vector3.RIGHT, -float(field.get("rotation_x", 0.0)))
+	local = local.rotated(Vector3.BACK, -float(field.get("rotation_z", 0.0)))
 	var scale: Vector3 = field.get("scale", Vector3.ONE)
 	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
 		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
 	match str(field.get("op", "sphere")):
+		"loft":
+			# Authored cross-sections make waists, joints and jaws continuous.
+			# Sections are (height, half width, half depth, depth offset).
+			var sections: Array = field.sections
+			var section: Vector4 = sections[0]
+			for i in range(sections.size() - 1):
+				var a: Vector4 = sections[i]
+				var b: Vector4 = sections[i + 1]
+				if local.y >= a.x:
+					section = a.lerp(b, smoothstep(a.x, b.x, local.y))
+			var radial := Vector2(local.x / maxf(section.y, 0.001), (local.z - section.w) / maxf(section.z, 0.001)).length() - 1.0
+			var cap := maxf(float(sections[0].x) - local.y, local.y - float(sections[-1].x))
+			return maxf(radial * minf(section.y, section.z), cap)
+		"segment":
+			var a: Vector3 = field.start
+			var b: Vector3 = field.end
+			var ab := b - a
+			var t := clampf((local - a).dot(ab) / maxf(ab.length_squared(), 0.000001), 0.0, 1.0)
+			return (local - a - ab * t).length() - lerpf(float(field.radius), float(field.get("tip_radius", field.radius)), t)
 		"sphere":
 			return local.length() - float(field.get("radius", 0.5))
 		"ellipsoid":
@@ -128,7 +148,7 @@ static func island_height(x: float, z: float) -> float:
 	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
 
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35) -> ArrayMesh:
-	var step := clampf(requested_step, 0.012, 2.0)
+	var step := clampf(requested_step, 0.004, 2.0)
 	var nx := maxi(2, ceili(bounds.size.x / step) + 1)
 	var ny := maxi(2, ceili(bounds.size.y / step) + 1)
 	var nz := maxi(2, ceili(bounds.size.z / step) + 1)
@@ -286,11 +306,15 @@ static func _add_vertex(surface: SurfaceTool, point: Vector3, source_normal: Vec
 		field: Dictionary, base_color: Color) -> void:
 	var normal := source_normal.normalized()
 	surface.set_normal(normal if normal.length_squared() > 0.5 else face.normalized())
-	surface.set_color(_vertex_color(str(field.get("palette", "solid")), point, normal, base_color))
+	surface.set_color(_vertex_color(str(field.get("palette", "solid")), point, normal, base_color, field))
 	surface.add_vertex(point)
 
-static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color) -> Color:
+static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color, field := {}) -> Color:
 	match palette:
+		"jacket":
+			var split := 1.205 - absf(point.x) * 0.12
+			var accent: Color = field.get("accent_color", Color("eee0c8"))
+			return accent if point.y < split else base
 		"land":
 			if normal.y < 0.67:
 				return Color("#72818b").lightened(clampf(0.07 * sin(point.x * 1.9 + point.z * 1.3), -0.04, 0.06))
