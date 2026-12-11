@@ -468,7 +468,8 @@ func _draw_grid(frame: Rect2) -> void:
 
 func _draw_floor(frame: Rect2, room: Rect2, tint := Color("475e48")) -> void:
 	var origin := World.CASTLE_SITE-room.end if inside else room.position
-	var rect := Rect2(project(origin), room.size * _scale()).intersection(frame)
+	var top_left := project(origin)
+	var rect := Rect2(top_left, project(origin+room.size)-top_left).intersection(frame)
 	if rect.has_area():
 		draw_rect(rect, tint)
 		draw_rect(rect, Style.GOLD.darkened(.25), false, 1.1)
