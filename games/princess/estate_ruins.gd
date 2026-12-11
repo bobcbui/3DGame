@@ -168,8 +168,10 @@ static func _column_field(world,root: Node3D,at: Vector2) -> void:
 		if Atlas.road_at(location)>.26: continue
 		var basis := Basis(Vector3.UP,i*.51)*Basis.from_scale(Vector3(.62+.075*(i%5),1.12+.24*(i%6),.60+.068*(i%5)))
 		pieces.append(Transform3D(basis,world.ground(location)-root.position))
-	Kit._batch(world,root,Stump,"BrokenColumnDrums",pieces,380.0)
-	(root.get_node("BrokenColumnDrums") as MultiMeshInstance3D).material_override = _skin(root.position.y,WetStone,.83)
+	if not pieces.is_empty():
+		Kit._batch(world,root,Stump,"BrokenColumnDrums",pieces,380.0)
+		var drums := root.get_node_or_null("BrokenColumnDrums") as MultiMeshInstance3D
+		if drums!=null: drums.material_override = _skin(root.position.y,WetStone,.83)
 	_surface(world,root,at+Vector2(0,4),Vector2(2.9,14),"ColumnPaving",.083)
 
 static func _gateway(world,root: Node3D,at: Vector2) -> void:

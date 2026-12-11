@@ -10,7 +10,7 @@ const Harbor := World.Geo.Harbor
 const Caves := World.Underground.Plan
 const Views := preload("res://games/princess/estate_scene_views.gd")
 const ATLAS_CHART_PATH := "res://games/princess/assets/estate_atlas_chart.png"
-const ISLAND_MAP := preload("res://games/world-map/world-terrain-island.png")
+const ISLAND_MAP_PATH := "res://games/world-map/world-terrain-island.png"
 const ISLAND_MAP_SIZE := Vector2(1536.0,1024.0)
 const WATER_TINTS := [SEA,Color("376d81"),Color("448b8b"),Color("6abdb1"),Color("678c75"),Color("85c8d7")]
 const INDOOR_SITE := Rect2(World.CASTLE_SITE-Vector2(21,12),Vector2(42,52))
@@ -18,6 +18,7 @@ const OUTDOOR_SITE := World.Geo.BOUNDS
 const INDOOR_PINS := {"客厅":Vector2.ZERO,"卧室":Vector2(12,-3),"书房":Vector2(-12,-3),"衣帽间":Vector2(-12,3),"庭院":Vector2(0,6),"楼梯":Vector2(4.8,2.8),"藏书大厅":Vector2(0,-15)}
 static var _relief: Texture2D
 static var _atlas_chart: Texture2D
+static var _island_map: Texture2D
 static var _cave_relief: Texture2D
 static var _race_path := World.race_curve()
 static var _headland_path := World.Geo.route_points(World.Geo.HEADLAND_GRADE)
@@ -206,12 +207,16 @@ func _draw() -> void:
 
 func _draw_surface(frame: Rect2) -> void:
 	if _uses_island_art():
-		var extent := Rect2(_project_coordinate(Vector2.ZERO),ISLAND_MAP_SIZE*_scale())
-		var clipped := extent.intersection(frame)
-		if clipped.has_area():
-			var density := Vector2(ISLAND_MAP.get_size())/extent.size
-			draw_texture_rect_region(ISLAND_MAP,clipped,Rect2((clipped.position-extent.position)*density,clipped.size*density))
-		return
+		if _island_map==null:
+			var image := Image.load_from_file(ISLAND_MAP_PATH)
+			if not image.is_empty(): _island_map=ImageTexture.create_from_image(image)
+		if _island_map!=null:
+			var extent := Rect2(_project_coordinate(Vector2.ZERO),ISLAND_MAP_SIZE*_scale())
+			var clipped := extent.intersection(frame)
+			if clipped.has_area():
+				var density := Vector2(_island_map.get_size())/extent.size
+				draw_texture_rect_region(_island_map,clipped,Rect2((clipped.position-extent.position)*density,clipped.size*density))
+			return
 	var chart := World.Geo.BOUNDS
 	var extent := Rect2(project(chart.position), chart.size * _scale())
 	var clipped := extent.intersection(frame)
@@ -256,9 +261,9 @@ func _draw_atlas_regions(frame: Rect2) -> void:
 		_draw_text(label,caption,Style.HUD_LIGHT if int(region.id)==view_region else Color(region.color).lightened(.24),14)
 
 func _draw_atlas_roads(frame: Rect2) -> void:
-	var first := _world_point(frame.position)
-	var last := _world_point(frame.end)
-	var chart := Rect2(first,last-first)
+	var chart_start := _world_point(frame.position)
+	var chart_end := _world_point(frame.end)
+	var chart := Rect2(chart_start,chart_end-chart_start)
 	for trace: PackedVector2Array in Atlas.road_traces():
 		for i in range(0,trace.size(),2):
 			var first := trace[i]
@@ -401,9 +406,9 @@ func _pick_region(pixel: Vector2) -> int:
 	return result
 
 func _draw_atlas_crossings(frame: Rect2) -> void:
-	var first := _world_point(frame.position)
-	var last := _world_point(frame.end)
-	var world_frame := Rect2(first,last-first)
+	var chart_start := _world_point(frame.position)
+	var chart_end := _world_point(frame.end)
+	var world_frame := Rect2(chart_start,chart_end-chart_start)
 	var stride := maxi(1,roundi(3.0/maxf(.01,_scale())/3.0))
 	for bridge: Atlas.Crossing in Atlas.crossings():
 		if not world_frame.intersects(bridge.bounds): continue
