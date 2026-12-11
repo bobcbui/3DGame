@@ -358,7 +358,11 @@ func _hud() -> void:
 	hud.legacy_medicine_requested.connect(_use_legacy_medicine)
 	hud.update_build(false, inventory)
 
-func _movement_limit() -> float: return 6100.0
+func _within_movement_bounds(position: Vector3) -> bool:
+	# The surface atlas defines both teleport destinations and valid movement bounds.
+	# Underground movement is bounded by the cave plan in _cave_tick().
+	return underground or Estate.Geo.BOUNDS.has_point(Vector2(position.x,position.z))
+
 func _minimum_movement_height() -> float:
 	return Caves.origin.y-5.0 if underground else super._minimum_movement_height()
 

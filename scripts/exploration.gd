@@ -167,6 +167,10 @@ func _spawn_position() -> Vector3:
 func _movement_limit() -> float:
 	return 62.0
 
+func _within_movement_bounds(position: Vector3) -> bool:
+	var limit := _movement_limit()
+	return absf(position.x) <= limit and absf(position.z) <= limit
+
 func _build_foot_contacts(world: Node3D) -> void:
 	var footprint := PlaneMesh.new()
 	footprint.size = Vector2(0.32, 0.40)
@@ -334,8 +338,7 @@ func _physics_process(delta: float) -> void:
 	player.velocity.z = horizontal.y
 	_update_jump(delta)
 	player.move_and_slide()
-	var limit := _movement_limit()
-	if player.position.y < _minimum_movement_height() or absf(player.position.x) > limit or absf(player.position.z) > limit:
+	if player.position.y < _minimum_movement_height() or not _within_movement_bounds(player.position):
 		player.position = _spawn_position() + Vector3.UP * 1.6
 		player.velocity = Vector3.ZERO
 		windup_left = 0.0
