@@ -191,6 +191,35 @@ func _map_destination(view: Dictionary) -> Vector3:
 	if height<ground or height-ground>4.5: height=ground
 	return Vector3(point.x,height+.10,point.y)
 
+func _map_landing_clear(position: Vector3) -> bool:
+	var collision := player.get_child(0) as CollisionShape3D
+	if collision==null or collision.shape==null: return false
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape=collision.shape
+	query.transform=Transform3D(Basis.IDENTITY,position+collision.position)
+	query.exclude=[player.get_rid()]
+	query.collision_mask=player.collision_mask
+	query.margin=.02
+	return player.get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func _safe_map_landing(destination: Vector3) -> Vector3:
+	var origin := Vector2(destination.x,destination.z)
+	if player.global_position.distance_squared_to(destination)>64.0*64.0:
+		estate.stream.follow(origin,true,true)
+	await get_tree().physics_frame
+	var offsets: Array[Vector2]=[Vector2.ZERO]
+	for ring in range(1,9):
+		var radius := float(ring)*.65
+		for spoke in 12:
+			offsets.append(Vector2.from_angle(TAU*float(spoke)/12.0)*radius)
+	for offset in offsets:
+		var point := origin+offset
+		if not _safe_map_point(point): continue
+		var height := destination.y if offset.is_zero_approx() else estate.ground(point).y+.10
+		var candidate := Vector3(point.x,height,point.y)
+		if _map_landing_clear(candidate): return candidate
+	return Vector3.INF
+
 func _teleport_map_view(view_id: int, region: int) -> void:
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
@@ -224,6 +253,13 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	if mounted:
 		_dismount(true)
 		_return_horse_to_stable()
+	_crouched=false
+	character.motion.low_stance=false
+	_set_capsule(false)
+	destination=await _safe_map_landing(destination)
+	if not destination.is_finite():
+		_note("附近没有空旷的安全落点，请换一个传送点")
+		return
 	region=int(selected.region)
 	indoors=false
 	underground=false
@@ -1743,7 +1779,7 @@ func _refresh() -> void:
 
 func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()
-	if is_instance_valid(inventory) and is_instance_valid(player) and not indoors and not underground \
+	if is_inside_tree() and is_instance_valid(inventory) and is_instance_valid(player) and player.is_inside_tree() and not indoors and not underground \
 			and not _in_transit() and not mounted and not activities.car:
 		var point := Vector2(player.global_position.x,player.global_position.z)
 		if _safe_map_point(point): _store_map_return_point(player.global_position,_region_for_map_point(point),yaw)
