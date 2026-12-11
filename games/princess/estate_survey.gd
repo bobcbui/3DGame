@@ -3,6 +3,7 @@ extends RefCounted
 
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
+const Foundations := preload("res://games/princess/estate_foundations.gd")
 const RACE := Rect2(-520, -540, 500, 500)
 const HUNT := Rect2(-2500, -5610, 5000, 5050)
 const TARN := Rect2(-1450, -2900, 500, 300)
@@ -54,6 +55,7 @@ const RIVER_SHORE_SAMPLE_STEP := .5
 const SEED := 79483
 static var _terrain_noise_layers: Dictionary = {}
 static var _river_surface_bounds_cache: Dictionary = {}
+static var _foundation_heights: Dictionary = {}
 
 static func polygon_area(rect: Rect2) -> float:
 	var vertices := PackedVector2Array([rect.position, Vector2(rect.end.x,rect.position.y), rect.end, Vector2(rect.position.x,rect.end.y)])
@@ -179,6 +181,22 @@ static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
 	return offset>=-bounds.x-margin and offset<=bounds.y+margin
 
 static func elevation(p: Vector2) -> float:
+	var height := _ungraded_elevation(p)
+	var total := 0.0
+	var weighted_height := 0.0
+	for pad: Dictionary in Foundations.nearby(p):
+		var center: Vector2 = pad.center
+		var local := (p-center).rotated(float(pad.yaw)).abs()-(pad.half as Vector2)
+		var distance := Vector2(maxf(0.0,local.x),maxf(0.0,local.y)).length()
+		if distance >= Foundations.BLEND: continue
+		var weight := 1.0-smoothstep(0.0,Foundations.BLEND,distance)
+		var reference: Vector2 = pad.reference
+		if not _foundation_heights.has(reference): _foundation_heights[reference] = _ungraded_elevation(reference)
+		weighted_height += float(_foundation_heights[reference])*weight
+		total += weight
+	return lerpf(height,weighted_height/total,minf(1.0,total)) if total>0.0 else height
+
+static func _ungraded_elevation(p: Vector2) -> float:
 	var weight := Atlas.terrain_weight(p)
 	var height := _estate_elevation(p)
 	if weight >= .999:
