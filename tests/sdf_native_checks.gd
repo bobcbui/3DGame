@@ -25,12 +25,22 @@ func _run() -> void:
 		{"op":"intersection", "children":[{"op":"smooth_union", "smoothness":0.03, "children":[{"op":"segment","start":Vector3(-0.06,-0.10,0),"end":Vector3(0.06,0.10,0),"radius":0.055,"tip_radius":0.025},{"op":"ellipsoid","radii":Vector3(0.09,0.08,0.07)}]},{"op":"plane","height":0.08}]},
 	]
 	var bounds := AABB(Vector3(-0.25,-0.25,-0.25),Vector3.ONE*0.5)
+	var curve := {"op":"sweep", "spine":PackedVector3Array([Vector3(-0.05,-0.10,0),Vector3(-0.025,0,-0.03),Vector3(0.04,0.12,0)]),
+		"width_axes":PackedVector3Array([Vector3.RIGHT,Vector3.RIGHT,Vector3.RIGHT]),"depth_axes":PackedVector3Array([Vector3.BACK,Vector3.BACK,Vector3.BACK]),
+		"radii":PackedVector2Array([Vector2(0.03,0.016),Vector2(0.026,0.015),Vector2(0.004,0.003)]),"offset":Vector3(0.02,0,0),"rotation_y":0.3}
+	fields.append(curve)
+	fields.append({"op":"intersection","rotation_z":0.1,"children":[curve,{"op":"plane","height":0.055}]})
 	for i in fields.size():
 		var output := Native.generate(fields[i],bounds,0.022)
 		if output.size()!=3 or output[0].is_empty():
 			failures+=1
 			push_error("Native ABI returned no geometry for field %d" % i)
 			continue
+		for coord: Vector2 in output[2]:
+			if not coord.is_finite() or coord.y < -0.00001 or coord.y > 1.00001:
+				failures+=1
+				push_error("Generated curve coordinates must be finite and bounded")
+				break
 		var started := Time.get_ticks_usec()
 		var native := Mesher.build_mesh(fields[i],bounds,0.022)
 		var native_us := Time.get_ticks_usec()-started

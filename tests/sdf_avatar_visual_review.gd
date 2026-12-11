@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 func _build() -> void:
 	root.title = "人物质量对比 · 大厅基准 / SDF"
+	root.show()
 	var ui := VBoxContainer.new()
 	root.add_child(ui)
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

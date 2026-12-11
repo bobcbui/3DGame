@@ -48,7 +48,8 @@ func _run() -> void:
 					_check(vertex.y <= 0.2911, "Worn hat must trim every hair lock under the brim")
 		avatar.animate(0.1, 6.0, true, 0.0)
 		_check(avatar._stride > 0.0, "Running must engage stride")
-		_check(avatar._knees[1].rotation.x > 0.0, "Swing leg knee must bend")
+		_check(avatar._knees[1].rotation.x < 0.0, "Swing knee must flex behind the -Z-facing character")
+		_check(avatar._elbows[0].rotation.x > 0.0, "Elbows must flex toward the -Z-facing character's front")
 		for frame in 90: avatar.animate(1.0 / 60.0, 0.0, true, 0.0)
 		_check(avatar._stride < 0.001, "Idle transition must settle")
 		var original_mesh: Mesh = meshes[0].mesh

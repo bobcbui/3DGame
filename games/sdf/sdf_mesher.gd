@@ -418,7 +418,7 @@ static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base
 			return tint.lerp(Color("956649"), freckle * cheeks * float(field.get("freckles", 0.0)) * 0.24)
 		"iris":
 			var eye_height := maxf(float(field.get("eye_open", 0.025)), 0.001)
-			var radial := Vector2(point.x / 0.018, point.y / (eye_height * 0.88)).length()
+			var radial := Vector2(point.x / float(field.get("iris_width",0.018)), point.y / (eye_height * 0.88)).length()
 			var rim := smoothstep(0.70, 1.0, radial)
 			var shade := clampf(point.y / eye_height * 0.26, -0.16, 0.24)
 			return base.darkened(maxf(0.0, shade) + rim * 0.38).lightened(maxf(0.0, -shade) * 0.30)

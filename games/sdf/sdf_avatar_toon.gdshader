@@ -5,8 +5,10 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 shadow_tint : source_color = vec4(0.67, 0.65, 0.79, 1.0);
 uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
+uniform bool strand_material = false;
 uniform bool jacket_panel = false;
 uniform vec4 panel_tint : source_color = vec4(1.0);
+uniform float panel_height = 1.205;
 uniform bool garment_hem = false;
 uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
@@ -24,7 +26,7 @@ void vertex() {
 void fragment() {
     ALBEDO = painted_colour * tint.rgb;
     if (jacket_panel) {
-        float seam = 1.205 - abs(authored_position.x) * 0.12;
+        float seam = panel_height - abs(authored_position.x) * 0.12;
         float feather = max(fwidth(authored_position.y) * 0.7, 0.0005);
         float panel = 1.0 - smoothstep(seam - feather, seam + feather, authored_position.y);
         ALBEDO = painted_colour * mix(tint.rgb, panel_tint.rgb, panel);
@@ -33,18 +35,27 @@ void fragment() {
         float band = smoothstep(0.916, 0.920, authored_position.y) * (1.0 - smoothstep(0.949, 0.953, authored_position.y));
         ALBEDO = mix(ALBEDO, painted_colour * hem_tint.rgb, band);
     }
+    if (strand_material) {
+        float root_shade = mix(0.81, 1.0, smoothstep(0.0, 0.22, UV.y));
+        float painted_band = exp(-pow((UV.y - 0.43) / 0.13, 2.0));
+        ALBEDO *= root_shade;
+        vec3 band_colour = mix(tint.rgb, vec3(0.68, 0.61, 0.52), 0.12);
+        ALBEDO = mix(ALBEDO, band_colour, painted_band * 0.28);
+    }
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
 }
 
 void light() {
     float facing = dot(NORMAL, LIGHT);
-    float feather = mix(0.025, 0.09, face_softness);
-    float lit = smoothstep(0.10 - feather, 0.10 + feather, facing);
+    float feather = mix(0.10, 0.20, face_softness);
+    float lit = smoothstep(0.04 - feather, 0.04 + feather, facing);
     float upper = smoothstep(0.64 - feather, 0.64 + feather, facing);
-    vec3 shade = mix(shadow_tint.rgb, vec3(0.91), lit);
-    shade = mix(shade, vec3(1.0), upper * 0.42);
+    vec3 shade = mix(shadow_tint.rgb * 0.35, vec3(0.80), lit);
+    shade = mix(shade, vec3(1.0), upper * 0.55);
     // Broad painted accents replace a physically glossy specular lobe.
     float accent = smoothstep(0.86, 0.91, dot(reflect(-LIGHT, NORMAL), VIEW));
-    DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * ATTENUATION * (shade + graphic_highlight * accent) * 0.62;
+    // Godot applies ALBEDO to accumulated irradiance. LIGHT_COLOR includes PI;
+    // multiplying by albedo again or omitting PI destroys material contrast.
+    DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (shade + graphic_highlight * accent) * (0.85 / PI);
 }
