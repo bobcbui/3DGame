@@ -5,7 +5,10 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 shadow_tint : source_color = vec4(0.67, 0.65, 0.79, 1.0);
 uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
+uniform bool jacket_panel = false;
+uniform vec4 panel_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
+varying vec3 authored_position;
 
 vec3 to_linear(vec3 value) {
     return mix(value / 12.92, pow((value + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), value));
@@ -13,10 +16,17 @@ vec3 to_linear(vec3 value) {
 
 void vertex() {
     painted_colour = OUTPUT_IS_SRGB ? COLOR.rgb : to_linear(COLOR.rgb);
+    authored_position = VERTEX;
 }
 
 void fragment() {
     ALBEDO = painted_colour * tint.rgb;
+    if (jacket_panel) {
+        float seam = 1.205 - abs(authored_position.x) * 0.12;
+        float feather = max(fwidth(authored_position.y) * 0.7, 0.0005);
+        float panel = 1.0 - smoothstep(seam - feather, seam + feather, authored_position.y);
+        ALBEDO = painted_colour * mix(tint.rgb, panel_tint.rgb, panel);
+    }
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
 }

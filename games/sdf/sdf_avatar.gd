@@ -18,6 +18,7 @@ var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _elbows: Array[Node3D] = []
+var _soles: Array[MeshInstance3D] = []
 var _phase := 0.0
 var _stride := 0.0
 var _breath := 0.0
@@ -39,6 +40,7 @@ func build(appearance: Dictionary) -> void:
 	_knees.clear()
 	_arms.clear()
 	_elbows.clear()
+	_soles.clear()
 	settings = Profile.validate(appearance)
 	_male = settings.gender == "male"
 	_skin = Color(settings.skin_color)
@@ -159,9 +161,10 @@ func _build_head(wardrobe: Dictionary) -> void:
 	var mouth := [_segment(Vector3(-mouth_width, 0.018 + smile, -0.103), Vector3(0, 0.018, -0.108), lip_width), _segment(Vector3(0, 0.018, -0.108), Vector3(mouth_width, 0.018 + smile, -0.103), lip_width)]
 	var lip_color := _skin.lerp(Color(settings.lip_color).darkened(0.15), lerpf(0.55, 0.95, float(settings.lip_tint) / 100.0))
 	_part(_head, "SoftSmile", _union(mouth), AABB(Vector3(-0.045, 0.009, -0.12), Vector3(0.09, 0.026, 0.035)), 0.004, lip_color, "skin")
-	_build_hair(wardrobe.has("hat"))
+	_build_hair(wardrobe)
 
-func _build_hair(hatted: bool) -> void:
+func _build_hair(wardrobe: Dictionary) -> void:
+	var hatted := wardrobe.has("hat")
 	var cut := int(settings.bangs)
 	var volume := lerpf(0.95, 1.06, float(settings.hair_volume) / 100.0)
 	var crown := _ellipsoid(Vector3(0, 0.235, 0.025), Vector3(0.151 * volume, 0.133, 0.145))
@@ -184,25 +187,48 @@ func _build_hair(hatted: bool) -> void:
 		locks.append(_segment(Vector3(side * 0.125, 0.245, 0.018), Vector3(side * 0.151, 0.080 if _male else 0.016, -0.010), 0.033, 0.005))
 	var back_length := lerpf(0.12, 0.53, float(settings.hair_length) / 100.0) if not _male else lerpf(0.06, 0.21, float(settings.hair_length) / 100.0)
 	if cut == 2 and not _male: back_length = 0.16
+	var clear_pack := wardrobe.has("backpack") and back_length > 0.34
 	for i in 6:
 		var x := (float(i) - 2.5) * 0.046
-		locks.append(_segment(Vector3(x, 0.24, 0.11 - absf(x) * 0.15), Vector3(x * 1.08, 0.20 - back_length - 0.02 * cos(float(i)), 0.135 + 0.02 * sin(float(i))), 0.042, 0.008))
+		var root := Vector3(x, 0.24, 0.11 - absf(x) * 0.15)
+		var tip := Vector3(x * 1.08, 0.20 - back_length - 0.02 * cos(float(i)), (0.315 if clear_pack else 0.135) + 0.02 * sin(float(i)))
+		if clear_pack:
+			var bend := Vector3(x * 1.04, 0.025, 0.235)
+			locks.append(_segment(root, bend, 0.042, 0.030))
+			locks.append(_segment(bend, tip, 0.030, 0.008))
+		else:
+			locks.append(_segment(root, tip, 0.042, 0.008))
 	var lock_field := _union(locks)
 	if hatted: lock_field = {"op":"intersection", "children":[lock_field, {"op":"plane", "height":0.291}]}
-	_part(_head, "LayeredHairLocks", lock_field, AABB(Vector3(-0.20, -0.40, -0.18), Vector3(0.40, 0.82, 0.39)), 0.014, _hair, "hair")
+	_part(_head, "LayeredHairLocks", lock_field, AABB(Vector3(-0.20, -0.40, -0.18), Vector3(0.40, 0.82, 0.55 if clear_pack else 0.39)), 0.014, _hair, "hair")
 
 func _build_leg(side: float) -> void:
 	var width := _build_width * lerpf(0.96, 1.05, float(settings.hip_size) / 100.0)
 	var hip := _pivot(_hips, "LeftHip" if side < 0 else "RightHip", Vector3(side * 0.095 * _hip_width, 0, 0))
 	var thigh := _loft([Vector4(-0.405, 0.064 * width, 0.067, -0.013), Vector4(-0.30, 0.073 * width, 0.075, -0.009), Vector4(-0.12, 0.092 * width, 0.095, 0), Vector4(0.045, 0.089 * width, 0.100, 0)])
 	_part(hip, "ThighCloth", thigh, AABB(Vector3(-0.13, -0.43, -0.13), Vector3(0.26, 0.51, 0.27)), 0.024, _pants, "cloth")
+	var trouser_style := str(settings.wardrobe.get("pants", ""))
+	if trouser_style == "cargo":
+		_part(hip, "CargoSidePocket", _box(Vector3(side * 0.083 * width, -0.185, 0), Vector3(0.028, 0.128, 0.118), 0.012),
+			AABB(Vector3(-0.135, -0.27, -0.08), Vector3(0.27, 0.17, 0.16)), 0.014, _pants.lightened(0.06), "cloth")
 	var knee := _pivot(hip, "Knee", Vector3(0, -0.39, -0.01))
 	var shin := _loft([Vector4(-0.40, 0.049 * width, 0.057, 0.009), Vector4(-0.30, 0.057 * width, 0.064, 0.02), Vector4(-0.18, 0.066 * width, 0.076, 0.026), Vector4(-0.06, 0.061 * width, 0.068, 0.007), Vector4(0.04, 0.065 * width, 0.068, 0)])
 	shin = {"op":"smooth_union", "smoothness":0.012, "children":[shin, _ellipsoid(Vector3.ZERO, Vector3(0.065 * width, 0.070, 0.069))]}
 	_part(knee, "CalfCloth", shin, AABB(Vector3(-0.10, -0.42, -0.09), Vector3(0.20, 0.51, 0.22)), 0.021, _pants, "cloth")
-	var boot := _loft([Vector4(-0.51, 0.055, 0.115, -0.033), Vector4(-0.47, 0.060, 0.119, -0.037), Vector4(-0.42, 0.053, 0.087, -0.008), Vector4(-0.34, 0.053, 0.063, 0.006)])
+	if trouser_style == "jogger":
+		_part(knee, "TrouserCuff", _box(Vector3(0, -0.383, 0.01), Vector3(0.106 * width, 0.042, 0.122), 0.016),
+			AABB(Vector3(-0.08, -0.42, -0.07), Vector3(0.16, 0.08, 0.16)), 0.012, _pants.darkened(0.12), "cloth")
+	var low_shoe := not str(settings.wardrobe.get("shoes", "")).is_empty()
+	if low_shoe:
+		_part(knee, "Ankle", _ellipsoid(Vector3(0, -0.398, 0.004), Vector3(0.044, 0.055, 0.047)),
+			AABB(Vector3(-0.06, -0.47, -0.06), Vector3(0.12, 0.14, 0.13)), 0.015, _skin, "skin")
+	var boot := _loft([Vector4(-0.51, 0.055, 0.115, -0.033), Vector4(-0.47, 0.060, 0.119, -0.037), Vector4(-0.44 if low_shoe else -0.42, 0.053, 0.087, -0.008), Vector4(-0.425 if low_shoe else -0.34, 0.053, 0.063, 0.006)])
 	_part(knee, "ShoeUpper", boot, AABB(Vector3(-0.075, -0.53, -0.175), Vector3(0.15, 0.22, 0.27)), 0.016, _shoes, "leather")
-	_part(knee, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
+	if low_shoe:
+		var shoe_rim := {"op":"torus", "offset":Vector3(0, -0.423, 0.006), "major_radius":0.052, "minor_radius":0.004, "scale":Vector3(1, 1, 1.18)}
+		_part(knee, "ShoeOpeningTrim", shoe_rim, AABB(Vector3(-0.065, -0.435, -0.065), Vector3(0.13, 0.025, 0.145)), 0.005, _shoes.darkened(0.25), "leather")
+	var sole := _part(knee, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
+	_soles.append(sole)
 	_legs.append(hip)
 	_knees.append(knee)
 
@@ -229,18 +255,31 @@ func _build_arm(side: float) -> void:
 func _build_accessories(wardrobe: Dictionary) -> void:
 	var hat := Wardrobe.item("hat", str(wardrobe.get("hat", "")))
 	if not hat.is_empty():
-		_part(_head, "HatCrown", _ellipsoid(Vector3(0, 0.326, 0.022), Vector3(0.17, 0.095, 0.16)), AABB(Vector3(-0.19, 0.22, -0.16), Vector3(0.38, 0.22, 0.36)), 0.018, hat[2], "cloth")
-		if str(hat[0]) != "berry_beanie":
+		var hat_id := str(hat[0])
+		var crown := _ellipsoid(Vector3(0, 0.326, 0.022), Vector3(0.17, 0.095, 0.16))
+		if hat_id.begins_with("pine_"):
+			crown = _loft([Vector4(0.286, 0.245, 0.225, 0.015), Vector4(0.31, 0.22, 0.202, 0.015), Vector4(0.39, 0.10, 0.092, 0.015), Vector4(0.435, 0.008, 0.008, 0.015)])
+		_part(_head, "HatCrown", crown, AABB(Vector3(-0.27, 0.22, -0.24), Vector3(0.54, 0.24, 0.51)), 0.018, hat[2], "cloth")
+		if hat_id == "navy_cap":
+			var bill := _box(Vector3(0, 0.29, -0.16), Vector3(0.28, 0.022, 0.19), 0.010)
+			_part(_head, "CapBill", bill, AABB(Vector3(-0.16, 0.27, -0.27), Vector3(0.32, 0.045, 0.23)), 0.012, hat[3], "cloth")
+		elif hat_id == "field_hat":
 			_part(_head, "HatBrim", {"op": "cylinder", "offset": Vector3(0, 0.292, 0.01), "radius": 0.22, "half_height": 0.012}, AABB(Vector3(-0.24, 0.271, -0.23), Vector3(0.48, 0.042, 0.48)), 0.012, hat[3], "cloth")
 	var glasses := Wardrobe.item("glasses", str(wardrobe.get("glasses", "")))
 	if not glasses.is_empty():
 		var shapes: Array = []
 		var spacing := lerpf(0.055, 0.069, float(settings.eye_space) / 100.0)
+		var eye_height := 0.130 + (float(settings.eye_height) - 50.0) * 0.00018
+		var eye_size := 1.12 * lerpf(0.89, 1.10, float(settings.eye_size) / 100.0)
+		var eye_open := (0.028 if _male else 0.032) * lerpf(0.88, 1.12, float(settings.eyelid_open) / 100.0)
 		for side in [-1.0, 1.0]:
-			shapes.append({"op": "torus", "offset": Vector3(side * spacing, 0.130, -0.151), "major_radius": 0.047, "minor_radius": 0.004, "rotation_x": PI * 0.5, "scale": Vector3(1.1, 1, 0.83)})
-			shapes.append(_segment(Vector3(side * 0.11, 0.138, -0.145), Vector3(side * 0.14, 0.143, 0), 0.0035))
-		shapes.append(_segment(Vector3(-0.018, 0.134, -0.150), Vector3(0.018, 0.134, -0.150), 0.0035))
-		_part(_head, "GlassesFrame", _union(shapes), AABB(Vector3(-0.16, 0.08, -0.17), Vector3(0.32, 0.11, 0.19)), 0.005, glasses[2], "metal")
+			var eye: Node3D = _head.get_node("EyeLeft" if side < 0 else "EyeRight")
+			var frame := {"op": "torus", "offset": Vector3(0, 0, -0.031), "major_radius": 0.045, "minor_radius": 0.004, "rotation_x": PI * 0.5, "scale": Vector3(1.1, 1, maxf(0.80, eye_open / 0.039))}
+			_part(eye, "GlassesRim", frame, AABB(Vector3(-0.06, -0.06, -0.045), Vector3(0.12, 0.12, 0.03)), 0.005, glasses[2], "metal")
+			shapes.append(_segment(Vector3(side * (spacing + 0.048 * eye_size), eye_height + 0.008, -0.150), Vector3(side * 0.149, eye_height + 0.013, 0), 0.0035))
+		var bridge_half := maxf(0.004, spacing - 0.047 * eye_size)
+		shapes.append(_segment(Vector3(-bridge_half, eye_height + 0.004, -0.155), Vector3(bridge_half, eye_height + 0.004, -0.155), 0.004))
+		_part(_head, "GlassesFrame", _union(shapes), AABB(Vector3(-0.17, 0.10, -0.18), Vector3(0.34, 0.07, 0.20)), 0.005, glasses[2], "metal")
 	var pack := Wardrobe.item("backpack", str(wardrobe.get("backpack", "")))
 	if not pack.is_empty():
 		_part(_body, "Backpack", _box(Vector3(0, 1.21, 0.185), Vector3(0.27, 0.35, 0.16), 0.048), AABB(Vector3(-0.16, 1.0, 0.07), Vector3(0.32, 0.43, 0.24)), 0.024, pack[2], "cloth")
@@ -264,15 +303,33 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 		if not grounded:
 			_legs[i].rotation.x = -0.14 if i == 0 else 0.19
 			_knees[i].rotation.x = 0.30
-	var bob := (1.0 - cos(_phase * 2.0)) * 0.009 * _stride
-	_body.position.y = bob + sin(_breath * 1.8) * 0.002 * (1.0 - _stride)
-	_hips.position.y = 0.94 + bob
+	var hip_height := 0.94
+	if grounded:
+		# Follow the lowest supporting sole. The idle pose and running pose now
+		# share a ground contact instead of lifting both shoes on every stride.
+		hip_height = clampf(0.020 - _lowest_sole(), 0.80, 0.97)
+	_body.position.y = hip_height - 0.94 + sin(_breath * 1.8) * 0.002 * (1.0 - _stride)
+	_hips.position.y = hip_height
 	_body.rotation.x = -0.035 * _stride + clampf(vertical_speed * 0.0015, -0.025, 0.025)
+
+func _lowest_sole() -> float:
+	var lowest := INF
+	for i in _soles.size():
+		var bounds := _soles[i].mesh.get_aabb()
+		var limb := _legs[i].transform * _knees[i].transform
+		for corner in 8:
+			lowest = minf(lowest, (limb * bounds.get_endpoint(corner)).y)
+	return lowest
 
 func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, step: float, color: Color, material_kind: String) -> MeshInstance3D:
 	# Only palettes that mix authored colours need colour baked into vertices.
 	# Other parts can share their geometry across all colour choices.
-	var bake_color: bool = str(field.get("palette", "")) in ["portrait_skin", "jacket"]
+	var panel := str(field.get("palette", "")) == "jacket"
+	var panel_tint: Color = field.get("accent_color", Color.WHITE)
+	if panel:
+		field.erase("palette")
+		field.erase("accent_color")
+	var bake_color: bool = str(field.get("palette", "")) == "portrait_skin"
 	field.color = color if bake_color else Color.WHITE
 	var signature := hash([field, bounds, step])
 	if not _meshes.has(signature):
@@ -282,16 +339,18 @@ func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, s
 	instance.name = part_name
 	instance.mesh = _meshes[signature]
 	var sheen := float(settings.hair_sheen) if material_kind == "hair" else float(settings.iris_gloss) if material_kind == "eye" else 50.0
-	instance.material_override = _material(material_kind, sheen, Color.WHITE if bake_color else color)
+	instance.material_override = _material(material_kind, sheen, Color.WHITE if bake_color else color, panel, panel_tint)
 	parent.add_child(instance)
 	return instance
 
-static func _material(kind: String, sheen := 50.0, tint := Color.WHITE) -> ShaderMaterial:
-	var key := "%s:%d:%s" % [kind, roundi(sheen), tint.to_html()]
+static func _material(kind: String, sheen := 50.0, tint := Color.WHITE, panel := false, panel_tint := Color.WHITE) -> ShaderMaterial:
+	var key := "%s:%d:%s:%s:%s" % [kind, roundi(sheen), tint.to_html(), str(panel), panel_tint.to_html()]
 	if _materials.has(key): return _materials[key]
 	var material := ShaderMaterial.new()
 	material.shader = TOON
 	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("jacket_panel", panel)
+	material.set_shader_parameter("panel_tint", panel_tint)
 	material.set_shader_parameter("face_softness", 1.0 if kind == "skin" else 0.0)
 	material.set_shader_parameter("shadow_tint", Color("d6b7c2") if kind == "skin" else Color("a7a3ca"))
 	material.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, sheen / 100.0) if kind in ["hair", "eye", "metal"] else 0.0)

@@ -350,10 +350,6 @@ static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base
 			var rim := smoothstep(0.70, 1.0, radial)
 			var shade := clampf(point.y / eye_height * 0.26, -0.16, 0.24)
 			return base.darkened(maxf(0.0, shade) + rim * 0.38).lightened(maxf(0.0, -shade) * 0.30)
-		"jacket":
-			var split := 1.205 - absf(point.x) * 0.12
-			var accent: Color = field.get("accent_color", Color("eee0c8"))
-			return accent if point.y < split else base
 		"land":
 			if normal.y < 0.67:
 				return Color("#72818b").lightened(clampf(0.07 * sin(point.x * 1.9 + point.z * 1.3), -0.04, 0.06))
