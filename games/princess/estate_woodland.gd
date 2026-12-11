@@ -30,6 +30,7 @@ var _haze_left := 0.0
 var _stone := ShaderMaterial.new()
 var _oak_bark := ShaderMaterial.new()
 var _birch_bark := ShaderMaterial.new()
+var _prepared := false
 
 static func pixel(x: float,z: float) -> Vector2:
 	return Atlas.to_world(Vector2(x,z))
@@ -76,10 +77,9 @@ static func routes() -> Array[Array]:
 		paths.append(path)
 	return paths
 
-func build(world) -> void:
-	var forest := Node3D.new()
-	forest.name = "AtlasWoodland"
-	world.outside.add_child(forest)
+func prepare(world) -> void:
+	if _prepared: return
+	_prepared = true
 	_stone.shader = Stone
 	_stone.set_shader_parameter("limestone",Grain)
 	_stone.set_shader_parameter("pigment",Color("949f93"))
@@ -90,6 +90,14 @@ func build(world) -> void:
 	var corner := _bounds.position
 	var end := _bounds.end
 	world.stream.ground_material.set_shader_parameter("woodland_bounds",Vector4(corner.x,corner.y,end.x,end.y))
+	for path: Array in routes():
+		world.protected_paths.append({"line":path,"clearance":1.45,"reason":"请给林间步道留出通行空间"})
+
+func build(world) -> void:
+	prepare(world)
+	var forest := Node3D.new()
+	forest.name = "AtlasWoodland"
+	world.outside.add_child(forest)
 	for id in range(1,11):
 		var plot := Node3D.new()
 		plot.name = "Woodland%d" % id
@@ -108,8 +116,6 @@ func build(world) -> void:
 			10: _wet_pines(world,plot,at)
 		# Location names stay on the HUD/map; large physical placards obscure the scenic views.
 		_understory(world,plot,id,at)
-	for path: Array in routes():
-		world.protected_paths.append({"line":path,"clearance":1.45,"reason":"请给林间步道留出通行空间"})
 
 func step(delta: float,observer: Vector3,hour: float) -> void:
 	if is_instance_valid(sails) and sails.global_position.distance_squared_to(observer)<330.0*330.0:

@@ -122,16 +122,19 @@ var lake_material: ShaderMaterial
 var shallows_material: ShaderMaterial
 var _road_paint: ShaderMaterial
 var _stone_finishes: Dictionary[Material,ShaderMaterial]
+var _scenery_jobs: Array[Dictionary] = []
+var _scenery_done := {}
 
-func build_landscape() -> void:
+func build_landscape(warm := true) -> void:
 	add_child(outside)
 	outside.name = "LakesideGrounds"
 	stream = Stream.new()
 	stream.name = "TerrainStream"
 	outside.add_child(stream)
-	stream.follow(SPAWN_SITE,true,true)
-	stream.warm_landmarks([Geo.LAKE_OVERLOOK,Geo.LAKE_BRIDGE_WEST,Geo.LAKE_BRIDGE_EAST,Geo.CASTLE_ISLAND,
-		Geo.CASTLE_ISLAND+Vector2(-32,32),Vector2(-350,417),Vector2(157,499)])
+	if warm:
+		stream.follow(SPAWN_SITE,true,true)
+		stream.warm_landmarks([Geo.LAKE_OVERLOOK,Geo.LAKE_BRIDGE_WEST,Geo.LAKE_BRIDGE_EAST,Geo.CASTLE_ISLAND,
+			Geo.CASTLE_ISLAND+Vector2(-32,32),Vector2(-350,417),Vector2(157,499)])
 	lake_material = ShaderMaterial.new()
 	lake_material.shader=preload("res://games/princess/assets/lakeside_water.gdshader")
 	Lakefront.bind_water(lake_material)
@@ -203,7 +206,7 @@ func _build_river() -> void:
 	channel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	outside.add_child(channel)
 
-func build_estate() -> void:
+func build_estate(lazy := false) -> void:
 	castle_height = ground(CASTLE_SITE).y+.035
 	var castle := Landmark.place(outside,CASTLE,castle_point(Vector3.ZERO),PI)
 	castle.name = "LakesideCastle"
@@ -246,15 +249,20 @@ func build_estate() -> void:
 	_garden()
 	Lakefront.build(self)
 	AtlasCrossings.build(self)
-	Highlands.build(self)
-	Ruins.build(self)
-	riverside.build(self)
-	woodland.build(self)
-	country.build(self)
-	Wetlands.build(self)
-	coast.build(self)
-	Winter.build(self)
-	Frontier.build(self)
+	woodland.prepare(self)
+	if lazy:
+		_plan_scenery()
+	else:
+		Highlands.build(self)
+		Ruins.build(self)
+		riverside.build(self)
+		woodland.build(self)
+	country.build(self,lazy)
+	if not lazy:
+		Wetlands.build(self)
+		coast.build(self)
+		Winter.build(self)
+		Frontier.build(self)
 	port_town.build(self)
 	caves.build(self)
 	trails.build(self)
@@ -281,6 +289,46 @@ func build_estate() -> void:
 	for place: Array in [[STAND,"狩猎藏品"],[GUN_STAND,"枪械陈列"],[BLADE_STAND,"长剑陈列"]]:
 		_placard(outside,place[1],ground(place[0])+Vector3(0,1.45,-.60),Color("ffe9bc"),10)
 	_gate_sign = _placard(outside,"湖畔城堡",castle_point(Vector3(0,3.83,6.6)),Color("fff0c9"),32.0)
+
+func _plan_scenery() -> void:
+	_scenery_jobs.clear()
+	_scenery_done.clear()
+	_register_scenery("woodland",range(1,11),func(): woodland.build(self))
+	_register_scenery("riverside",[11,12,101],func(): riverside.build(self))
+	_register_scenery("highlands",[21,22,23,24,25,26,27,28,29,30,102,103],func(): Highlands.build(self))
+	_register_scenery("ruins",range(51,61),func(): Ruins.build(self))
+	_register_scenery("wetlands",Wetlands.SITES,func(): Wetlands.build(self))
+	_register_scenery("coast",Coast.SITES,func(): coast.build(self))
+	_register_scenery("winter",range(81,91),func(): Winter.build(self))
+	_register_scenery("frontier",range(91,101),func(): Frontier.build(self))
+
+func _register_scenery(key: String, ids: Array, build: Callable) -> void:
+	var points: Array[Vector2] = []
+	for id: int in ids:
+		var point := Geo.Atlas.position_of(id)
+		if point.is_finite(): points.append(point)
+	if key == "frontier":
+		for station: Vector2 in Frontier.Gondola.map_stations(): points.append(station)
+	_scenery_jobs.append({"key":key,"points":points,"build":build})
+
+func pending_scenery(point: Vector2) -> Array[Dictionary]:
+	var pending: Array[Dictionary] = []
+	for job: Dictionary in _scenery_jobs:
+		if _scenery_done.has(job.key): continue
+		for anchor: Vector2 in job.points:
+			if point.distance_squared_to(anchor) <= 1600.0*1600.0:
+				pending.append(job)
+				break
+	for job: Dictionary in country.pending_near(point):
+		pending.append({"country":job})
+	return pending
+
+func load_scenery(job: Dictionary) -> void:
+	if job.has("country"):
+		country.load_job(self,job.country)
+	elif not _scenery_done.has(job.key):
+		_scenery_done[job.key] = true
+		(job.build as Callable).call()
 
 func _fountain_water() -> void:
 	var surface := SurfaceTool.new()
@@ -783,35 +831,40 @@ func _path(line: Array, width: float, protection := "请给主路留出通行空
 		var last_side := a.direction_to(after).orthogonal()
 		var steps := maxi(1,ceili(a.distance_to(b) / 1.25))
 		var across := 16 if width >= 1.0 else 4
+		var samples := {}
 		for step in steps:
 			var first := a.lerp(b,float(step)/steps)
 			var last := a.lerp(b,float(step+1)/steps)
 			for stripe in across:
 				for corner: Vector2i in [Vector2i(0,0),Vector2i(0,1),Vector2i(1,0),Vector2i(0,1),Vector2i(1,1),Vector2i(1,0)]:
-					var center := first.lerp(last, corner.x)
-					var edge_ratio := float(stripe + corner.y) / across
-					var edge := (edge_ratio - .5) * mesh_width
-					var side_ratio := clampf((center-a).dot(axis)/axis_length_squared,0.0,1.0)
-					var side := first_side.lerp(last_side,side_ratio).normalized()
-					var p := center + side * edge
-					var shoulder := smoothstep(.72,1.0,absf(edge_ratio*2.0-1.0))
-					var grain := _road_noise(p*1.7)
-					var road_color := tint.lerp(tint.lightened(.10),shoulder*.34)
-					road_color = road_color.lightened(maxf(0.0,grain)*.055).darkened(maxf(0.0,-grain)*.075)
-					if width >= 1.0 and material is ShaderMaterial:
-						var organic_half_width := width*.5*(1.0+_road_noise(center*.28)*.11)
-						var verge := smoothstep(organic_half_width,organic_half_width+shoulder_width,absf(edge))
-						road_color.a = .5+signf(edge)*verge*.5
-						var merged_core := 0.0
-						for coverage: Dictionary in overlap_segments:
-							if not coverage.bounds.has_point(p): continue
-							var distance := _road_point_segment_distance(p,coverage.a,coverage.b)
-							var inner_edge := maxf(0.0,float(coverage.half_width)-.18)
-							var outer_edge := float(coverage.half_width)+float(coverage.shoulder_width)
-							merged_core=maxf(merged_core,1.0-smoothstep(inner_edge,outer_edge,distance))
-						road_color.a=lerpf(road_color.a,.5,merged_core)
-					mesh.set_color(road_color)
-					mesh.add_vertex(ground(p)+Vector3.UP*(offset+road_layer))
+					var key := Vector2i(step+corner.x,stripe+corner.y)
+					if not samples.has(key):
+						var center := first.lerp(last, corner.x)
+						var edge_ratio := float(key.y) / across
+						var edge := (edge_ratio - .5) * mesh_width
+						var side_ratio := clampf((center-a).dot(axis)/axis_length_squared,0.0,1.0)
+						var side := first_side.lerp(last_side,side_ratio).normalized()
+						var p := center + side * edge
+						var shoulder := smoothstep(.72,1.0,absf(edge_ratio*2.0-1.0))
+						var grain := _road_noise(p*1.7)
+						var road_color := tint.lerp(tint.lightened(.10),shoulder*.34)
+						road_color = road_color.lightened(maxf(0.0,grain)*.055).darkened(maxf(0.0,-grain)*.075)
+						if width >= 1.0 and material is ShaderMaterial:
+							var organic_half_width := width*.5*(1.0+_road_noise(center*.28)*.11)
+							var verge := smoothstep(organic_half_width,organic_half_width+shoulder_width,absf(edge))
+							road_color.a = .5+signf(edge)*verge*.5
+							var merged_core := 0.0
+							for coverage: Dictionary in overlap_segments:
+								if not coverage.bounds.has_point(p): continue
+								var distance := _road_point_segment_distance(p,coverage.a,coverage.b)
+								var inner_edge := maxf(0.0,float(coverage.half_width)-.18)
+								var outer_edge := float(coverage.half_width)+float(coverage.shoulder_width)
+								merged_core=maxf(merged_core,1.0-smoothstep(inner_edge,outer_edge,distance))
+							road_color.a=lerpf(road_color.a,.5,merged_core)
+						samples[key] = [ground(p)+Vector3.UP*(offset+road_layer),road_color]
+					var sample: Array = samples[key]
+					mesh.set_color(sample[1])
+					mesh.add_vertex(sample[0])
 					has_geometry = true
 	if width >= 1.0:
 		road_surfaces.append({"line": road_line.duplicate(), "width": width,

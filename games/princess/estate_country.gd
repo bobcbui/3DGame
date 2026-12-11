@@ -28,6 +28,10 @@ var _boat_levels := PackedFloat32Array()
 var _boat_clock := 0.0
 var _wheat := ShaderMaterial.new()
 var _rice := ShaderMaterial.new()
+var _district: Node3D
+var _locations_loaded := {}
+var _plots_loaded := {}
+const STREAM_DISTANCE := 600.0
 
 static func pixel(x: float,z: float) -> Vector2:
 	return Atlas.to_world(Vector2(x,z))
@@ -69,40 +73,76 @@ static func routes() -> Array[Array]:
 	lines.append(dock)
 	return lines
 
-func build(world) -> void:
-	var country := Node3D.new()
-	country.name = "AtlasCountryside"
-	world.outside.add_child(country)
+func build(world, lazy := false) -> void:
+	_district = Node3D.new()
+	_district.name = "AtlasCountryside"
+	world.outside.add_child(_district)
 	_wheat.shader = Grain
 	_wheat.set_shader_parameter("lower",Color("a49746"))
 	_wheat.set_shader_parameter("upper",Color("ebc978"))
 	_rice.shader = Grain
 	_rice.set_shader_parameter("lower",Color("679753"))
 	_rice.set_shader_parameter("upper",Color("a9bf5f"))
-	for id in range(31,41):
-		var root := Node3D.new()
-		root.name = "Country%d" % id
-		country.add_child(root)
-		var at := Atlas.position_of(id)
-		match id:
-			31: _wheat_lane(world,root,at)
-			32: _rice_terraces(world,root,at)
-			33: _orchard(world,root,at)
-			34: _pumpkin_cottage(world,root,at)
-			35: _vine_hill(world,root,at)
-			36: _hillside_village(world,root,at)
-			37: _kitchen_gardens(world,root,at)
-			38: _country_dock(world,root,at)
-			39: _apiary(world,root,at)
-			40: _rain_gate(world,root,at)
-		for plot: Array in Plan.data.plots:
-			if int(plot[0])==id: _field(world,root,plot)
-		var marker := at+_sign_offset(id)
-		if Atlas.water_kind(marker)!=Atlas.WATER_NONE: marker = at+Vector2(-5.3,4.1)
-		_sign(world,root,Atlas.source_point(id).name,marker)
-		_hedges(world,root,id,at)
 	for line: Array in routes():
 		world.protected_paths.append({"line":line,"clearance":1.65,"reason":"请给田园步道和渡口留出通行空间"})
+	if not lazy:
+		for id in range(31,41): _build_location(world,id)
+		for index in Plan.data.plots.size(): _build_plot(world,index)
+
+func pending_near(point: Vector2) -> Array[Dictionary]:
+	var jobs: Array[Dictionary] = []
+	for id in range(31,41):
+		if not _locations_loaded.has(id) and point.distance_to(Atlas.position_of(id)) <= STREAM_DISTANCE:
+			jobs.append({"location":id})
+	for index in Plan.data.plots.size():
+		if _plots_loaded.has(index): continue
+		var plot: Array = Plan.data.plots[index]
+		var center := pixel(plot[2],plot[3])
+		var reach := Vector2(plot[4],plot[5]).length()*Atlas.METRES_PER_PIXEL
+		if point.distance_to(center) <= STREAM_DISTANCE+reach:
+			jobs.append({"plot":index})
+	return jobs
+
+func load_job(world, job: Dictionary) -> void:
+	if job.has("location"):
+		_build_location(world,int(job.location))
+	elif job.has("plot"):
+		_build_plot(world,int(job.plot))
+
+func _build_location(world,id: int) -> void:
+	if _locations_loaded.has(id): return
+	_locations_loaded[id] = true
+	var root := _location_root(id)
+	var at := Atlas.position_of(id)
+	match id:
+		31: _wheat_lane(world,root,at)
+		32: _rice_terraces(world,root,at)
+		33: _orchard(world,root,at)
+		34: _pumpkin_cottage(world,root,at)
+		35: _vine_hill(world,root,at)
+		36: _hillside_village(world,root,at)
+		37: _kitchen_gardens(world,root,at)
+		38: _country_dock(world,root,at)
+		39: _apiary(world,root,at)
+		40: _rain_gate(world,root,at)
+	var marker := at+_sign_offset(id)
+	if Atlas.water_kind(marker)!=Atlas.WATER_NONE: marker = at+Vector2(-5.3,4.1)
+	_sign(world,root,Atlas.source_point(id).name,marker)
+	_hedges(world,root,id,at)
+
+func _build_plot(world,index: int) -> void:
+	if _plots_loaded.has(index): return
+	_plots_loaded[index] = true
+	var plot: Array = Plan.data.plots[index]
+	_field(world,_location_root(int(plot[0])),plot)
+
+func _location_root(id: int) -> Node3D:
+	var root := _district.get_node_or_null("Country%d" % id) as Node3D
+	if root == null:
+		root = Node3D.new()
+		root.name = "Country%d" % id
+		_district.add_child(root)
+	return root
 
 func step(delta: float,observer: Vector3) -> void:
 	_boat_clock += delta
@@ -327,13 +367,23 @@ func _soil(world,root: Node3D,at: Vector2,size: Vector2,rotation: float,rows: in
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var anchor: Vector3 = world.ground(at)
 	var grid := Vector2i((size*1.22).ceil()).max(Vector2i(5,5))
+	# Adjacent triangles share corners. Sample the terrain once per corner so
+	# large fields retain their detail without recalculating each vertex six times.
+	var vertices := PackedVector3Array()
+	vertices.resize((grid.x+1)*(grid.y+1))
+	for row in grid.y+1:
+		for col in grid.x+1:
+			var uv := Vector2(float(col)/grid.x,float(row)/grid.y)
+			var point := at+((uv*2.0-Vector2.ONE)*size).rotated(rotation)
+			vertices[row*(grid.x+1)+col] = world.ground(point)-anchor+Vector3.UP*.085
 	for row in grid.y:
 		for col in grid.x:
 			for corner in [0,1,2,1,3,2]:
-				var uv := Vector2(float(col+corner%2)/grid.x,float(row+(corner>>1))/grid.y)
-				var point := at+((uv*2.0-Vector2.ONE)*size).rotated(rotation)
+				var x: int = col+corner%2
+				var y: int = row+(corner>>1)
+				var uv := Vector2(float(x)/grid.x,float(y)/grid.y)
 				tool.set_uv(uv)
-				tool.add_vertex(world.ground(point)-anchor+Vector3.UP*.085)
+				tool.add_vertex(vertices[y*(grid.x+1)+x])
 	tool.generate_normals()
 	var ground := MeshInstance3D.new()
 	ground.name = "CultivatedFurrows"

@@ -94,6 +94,7 @@ var _notice := 0.0
 var _readout := 0.0
 var _resume_map_region := -1
 var _teleporting := false
+var _scenery_check_left := 0.0
 
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
@@ -122,9 +123,17 @@ func _create_world() -> Node3D:
 func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(36,"正在铺设湖岸、草甸与猎场地形")
 	viewport.add_child(world)
-	estate.build_landscape()
+	var staged := is_loading()
+	estate.build_landscape(not staged)
+	var initial := _initial_stream_position()
+	if staged:
+		estate.stream.plan(initial)
+		while estate.stream.landing_chunks_pending()>0:
+			if not estate.stream.load_landing_chunk(): break
+			var ready := 9-estate.stream.landing_chunks_pending()
+			await _initial_load_step(36.0+ready/9.0*10.0,"正在加载出生地区块 %d / 9" % ready)
 	await _initial_load_step(50,"正在建造湖心岛城堡与跨湖石桥")
-	estate.build_estate()
+	estate.build_estate(true)
 	construction = Construction.new()
 	construction.name = "Construction"
 	estate.outside.add_child(construction)
@@ -137,6 +146,23 @@ func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(66,"正在准备衣帽间、收藏馆与庄园设施")
 	estate.build_interior()
 	estate.update_gate_signs(indoors)
+	await _prepare_nearby_scenery(initial,loading_screen,68.0,76.0)
+
+func _initial_stream_position() -> Vector2:
+	var saved: Variant = inventory.preference("last_map_teleport",{})
+	if saved is Dictionary and not saved.is_empty():
+		var point := Vector2(float(saved.get("x",INF)),float(saved.get("z",INF)))
+		if _safe_map_point(point): return point
+	return Estate.SPAWN_SITE
+
+func _prepare_nearby_scenery(point: Vector2, cover: LoadingScreen, start: float, finish: float) -> void:
+	var jobs := estate.pending_scenery(point)
+	for index in jobs.size():
+		estate.load_scenery(jobs[index])
+		if is_instance_valid(cover):
+			await cover.stage(lerpf(start,finish,float(index+1)/jobs.size()),"正在准备附近场景")
+		else:
+			await get_tree().process_frame
 
 func _spawn_position() -> Vector3:
 	var saved: Variant = inventory.preference("last_map_teleport",{})
@@ -273,9 +299,13 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	while estate.stream.landing_chunks_pending()>0:
 		if not estate.stream.load_landing_chunk(): break
 		var ready := 9-estate.stream.landing_chunks_pending()
-		await cover.stage(10.0+ready/9.0*70.0,"正在加载目的地区块 %d / 9" % ready)
-	await cover.stage(85,"正在确认安全落点")
-	destination=await _safe_map_landing(destination)
+		await cover.stage(10.0+ready/9.0*55.0,"正在加载目的地区块 %d / 9" % ready)
+	await _prepare_nearby_scenery(target,cover,65.0,85.0)
+	await cover.stage(90,"正在确认安全落点")
+	if estate.stream.landing_chunks_pending()>0:
+		destination = Vector3.INF
+	else:
+		destination=await _safe_map_landing(destination)
 	if not destination.is_finite():
 		estate.stream.follow(previous,true,true)
 		loading_screen = null
@@ -287,6 +317,10 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 		return
 	region=int(selected.region)
 	indoors=false
+	if underground:
+		estate.caves.structure.hide()
+		camera.environment = null
+		camera.far = 1450.0
 	underground=false
 	estate.update_gate_signs(false)
 	combat.clear()
@@ -295,6 +329,8 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	var facing := deg_to_rad(float(selected.yaw)) if not selected.below else yaw
 	_show("")
 	_walk_to(destination,facing)
+	_last_safe = destination
+	_update_daylight(0.0,true)
 	_resume_map_region=region
 	_store_map_return_point(destination,region,facing)
 	await cover.stage(100,"传送完成")
@@ -1114,6 +1150,11 @@ func _physics_process(delta: float) -> void:
 	var previous := player.position
 	super._physics_process(delta)
 	if is_loading(): return
+	_scenery_check_left -= delta
+	if _scenery_check_left <= 0.0:
+		_scenery_check_left = .25
+		var jobs := estate.pending_scenery(Vector2(player.position.x,player.position.z))
+		if not jobs.is_empty(): estate.load_scenery(jobs[0])
 	_keep_transport_on_mainland(previous)
 	_update_daylight(delta)
 	if not _trial.is_empty() and not estate.practice.contains(player.global_position): _return_trial()
@@ -1253,6 +1294,8 @@ func _update_camera(delta: float) -> void:
 
 func _walk_to(point: Vector3, facing := 0.0) -> void:
 	if not underground and player.global_position.distance_squared_to(point)>64*64:
+		for job: Dictionary in estate.pending_scenery(Vector2(point.x,point.z)):
+			estate.load_scenery(job)
 		estate.stream.follow(Vector2(point.x,point.z),true,true)
 	player.velocity = Vector3.ZERO
 	player.global_position = point
