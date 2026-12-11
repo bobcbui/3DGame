@@ -88,8 +88,7 @@ static func build(world) -> void:
 				_fence(world,root,at+Vector2(8.4,-5.6),at+Vector2(13.3,8.8),"WatchhouseLookoutRail")
 			84: _bank_stones(world,root,at+Vector2(-7.5,8.1),rng)
 			85:
-				_house(world,root,House,at+Vector2(-3.7,13.7),2.98,.88,"DuskForestShelter")
-				_fence(world,root,at+Vector2(-14.4,-6.3),at+Vector2(3.1,-6.9),"DuskPathFence")
+				_dusk_forest_view(world,root,at,rng)
 			86:
 				_icefall(world,root)
 				_house(world,root,House,at+Vector2(-5.0,-8.1),.84,.77,"IcefallShelter")
@@ -109,10 +108,132 @@ static func build(world) -> void:
 		_fir_grove(world,root,at,rng,id)
 		if id==90: _warm_valley_view(world,root,at)
 		var sign := _sign_point(world,at,id)
-		world.Landmark.place(root,Uplands.Mark,world.ground(sign),.44,.74)
-		world._placard(root,Atlas.source_point(id).name,world.ground(sign)+Vector3.UP*2.15,Color("ffe9c6"),58.0)
-		if Atlas.water_kind(sign)==Atlas.WATER_NONE: world._place_lantern(sign+Vector2(-.9,-1.4),false)
+		if id!=85:
+			world.Landmark.place(root,Uplands.Mark,world.ground(sign),.44,.74)
+			world._placard(root,Atlas.source_point(id).name,world.ground(sign)+Vector3.UP*2.15,Color("ffe9c6"),58.0)
+			if Atlas.water_kind(sign)==Atlas.WATER_NONE: world._place_lantern(sign+Vector2(-.9,-1.4),false)
 	_rock_ring(world,district,pixel(577,129),.85,1.40)
+
+static func _dusk_forest_view(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
+	var stand := at+Vector2(-10.0,-1.0)
+	var forward := Vector2(-10.0,-1.0).direction_to(Vector2(13.0,4.0))
+	var side := forward.orthogonal()
+	var route: Array[Vector2] = [
+		stand+forward*1.0,
+		stand+forward*9.0+side*.4,
+		stand+forward*20.0+side*1.2,
+		stand+forward*34.0+side*4.0,
+		stand+forward*50.0+side*3.2,
+		stand+forward*69.0+side*5.0,
+		stand+forward*91.0+side*2.4,
+	]
+	_snow_trail(world,root,route)
+
+	var trees: Array[Transform3D] = []
+	var tree_rows: Array = [
+		[5.0,-12.3,2.15],[5.8,13.1,2.05],[14.0,-17.0,1.83],[16.0,18.1,1.89],
+		[27.0,-19.0,1.72],[29.0,21.0,1.79],[42.0,-25.0,1.57],[44.0,27.0,1.62],
+		[60.0,-30.0,1.42],[63.0,31.0,1.46],[79.0,-34.0,1.28],[82.0,35.0,1.31],
+		[99.0,-39.0,1.15],[101.0,39.0,1.17],[119.0,-44.0,1.02],[121.0,44.0,1.04],
+	]
+	for index in tree_rows.size():
+		var row: Array = tree_rows[index]
+		var point: Vector2 = stand+forward*float(row[0])+side*float(row[1])
+		if Atlas.water_kind(point)!=Atlas.WATER_NONE or world.Geo.floor_normal(point).y<.70: continue
+		var ground: Vector3 = Uplands._terrain_surface(point)
+		var scale := float(row[2])*(.94+rng.randf()*.12)
+		var yaw := rng.randf_range(0.0,TAU)
+		trees.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*scale),ground-Vector3.UP*.12))
+	Kit._batch(world,root,Fir,"DuskForestFramingPines",trees,560.0)
+
+	var cabin_site := stand+forward*28.0+side*11.5
+	_house(world,root,House,cabin_site,2.98,.88,"DuskForestShelter")
+	_bank_stones(world,root,cabin_site+Vector2(1.5,2.3),rng)
+	_fence(world,root,stand+forward*10.0-side*8.2,stand+forward*31.0-side*7.4,"DuskPathFence")
+	world._place_lantern(stand+forward*9.0-side*8.7,true)
+
+	var ring_site := stand+forward*83.0+side*4.0
+	var ring_yaw := atan2(-forward.x,-forward.y)
+	var ring_base: Vector3 = world.ground(ring_site)
+	var ring_width := Vector2(cos(ring_yaw),-sin(ring_yaw))*.68*6.1
+	ring_base.y = minf(world.ground(ring_site+ring_width).y,world.ground(ring_site-ring_width).y)+.48
+	var ring: Node3D = world.Landmark.place(root,Uplands.RockArch,ring_base,ring_yaw,.68)
+	ring.name = "DuskForestDistantStoneRing"
+	var ring_stone := Uplands._weathered_stone(Color("8798a6"),.79)
+	for part: MeshInstance3D in ring.find_children("*","MeshInstance3D",true,false):
+		part.material_override = ring_stone
+
+
+static func _snow_trail(world,root: Node3D,route: Array[Vector2]) -> void:
+	var centers: Array[Vector2] = []
+	for segment in route.size()-1:
+		var p0: Vector2 = route[maxi(0,segment-1)]
+		var p1: Vector2 = route[segment]
+		var p2: Vector2 = route[segment+1]
+		var p3: Vector2 = route[mini(route.size()-1,segment+2)]
+		for step in 10:
+			var t := float(step)/10.0
+			var t2 := t*t
+			var t3 := t2*t
+			var point := .5*((2.0*p1)+(-p0+p2)*t+(2.0*p0-5.0*p1+4.0*p2-p3)*t2+(-p0+3.0*p1-3.0*p2+p3)*t3)
+			centers.append(point)
+	centers.append(route.back())
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var traveled := 0.0
+	for index in range(1,centers.size()):
+		var first := centers[index-1]
+		var last := centers[index]
+		var direction := first.direction_to(last)
+		var lateral := direction.orthogonal()
+		var side_3d := Vector3(lateral.x,0.0,lateral.y)
+		var left_width := lerpf(10.4,4.7,clampf(traveled/91.0,0.0,1.0))
+		var next_traveled := traveled+first.distance_to(last)
+		var right_width := lerpf(10.4,4.7,clampf(next_traveled/91.0,0.0,1.0))
+		var a := Uplands._terrain_surface(first)
+		var b := Uplands._terrain_surface(last)
+		var uv_a := traveled
+		var uv_b := next_traveled
+		for vertex: Array in [
+			[a-side_3d*left_width+Vector3.UP*.12,Vector2(uv_a,0.0)],
+			[b-side_3d*right_width+Vector3.UP*.12,Vector2(uv_b,0.0)],
+			[a+side_3d*left_width+Vector3.UP*.12,Vector2(uv_a,1.0)],
+			[a+side_3d*left_width+Vector3.UP*.12,Vector2(uv_a,1.0)],
+			[b-side_3d*right_width+Vector3.UP*.12,Vector2(uv_b,0.0)],
+			[b+side_3d*right_width+Vector3.UP*.12,Vector2(uv_b,1.0)],
+		]:
+			mesh.set_uv(vertex[1])
+			mesh.add_vertex(vertex[0])
+		traveled = next_traveled
+	mesh.generate_normals()
+	var snow := MeshInstance3D.new()
+	snow.name = "DuskForestWindingSnowTrail"
+	snow.mesh = mesh.commit()
+	var material := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = """
+		shader_type spatial;
+		render_mode cull_disabled;
+		float drift_noise(vec2 p) {
+			p = fract(p * vec2(0.1271, 0.3117));
+			p += dot(p, p.yx + 19.19);
+			return fract(p.x * p.y);
+		}
+		void fragment() {
+			float wind = sin(UV.x * 0.071 + sin(UV.x * 0.018) * 1.7 + UV.y * 5.4);
+			float grain = drift_noise(floor(UV * vec2(1.9, 19.0)));
+			float cool = clamp(0.50 + wind * 0.08 + (grain - 0.5) * 0.1, 0.0, 1.0);
+			vec3 blue_shadow = vec3(0.48, 0.58, 0.68);
+			vec3 snow_light = vec3(0.88, 0.84, 0.82);
+			ALBEDO = mix(snow_light, blue_shadow, cool * 0.46);
+			ROUGHNESS = 0.94;
+			SPECULAR = 0.12;
+		}
+	"""
+	material.shader = shader
+	snow.material_override = material
+	snow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(snow)
 
 static func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,size: float,label: String) -> void:
 	var base: Vector3 = world.ground(at)
