@@ -31,7 +31,7 @@ typedef GDExtensionVariantType Type;
 #define AC GDEXTENSION_VARIANT_TYPE_PACKED_COLOR_ARRAY
 #define ARRAY GDEXTENSION_VARIANT_TYPE_ARRAY
 typedef int Batch(const Buffer *, void *);
-extern Batch morph_vertices, taper_locks, meadow_grid, heightfield_tile, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba;
+extern Batch morph_vertices, taper_locks, meadow_grid, heightfield_tile, island_grid, offshore_mesh, grass_tile, island_grass, bind_cloth, cloth_groups, portrait_png, glyph_rgba, sdf_surface;
 enum { POSE, NEARBY, CONTACT, CUFF, CONTACT_NEARBY, REMOTE_SESSION };
 typedef struct {
     const char *name; int count; Type result; Type args[8]; const char *names[8];
@@ -55,7 +55,8 @@ static const Method methods[] = {
     {"bind_cloth",8,ARRAY,{AV,AI,AI,AF,AI,AV,I,I},{"vertices","indices","binds","weights","joints","bind_palette","vertex_base","influence_base"},bind_cloth,{AI,AI,AW,AI,AI,AI}},
     {"cloth_groups",1,ARRAY,{AI},{"face_cells"},cloth_groups,{AI,AI,AI,AI}},
     {"portrait_png",3,ARRAY,{AB,I,I},{"rgba","width","height"},portrait_png,{AB}},
-    {"glyph_rgba",4,ARRAY,{UV,AI,I,I},{"points","polygon_ends","size","grid_scale"},glyph_rgba,{AB}}
+    {"glyph_rgba",4,ARRAY,{UV,AI,I,I},{"points","polygon_ends","size","grid_scale"},glyph_rgba,{AB}},
+    {"sdf_surface",3,ARRAY,{AI,AF,AF},{"nodes","parameters","bounds_and_step"},sdf_surface,{AV,AV,UV}}
 };
 
 #define INTERFACES(X) \
@@ -84,7 +85,8 @@ static const Method methods[] = {
     X(PackedVector4ArrayOperatorIndexConst, read_weights, "packed_vector4_array_operator_index_const") \
     X(PackedInt32ArrayOperatorIndex, write_ints, "packed_int32_array_operator_index") \
     X(PackedFloat64ArrayOperatorIndex, write_doubles, "packed_float64_array_operator_index") \
-    X(PackedVector3ArrayOperatorIndex, write_vectors, "packed_vector3_array_operator_index")
+    X(PackedVector3ArrayOperatorIndex, write_vectors, "packed_vector3_array_operator_index") \
+    X(PackedVector2ArrayOperatorIndex, write_uv, "packed_vector2_array_operator_index")
 #define DECLARE(type, name, symbol) static GDExtensionInterface##type name;
 INTERFACES(DECLARE)
 static GDExtensionClassLibraryPtr library;
@@ -158,6 +160,7 @@ void *morph_buffer(Output *out, int slot, size_t count) {
         case AV: return write_vectors(v, 0);
         case AW: return write_vec4(v, 0);
         case AC: return write_colors(v, 0);
+        case UV: return write_uv(v, 0);
         default: return NULL;
     }
 }

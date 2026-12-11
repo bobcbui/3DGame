@@ -21,6 +21,7 @@ comptime {
     _ = @import("island.zig");
     _ = @import("glyph.zig");
     _ = @import("portrait.zig");
+    _ = @import("sdf.zig");
 }
 fn scale(v: Vec, s: f32) Vec {
     return v * @as(Vec, @splat(s));

@@ -3,6 +3,8 @@ extends RefCounted
 ## Every visible 3D asset in this variant is sampled from a signed-distance
 ## field and polygonized at runtime; no imported mesh asset is referenced.
 
+const Native := preload("res://games/sdf/sdf_native_mesher.gd")
+
 const CUBE_CORNERS := [
 	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
 	Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1),
@@ -21,6 +23,22 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
 		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
 	match str(field.get("op", "sphere")):
+		"sweep":
+			var best := 100000.0
+			for i in range(field.spine.size() - 1):
+				var a: Vector3 = field.spine[i]
+				var ab: Vector3 = field.spine[i + 1] - a
+				var t := clampf((local - a).dot(ab) / maxf(ab.length_squared(), 0.0000000001), 0, 1)
+				var delta := local - a - ab * t
+				var width: Vector3 = field.width_axes[i].lerp(field.width_axes[i + 1], t).normalized()
+				var depth: Vector3 = field.depth_axes[i].lerp(field.depth_axes[i + 1], t).normalized()
+				var radii: Vector2 = field.radii[i].lerp(field.radii[i + 1], t)
+				var q := Vector3(delta.dot(width), delta.dot(depth), delta.dot(ab.normalized()))
+				var r := Vector3(maxf(radii.x, 0.0001), maxf(radii.y, 0.0001), maxf(minf(radii.x, radii.y), 0.0001))
+				var k0 := (q / r).length()
+				var k1 := (q / (r * r)).length()
+				best = minf(best, -minf(r.x, r.y) if k0 < 0.0001 else k0 * (k0 - 1.0) / maxf(k1, 0.0001))
+			return best
 		"loft":
 			# Authored cross-sections make waists, joints and jaws continuous.
 			# Sections are (height, half width, half depth, depth offset).
@@ -175,8 +193,29 @@ static func island_height(x: float, z: float) -> float:
 	var undulation := sin(x * 0.24 + sin(z * 0.16)) * 0.34 + cos(z * 0.28 - x * 0.11) * 0.20
 	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
 
-static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35) -> ArrayMesh:
+static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, use_native := true) -> ArrayMesh:
 	var step := clampf(requested_step, 0.0015, 2.0)
+	if str(field.get("op")) == "strand_group":
+		return _build_strands(field, step, use_native)
+	if use_native:
+		var generated := Native.generate(field, bounds, step)
+		if generated.size() == 3 and not generated[0].is_empty():
+			var arrays: Array = []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = generated[0]
+			arrays[Mesh.ARRAY_NORMAL] = generated[1]
+			arrays[Mesh.ARRAY_TEX_UV] = generated[2]
+			var colors := PackedColorArray()
+			colors.resize(generated[0].size())
+			var base: Color = field.get("color", Color.WHITE)
+			var palette := str(field.get("palette", "solid"))
+			if palette == "solid": colors.fill(base)
+			else:
+				for i in colors.size(): colors[i] = _vertex_color(palette, generated[0][i], generated[1][i], base, field)
+			arrays[Mesh.ARRAY_COLOR] = colors
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			return mesh
 	var nx := maxi(2, ceili(bounds.size.x / step) + 1)
 	var ny := maxi(2, ceili(bounds.size.y / step) + 1)
 	var nz := maxi(2, ceili(bounds.size.z / step) + 1)
@@ -244,6 +283,36 @@ static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35) 
 				for tetra: Array in TETRAHEDRA:
 					_emit_tetra(surface, tetra, cell_positions, cell_values, cell_normals, inside, outside, field, color)
 	return surface.commit()
+
+static func _build_strands(group: Dictionary, step: float, use_native: bool) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for strand: Dictionary in group.children:
+		var mesh := build_mesh(strand, strand.bounds, step, use_native)
+		if mesh == null or mesh.get_surface_count() == 0: continue
+		var arrays := mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var shades := PackedColorArray()
+		shades.resize(points.size())
+		shades.fill(Color.WHITE.darkened(float(strand.get("shade", 0.0))))
+		var coords: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+		if coords.is_empty(): coords.resize(points.size())
+		vertices.append_array(points)
+		normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+		colors.append_array(shades)
+		uvs.append_array(coords)
+	var combined := ArrayMesh.new()
+	if vertices.is_empty(): return combined
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	combined.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return combined
 
 static func _emit_tetra(surface: SurfaceTool, tetra: Array, positions: PackedVector3Array,
 		values: PackedFloat32Array, normals: PackedVector3Array, inside: PackedInt32Array,
