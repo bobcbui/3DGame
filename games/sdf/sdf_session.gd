@@ -190,8 +190,9 @@ func _build_player() -> void:
 	player.floor_snap_length = 0.26
 	var collider := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.28
-	capsule.height = 1.82
+	var height_factor := Profile.height_factor(character_data)
+	capsule.radius = 0.28 * lerpf(0.92, 1.08, float(character_data.body_build) / 100.0)
+	capsule.height = 1.82 * height_factor
 	collider.shape = capsule
 	collider.position.y = capsule.height * 0.5
 	player.add_child(collider)

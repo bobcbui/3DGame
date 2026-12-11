@@ -15,6 +15,7 @@ const TETRAHEDRA := [
 static func distance(field: Dictionary, point: Vector3) -> float:
 	var local := point - Vector3(field.get("offset", Vector3.ZERO))
 	local = local.rotated(Vector3.UP, -float(field.get("rotation_y", 0.0)))
+	local = local.rotated(Vector3.RIGHT, -float(field.get("rotation_x", 0.0)))
 	var scale: Vector3 = field.get("scale", Vector3.ONE)
 	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
 		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
@@ -27,7 +28,10 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 			var q := local / safe
 			var k0 := q.length()
 			var k1 := (q / safe).length()
-			return k0 * (k0 - 1.0) / maxf(k1, 0.0001)
+			return -minf(safe.x, minf(safe.y, safe.z)) if k0 < 0.0001 else k0 * (k0 - 1.0) / maxf(k1, 0.0001)
+		"torus":
+			var q := Vector2(Vector2(local.x, local.z).length() - float(field.get("major_radius", 0.5)), local.y)
+			return q.length() - float(field.get("minor_radius", 0.05))
 		"box", "rounded_box":
 			var size: Vector3 = field.get("size", Vector3.ONE)
 			var rounding := float(field.get("rounding", 0.0)) if str(field.get("op")) == "rounded_box" else 0.0
@@ -260,7 +264,9 @@ static func _emit_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vect
 		na: Vector3, nb: Vector3, nc: Vector3, field: Dictionary, base_color: Color) -> void:
 	var average := (na + nb + nc).normalized()
 	var face := (b - a).cross(c - a)
-	if face.length_squared() < 0.0000001:
+	# Face is an area vector, so its squared length scales with the fourth
+	# power of mesh size. Small facial features need a much smaller cutoff.
+	if face.length_squared() < 0.0000000000000001:
 		return
 	# Godot treats clockwise triangles as front-facing. Keep the interpolated
 	# normals outward while making the rendered front face point outward too.
