@@ -1,16 +1,12 @@
-extends "res://scripts/interface.gd"
+extends "res://scripts/game_session.gd"
 ## Shared avatar, camera, and movement for game sessions and the movement preview.
 
-signal cosmetic_earned(id: String)
-signal exit_requested
 signal jumped
-signal initial_content_ready
 
 const Profile := preload("res://scripts/character_profile.gd")
 const RiggedAvatar = preload("res://scripts/rigged_avatar.gd")
 const Cursor := preload("res://scripts/game_cursor.gd")
 const WindowMouseLook := preload("res://scripts/window_mouse_look.gd")
-const LoadingScreen := preload("res://scripts/game_loading_screen.gd")
 const LOCAL_AVATAR_LAYER := 2
 const WALK_SPEED := 1.65
 const RUN_SPEED := 6.75
@@ -20,9 +16,6 @@ const LEDGE_GRACE := 0.085
 @export var world_title := ""
 @export var world_subtitle := ""
 
-var profile_path := Profile.SAVE_PATH
-var exit_text := "返回塑形"
-var character_data: Dictionary
 var player: CharacterBody3D
 var character: RiggedAvatar
 var camera: Camera3D
@@ -46,8 +39,6 @@ var jump_held := false
 var stamina_bar: ProgressBar
 var contact_marks: Array[MeshInstance3D] = []
 var foot_bones: Array[int] = []
-var loading_screen: LoadingScreen
-var initial_content_built := false
 var _mouse_look := WindowMouseLook.new()
 
 func _ready() -> void:

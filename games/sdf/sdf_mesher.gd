@@ -1,0 +1,317 @@
+extends RefCounted
+## Small, bounded SDF-to-mesh pipeline for the model-free game variant.
+## Every visible 3D asset in this variant is sampled from a signed-distance
+## field and polygonized at runtime; no imported mesh asset is referenced.
+
+const CUBE_CORNERS := [
+	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(1, 1, 0),
+	Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(0, 1, 1), Vector3i(1, 1, 1),
+]
+const TETRAHEDRA := [
+	[0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6],
+	[0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6],
+]
+
+static func distance(field: Dictionary, point: Vector3) -> float:
+	var local := point - Vector3(field.get("offset", Vector3.ZERO))
+	local = local.rotated(Vector3.UP, -float(field.get("rotation_y", 0.0)))
+	var scale: Vector3 = field.get("scale", Vector3.ONE)
+	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
+		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
+	match str(field.get("op", "sphere")):
+		"sphere":
+			return local.length() - float(field.get("radius", 0.5))
+		"ellipsoid":
+			var radii: Vector3 = field.get("radii", Vector3.ONE)
+			var safe := Vector3(maxf(radii.x, 0.001), maxf(radii.y, 0.001), maxf(radii.z, 0.001))
+			var q := local / safe
+			var k0 := q.length()
+			var k1 := (q / safe).length()
+			return k0 * (k0 - 1.0) / maxf(k1, 0.0001)
+		"box", "rounded_box":
+			var size: Vector3 = field.get("size", Vector3.ONE)
+			var rounding := float(field.get("rounding", 0.0)) if str(field.get("op")) == "rounded_box" else 0.0
+			var q := local.abs() - size * 0.5 + Vector3.ONE * rounding
+			return Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length() \
+				+ minf(maxf(q.x, maxf(q.y, q.z)), 0.0) - rounding
+		"repeated_box":
+			var repeat_count := maxi(1, int(field.get("repeat_count", 1)))
+			var repeat_spacing := maxf(float(field.get("repeat_spacing", 1.0)), 0.001)
+			var repeat_limit := float(repeat_count - 1) * 0.5
+			if str(field.get("repeat_axis", "x")) == "z":
+				local.z -= clampf(roundf(local.z / repeat_spacing), -repeat_limit, repeat_limit) * repeat_spacing
+			else:
+				local.x -= clampf(roundf(local.x / repeat_spacing), -repeat_limit, repeat_limit) * repeat_spacing
+			var repeated_size: Vector3 = field.get("size", Vector3.ONE)
+			var repeated_rounding := float(field.get("rounding", 0.0))
+			var repeated_q := local.abs() - repeated_size * 0.5 + Vector3.ONE * repeated_rounding
+			return Vector3(maxf(repeated_q.x, 0.0), maxf(repeated_q.y, 0.0), maxf(repeated_q.z, 0.0)).length() \
+				+ minf(maxf(repeated_q.x, maxf(repeated_q.y, repeated_q.z)), 0.0) - repeated_rounding
+		"capsule":
+			var radius := float(field.get("radius", 0.3))
+			var half_segment := float(field.get("half_segment", 0.5))
+			var segment := Vector3.UP * (2.0 * half_segment)
+			var start := Vector3.DOWN * half_segment
+			var h := clampf((local - start).dot(segment) / maxf(segment.length_squared(), 0.0001), 0.0, 1.0)
+			return (local - start - segment * h).length() - radius
+		"cylinder":
+			var radius := float(field.get("radius", 0.5))
+			var half_height := float(field.get("half_height", 0.5))
+			var d := Vector2(Vector2(local.x, local.z).length() - radius, absf(local.y) - half_height)
+			return minf(maxf(d.x, d.y), 0.0) + Vector2(maxf(d.x, 0.0), maxf(d.y, 0.0)).length()
+		"gable":
+			var width := maxf(float(field.get("half_width", 2.0)), 0.01)
+			var depth := maxf(float(field.get("half_depth", 2.0)), 0.01)
+			var rise := maxf(float(field.get("rise", 1.0)), 0.01)
+			var x := absf(local.x)
+			var roof_line := rise * (1.0 - x / width)
+			var profile := maxf(x - width, maxf(-local.y, local.y - roof_line))
+			return maxf(profile, absf(local.z) - depth)
+		"union", "smooth_union", "difference", "intersection":
+			var children: Array = field.get("children", [])
+			if children.is_empty():
+				return 100000.0
+			var result := distance(children[0], local)
+			if str(field.get("op")) == "union" and result < -0.5:
+				return result
+			for child_index in range(1, children.size()):
+				var child: Dictionary = children[child_index]
+				if str(field.get("op")) == "union" and _outside_child_bounds(child, local) > result:
+					continue
+				var child_distance := distance(child, local)
+				match str(field.get("op")):
+					"union": result = minf(result, child_distance)
+					"smooth_union": result = _smooth_min(result, child_distance, float(field.get("smoothness", 0.2)))
+					"difference": result = maxf(result, -child_distance)
+					"intersection": result = maxf(result, child_distance)
+				if str(field.get("op")) == "union" and result < -0.5:
+					return result
+			return result
+		"plane":
+			var normal: Vector3 = field.get("normal", Vector3.UP)
+			return local.dot(normal.normalized()) - float(field.get("height", 0.0))
+		"island":
+			var height := island_height(local.x, local.z)
+			var rx := float(field.get("radius_x", 25.0))
+			var rz := float(field.get("radius_z", 25.0))
+			var edge := (Vector2(local.x / rx, local.z / rz).length() - 1.0) * minf(rx, rz)
+			return maxf(maxf(local.y - height, float(field.get("bottom", -2.5)) - local.y), edge)
+		"road":
+			var route: Array = field.get("points", [])
+			var nearest := Vector2(local.x, local.z)
+			var horizontal := 100000.0
+			for i in range(route.size() - 1):
+				var a: Vector2 = route[i]
+				var b: Vector2 = route[i + 1]
+				var ab := b - a
+				var t := clampf((Vector2(local.x, local.z) - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+				var closest := a + ab * t
+				var d := Vector2(local.x, local.z).distance_to(closest)
+				if d < horizontal:
+					horizontal = d
+					nearest = closest
+			var road_y := island_height(nearest.x, nearest.y) + float(field.get("lift", 0.10))
+			return maxf(horizontal - float(field.get("width", 1.6)) * 0.5,
+				absf(local.y - road_y) - float(field.get("thickness", 0.10)) * 0.5)
+	return 100000.0
+
+static func island_height(x: float, z: float) -> float:
+	var radius := Vector2(x / 25.0, z / 24.0).length()
+	var plateau := 1.0 - smoothstep(0.16, 0.39, radius)
+	var coast_hill := 0.28 + 2.0 * (1.0 - smoothstep(0.32, 1.0, radius))
+	var ridges := 2.8 * exp(-pow((x + 11.0) / 7.4, 2.0) - pow((z + 7.0) / 10.0, 2.0)) \
+		+ 4.2 * exp(-pow((x - 12.0) / 6.6, 2.0) - pow((z + 3.0) / 8.0, 2.0)) \
+		+ 2.5 * exp(-pow((x + 4.0) / 8.0, 2.0) - pow((z - 13.0) / 5.4, 2.0))
+	var undulation := sin(x * 0.24 + sin(z * 0.16)) * 0.34 + cos(z * 0.28 - x * 0.11) * 0.20
+	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
+
+static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35) -> ArrayMesh:
+	var step := clampf(requested_step, 0.012, 2.0)
+	var nx := maxi(2, ceili(bounds.size.x / step) + 1)
+	var ny := maxi(2, ceili(bounds.size.y / step) + 1)
+	var nz := maxi(2, ceili(bounds.size.z / step) + 1)
+	var dx := bounds.size.x / float(nx - 1)
+	var dy := bounds.size.y / float(ny - 1)
+	var dz := bounds.size.z / float(nz - 1)
+	var count := nx * ny * nz
+	var values := PackedFloat32Array()
+	values.resize(count)
+	for z in range(nz):
+		for y in range(ny):
+			for x in range(nx):
+				var point := bounds.position + Vector3(x * dx, y * dy, z * dz)
+				values[_index(x, y, z, nx, ny)] = distance(field, point)
+	var gradients := PackedVector3Array()
+	gradients.resize(count)
+	for z in range(nz):
+		var z0 := maxi(z - 1, 0)
+		var z1 := mini(z + 1, nz - 1)
+		for y in range(ny):
+			var y0 := maxi(y - 1, 0)
+			var y1 := mini(y + 1, ny - 1)
+			for x in range(nx):
+				var x0 := maxi(x - 1, 0)
+				var x1 := mini(x + 1, nx - 1)
+				var gx := (values[_index(x1, y, z, nx, ny)] - values[_index(x0, y, z, nx, ny)]) / maxf((x1 - x0) * dx, 0.0001)
+				var gy := (values[_index(x, y1, z, nx, ny)] - values[_index(x, y0, z, nx, ny)]) / maxf((y1 - y0) * dy, 0.0001)
+				var gz := (values[_index(x, y, z1, nx, ny)] - values[_index(x, y, z0, nx, ny)]) / maxf((z1 - z0) * dz, 0.0001)
+				gradients[_index(x, y, z, nx, ny)] = Vector3(gx, gy, gz).normalized()
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var color: Color = field.get("color", Color.WHITE)
+	var cell_positions := PackedVector3Array()
+	cell_positions.resize(8)
+	var cell_values := PackedFloat32Array()
+	cell_values.resize(8)
+	var cell_normals := PackedVector3Array()
+	cell_normals.resize(8)
+	var inside := PackedInt32Array()
+	var outside := PackedInt32Array()
+	for z in range(nz - 1):
+		for y in range(ny - 1):
+			for x in range(nx - 1):
+				var minimum := INF
+				var maximum := -INF
+				for corner_index in 8:
+					var corner: Vector3i = CUBE_CORNERS[corner_index]
+					var cx := x + corner.x
+					var cy := y + corner.y
+					var cz := z + corner.z
+					var sample := values[_index(cx, cy, cz, nx, ny)]
+					cell_values[corner_index] = sample
+					minimum = minf(minimum, sample)
+					maximum = maxf(maximum, sample)
+				if minimum >= 0.0 or maximum < 0.0:
+					continue
+				for corner_index in 8:
+					var corner: Vector3i = CUBE_CORNERS[corner_index]
+					var cx := x + corner.x
+					var cy := y + corner.y
+					var cz := z + corner.z
+					var grid_index := _index(cx, cy, cz, nx, ny)
+					cell_positions[corner_index] = bounds.position + Vector3(cx * dx, cy * dy, cz * dz)
+					cell_normals[corner_index] = gradients[grid_index]
+				for tetra: Array in TETRAHEDRA:
+					_emit_tetra(surface, tetra, cell_positions, cell_values, cell_normals, inside, outside, field, color)
+	return surface.commit()
+
+static func _emit_tetra(surface: SurfaceTool, tetra: Array, positions: PackedVector3Array,
+		values: PackedFloat32Array, normals: PackedVector3Array, inside: PackedInt32Array,
+		outside: PackedInt32Array, field: Dictionary, base_color: Color) -> void:
+	inside.clear()
+	outside.clear()
+	for corner: int in tetra:
+		if values[corner] < 0.0:
+			inside.append(corner)
+		else:
+			outside.append(corner)
+	if inside.is_empty() or outside.is_empty():
+		return
+	if inside.size() == 1:
+		var a: int = inside[0]
+		var b: int = outside[0]
+		var c: int = outside[1]
+		var d: int = outside[2]
+		var t0 := _edge_amount(a, b, values)
+		var t1 := _edge_amount(a, c, values)
+		var t2 := _edge_amount(a, d, values)
+		_emit_triangle(surface, _edge_position(a, b, positions, t0), _edge_position(a, c, positions, t1),
+			_edge_position(a, d, positions, t2), _edge_normal(a, b, normals, t0), _edge_normal(a, c, normals, t1),
+			_edge_normal(a, d, normals, t2), field, base_color)
+	elif outside.size() == 1:
+		var a: int = outside[0]
+		var b: int = inside[0]
+		var c: int = inside[1]
+		var d: int = inside[2]
+		var t0 := _edge_amount(a, b, values)
+		var t1 := _edge_amount(a, c, values)
+		var t2 := _edge_amount(a, d, values)
+		_emit_triangle(surface, _edge_position(a, b, positions, t0), _edge_position(a, c, positions, t1),
+			_edge_position(a, d, positions, t2), _edge_normal(a, b, normals, t0), _edge_normal(a, c, normals, t1),
+			_edge_normal(a, d, normals, t2), field, base_color)
+	else:
+		var a: int = inside[0]
+		var b: int = inside[1]
+		var c: int = outside[0]
+		var d: int = outside[1]
+		var t_ac := _edge_amount(a, c, values)
+		var t_ad := _edge_amount(a, d, values)
+		var t_bc := _edge_amount(b, c, values)
+		var t_bd := _edge_amount(b, d, values)
+		var ac := _edge_position(a, c, positions, t_ac)
+		var ad := _edge_position(a, d, positions, t_ad)
+		var bc := _edge_position(b, c, positions, t_bc)
+		var bd := _edge_position(b, d, positions, t_bd)
+		var nac := _edge_normal(a, c, normals, t_ac)
+		var nad := _edge_normal(a, d, normals, t_ad)
+		var nbc := _edge_normal(b, c, normals, t_bc)
+		var nbd := _edge_normal(b, d, normals, t_bd)
+		_emit_triangle(surface, ac, ad, bd, nac, nad, nbd, field, base_color)
+		_emit_triangle(surface, ac, bd, bc, nac, nbd, nbc, field, base_color)
+
+static func _edge_amount(a: int, b: int, values: PackedFloat32Array) -> float:
+	return clampf(values[a] / (values[a] - values[b]), 0.0, 1.0)
+
+static func _edge_position(a: int, b: int, positions: PackedVector3Array, amount: float) -> Vector3:
+	return positions[a].lerp(positions[b], amount)
+
+static func _edge_normal(a: int, b: int, normals: PackedVector3Array, amount: float) -> Vector3:
+	return normals[a].lerp(normals[b], amount).normalized()
+
+static func _emit_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
+		na: Vector3, nb: Vector3, nc: Vector3, field: Dictionary, base_color: Color) -> void:
+	var average := (na + nb + nc).normalized()
+	var face := (b - a).cross(c - a)
+	if face.length_squared() < 0.0000001:
+		return
+	if face.dot(average) < 0.0:
+		var old_b := b
+		b = c
+		c = old_b
+		var old_nb := nb
+		nb = nc
+		nc = old_nb
+	_add_vertex(surface, a, na, face, field, base_color)
+	_add_vertex(surface, b, nb, face, field, base_color)
+	_add_vertex(surface, c, nc, face, field, base_color)
+
+static func _add_vertex(surface: SurfaceTool, point: Vector3, source_normal: Vector3, face: Vector3,
+		field: Dictionary, base_color: Color) -> void:
+	var normal := source_normal.normalized()
+	surface.set_normal(normal if normal.length_squared() > 0.5 else face.normalized())
+	surface.set_color(_vertex_color(str(field.get("palette", "solid")), point, normal, base_color))
+	surface.add_vertex(point)
+
+static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color) -> Color:
+	match palette:
+		"land":
+			if normal.y < 0.67:
+				return Color("#72818b").lightened(clampf(0.07 * sin(point.x * 1.9 + point.z * 1.3), -0.04, 0.06))
+			if point.y < 1.04:
+				return Color("#c9b58f").lightened(0.04 * sin(point.x * 0.7 + point.z))
+			return Color("#78a76f").lightened(0.05 * sin(point.x * 1.1) * cos(point.z * 0.8))
+		"water":
+			return Color("#45b8bb").lightened(0.08 * sin(point.x * 0.33 + point.z * 0.21))
+		"leaves":
+			return base.lightened(0.10 * sin(point.x * 6.2 + point.y * 4.8 + point.z * 5.4))
+		"stone":
+			return base.lightened(0.06 * sin(point.x * 4.6 + point.y * 2.7 + point.z * 3.8))
+	return base
+
+static func _index(x: int, y: int, z: int, nx: int, ny: int) -> int:
+	return (z * ny + y) * nx + x
+
+static func _smooth_min(a: float, b: float, k: float) -> float:
+	if k <= 0.0001:
+		return minf(a, b)
+	var h := maxf(k - absf(a - b), 0.0) / k
+	return minf(a, b) - h * h * k * 0.25
+
+static func _outside_child_bounds(field: Dictionary, point: Vector3) -> float:
+	if not field.has("bounds_size"):
+		return -INF
+	var size: Vector3 = field.bounds_size
+	var q := (point - Vector3(field.get("offset", Vector3.ZERO))).abs() - size * 0.5
+	if q.x <= 0.0 and q.y <= 0.0 and q.z <= 0.0:
+		return -INF
+	return Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length()
