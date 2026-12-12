@@ -30,6 +30,9 @@ var _extra_top := 0.0
 var _opening := Vector4.ZERO
 var _last_frame := Transform3D.IDENTITY
 
+func hair_opening() -> Vector4:
+	return _opening
+
 func bind(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
 	if is_instance_valid(rig) and rig.skeleton_updated.is_connected(_pose):
 		rig.skeleton_updated.disconnect(_pose)

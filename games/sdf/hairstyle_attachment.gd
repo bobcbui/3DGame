@@ -12,13 +12,14 @@ var attachment: BoneAttachment3D
 var strands: MeshInstance3D
 var _paint: ShaderMaterial
 var _offset := Vector3.ZERO
+var _velocity := Vector3.ZERO
 var _strength := 0.0
 
 func fit(rig) -> void:
 	var data: Dictionary = rig.settings
 	var style := int(data.get("hair_style", 0))
 	var skeleton: Skeleton3D = rig.skeleton
-	if not rig.masculine and rig.current_style != 1:
+	if not rig.masculine and int(data.bangs) != 1:
 		_set_side_tail(rig.sources, style < 3)
 	if style < 3:
 		if is_instance_valid(attachment):
@@ -36,7 +37,7 @@ func fit(rig) -> void:
 		strands = MeshInstance3D.new()
 		strands.name = "SweptHair"
 		strands.layers = rig.render_layer
-		strands.extra_cull_margin = 0.05
+		strands.extra_cull_margin = 0.13
 		strands.basis = rest.basis.inverse()
 		attachment.add_child(strands)
 		_paint = ShaderMaterial.new()
@@ -46,25 +47,40 @@ func fit(rig) -> void:
 	var bounds: AABB = rig.headwear.face_bounds()
 	bounds.position -= rest.origin
 	var eye: float = rig.eye_y - rest.origin.y
-	var hat: bool = data.wardrobe.has("hat")
-	var key := [style, data.gender, bounds, eye, hat, data.wardrobe.has("backpack")]
+	var opening: Vector4 = rig.headwear.hair_opening()
+	var rim := maxf(0.0, opening.z - eye) if opening != Vector4.ZERO else 0.0
+	var pack := _pack_bounds(skeleton, rig.wardrobe_nodes.get("backpack"))
+	var key := [style, data.gender, bounds, eye, rim, pack]
 	if not _meshes.has(key):
 		if _meshes.size() >= CACHE_LIMIT: _meshes.erase(_meshes.keys()[0])
-		_meshes[key] = Shapes.generate(style, data, bounds, eye, hat)
-	strands.mesh = _meshes[key]
+		_meshes[key] = Shapes.generate(style, data, bounds, eye, rim, pack)
+	if strands.mesh != _meshes[key]:
+		strands.mesh = _meshes[key]
+		_offset = Vector3.ZERO
+		_velocity = Vector3.ZERO
 	_paint.set_shader_parameter("fringe_height", eye + 0.084)
 	_paint.set_shader_parameter("tint", Color(data.hair_color))
 	_paint.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, data.hair_sheen * 0.01))
-	_strength = 0.18 if style in [11, 12, 13] else 1.0
-	_offset = Vector3.ZERO
+	_paint.set_shader_parameter("strand_light_gain", rig.direct_light_gain)
+	_strength = 0.18 if style in [11, 12, 13] else 0.78 if style in [8, 9, 10, 18] else 1.0
 	_paint.set_shader_parameter("tip_displacement", _offset)
+
+# The fitted pack and its straps share a mesh. Exclude hip pouches and
+# measure in skeleton rest space so cached shapes are independent of pose.
+func _pack_bounds(skeleton: Skeleton3D, holder: BoneAttachment3D) -> AABB:
+	if not is_instance_valid(holder) or holder.get_meta("item_id") in ["herb_lilac", "herb_mugwort"]:
+		return AABB()
+	var piece := holder.get_child(0) as MeshInstance3D
+	var local := skeleton.get_bone_global_rest(holder.bone_idx) * piece.transform
+	local.origin -= skeleton.get_bone_global_rest(attachment.bone_idx).origin
+	return local * piece.mesh.get_aabb()
 
 func _set_side_tail(sources: Array, show: bool) -> void:
 	# Victoria shares a paint between her bangs and side ponytail. Override
 	# only the tail and tie surfaces, never the base material or skeleton.
 	for source: Dictionary in sources:
 		var node: MeshInstance3D = source.node
-		if node.name != &"Hair001": continue
+		if not node.visible or not node.name.begins_with("Hair001"): continue
 		if not show and not _hidden_tail:
 			_hidden_tail = ShaderMaterial.new()
 			_hidden_tail.shader = preload("res://assets/anime_toon.gdshader")
@@ -73,12 +89,35 @@ func _set_side_tail(sources: Array, show: bool) -> void:
 			node.set_surface_override_material(i, null if show else _hidden_tail)
 		return
 
-func advance(delta: float, motion, vertical_speed: float) -> void:
-	if _strength == 0.0: return
-	var swing := sin(motion.phase * TAU - 0.85) * float(motion.ground_blend)
-	var target := _strength * Vector3(clampf(swing * 0.012 - motion.turn * 0.07, -0.026, 0.026),
-		clampf(-vertical_speed * 0.0016, -0.012, 0.012), motion.run_blend * 0.016)
-	var next := _offset.lerp(target, 1.0 - exp(-10.0 * delta))
-	if _offset.is_equal_approx(next): return
+func advance(delta: float, motion, vertical_speed: float, swim_depth := 0.0) -> void:
+	if _strength == 0.0 or delta <= 0.0: return
+	var stride: float = motion.phase * TAU - 0.85
+	var run: float = motion.run_blend
+	var ground: float = motion.ground_blend
+	var impact: float = motion.impact * (1.0 - smoothstep(0.0, 0.22, motion.landing_age))
+	var target := Vector3(
+		sin(stride) * ground * lerpf(0.018, 0.034, run) - motion.turn * 0.24,
+		cos(stride * 2.0) * ground * lerpf(0.006, 0.014, run)
+			+ clampf(-vertical_speed * 0.004, -0.021, 0.034) - impact * 0.029,
+		maxf(0.0, ground * lerpf(0.011, 0.056, run) + motion.lean * 0.11 + motion.airborne * 0.020))
+	if swim_depth > 0.65:
+		var stroke: float = motion.swim_phase
+		var buoyancy := Vector3(sin(stroke) * 0.023, 0.048 + cos(stroke * 2.0) * 0.008, 0.079)
+		target = target.lerp(buoyancy, smoothstep(0.65, 1.37, swim_depth))
+	target *= _strength
+
+	# Exact damped spring step. Only the per-wearer vector changes at runtime.
+	const DAMPING := 11.0
+	const FREQUENCY := 14.0
+	var decay := exp(-DAMPING * delta)
+	var s := sin(FREQUENCY * delta) / FREQUENCY
+	var c := cos(FREQUENCY * delta)
+	var error := _offset - target
+	var next := target + decay * (error * (c + DAMPING * s) + _velocity * s)
+	_velocity = decay * (_velocity * (c - DAMPING * s)
+		- error * (FREQUENCY * FREQUENCY + DAMPING * DAMPING) * s)
+	next.z = maxf(0.0, next.z)
+	if next.is_zero_approx(): next = Vector3.ZERO
+	if _offset == next: return
 	_offset = next
 	_paint.set_shader_parameter("tip_displacement", _offset)
