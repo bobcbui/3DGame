@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode world_vertex_coords, cull_disabled, specular_disabled;
 #include "res://games/sdf/island_paint.gdshaderinc"
 #include "res://games/cultivation/assets/meadow_wind.gdshaderinc"
+uniform vec2 fade_range = vec2(14.,30.);
+uniform bool horizontal_press = false;
 uniform vec3 footsteps = vec3(0., -100., 0.);
 varying vec3 paint;
 varying vec3 up;
@@ -11,9 +13,9 @@ void vertex() {
 	float gust = meadow_gust(origin.xz, TIME);
 	float tip = UV.y * UV.y;
 	float height = VERTEX.y - origin.y;
-	float fade = 1.0 - smoothstep(14.0 + INSTANCE_CUSTOM.g*6.0, 30.0, distance(CAMERA_POSITION_WORLD,origin));
+	float fade = 1.0 - smoothstep(fade_range.x + INSTANCE_CUSTOM.g*6.0, fade_range.y, distance(CAMERA_POSITION_WORLD,origin));
 	vec3 offset = origin - footsteps;
-	float press = 1.0 - smoothstep(.14, .64, length(offset));
+	float press = 1.0 - smoothstep(.14, .64, horizontal_press ? length(offset.xz) : length(offset));
 	VERTEX.xz += tip * (vec2(.89, .46) * height * (.14 + .36 * gust) + offset.xz * press * .65);
 	VERTEX.y -= max(0.,height) * (.75 * press + .085 * gust * gust);
 	VERTEX = mix(origin, VERTEX, fade);
