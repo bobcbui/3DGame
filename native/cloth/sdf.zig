@@ -1,4 +1,4 @@
-// Bounded analytic SDF sampling and marching tetrahedra for generated avatars.
+// Bounded SDF sampling and marching tetrahedra for scenery and character parts.
 // Inputs contain distance-field recipes, never triangle or imported model data.
 const std = @import("std");
 const b = @import("batch.zig");
@@ -59,7 +59,7 @@ const Field = struct {
     fn valid(f: Field, node: usize, depth: usize) bool {
         if (depth > 32 or node >= f.nodes.len / 3) return false;
         const n = f.nodes[node * 3 ..][0..3];
-        if (n[0] < 0 or n[0] > 13 or n[1] < 0 or n[2] <= node or n[2] > f.nodes.len / 3) return false;
+        if (n[0] < 0 or n[0] > 14 or n[1] < 0 or n[2] <= node or n[2] > f.nodes.len / 3) return false;
         const offset: usize = @intCast(n[1]);
         if (offset + 12 >= f.params.len) return false;
         const p = f.params[offset + 12 ..];
@@ -74,9 +74,16 @@ const Field = struct {
             11 => 1,
             12 => 2,
             13 => 4,
+            14 => 3,
             else => 1,
         };
         if (p.len < need) return false;
+        if (n[0] == 14) {
+            for (p[0..2]) |dim| if (dim < 2 or dim > 131072 or @floor(dim) != dim) return false;
+            const width: usize = @intFromFloat(p[0]);
+            const rows: usize = @intFromFloat(p[1]);
+            if (p[2] < 0.00001 or width * rows > p.len - 3) return false;
+        }
         if (n[0] == 13 and (p[0] <= 0 or p[1] <= 0 or p[2] <= 0 or p[3] <= 0 or p[3] > 1.5)) return false;
         if (n[0] == 6 or n[0] == 11) {
             const limit: f32 = if (n[0] == 6) 128 else 256;
@@ -202,6 +209,22 @@ const Field = struct {
                 const center = (upper + lower) * 0.5;
                 const radial = @sqrt(std.math.pow(f32, (q[1] - center) / half_height, 2) + std.math.pow(f32, q[2] / @max(s[2], 0.0005), 2)) - 1;
                 return @max(radial * @min(half_height, s[2]), @abs(q[0]) - s[0]);
+            },
+            14 => { // Same diagonal as the collision triangles in terrain_field.gd.
+                const width: usize = @intFromFloat(s[0]);
+                const rows: usize = @intFromFloat(s[1]);
+                const x = clamp(q[0] / s[2], 0, s[0] - 1);
+                const z = clamp(q[2] / s[2], 0, s[1] - 1);
+                const col = @min(@as(usize, @intFromFloat(x)), width - 2);
+                const row = @min(@as(usize, @intFromFloat(z)), rows - 2);
+                const u = x - @as(f32, @floatFromInt(col));
+                const v = z - @as(f32, @floatFromInt(row));
+                const h = s[3 + row * width + col ..];
+                const ground = if (u + v <= 1)
+                    h[0] * (1 - u - v) + h[1] * u + h[width] * v
+                else
+                    h[width + 1] * (u + v - 1) + h[1] * (1 - v) + h[width] * (1 - u);
+                return q[1] - ground;
             },
             else => return 1e6,
         }

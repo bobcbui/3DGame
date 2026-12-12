@@ -2,10 +2,11 @@ extends RefCounted
 ## Compile analytic recipes into the bounded Zig sampler. Mesh data is output,
 ## never an input. Unsupported world recipes retain the reference GDScript path.
 
+const Terrain := preload("res://engine/geometry/terrain_field.gd")
 const Zig := preload("res://engine/native/zig_kernel.gd")
 const OPS := {"sphere":0, "ellipsoid":1, "segment":2, "box":3, "rounded_box":3,
 	"torus":4, "plane":5, "loft":6, "union":7, "smooth_union":8,
-	"difference":9, "intersection":10, "sweep":11, "cylinder":12, "eye_lens":13}
+	"difference":9, "intersection":10, "sweep":11, "cylinder":12, "eye_lens":13, "heightfield":14}
 
 static func available() -> bool:
 	return Zig.supports(&"sdf_surface")
@@ -32,6 +33,10 @@ static func _compile(field: Dictionary, nodes: PackedInt32Array, parameters: Pac
 	match op:
 		"sphere": parameters.append(float(field.get("radius", 0.5)))
 		"ellipsoid": _vector(parameters, field.get("radii", Vector3.ONE))
+		"heightfield":
+			if not Terrain.valid(field): return false
+			parameters.append_array(PackedFloat32Array([field.grid_size.x, field.grid_size.y, field.spacing]))
+			parameters.append_array(field.samples)
 		"eye_lens":
 			_vector(parameters,field.radii)
 			parameters.append(float(field.get("lower_ratio",0.66)))

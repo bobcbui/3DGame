@@ -3,6 +3,7 @@ extends RefCounted
 ## is known analytically. Sample it once, including the submerged shelf.
 ## Rendering, contact, plants, shoreline and both maps share the same grid.
 
+const TerrainField := preload("res://engine/geometry/terrain_field.gd")
 const Ground := preload("res://games/sdf/island_ground.gdshader")
 const HALF := 30.0
 const CELLS := 240
@@ -164,15 +165,7 @@ func height_bytes() -> PackedByteArray:
 
 func height_at(x: float, z: float) -> float:
 	if absf(x) >= HALF or absf(z) >= HALF: return SEABED
-	var u := (x + HALF) / STEP
-	var v := (z + HALF) / STEP
-	var i := floori(v) * STRIDE + floori(u)
-	u -= floorf(u)
-	v -= floorf(v)
-	# Interpolate the very same diagonal as the collision triangles.
-	if u + v <= 1.0:
-		return _heights[i] * (1.0 - u - v) + _heights[i+1] * u + _heights[i+STRIDE] * v
-	return _heights[i+STRIDE+1] * (u + v - 1.0) + _heights[i+1] * (1.0 - v) + _heights[i+STRIDE] * (1.0 - u)
+	return TerrainField.height(_heights, Vector2i(STRIDE, STRIDE), (x + HALF) / STEP, (z + HALF) / STEP)
 
 func normal_at(x: float, z: float) -> Vector3:
 	return _normals[clampi(roundi((z + HALF) / STEP), 0, CELLS) * STRIDE + clampi(roundi((x + HALF) / STEP), 0, CELLS)]

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const TerrainField := preload("res://engine/geometry/terrain_field.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
 const Layout := preload("res://games/princess/assets/estate_cave_plan.json")
@@ -32,9 +33,8 @@ static func floor_height(at: Vector2) -> float:
 	var under := index+4*size.x
 	var b := _height(index+4)
 	var c := _height(under)
-	if f.x+f.y<=1.0:
-		return _height(index)*(1.0-f.x-f.y)+b*f.x+c*f.y
-	return _height(under+4)*(f.x+f.y-1.0)+b*(1.0-f.y)+c*(1.0-f.x)
+	var outer := _height(index) if f.x+f.y<=1.0 else _height(under+4)
+	return TerrainField.triangle(f.x, f.y, outer, b, c)
 
 static func ceiling(at: Vector2) -> float:
 	_prepare()
@@ -51,7 +51,10 @@ static func ground(at: Vector2) -> Vector3:
 static func has_passenger(world_point: Vector3) -> bool:
 	if world_point.y<origin.y-5.0 or world_point.y>origin.y+22.0: return false
 	var at := local_xz(world_point)
-	return clearance(at)>-1.90 and world_point.y>=origin.y+floor_height(at)-.65 and world_point.y<=origin.y+ceiling(at)+.80
+	var side := clearance(at) + 1.90
+	if side <= 0.0: return false
+	return TerrainField.cavity(world_point.y, origin.y + floor_height(at) - .65,
+			origin.y + ceiling(at) + .80, side) <= 0.0
 
 static func room_name(id: int) -> String:
 	return Atlas.source_point(id).name

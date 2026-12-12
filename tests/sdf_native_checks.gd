@@ -17,11 +17,21 @@ func _run() -> void:
 	if not rejected.is_empty():
 		failures+=1
 		push_error("Truncated curve data must be rejected at the native boundary")
+	var truncated: Array = ClassDB.class_call_static(&"MorphClothKernel", &"sdf_surface",
+		PackedInt32Array([14,0,1]), PackedFloat32Array([1,0,0,0,0,1,0,0,0,0,1,0,3,2,.25,.07,.09]),
+		PackedFloat32Array([0,0,0,1,1,1,.1]))
+	if not truncated.is_empty():
+		failures += 1
+		push_error("Truncated terrain samples must be rejected at the native boundary")
 	var fine := Native.generate({"op":"ellipsoid","radii":Vector3(0.0015,0.001,0.001)},AABB(Vector3.ONE*-0.003,Vector3.ONE*0.006),0.0008)
 	if fine.size()!=3 or fine[0].is_empty():
 		failures+=1
 		push_error("Facial detail sampling must return native geometry below one millimetre")
+	var terrain := Mesher.Terrain.field(PackedFloat32Array([.067, .044, .137, .116, .153, .091]),
+		Vector2i(3, 2), .25, Vector3(-.25, 0, -.125))
 	var fields: Array = [
+		{"op":"difference", "children":[terrain, {"op":"segment","radius":.051,
+			"start":Vector3(-.26,-.05,.01), "end":Vector3(.26,-.012,.036)}]},
 		{"op":"ellipsoid", "radii":Vector3(0.10,0.16,0.07)},
 		{"op":"rounded_box", "size":Vector3(0.2,0.3,0.14), "rounding":0.02, "rotation_y":0.3, "rotation_x":0.2, "scale":Vector3(1,0.9,1.1)},
 		{"op":"loft", "sections":[Vector4(-0.15,0.08,0.04,0),Vector4(0,0.12,0.08,0.01),Vector4(0.15,0.06,0.03,0)]},

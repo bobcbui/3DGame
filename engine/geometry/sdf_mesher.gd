@@ -1,6 +1,7 @@
 extends RefCounted
 ## Bounded SDF extraction for island scenery and procedural character parts.
 
+const Terrain := preload("res://engine/geometry/terrain_field.gd")
 const Native := preload("res://engine/native/sdf_native_mesher.gd")
 
 const CUBE_CORNERS := [
@@ -21,6 +22,9 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
 		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
 	match str(field.get("op", "sphere")):
+		"heightfield":
+			var spacing: float = field.spacing
+			return local.y - Terrain.height(field.samples, field.grid_size, local.x / spacing, local.z / spacing)
 		"eye_lens":
 			var radii: Vector3 = field.radii
 			var edge := eye_profile(field,local.x)
@@ -184,12 +188,19 @@ static func fits_grid(bounds: AABB, step: float) -> bool:
 	return (ceili(cells.x) + 1) * (ceili(cells.y) + 1) * (ceili(cells.z) + 1) <= 8000000
 
 
+static func _valid_grids(field: Dictionary) -> bool:
+	if field.get("op") == "heightfield": return Terrain.valid(field)
+	for child: Dictionary in field.get("children", []):
+		if not _valid_grids(child): return false
+	return true
+
+
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, use_native := true) -> ArrayMesh:
 	if not is_finite(requested_step) or requested_step <= 0.0: return null
 	var step := clampf(requested_step, 0.00075, 2.0)
 	if str(field.get("op")) == "strand_group":
 		return _build_strands(field, step, use_native)
-	if not fits_grid(bounds, step): return null
+	if not fits_grid(bounds, step) or not _valid_grids(field): return null
 	if use_native:
 		var generated := Native.generate(field, bounds, step)
 		if generated.size() == 3 and not generated[0].is_empty() and generated[0].size() % 3 == 0 \

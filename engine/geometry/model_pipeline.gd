@@ -5,6 +5,7 @@ extends RefCounted
 const Recipe := preload("res://engine/geometry/model_recipe.gd")
 const GaussianView := preload("res://engine/gaussian/gaussian_view.gd")
 const SDF := preload("res://engine/geometry/sdf_mesher.gd")
+const Terrain := preload("res://engine/geometry/terrain_field.gd")
 const CurveSweep := preload("res://engine/geometry/curve_sweep.gd")
 const Surfaces := preload("res://engine/rendering/surfaces.gd")
 

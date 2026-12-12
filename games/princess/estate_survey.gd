@@ -1,6 +1,7 @@
 extends RefCounted
 ## All distances are metres in the shared Godot XZ plane. North is negative Z.
 
+const TerrainField := preload("res://engine/geometry/terrain_field.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
 const Foundations := preload("res://games/princess/estate_foundations.gd")
@@ -454,9 +455,8 @@ static func floor_at(p: Vector2) -> float:
 	var f := (p-cell)/CELL
 	var b := elevation(cell+Vector2(CELL,0))
 	var c := elevation(cell+Vector2(0,CELL))
-	if f.x+f.y <= 1.0:
-		return elevation(cell)*(1.0-f.x-f.y)+b*f.x+c*f.y
-	return elevation(cell+Vector2.ONE*CELL)*(f.x+f.y-1.0)+b*(1.0-f.y)+c*(1.0-f.x)
+	var outer := elevation(cell) if f.x+f.y <= 1.0 else elevation(cell+Vector2.ONE*CELL)
+	return TerrainField.triangle(f.x, f.y, outer, b, c)
 
 static func floor_normal(p: Vector2) -> Vector3:
 	return Vector3(floor_at(p-Vector2.RIGHT)-floor_at(p+Vector2.RIGHT),2.0,floor_at(p-Vector2.DOWN)-floor_at(p+Vector2.DOWN)).normalized()
