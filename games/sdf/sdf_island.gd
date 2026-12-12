@@ -39,12 +39,16 @@ func build(show_progress := true) -> void:
 	progress_changed.emit(25.0, "正在生成城堡山路")
 	if show_progress:
 		await get_tree().process_frame
-	_add_field(self, "SDFCastlePath", {
-		"op": "road", "width": 2.2, "thickness": 0.38, "lift": 0.10, "palette": "stone",
+	# Use the road's visible surface for movement as well. Keep its collision
+	# inside the terrain at the edges so it does not form a raised kerb.
+	var road := _add_field(self, "SDFCastlePath", {
+		"op": "road", "width": 2.2, "thickness": 0.38, "lift": -0.135, "palette": "stone",
 		"color": Color("#d0bea0"),
 		"points": [Vector2(0, 22), Vector2(-1.0, 18), Vector2(1.0, 15), Vector2(0.0, 12),
 			Vector2(-1.4, 9.5), Vector2(0, 7.0), Vector2(0.0, 4.1)]
-	}, AABB(Vector3(-3.4, -0.2, 3.5), Vector3(6.8, 8.0, 19.2)), 0.18, LIGHT_STONE, false)
+	}, AABB(Vector3(-3.4, -0.2, 3.5), Vector3(6.8, 8.0, 19.2)), 0.18, LIGHT_STONE, true)
+	if road != null:
+		_add_concave_collision(road, road.mesh)
 	progress_changed.emit(48.0, "正在以 SDF 生成城堡石墙与屋顶")
 	if show_progress:
 		await get_tree().process_frame
@@ -112,22 +116,30 @@ func _build_lighting() -> void:
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#bad1d9")
-	environment.ambient_light_energy = 0.38
+	environment.ambient_light_color = Color("#d2dce3")
+	environment.ambient_light_energy = 0.46
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	environment_node.environment = environment
 	add_child(environment_node)
 	var sun := DirectionalLight3D.new()
 	sun.name = "SDFSun"
 	sun.rotation_degrees = Vector3(-41, -28, 0)
-	sun.light_color = Color("#ffe5c1")
-	sun.light_energy = 0.75
+	sun.light_color = Color("#fff1dc")
+	sun.light_energy = 0.36
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.12
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_max_distance = 50.0
 	add_child(sun)
+	# Keep the unlit side of a turning face readable without whitening light hair.
+	var fill := DirectionalLight3D.new()
+	fill.name = "SDFSkyFill"
+	fill.rotation_degrees = Vector3(-17, 148, 0)
+	fill.light_color = Color("#e5edff")
+	fill.light_energy = 0.13
+	fill.shadow_enabled = false
+	add_child(fill)
 
 func _build_castle(show_progress: bool) -> void:
 	var castle_origin := Vector3(0, base_height, -4.0)
@@ -306,11 +318,11 @@ func _build_landscape_props(show_progress: bool) -> void:
 
 func _build_people_and_furnishings(show_progress: bool) -> void:
 	var characters: Array[Dictionary] = [
-		{"name": "埃德蒙", "title": "国王", "line": "城堡的门和庭院都可以亲手整理。", "position": Vector3(-4.5, base_height + 0.56, -2.6),
+		{"name": "埃德蒙", "title": "国王", "line": "城堡的门和庭院都可以亲手整理。", "position": Vector3(-4.5, base_height + 0.755, -2.6),
 			"gender": "male", "skin_color": "#e6c8b0", "hair_color": "#75624c", "eye_color": "#6c7f8d", "outfit_color": "#4e617d", "body_height": 57.0},
-		{"name": "伊莎贝拉", "title": "王后", "line": "欢迎回家，窗边能看到整座岛。", "position": Vector3(4.4, base_height + 0.56, -2.5),
+		{"name": "伊莎贝拉", "title": "王后", "line": "欢迎回家，窗边能看到整座岛。", "position": Vector3(4.4, base_height + 0.755, -2.5),
 			"gender": "female", "skin_color": "#f1d6c6", "hair_color": "#b58358", "eye_color": "#6886a7", "outfit_color": "#8a667e", "body_height": 52.0},
-		{"name": "托马斯", "title": "管家", "line": "你的房间在大厅西侧，按 F 可以推门。", "position": Vector3(3.1, base_height + 0.56, -5.9),
+		{"name": "托马斯", "title": "管家", "line": "你的房间在大厅西侧，按 F 可以推门。", "position": Vector3(3.1, base_height + 0.755, -5.9),
 			"gender": "male", "skin_color": "#edcfb3", "hair_color": "#554e49", "eye_color": "#786a59", "outfit_color": "#475552", "body_height": 54.0},
 	]
 	for index in characters.size():
