@@ -24,7 +24,7 @@ const FINISHES := {
 }
 const STONE := Color("#c6b698")
 const WOOD := Color("#70432d")
-const TILE := Color("#b14a32")
+const TILE := Color("#455670")
 const GOLD := Color("#d6ac68")
 
 var models := Models.new()
@@ -44,7 +44,7 @@ func build(field: Terrain, show_progress: bool) -> void:
 	progress_changed.emit(8.0, "正在生成漂游岛草坡与花径")
 	if show_progress: await get_tree().process_frame
 	terrain.build_surface(self)
-	progress_changed.emit(48.0, "正在以 SDF 生成漂游小院与陶瓦屋顶")
+	progress_changed.emit(48.0, "正在以 SDF 生成漂游小院与青瓦屋顶")
 	if show_progress:
 		await get_tree().process_frame
 	await _build_homestead(show_progress)
@@ -140,6 +140,11 @@ func _build_homestead(show_progress: bool) -> void:
 		_lantern(gate+Vector3(side*1.62,1.68,.39),trim)
 	trim.beam(Vector3(0,2.59,Terrain.GATE_Z),Vector3(4.48,.24,.49))
 	_roof(gate+Vector3.UP*2.66,2.35,.95,.84,trim)
+	# Short curtain above the moving leaves. The threshold remains clear.
+	for i in 5:
+		var cloth := Vector3((i-2)*.536,2.425,Terrain.GATE_Z+.34)
+		trim.beam(cloth,Vector3(.516,.34,.046),Color("#384f7c"))
+		trim.beam(cloth+Vector3(0,-.133,.028),Vector3(.508,.023,.018),GOLD)
 	# Backing for the shared world label, just in front of the gable trim.
 	var sign_at := Vector3(0,0,Terrain.GATE_Z)+Terrain.GATE_SIGN_OFFSET
 	trim.beam(sign_at-Vector3.BACK*.125,Vector3(1.54,.49,.105),Color("#40271b"))
@@ -159,6 +164,7 @@ func _build_house(origin: Vector3, trim: Joinery) -> void:
 	var half := Terrain.HOUSE.size*.5
 	var height := 4.24
 	var walls := [
+		_box(Vector3(0,4.93,0),Vector3(9.95,1.66,7.76),.062),
 		_box(Vector3(0,2.06,-half.y),Vector3(half.x*2,4.36,.4),.045),
 		_box(Vector3(0,3.50,half.y),Vector3(2.32,1.48,.4),.045),
 	]
@@ -181,14 +187,39 @@ func _build_house(origin: Vector3, trim: Joinery) -> void:
 		trim.beam(Vector3(side*2.92,1.155,door.z+.44),Vector3(1.85,.07,.39))
 		_lantern(door+Vector3(side*1.46,2.18,.44),trim)
 	_add_field(self,"SDFCottageWalls",{"op":"union","children":walls},
-		AABB(Vector3(-5.32,-.38,-4.25),Vector3(10.64,4.96,8.5)),.22,Color("#edd6b1"),true,origin)
+		AABB(Vector3(-5.32,-.38,-4.25),Vector3(10.64,6.58,8.5)),.22,Color("#edd6b1"),true,origin)
 	_build_door_pair(hall_doors,"SDFHallDoors",door-Vector3.RIGHT,door+Vector3.RIGHT,1.0,2.72,WOOD)
-	_roof(origin+Vector3.UP*4.16,5.65,4.4,3.75,trim)
+	_gallery(door-Vector3.UP*Terrain.GATE_SILL,trim)
+	_roof(origin+Vector3.UP*5.68,5.65,4.51,2.58,trim)
 	_roof(door+Vector3(0,2.99,.68),1.93,1.02,.92,trim)
 	var chimney := Vector3(3.48,6.06,origin.z-1.48)
 	trim.beam(chimney,Vector3(.88,2.65,.92),Color("#bb9c79"))
 	trim.beam(chimney+Vector3.UP*1.28,Vector3(1.16,.24,1.18),TILE)
 	trim.beam(chimney+Vector3.UP*1.56,Vector3(.93,.2,.95),WOOD)
+
+func _gallery(front: Vector3, trim: Joinery) -> void:
+	# Architectural trim shares the existing MultiMesh. The floor below stays walkable.
+	trim.beam(front+Vector3(0,3.40,.68),Vector3(9.86,.17,1.53))
+	for h: float in [3.56,4.49]:
+		trim.beam(front+Vector3(0,h,1.41),Vector3(9.70,.10,.13))
+	for i in range(-18,19):
+		trim.beam(front+Vector3(i*.261,4.02,1.41),Vector3(.072,.96,.074))
+	for side: float in [-1,1]:
+		trim.beam(front+Vector3(side*4.78,4.50,1.39),Vector3(.18,2.31,.18))
+		trim.beam(front+Vector3(side*4.78,4.49,.79),Vector3(.10,.11,1.26))
+		for x: float in [1.05,4.65]:
+			trim.beam(front+Vector3(side*x,4.50,.23),Vector3(.19,2.36,.23))
+		trim.beam(front+Vector3(side*2.92,4.43,1.48),Vector3(1.93,.23,.32),Color("#8d4d35"))
+		trim.beam(front+Vector3(side*2.92,4.53,1.48),Vector3(2.01,.057,.38))
+	for i in 5:
+		trim.beam(front+Vector3(0,3.32-i*.109,.28+i*.333),Vector3(10.43,.129,.387),TILE)
+	for i in range(-14,15):
+		trim.beam(front+Vector3(i*.36,2.81,1.54),Vector3(.134,.138,.49))
+	for h: float in [5.46,5.67]:
+		trim.beam(front+Vector3(0,h,.44),Vector3(10.76,.169,.53))
+	trim.beam(front+Vector3(0,4.55,.21),Vector3(1.84,1.87,.157),Color("#855331"))
+	for i in range(-3,4):
+		trim.beam(front+Vector3(i*.26,4.55,.30),Vector3(.045,1.85,.047))
 
 func _roof(origin: Vector3, width: float, depth: float, rise: float, trim: Joinery) -> void:
 	var step := .195 if width>3 else .115
@@ -201,13 +232,14 @@ func _roof(origin: Vector3, width: float, depth: float, rise: float, trim: Joine
 		trim.beam(base+Vector3(side*(width-.08),0,0),Vector3(.21,.23,depth*2+.25))
 		var face := base+Vector3.BACK*side*depth
 		trim.beam(face,Vector3(width*2,.22,.17))
-		trim.beam(face+Vector3.UP*rise*.5,Vector3(.16,rise,.17))
+		if width<3.0:
+			trim.beam(face+Vector3.UP*rise*.5,Vector3(.16,rise,.17))
 		for end: float in [-1,1]:
 			trim.beam(face+Vector3(end*width*.5,rise*.5,0),Vector3(Vector2(width,rise).length()+.26,.19,.24),
 				WOOD,-end*atan2(rise,width))
 			if width>3:
-				trim.beam(face+Vector3(end*1.59,1.28,0),Vector3(.17,2.52,.17))
-				trim.beam(face+Vector3(end*2.60,.77,0),Vector3(.16,2.61,.17),WOOD,end*.925)
+				trim.beam(face+Vector3(end*1.59,.90,0),Vector3(.17,1.80,.17))
+				trim.beam(face+Vector3(end*2.60,.58,0),Vector3(.16,2.45,.17),WOOD,end*1.07)
 
 func _lantern(position: Vector3, trim: Joinery) -> void:
 	var light := OmniLight3D.new()

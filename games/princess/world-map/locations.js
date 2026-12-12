@@ -14,7 +14,7 @@ window.WORLD_MAP = {
     {"id":9,"name":"边境与远野","short":"远野","color":"#e6a88f","x":688,"y":874}
   ],
   "travelPoints": [
-    {"id":1001,"name":"漂游岛","region":1,"x":1022.88,"y":565.89,"illustration":{"x":936,"y":568},"src":"02-waterways/1001-art.png","gameSrc":"02-waterways/1001-game.jpg","position":"中央湖区的独立小岛，沿花径向北通往红瓦小院","near":12}
+    {"id":1001,"name":"漂游岛","region":1,"x":1022.88,"y":565.89,"illustration":{"x":936,"y":568},"src":"02-waterways/1001-art.png","gameSrc":"02-waterways/1001-game.jpg","position":"中央湖区的独立小岛，沿花径向北通往青瓦小院","near":12}
   ],
   "points": [
     {"id":1,"name":"风铃草坡","region":0,"x":143,"y":405,"src":"01-woodlands/001-art.png","gameSrc":"01-woodlands/001-game.jpg","position":"西部林地南缘，通往桦林的花坡路口"},

@@ -61,15 +61,12 @@ vec3 plaster(vec2 uv) {
 // Inset panes, crossbars and painted wooden shutters on the plaster faces.
 vec3 casement(vec3 wall, vec2 uv, float aa) {
 	vec2 q = abs(uv);
-	float aperture = max(q.x-.58,q.y-.78);
+	float aperture = max(q.x-.90,q.y-.72);
 	float shutters = max(q.x-.97,q.y-.73);
-	vec3 shutter = vec3(.207,.346,.31)*(.87+.18*grain(uv*vec2(30.,2.)));
-	shutter *= 1.-.36*fill(.45-abs(fract(uv.x*8.)-.5),aa*8.);
-	shutter *= 1.-.36*fill(abs(q.y-.48)-.052,aa);
+	vec3 shutter = vec3(.348,.211,.127)*(.84+.19*grain(uv*vec2(30.,2.)));
 	wall = mix(wall,shutter,fill(shutters,aa));
-	vec3 glass = mix(vec3(.18,.29,.33), vec3(.54,.73,.74),smoothstep(-.8,1.,uv.y));
-	glass += .17*fill(abs(uv.x-uv.y*.45+.16)-.063,aa);
-	float mullion = min(q.x-.032,abs(q.y-.254)-.029);
+	vec3 glass = mix(vec3(.99,.70,.37), vec3(1.,.89,.66),smoothstep(-.83,.14,uv.y));
+	float mullion = min(abs(fract(uv.x*3.+.5)-.5)*.333,abs(fract(uv.y*3.5+.5)-.5)*.286)-.017;
 	vec3 oak_frame = vec3(.298,.17,.112);
 	vec3 window = mix(glass,oak_frame,fill(min(mullion,-aperture-.094),aa));
 	return mix(wall,window,fill(aperture,aa));
@@ -93,17 +90,17 @@ void fragment() {
 	} else if (kind == 2) {
 		if (n.z>.68) {
 			color = plaster(p.xy);
-			if (p.y>.46 || abs(p.x)>2.4) {
-				vec2 q = abs(vec2(abs(p.x)-.77,p.y-1.37));
-				float frame = max(q.x-.47,q.y-.73);
-				color = mix(color,vec3(.30,.17,.11),fill(frame,aa));
-				color = mix(color,mix(vec3(.185,.292,.32),vec3(.487,.674,.69),smoothstep(.65,2.06,p.y)),fill(max(frame+.089,.048-min(q.x,q.y)),aa));
-			}
+			vec2 dial = p.xy - vec2(0.,1.04);
+			float ring = length(dial);
+			vec2 lattice = abs(fract(dial*4.0+.5)-.5)*.25;
+			float opening = min(.519-ring,min(lattice.x,lattice.y)-.022);
+			vec3 moon = mix(vec3(.30,.17,.11),vec3(1.,.832,.55),smoothstep(-aa,aa,opening));
+			color = mix(color,moon,fill(ring-.60,aa));
 		} else if (facing.y<0.) {
 			color = vec3(.34,.19,.114);
 		} else {
 			vec2 tile = vec2(p.z,p.x*1.2);
-			color = courses(tile,vec2(.33,.26),vec3(.71,.312,.19),aa);
+			color = courses(tile,vec2(.33,.26),vec3(.32,.395,.516),aa);
 			color *= .9+.15*smoothstep(0.,.75,fract(tile.y/.26));
 		}
 	} else if (kind == 1) {
@@ -111,9 +108,9 @@ void fragment() {
 		if (p.y<.65) {
 			color = courses(plane,vec2(.53,.27),vec3(.59,.515,.425),aa);
 		} else if (n.y<.6 && (abs(p.x)>4.56 || abs(p.z)>3.48)) {
-			color = casement(color,vec2(abs(plane.x)-(n.z>n.x?2.92:1.86),p.y-1.85),aa);
+			color = casement(color,vec2(abs(plane.x)-(n.z>n.x?2.92:1.86),p.y-(p.y>3.4?4.66:1.85)),aa);
 		}
-		color *= .81+.19*smoothstep(0.,.62,4.24-p.y);
+		color *= .81+.19*smoothstep(0.,.62,5.78-p.y);
 	} else {
 		if (n.y>.75) plane = p.xz;
 		color = courses(plane,vec2(.61,.29),vec3(.66,.576,.46),aa);

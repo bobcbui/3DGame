@@ -29,11 +29,14 @@ static func _plant_garden(root: Node3D, rng: RandomNumberGenerator, tuft: Mesh, 
 	var blooms: Array[Transform3D] = []
 	var petals := PackedColorArray()
 	for side: float in [-1,1]:
-		for i in 280:
-			var window := i<50
+		for i in 340:
+			var window := i<50 or i>=280
 			var spot := Vector3(side*rng.randf_range(2.23,6.12),0,rng.randf_range(-2.04,2.20))
 			if window:
 				spot = Vector3(side*rng.randf_range(2.15,3.69),1.18,Terrain.HOUSE.end.y+rng.randf_range(.34,.55))
+			if i>=280:
+				spot.y = 4.564
+				spot.z = Terrain.HOUSE.end.y+rng.randf_range(1.39,1.57)
 			spot.y += Terrain.GATE_SILL
 			var size := rng.randf_range(.48,.85) if window else rng.randf_range(.75,1.27)
 			var frame := Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),spot)
