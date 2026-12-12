@@ -373,7 +373,7 @@ static func _verge_point(world,center: Vector2,id: int) -> Vector2:
 
 static func _rails(world,root: Node3D,first: Vector2,last: Vector2,name: String) -> void:
 	var runs: Array[Transform3D] = []
-	Uplands._fence(world,root,runs,first,last,maxi(2,ceili(first.distance_to(last)/2.7)),.92)
+	Uplands._fence(world,root,runs,first,last,maxi(2,ceili(first.distance_to(last)/2.7)))
 	Kit._batch(world,root,Kit.StoneRail,name,runs,180.0)
 
 static func _garden(world,root: Node3D,center: Vector2,rng: RandomNumberGenerator,radius: float) -> void:

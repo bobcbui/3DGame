@@ -101,7 +101,7 @@ func _mill(world,root: Node3D) -> void:
 	world._placard(root,"河畔水磨",world.ground(door)+Vector3.UP*2.45,Color("ffe6bc"),33.0)
 	var rails: Array[Transform3D] = []
 	var edge := at+Vector2(6.1,-7.8)
-	Uplands._fence(world,root,rails,edge,edge+Vector2(0,12.1),4,.81)
+	Uplands._fence(world,root,rails,edge,edge+Vector2(0,12.1),4)
 	Kit._batch(world,root,Kit.TimberRail,"MillYardFence",rails,220.0)
 
 func _footing(world,root: Node3D,base: Vector3,size: Vector2) -> void:
@@ -144,7 +144,7 @@ func _lookout(world,root: Node3D) -> void:
 			var c := at.lerp(corners[i+1],inner)
 			var d := at.lerp(corners[i+1],outer)
 			_paver_triangle(world,platform,base,at,[a,b,c,b,d,c])
-		if i in [0,1,2,16,17,18,19]: Uplands._fence(world,root,panels,corners[i],corners[i+1],1,.83)
+		if i in [0,1,2,16,17,18,19]: Uplands._fence(world,root,panels,corners[i],corners[i+1],1)
 	platform.generate_normals()
 	var paving := MeshInstance3D.new()
 	paving.name = "WaterfallTerracePaving"

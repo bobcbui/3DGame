@@ -209,8 +209,8 @@ func _sign(world,root: Node3D,title: String,at: Vector2) -> void:
 func _wheat_lane(world,root: Node3D,at: Vector2) -> void:
 	_house(world,root,Farmhouse,at+Vector2(17.8,-15.69),.31,1.01)
 	var rails: Array[Transform3D] = []
-	_fence(world,root,rails,at+Vector2(-27.8,-12.8),at+Vector2(-11.3,-6.1),.83)
-	_fence(world,root,rails,at+Vector2(7.3,8.1),at+Vector2(29.1,12.5),.83)
+	_fence(world,root,rails,at+Vector2(-27.8,-12.8),at+Vector2(-11.3,-6.1))
+	_fence(world,root,rails,at+Vector2(7.3,8.1),at+Vector2(29.1,12.5))
 	Kit._batch(world,root,Kit.TimberRail,"WheatFieldFences",rails,430.0)
 	_lane_lamp(world,root,at+Vector2(-6.9,5.7),-.62)
 
@@ -245,7 +245,7 @@ func _orchard(world,root: Node3D,at: Vector2) -> void:
 	Kit._batch(world,root,Pear,"FloweringPearRows",pears,410.0)
 	_house(world,root,Shed,at+Vector2(-20.1,9.12),.41,.88)
 	var rail: Array[Transform3D] = []
-	_fence(world,root,rail,at+Vector2(-5.1,13.4),at+Vector2(20.3,17.8),.89)
+	_fence(world,root,rail,at+Vector2(-5.1,13.4),at+Vector2(20.3,17.8))
 	Kit._batch(world,root,Kit.TimberRail,"OrchardCedarFence",rail,400.0)
 	_lane_lamp(world,root,at+Vector2(4.9,-5.3),1.21)
 
@@ -254,7 +254,7 @@ func _pumpkin_cottage(world,root: Node3D,at: Vector2) -> void:
 	_house(world,root,Shed,at+Vector2(-12.95,10.7),2.14,.81)
 	_lane_lamp(world,root,at+Vector2(3.1,-6.73),1.36)
 	var edging: Array[Transform3D] = []
-	_fence(world,root,edging,at+Vector2(5.8,11.6),at+Vector2(22.2,10.5),.81)
+	_fence(world,root,edging,at+Vector2(5.8,11.6),at+Vector2(22.2,10.5))
 	Kit._batch(world,root,Kit.TimberRail,"PumpkinGardenEdging",edging,330.0)
 
 func _vine_hill(world,root: Node3D,at: Vector2) -> void:
@@ -273,8 +273,8 @@ func _hillside_village(world,root: Node3D,at: Vector2) -> void:
 		[13.95,-9.7,-.61,.96,Cottage],[26.9,-16.92,-1.05,.94,Farmhouse],[-25.0,3.77,.10,.73,Shed]]:
 		_house(world,root,lot[4],at+Vector2(lot[0],lot[1]),lot[2],lot[3])
 	var rails: Array[Transform3D] = []
-	_fence(world,root,rails,at+Vector2(6.3,8.2),at+Vector2(24.7,13.8),.89)
-	_fence(world,root,rails,at+Vector2(-23.0,12.9),at+Vector2(-6.1,11.5),.89)
+	_fence(world,root,rails,at+Vector2(6.3,8.2),at+Vector2(24.7,13.8))
+	_fence(world,root,rails,at+Vector2(-23.0,12.9),at+Vector2(-6.1,11.5))
 	Kit._batch(world,root,Kit.TimberRail,"VillageGardenRails",rails,340.0)
 	_lane_lamp(world,root,at+Vector2(7.1,5.4),1.72)
 
@@ -294,7 +294,7 @@ func _apiary(world,root: Node3D,at: Vector2) -> void:
 		[Vector2(10.0,-8.3),Vector2(10.0,7.6)],[Vector2(-6.4,7.6),Vector2(-2.8,7.6)],[Vector2(2.8,7.6),Vector2(10.0,7.6)]]:
 		var a: Vector2 = yard+line[0]
 		var b: Vector2 = yard+line[1]
-		Highland._fence(world,root,walls,a,b,maxi(1,roundi(a.distance_to(b)/3.05)),.87)
+		Highland._fence(world,root,walls,a,b,maxi(1,roundi(a.distance_to(b)/3.05)))
 	Kit._batch(world,root,Highland.Parapet,"ApiaryGardenWall",walls,390.0)
 	_lane_lamp(world,root,at+Vector2(5.4,-5.7),.15)
 
@@ -506,8 +506,8 @@ func _near_building(world,point: Vector2) -> bool:
 		if maxf(local.x,local.y)<.65: return true
 	return false
 
-func _fence(world,root: Node3D,rails: Array[Transform3D],a: Vector2,b: Vector2,height: float) -> void:
-	Highland._fence(world,root,rails,a,b,maxi(2,roundi(a.distance_to(b)/3.02)),height)
+func _fence(world,root: Node3D,rails: Array[Transform3D],a: Vector2,b: Vector2) -> void:
+	Highland._fence(world,root,rails,a,b,maxi(2,roundi(a.distance_to(b)/3.02)))
 
 func _lane_lamp(world,root: Node3D,at: Vector2,yaw: float) -> void:
 	if not _clear_ground(world,at,.73): return

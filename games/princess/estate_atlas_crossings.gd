@@ -4,6 +4,9 @@ extends RefCounted
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Landmark := preload("res://games/princess/estate_landmark.gd")
 const Masonry := preload("res://games/princess/assets/atlas_ashlar_span.glb")
+# From the walking surface to the rail cap, excluding buried tenons.
+const RAIL_HEIGHT := 1.08
+const Parapet := preload("res://games/princess/assets/atlas_highland_parapet.glb")
 const StoneRail := preload("res://games/princess/assets/atlas_stone_rail.glb")
 const TimberRail := preload("res://games/princess/assets/atlas_timber_rail.glb")
 const RopeRail := preload("res://games/princess/assets/atlas_highland_rope_rail.glb")
@@ -105,7 +108,7 @@ static func _deck_mesh(origin: Vector3,bridge: Atlas.Crossing,collision: bool) -
 			for side: int in [-1,1]:
 				var previous := left if side<0 else right
 				var following := next_left if side<0 else next_right
-				var rail := Vector3.UP*.93
+				var rail := Vector3.UP*RAIL_HEIGHT
 				if side<0: _quad(tool,previous+rail,previous,following+rail,following)
 				else: _quad(tool,previous,previous+rail,following,following+rail)
 		left = next_left
@@ -291,7 +294,19 @@ static func _batch(world,root: Node3D,asset: PackedScene,title: String,placement
 		offset = node.transform*offset
 		node = node.get_parent() as Node3D
 	var adjusted: Array[Transform3D] = []
-	for placement in placements: adjusted.append(placement*offset)
+	# Stretch the upright axis only. Horizontal bays still meet exactly on
+	# corners and slopes, and the imported root offset stays in mesh space.
+	var cap := 0.0
+	match asset:
+		StoneRail: cap = .945
+		TimberRail: cap = 1.028
+		RopeRail: cap = 1.070
+		MoonRail: cap = .926
+		Parapet: cap = .877
+	for placement in placements:
+		if cap > 0.0:
+			placement.basis.y = placement.basis.y.normalized() * (RAIL_HEIGHT / cap)
+		adjusted.append(placement*offset)
 	var geometry: Mesh = part.mesh
 	if architecture:
 		world._finish_stone(source,true)

@@ -77,8 +77,8 @@ static func _hut(world,root: Node3D) -> void:
 	world._placard(root,"高原牧屋",base+Vector3(0,2.74,4.7),Color("ffe7b0"),32.0)
 	world._place_lantern(at+Vector2(-3.68,5.5),true)
 	var fences: Array[Transform3D] = []
-	_fence(world,root,fences,at+Vector2(-12,3.3),at+Vector2(-7.5,11),3,1.0)
-	_fence(world,root,fences,at+Vector2(8.5,-.7),at+Vector2(13.5,6.3),3,1.0)
+	_fence(world,root,fences,at+Vector2(-12,3.3),at+Vector2(-7.5,11),3)
+	_fence(world,root,fences,at+Vector2(8.5,-.7),at+Vector2(13.5,6.3),3)
 	Kit._batch(world,root,Kit.TimberRail,"PastureFences",fences,370.0)
 	_slope_plants(world,root,at,"PastureVerge",17.5)
 
@@ -100,7 +100,7 @@ static func _stairs(world,root: Node3D) -> void:
 			var basis := Basis(Vector3.UP,yaw)*Basis.from_scale(Vector3(1.46,1.03,step_length/1.09))
 			treads.append(Transform3D(basis,base+Vector3.UP*.052))
 		for side: float in [-1,1]:
-			_fence(world,root,rails,first+normal*side*3.36,last+normal*side*3.36,ceili(first.distance_to(last)/4.5),.93)
+			_fence(world,root,rails,first+normal*side*3.36,last+normal*side*3.36,ceili(first.distance_to(last)/4.5))
 	Kit._batch(world,root,Steps,"TalusSteps",treads,390.0)
 	(root.get_node("TalusSteps") as MultiMeshInstance3D).material_override = _weathered_stone(Color("818780"),.19)
 	Kit._batch(world,root,Kit.TimberRail,"TalusHandrails",rails,390.0)
@@ -125,7 +125,7 @@ static func _lookout(world,root: Node3D,node_name: String,at: Vector2,yaw: float
 			platform.set_uv(p-at)
 			platform.add_vertex(world.ground(p)-base+Vector3.UP*.15)
 		if i in [12,13,14,15,16,17,18,19]:
-			_fence(world,root,panels,corners[i],corners[i+1],1,1.05)
+			_fence(world,root,panels,corners[i],corners[i+1],1)
 	platform.generate_normals()
 	var plaza := MeshInstance3D.new()
 	plaza.name = node_name
@@ -243,7 +243,7 @@ static func _ledge(world,root: Node3D) -> void:
 		part.material_override = skin
 		part.create_trimesh_collision()
 	var rail: Array[Transform3D] = []
-	_fence(world,root,rail,eave_approach+Vector2(-17,6.0),eave_approach+Vector2(20,8.1),11,.89)
+	_fence(world,root,rail,eave_approach+Vector2(-17,6.0),eave_approach+Vector2(20,8.1),11)
 	Kit._batch(world,root,Kit.TimberRail,"FalconLedgeRailing",rail,380.0)
 	world._placard(root,"鹰隼岩廊",world.ground(eave_approach+Vector2(11.9,3.1))+Vector3.UP*2.2,Color("fff3dd"),35.0)
 	world._place_lantern(eave_approach+Vector2(4.1,5.4),true)
@@ -343,13 +343,15 @@ static func _autumn_ridge(world,root: Node3D) -> void:
 			groves.append(Transform3D(Basis(Vector3.UP,i*1.7+j*.95).scaled(Vector3.ONE*size),base-Vector3.UP*.06))
 	Kit._batch(world,root,Maple,"AutumnRidgeMaples",groves,610.0)
 
-static func _fence(world,root: Node3D,panels: Array[Transform3D],first: Vector2,last: Vector2,n: int,height: float) -> void:
+static func _fence(world,root: Node3D,panels: Array[Transform3D],first: Vector2,last: Vector2,n: int) -> void:
 	for i in n:
 		var a: Vector3 = world.ground(first.lerp(last,float(i)/n))
 		var b: Vector3 = world.ground(first.lerp(last,float(i+1)/n))
 		panels.append(Kit._module(a,b,3.0))
-		var body: StaticBody3D = world.solid(root,(a+b)*.5+Vector3.UP*height*.42,Vector3(a.distance_to(b),height,.31))
-		body.rotation.y = atan2(a.z-b.z,b.x-a.x)
+		var frame: Transform3D = panels[-1]
+		var rise := frame.basis.y * Kit.RAIL_HEIGHT
+		var body: StaticBody3D = world.solid(root,frame.origin+rise*.5,Vector3(a.distance_to(b),Kit.RAIL_HEIGHT,.31))
+		body.basis = frame.basis.orthonormalized()
 
 static func _slope_plants(world,root: Node3D,center: Vector2,label: String,radius := 28.0) -> void:
 	var ferns: Array[Transform3D] = []

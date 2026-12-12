@@ -189,9 +189,9 @@ func _pasture(world,root: Node3D,at: Vector2) -> void:
 	for line: Array in [[front+Vector2(-8.1,3.1),front+Vector2(-3.9,0)],
 		[front+Vector2(4.2,0),front+Vector2(32.1,-.9)],[front+Vector2(32.1,-.9),front+Vector2(39.7,-21.4)],
 		[front+Vector2(39.7,-21.4),front+Vector2(34.4,-39.1)],[front+Vector2(34.4,-39.1),front+Vector2(8.0,-43.5)]]:
-		_fence(world,root,rails,line[0],line[1],.91)
+		_fence(world,root,rails,line[0],line[1])
 	for line: Array in [[front+Vector2(-3.70,0.0),front+Vector2(-1.20,0.0)],[front+Vector2(1.20,0.0),front+Vector2(3.70,0.0)]]:
-		_fence(world,root,rails,line[0],line[1],.91)
+		_fence(world,root,rails,line[0],line[1])
 	Kit._batch(world,root,Kit.TimberRail,"PastureSplitRails",rails,360.0)
 	for gap in [-1.20,1.20]:
 		_rock(world,root,front+Vector2(gap,.09),.28,Vector3(.37,.34,.33),"PastureGateHingeStone")
@@ -233,8 +233,8 @@ func _mist_edge(world,root: Node3D,at: Vector2) -> void:
 	var arch: Node3D = world.Landmark.place(root,RuinArches,world.ground(arch_site),-.15,.57)
 	arch.name = "MistEdgeHorizonArch"
 	var rails: Array[Transform3D] = []
-	_fence(world,root,rails,at+Vector2(1.0,-18.0),at+Vector2(24.0,-39.0),.86)
-	_fence(world,root,rails,at+Vector2(24.0,-39.0),at+Vector2(38.0,-51.0),.86)
+	_fence(world,root,rails,at+Vector2(1.0,-18.0),at+Vector2(24.0,-39.0))
+	_fence(world,root,rails,at+Vector2(24.0,-39.0),at+Vector2(38.0,-51.0))
 	Kit._batch(world,root,Kit.TimberRail,"ForestBoundaryFence",rails,290.0)
 	for i in 3:
 		var low := at+Vector2(17.0+i*29.7,-42.6-i*10.4)
@@ -295,7 +295,7 @@ func _windmill(world,root: Node3D,at: Vector2) -> void:
 	_flower_field(world,root,at+Vector2(-2.4,-11.9),Vector2(10.7,8.4),0,555,132.0,1.32)
 	_flower_field(world,root,at+Vector2(6.6,9.4),Vector2(14.0,5.9),0,421,128.0,1.27)
 	var rails: Array[Transform3D] = []
-	_fence(world,root,rails,side+Vector2(9.4,-7.9),side+Vector2(13.2,4.1),.78)
+	_fence(world,root,rails,side+Vector2(9.4,-7.9),side+Vector2(13.2,4.1))
 	Kit._batch(world,root,Kit.TimberRail,"WindmillYardFence",rails,260.0)
 	_lantern(world,root,at+Vector2(2.95,-4.2),-.88)
 
@@ -400,8 +400,8 @@ func _flower_field(world,root: Node3D,at: Vector2,radii: Vector2,tint: int,count
 		flowers.append(_stance(world.ground(point),theta,Vector3.ONE*size))
 	world.Field.batch(root,world.Field.Model.FLOWERS,flowers,tint,reach)
 
-func _fence(world,root: Node3D,items: Array[Transform3D],a: Vector2,b: Vector2,height: float) -> void:
-	Uplands._fence(world,root,items,a,b,maxi(1,roundi(a.distance_to(b)/3.0)),height)
+func _fence(world,root: Node3D,items: Array[Transform3D],a: Vector2,b: Vector2) -> void:
+	Uplands._fence(world,root,items,a,b,maxi(1,roundi(a.distance_to(b)/3.0)))
 
 func _shelter(world,root: Node3D,at: Vector2,yaw: float,scale: float,closed: bool) -> void:
 	var building: Node3D = world.Landmark.building(world,root,Uplands.Hut if closed else Uplands.Lookout,world.ground(at),yaw,scale)

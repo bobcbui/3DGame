@@ -433,7 +433,7 @@ static func _bank_stones(world,root: Node3D,at: Vector2,rng: RandomNumberGenerat
 
 static func _fence(world,root: Node3D,first: Vector2,last: Vector2,title: String) -> void:
 	var frames: Array[Transform3D] = []
-	Uplands._fence(world,root,frames,first,last,maxi(1,ceili(first.distance_to(last)/3.0)),.91)
+	Uplands._fence(world,root,frames,first,last,maxi(1,ceili(first.distance_to(last)/3.0)))
 	Kit._batch(world,root,Kit.TimberRail,title,frames,265.0)
 
 static func _sign_point(world,at: Vector2,id: int) -> Vector2:
