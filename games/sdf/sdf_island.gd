@@ -11,19 +11,18 @@ const Meadow := preload("res://games/sdf/island_meadow.gd")
 const Avatar := preload("res://games/sdf/hybrid_avatar.gd")
 
 const Facade := preload("res://games/sdf/island_keep.gdshader")
-enum Finish { RAMPART, TOWER, HALL, ROOF, DOOR, LANTERN }
+enum Finish { STONE, PLASTER, ROOF, DOOR, LANTERN, JOINERY }
 const FINISHES := {
-	"SDFCastleCurtainWalls": Finish.RAMPART,
-	"SDFCastleTowers": Finish.TOWER,
-	"SDFGreatHallWalls": Finish.HALL,
-	"SDFHallGableRoof": Finish.ROOF,
+	"SDFCourtyardFloor": Finish.STONE,
+	"SDFGardenWall": Finish.STONE,
+	"SDFCottageWalls": Finish.PLASTER,
+	"SDFTiledRoof": Finish.ROOF,
 	"SDFDoorLeaf": Finish.DOOR,
 	"SDFGateSconce": Finish.LANTERN,
 }
-const STONE := Color("#8e9daa")
-const LIGHT_STONE := Color("#c0b8a5")
-const ROOF := Color("#5d718a")
-const WOOD := Color("#755947")
+const STONE := Color("#c6b698")
+const WOOD := Color("#70432d")
+const TILE := Color("#b14a32")
 const GOLD := Color("#d6ac68")
 
 var base_height := Terrain.FOUNDATION
@@ -39,13 +38,13 @@ var _hall_open := false
 
 func build(field: Terrain, show_progress: bool) -> void:
 	terrain = field
-	progress_changed.emit(8.0, "正在生成云岚岛山坡与城堡小径")
+	progress_changed.emit(8.0, "正在生成云岚岛草坡与花径")
 	if show_progress: await get_tree().process_frame
 	terrain.build_surface(self)
-	progress_changed.emit(48.0, "正在以 SDF 生成城堡石墙与屋顶")
+	progress_changed.emit(48.0, "正在以 SDF 生成云岚小院与陶瓦屋顶")
 	if show_progress:
 		await get_tree().process_frame
-	await _build_castle(show_progress)
+	await _build_homestead(show_progress)
 	progress_changed.emit(69.0, "正在生成林木、礁石与庭院")
 	if show_progress:
 		await get_tree().process_frame
@@ -54,7 +53,7 @@ func build(field: Terrain, show_progress: bool) -> void:
 	progress_changed.emit(76.0, "正在铺设草甸与野花")
 	if show_progress: await get_tree().process_frame
 	grass = Meadow.populate(self, terrain, clearings)
-	progress_changed.emit(84.0, "正在生成角色与城堡陈设")
+	progress_changed.emit(84.0, "正在生成角色与屋内陈设")
 	if show_progress:
 		await get_tree().process_frame
 	await _build_people_and_furnishings(show_progress)
@@ -73,8 +72,8 @@ func follow_player(delta: float, at: Vector3) -> void:
 
 func nearest_interaction(position: Vector3) -> Dictionary:
 	var choices: Array[Dictionary] = [
-		{"id": "gate", "name": "城堡外门", "position": Vector3(0, base_height, 3.15), "radius": 2.8},
-		{"id": "hall", "name": "大厅", "position": Vector3(0, base_height, -3.85), "radius": 2.8},
+		{"id": "gate", "name": "小院木门", "position": Vector3(0, base_height, Terrain.GATE_Z), "radius": 2.8},
+		{"id": "hall", "name": "大厅", "position": Vector3(0, base_height, Terrain.HOUSE.end.y), "radius": 2.8},
 		{"id": "bed", "name": "自己的房间", "position": Vector3(-2.6, base_height, -9.45), "radius": 1.8},
 	]
 	for person: Dictionary in people:
@@ -94,7 +93,7 @@ func interact(target: Dictionary) -> String:
 	if id == "gate":
 		_gate_open = not _gate_open
 		_animate_pair(gate_doors, _gate_open, 1.25)
-		return "城堡外门已%s" % ("推开" if _gate_open else "合上")
+		return "小院木门已%s" % ("推开" if _gate_open else "合上")
 	if id == "hall":
 		_hall_open = not _hall_open
 		_animate_pair(hall_doors, _hall_open, 1.38)
@@ -105,113 +104,169 @@ func interact(target: Dictionary) -> String:
 		return "%s · %s：%s" % [str(target.name), str(target.title), str(target.line)]
 	return "这里没有可交互的物件"
 
-func _build_castle(show_progress: bool) -> void:
-	var castle_origin := Vector3(0, base_height, -4.0)
-	var walls: Array = []
-	var wall_y := 4.0
-	var wall_height := 7.6
-	var width := 15.0
-	var depth := 15.0
-	var thickness := 0.72
-	walls.append(_box(Vector3(0, wall_y, -depth * 0.5), Vector3(width, wall_height, thickness), 0.11))
-	walls.append(_box(Vector3(-width * 0.5, wall_y, 0), Vector3(thickness, wall_height, depth), 0.11))
-	walls.append(_box(Vector3(width * 0.5, wall_y, 0), Vector3(thickness, wall_height, depth), 0.11))
-	var gate_clear := 2.9
-	var wing := (width - gate_clear) * 0.5
-	walls.append(_box(Vector3(-(gate_clear + wing) * 0.5, wall_y, depth * 0.5), Vector3(wing, wall_height, thickness), 0.10))
-	walls.append(_box(Vector3((gate_clear + wing) * 0.5, wall_y, depth * 0.5), Vector3(wing, wall_height, thickness), 0.10))
-	walls.append(_box(Vector3(0, 6.035, depth * 0.5), Vector3(gate_clear + 0.4, 3.53, thickness), 0.10))
-	walls.append(_box(Vector3(0, 0.48, 0), Vector3(width - 0.4, 0.55, depth - 0.4), 0.12))
-	for z_side in [-1.0, 1.0]:
-		if z_side < 0.0:
-			walls.append({"op": "repeated_box", "offset": Vector3(0, 8.03, z_side * 7.25),
-				"size": Vector3(0.55, 0.62, 0.90), "rounding": 0.08, "repeat_axis": "x",
-				"repeat_count": 13, "repeat_spacing": 1.17,
-				"bounds_size": Vector3(14.59, 0.62, 0.90)})
-		else:
-			for side_sign in [-1.0, 1.0]:
-				walls.append({"op": "repeated_box", "offset": Vector3(side_sign * 4.68, 8.03, z_side * 7.25),
-					"size": Vector3(0.55, 0.62, 0.90), "rounding": 0.08, "repeat_axis": "x",
-					"repeat_count": 5, "repeat_spacing": 1.17,
-					"bounds_size": Vector3(5.79, 0.62, 0.90)})
-	for x_side in [-1.0, 1.0]:
-		walls.append({"op": "repeated_box", "offset": Vector3(x_side * 7.25, 8.03, 0),
-			"size": Vector3(0.90, 0.62, 0.55), "rounding": 0.08, "repeat_axis": "z",
-			"repeat_count": 11, "repeat_spacing": 1.28,
-			"bounds_size": Vector3(0.90, 0.62, 13.35)})
-	var castle_field := {"op": "union", "children": walls, "palette": "stone", "color": STONE}
-	var wall_mesh := _add_field(self, "SDFCastleCurtainWalls", castle_field,
-		AABB(Vector3(-8.2, 0.0, -8.2), Vector3(16.4, 9.2, 16.4)), 0.30, STONE, true, castle_origin)
-	if wall_mesh != null:
-		_add_concave_collision(wall_mesh, wall_mesh.mesh)
-	progress_changed.emit(53.0, "城堡石墙与垛口已完成，正在生成角楼")
-	if show_progress:
-		await get_tree().process_frame
-	var towers := _add_field(self, "SDFCastleTowers", _tower_field(),
-		AABB(Vector3(-9.4, 0.0, -9.4), Vector3(18.8, 12.2, 18.8)), 0.40, STONE, true, castle_origin)
-	if towers != null:
-		_add_concave_collision(towers, towers.mesh)
-	progress_changed.emit(58.0, "正在铺设城堡庭院")
-	if show_progress:
-		await get_tree().process_frame
-	var courtyard := _add_field(self, "SDFCourtyardFloor", _box(Vector3(0, 0.38, 0), Vector3(13.2, 0.35, 13.2), 0.12),
-		AABB(Vector3(-7.0, 0.05, -7.0), Vector3(14.0, 0.85, 14.0)), 0.20, LIGHT_STONE, true, castle_origin)
-	if courtyard != null:
-		_add_concave_collision(courtyard, courtyard.mesh)
-	await _build_hall(castle_origin, show_progress)
-	_build_door_pair(gate_doors, "SDFCastleGate", Vector3(-1.45, base_height + 0.73, 3.10),
-		Vector3(1.45, base_height + 0.73, 3.10), 1.45, 3.6, WOOD)
-	_build_door_pair(hall_doors, "SDFHallDoors", Vector3(-1.0, base_height + 0.73, -3.85),
-		Vector3(1.0, base_height + 0.73, -3.85), 1.0, 2.8, Color("#624535"))
-	for x in [-2.24, 2.24]:
-		var lamp := OmniLight3D.new()
-		lamp.position = Vector3(x, base_height + 3.18, 4.36)
-		lamp.light_color = Color("#ffd59a")
-		lamp.light_energy = 0.32
-		lamp.omni_range = 5.0
-		lamp.shadow_enabled = false
-		add_child(lamp)
-		_add_field(self, "SDFGateSconce", {"op": "rounded_box", "offset": Vector3(x, base_height + 3.18, 4.02),
-			"size": Vector3(0.25, 0.56, 0.23), "rounding": 0.07, "palette": "stone", "color": GOLD},
-			AABB(Vector3(x - 0.3, base_height + 2.83, 3.72), Vector3(0.6, 0.7, 0.6)), 0.07, GOLD, false)
+# Dimensions below are relative to the finished courtyard, not the ground
+# under its foundation. The door pivots and the map use the same plan.
+func _build_homestead(show_progress: bool) -> void:
+	var level := Terrain.GATE_SILL
+	var yard := Vector3(0, level, Terrain.COURT.get_center().y)
+	_add_field(self, "SDFCourtyardFloor", _box(Vector3(0,-.44,0), Vector3(Terrain.COURT.size.x,.88,Terrain.COURT.size.y), .055),
+		AABB(Vector3(-7.55,-1.12,-7.55), Vector3(15.1,1.36,15.1)), .36, STONE, true, yard)
+	var trim := Joinery.new()
+	var wall := [_box(Vector3(0,.09,-7.1), Vector3(14.5,.56,.37), .045)]
+	for side: float in [-1,1]:
+		wall.append(_box(Vector3(side*7.1,.09,0),Vector3(.37,.56,14.4),.045))
+		wall.append(_box(Vector3(side*4.35,.09,7.1),Vector3(5.72,.56,.37),.045))
+		trim.rail(Vector3(side*7.1,.71,-4.0), Vector3(.14,.17,14.4))
+		trim.rail(Vector3(side*4.35,.71,Terrain.GATE_Z), Vector3(5.72,.17,.14))
+		for i in 9:
+			trim.beam(Vector3(side*7.1,.62,Terrain.GATE_Z-i*1.775), Vector3(.22,.82,.22))
+		for i in range(1,4):
+			trim.beam(Vector3(side*(1.6+i*1.375),.62,Terrain.GATE_Z), Vector3(.22,.82,.22))
+	trim.rail(Vector3(0,.71,-11.1), Vector3(14.4,.17,.14))
+	_add_field(self,"SDFGardenWall",{"op":"union","children":wall},
+		AABB(Vector3(-7.6,-.45,-7.6),Vector3(15.2,1.05,15.2)),.185,STONE,true,yard)
+	progress_changed.emit(54.0, "正在搭建小院木门与廊灯")
+	if show_progress: await get_tree().process_frame
+	var gate := Vector3(0,level,Terrain.GATE_Z)
+	_build_door_pair(gate_doors,"SDFGardenGate",gate-Vector3.RIGHT*1.45,gate+Vector3.RIGHT*1.45,1.45,1.56,WOOD)
+	for side: float in [-1,1]:
+		var post := Vector3(side*1.62,1.3,Terrain.GATE_Z)
+		trim.beam(post,Vector3(.36,2.7,.36))
+		trim.beam(post+Vector3.UP*.78,Vector3(.52,.13,.53),GOLD)
+		trim.beam(post+Vector3(-side*.28,.95,0),Vector3(.13,.97,.18),WOOD,side*.78)
+		_lantern(gate+Vector3(side*1.62,1.68,.39),trim)
+	trim.beam(Vector3(0,2.59,Terrain.GATE_Z),Vector3(4.48,.24,.49))
+	_roof(gate+Vector3.UP*2.66,2.35,.95,.84,trim)
+	# Backing for the shared world label, just in front of the gable trim.
+	var sign_at := Vector3(0,0,Terrain.GATE_Z)+Terrain.GATE_SIGN_OFFSET
+	trim.beam(sign_at-Vector3.BACK*.125,Vector3(1.54,.49,.105),Color("#40271b"))
+	for side: float in [-1,1]:
+		trim.beam(sign_at+Vector3(0,side*.216,-.067),Vector3(1.48,.026,.021),GOLD)
+	progress_changed.emit(59.0, "正在搭建云岚小院主屋")
+	if show_progress: await get_tree().process_frame
+	var home := Terrain.HOUSE.get_center()
+	var origin := Vector3(home.x,level,home.y)
+	_build_house(origin,trim)
+	trim.finish(self,level)
+	progress_changed.emit(65.0, "正在布置大厅和卧室")
+	if show_progress: await get_tree().process_frame
+	_furnish(yard-Vector3.UP*.21)
 
-func _build_hall(origin: Vector3, show_progress: bool) -> void:
-	var walls: Array = []
-	var half_w := 4.8
-	var half_d := 3.7
-	var h := 4.8
-	var t := 0.46
-	walls.append(_box(Vector3(0, h * 0.5, -half_d), Vector3(half_w * 2.0, h, t), 0.08))
-	walls.append(_box(Vector3(-half_w, h * 0.5, 0), Vector3(t, h, half_d * 2.0), 0.08))
-	walls.append(_box(Vector3(half_w, h * 0.5, 0), Vector3(t, h, half_d * 2.0), 0.08))
-	walls.append(_box(Vector3(-(half_w + 1.05) * 0.5, h * 0.5, half_d), Vector3(half_w - 1.05, h, t), 0.08))
-	walls.append(_box(Vector3((half_w + 1.05) * 0.5, h * 0.5, half_d), Vector3(half_w - 1.05, h, t), 0.08))
-	var wall_mesh := _add_field(self, "SDFGreatHallWalls", {"op": "union", "children": walls, "palette": "stone", "color": LIGHT_STONE},
-		AABB(Vector3(-5.3, 0, -4.15), Vector3(10.6, 5.4, 8.3)), 0.24, LIGHT_STONE, true, origin + Vector3(0, 0.36, -3.55))
-	if wall_mesh != null:
-		_add_concave_collision(wall_mesh, wall_mesh.mesh)
-	progress_changed.emit(62.0, "正在搭建城堡大厅内部")
-	if show_progress:
-		await get_tree().process_frame
-	var roof := _add_field(self, "SDFHallGableRoof", {"op": "gable", "offset": Vector3(0, 5.0, -3.55), "half_width": 5.55,
-		"half_depth": 4.2, "rise": 2.35, "palette": "stone", "color": ROOF},
-		AABB(Vector3(-5.8, 4.7, -8.0), Vector3(11.6, 3.0, 8.9)), 0.22, ROOF, true, origin)
-	if roof != null:
-		_add_concave_collision(roof, roof.mesh)
-	progress_changed.emit(65.0, "正在修整大厅屋顶与房间地面")
-	if show_progress:
-		await get_tree().process_frame
-	var floor_mesh := _add_field(self, "SDFHallFloor", _box(Vector3(0, 0.22, -3.55), Vector3(9.0, 0.34, 6.8), 0.12),
-		AABB(Vector3(-4.8, 0.02, -7.2), Vector3(9.6, 0.7, 7.4)), 0.18, Color("#b39878"), true, origin)
-	if floor_mesh != null:
-		_add_concave_collision(floor_mesh, floor_mesh.mesh)
-	# Interior furniture is also built from SDF box unions, with cloth and timber
-	# distinguished by material color rather than imported textures.
+func _build_house(origin: Vector3, trim: Joinery) -> void:
+	var half := Terrain.HOUSE.size*.5
+	var height := 4.24
+	var walls := [
+		_box(Vector3(0,2.06,-half.y),Vector3(half.x*2,4.36,.4),.045),
+		_box(Vector3(0,3.50,half.y),Vector3(2.32,1.48,.4),.045),
+	]
+	var door := origin+Vector3.BACK*half.y
+	for side: float in [-1,1]:
+		walls.append(_box(Vector3(side*half.x,2.06,0),Vector3(.4,4.36,half.y*2),.045))
+		walls.append(_box(Vector3(side*(half.x+1.03)*.5,2.06,half.y),Vector3(half.x-1.03,4.36,.4),.045))
+		for z: float in [Terrain.HOUSE.position.y,Terrain.HOUSE.end.y]:
+			for x: float in [1.15,4.78]:
+				trim.beam(Vector3(side*x,2.12,z),Vector3(.24,4.28,.55))
+			trim.beam(Vector3(side*4.12,3.55,z),Vector3(.15,1.68,.52),WOOD,-side*.82)
+			trim.beam(Vector3(side*2.92,.98,z),Vector3(1.94,.17,.86))
+		trim.beam(Vector3(side*half.x,2.12,origin.z),Vector3(.54,height,.24))
+		for y: float in [.62,3.08,4.12]:
+			trim.beam(Vector3(side*half.x,y,origin.z),Vector3(.55,.19,8.3))
+			if y>3 or side<0:
+				trim.beam(Vector3(0,y,origin.z+side*half.y),Vector3(10.2,.19,.56))
+		trim.beam(Vector3(side*3.07,.62,door.z),Vector3(3.94,.19,.56))
+		trim.beam(Vector3(side*2.92,1.06,door.z+.44),Vector3(1.76,.21,.34),Color("#85452d"))
+		trim.beam(Vector3(side*2.92,1.155,door.z+.44),Vector3(1.85,.07,.39))
+		_lantern(door+Vector3(side*1.46,2.18,.44),trim)
+	_add_field(self,"SDFCottageWalls",{"op":"union","children":walls},
+		AABB(Vector3(-5.32,-.38,-4.25),Vector3(10.64,4.96,8.5)),.22,Color("#edd6b1"),true,origin)
+	_build_door_pair(hall_doors,"SDFHallDoors",door-Vector3.RIGHT,door+Vector3.RIGHT,1.0,2.8,WOOD)
+	_roof(origin+Vector3.UP*4.16,5.65,4.4,3.75,trim)
+	_roof(door+Vector3(0,2.99,.68),1.93,1.02,.92,trim)
+	var chimney := Vector3(3.48,6.06,origin.z-1.48)
+	trim.beam(chimney,Vector3(.88,2.65,.92),Color("#bb9c79"))
+	trim.beam(chimney+Vector3.UP*1.28,Vector3(1.16,.24,1.18),TILE)
+	trim.beam(chimney+Vector3.UP*1.56,Vector3(.93,.2,.95),WOOD)
+
+func _roof(origin: Vector3, width: float, depth: float, rise: float, trim: Joinery) -> void:
+	var step := .195 if width>3 else .115
+	var gable := {"op":"gable","half_width":width,"half_depth":depth,"rise":rise}
+	var extents := Vector3(width,.0,depth)+Vector3.ONE*step*1.6
+	_add_field(self,"SDFTiledRoof",gable,AABB(-extents,extents*2+Vector3.UP*rise),step,TILE,true,origin)
+	var base := origin-Vector3.UP*Terrain.GATE_SILL
+	trim.beam(base+Vector3.UP*rise,Vector3(.23,.19,depth*2+.3),TILE)
+	for side: float in [-1,1]:
+		trim.beam(base+Vector3(side*(width-.08),0,0),Vector3(.21,.23,depth*2+.25))
+		var face := base+Vector3.BACK*side*depth
+		trim.beam(face,Vector3(width*2,.22,.17))
+		trim.beam(face+Vector3.UP*rise*.5,Vector3(.16,rise,.17))
+		for end: float in [-1,1]:
+			trim.beam(face+Vector3(end*width*.5,rise*.5,0),Vector3(Vector2(width,rise).length()+.26,.19,.24),
+				WOOD,-end*atan2(rise,width))
+			if width>3:
+				trim.beam(face+Vector3(end*1.59,1.28,0),Vector3(.17,2.52,.17))
+				trim.beam(face+Vector3(end*2.60,.77,0),Vector3(.16,2.61,.17),WOOD,end*.925)
+
+func _lantern(position: Vector3, trim: Joinery) -> void:
+	var light := OmniLight3D.new()
+	light.position = position+Vector3.BACK*.23
+	light.light_color = Color("#ffd294")
+	light.light_energy = .34
+	light.omni_range = 4.4
+	add_child(light)
+	_add_field(self,"SDFGateSconce",_box(Vector3.ZERO,Vector3(.23,.42,.22),.06),
+		AABB(Vector3(-.2,-.3,-.2),Vector3(.4,.6,.4)),.055,GOLD,false,position)
+	for sign_y: float in [-1,1]:
+		trim.beam(position-Vector3.UP*Terrain.GATE_SILL+Vector3(0,sign_y*.21,-.07),Vector3(.31,.08,.45))
+
+# All rails, posts, window sills and trusses share one beveled SDF profile.
+class Joinery:
+	var frames: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	var fence := StaticBody3D.new()
+
+	func rail(center: Vector3, size: Vector3) -> void:
+		beam(center,size)
+		var hit := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = size
+		hit.shape = box
+		hit.position = center
+		fence.add_child(hit)
+
+	func beam(center: Vector3, size: Vector3, tint := WOOD, roll := 0.0) -> void:
+		frames.append(Transform3D(Basis(Vector3.BACK,roll).scaled_local(size),center))
+		colors.append(tint)
+
+	func finish(parent: Node3D, level: float) -> void:
+		fence.position.y = level
+		fence.name = "GardenRailings"
+		parent.add_child(fence)
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_custom_data = true
+		batch.mesh = Mesher.build_mesh({"op":"rounded_box","size":Vector3.ONE,"rounding":.06,"palette":"solid"},
+			AABB(-Vector3.ONE*.88,Vector3.ONE*1.76),.445)
+		batch.instance_count = frames.size()
+		for i in frames.size():
+			batch.set_instance_transform(i,frames[i])
+			batch.set_instance_custom_data(i,colors[i])
+		var node := MultiMeshInstance3D.new()
+		node.name = "SDFCottageJoinery"
+		node.position.y = level
+		node.multimesh = batch
+		var material := ShaderMaterial.new()
+		material.shader = Facade
+		material.set_shader_parameter("kind",Finish.JOINERY)
+		node.material_override = material
+		parent.add_child(node)
+
+func _furnish(origin: Vector3) -> void:
+	# Seat the furniture on the shared slab.
 	_add_field(self, "SDFBedroomBedFrame", {"op": "union", "palette": "stone", "color": WOOD, "children": [
-		_box(Vector3(-2.7, 0.72, -5.45), Vector3(2.05, 0.34, 2.15), 0.12),
+		_box(Vector3(-2.7, 0.53, -5.45), Vector3(2.05, 0.72, 2.15), 0.12),
 		_box(Vector3(-2.7, 1.02, -5.45), Vector3(2.0, 0.22, 2.08), 0.10),
 		_box(Vector3(-2.7, 1.35, -6.35), Vector3(2.12, 0.88, 0.22), 0.08),
-	]}, AABB(Vector3(-4.0, 0.3, -6.8), Vector3(2.8, 2.3, 2.8)), 0.12, WOOD, false, origin)
+	]}, AABB(Vector3(-4.0, 0.0, -6.8), Vector3(2.8, 2.05, 2.8)), 0.12, WOOD, false, origin)
 	_add_field(self, "SDFBedroomDesk", {"op": "union", "palette": "stone", "color": Color("#846b50"), "children": [
 		_box(Vector3(2.7, 1.05, -5.5), Vector3(2.2, 0.18, 0.85), 0.08),
 		_box(Vector3(1.85, 0.62, -5.5), Vector3(0.16, 0.82, 0.70), 0.05),
@@ -244,7 +299,7 @@ func _build_people_and_furnishings(show_progress: bool) -> void:
 		people.append(person)
 		_residents.append(avatar)
 		if show_progress and index < characters.size() - 1:
-			progress_changed.emit(86.0 + float(index + 1) * 3.0, "正在生成城堡居民外观")
+			progress_changed.emit(86.0 + float(index + 1) * 3.0, "正在生成小院居民外观")
 			await get_tree().process_frame
 
 func _build_door_pair(array: Array[Dictionary], prefix: String, left: Vector3, right: Vector3,
@@ -316,6 +371,7 @@ func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AA
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		instance.material_override = material
 	root.add_child(instance)
+	if collision: _add_concave_collision(instance,mesh)
 	return instance
 
 func _add_concave_collision(instance: MeshInstance3D, mesh: ArrayMesh) -> void:
@@ -335,15 +391,3 @@ func _add_concave_collision(instance: MeshInstance3D, mesh: ArrayMesh) -> void:
 
 func _box(origin: Vector3, size: Vector3, rounding: float) -> Dictionary:
 	return {"op": "rounded_box", "offset": origin, "size": size, "rounding": rounding, "bounds_size": size}
-
-func _tower_field() -> Dictionary:
-	var parts: Array = []
-	for x in [-7.25, 7.25]:
-		for z in [-7.25, 7.25]:
-			parts.append({"op": "cylinder", "offset": Vector3(x, 4.4, z), "radius": 1.16,
-				"half_height": 4.65, "bounds_size": Vector3(2.32, 9.3, 2.32)})
-			parts.append({"op": "ellipsoid", "offset": Vector3(x, 9.55, z), "radii": Vector3(1.0, 1.12, 1.0),
-				"bounds_size": Vector3(2.0, 2.24, 2.0)})
-			parts.append({"op": "ellipsoid", "offset": Vector3(x, 10.7, z), "radii": Vector3(0.58, 1.02, 0.58),
-				"bounds_size": Vector3(1.16, 2.04, 1.16)})
-	return {"op": "union", "children": parts, "palette": "stone", "color": STONE}

@@ -30,9 +30,9 @@ const TIGER_TRAIL := [Vector2(78,-790),Vector2(-15,-846),Vector2(-121,-932),WHIT
 const CELL := 4.0
 const LAKE_LEVEL := .4
 const YUNLAN_CENTER := Vector2(55,190)
-const YUNLAN_GATE := YUNLAN_CENTER + Vector2(0,3.5)
+const YUNLAN_GATE := YUNLAN_CENTER + Vector2(0,YunlanTerrain.GATE_Z)
 const YUNLAN_BOUNDS := Rect2(YUNLAN_CENTER-Vector2.ONE*YunlanTerrain.HALF,Vector2.ONE*YunlanTerrain.HALF*2.0)
-const YUNLAN_COURT := Rect2(YUNLAN_CENTER-Vector2(7.3,11.3),Vector2(14.6,14.6))
+const YUNLAN_COURT := Rect2(YUNLAN_CENTER+YunlanTerrain.COURT.position,YunlanTerrain.COURT.size)
 static var YUNLAN_LANDING := YUNLAN_CENTER + Vector2(YunlanTerrain.path_center(18.0),18.0)
 static var _yunlan: YunlanTerrain
 const LAKE_OVERLOOK := Vector2(-75,54)
@@ -429,7 +429,7 @@ static func clear_terrain_noise_cache() -> void:
 
 static func floor_at(p: Vector2) -> float:
 	# Keep the 4 m stream mesh on the lake bed. The island owns the finer surface
-	# and collision, including the raised castle floor immediately behind the gate.
+	# and collision, including the raised courtyard floor immediately behind the gate.
 	if on_yunlan(p):
 		var local := p-YUNLAN_CENTER
 		var y := yunlan_terrain().height_at(local.x,local.y)

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Check travel destinations without opening a player profile or writing a save.
 
+const Island := preload("res://games/sdf/sdf_island.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := HUD.Map
 const World := Map.World
@@ -14,19 +15,32 @@ func _initialize() -> void:
 func _run() -> void:
 	var terrain := Geo.yunlan_terrain()
 	assert(is_equal_approx(Geo.yunlan_origin().y+terrain.sea_level,Geo.LAKE_LEVEL))
-	var island := Node3D.new()
+	var island := Island.new()
 	root.add_child(island)
 	island.position = Geo.yunlan_origin()
 	terrain.build_surface(island)
+	await island._build_homestead(false)
 	await physics_frame
 	await physics_frame
 	var space := island.get_world_3d().direct_space_state
+	assert(island.gate_doors.size()==2 and island.hall_doors.size()==2)
+	assert(island.nearest_interaction(Vector3(0,0,4)).id=="gate")
+	assert(island.nearest_interaction(Vector3(0,0,-3)).id=="hall")
+	assert(island.nearest_interaction(Vector3(-2.6,0,-9.45)).id=="bed")
+	for z in range(-10,3):
+		if absf(z-Island.Terrain.HOUSE.end.y)<.25: continue # wall and closed door
+		for x in range(-4,5):
+			var p := Geo.YUNLAN_CENTER+Vector2(x,z)
+			var floor_y := Geo.floor_at(p)
+			var top := Vector3(p.x,floor_y+.25,p.y)
+			var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(top,top-Vector3.UP*.5))
+			assert(not ground.is_empty() and absf(ground.position.y-floor_y)<.003, "Slab at %s, hit %s" % [p,ground])
 	for step in range(16,85):
 		var z := step*.25
 		var p := Geo.YUNLAN_CENTER + Vector2(Geo.YunlanTerrain.path_center(z),z)
 		assert(Geo.playable(p) and Geo.pedestrian_only(p))
 		assert(Geo.wading_depth(p)==0.0)
-		var top := Vector3(p.x,12.0,p.y)
+		var top := Vector3(p.x,Geo.floor_at(p)+1.0,p.y) # under the porch
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top,top-Vector3.UP*16.0))
 		assert(not hit.is_empty() and absf(hit.position.y-Geo.floor_at(p))<.002)
 	assert(is_equal_approx(Geo.floor_at(Geo.YUNLAN_CENTER),island.position.y+Geo.YunlanTerrain.GATE_SILL))

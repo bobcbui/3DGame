@@ -270,7 +270,9 @@ func build_estate(lazy := false) -> void:
 	for label: String in PINS:
 		var point: Vector2 = PINS[label]
 		if label=="白石崖": point+=Vector2(-23,-11)
-		_placard(outside,label,ground(point)+Vector3(0,3.15,1),Color("fff0c9"),40.0)
+		var offset := Geo.YunlanTerrain.GATE_SIGN_OFFSET if label=="云岚岛" else Vector3(0,3.15,1)
+		var placard := _placard(outside,label,ground(point)+offset,Color("fff0c9"),40.0)
+		if label=="云岚岛": placard.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	for j in JUMPS:
 		for sign_value: float in [-1.,1.]:
 			_timber(ground(j)+Vector3(1.65*sign_value,.57,0),Vector3(.17,1.16,.19),Color("f0d9aa"))

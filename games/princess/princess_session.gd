@@ -1858,7 +1858,8 @@ func _refresh() -> void:
 	if ferry.active(): activity=ferry.status()
 	elif gondola.active(): activity=gondola.status()
 	if underground: activity="地下洞网 · M 查看洞道和出口"
-	elif Estate.Geo.on_yunlan(p) and not ferry.active(): activity="沿花径拜访城堡 · M 返回湖畔城堡"
+	elif Estate.Geo.on_yunlan(p) and not ferry.active():
+		activity = "走近居民按 F 交谈 · M 返回湖畔城堡" if Estate.Geo.YUNLAN_COURT.has_point(p) else "沿花径前往云岚小院 · F 推开院门"
 	elif inside_castle: activity="J 查看餐厅、铁匠铺、水果店和内庭公园的位置"
 	elif Estate.Geo.ISLAND_GROUNDS.has_point(p): activity="步行区 · 进入城堡后按 J 查看导览"
 	hud.update_play_controls(activities.car,inside_castle)

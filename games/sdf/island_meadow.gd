@@ -16,9 +16,34 @@ static func populate(parent: Node3D, terrain: Terrain, clearings: Array[Vector3]
 	rng.seed = terrain.seed_value ^ 81231
 	var tuft := _blades(rng)
 	var flowers := _daisy()
+	_plant_garden(root,rng,tuft,flowers,mat)
 	for patch: Dictionary in scatter(terrain,clearings):
 		_batch(root, patch.title, patch.frames, patch.shades, flowers if patch.title == "Daisies" else tuft, mat)
 	return mat
+
+# The courtyard sits on its own slab. Keep flowers off the path, door swing
+# and residents, and reuse the island clumps and wind for the window boxes.
+static func _plant_garden(root: Node3D, rng: RandomNumberGenerator, tuft: Mesh, flowers: Mesh, mat: ShaderMaterial) -> void:
+	var stems: Array[Transform3D] = []
+	var blades := PackedColorArray()
+	var blooms: Array[Transform3D] = []
+	var petals := PackedColorArray()
+	for side: float in [-1,1]:
+		for i in 280:
+			var window := i<50
+			var spot := Vector3(side*rng.randf_range(2.23,6.12),0,rng.randf_range(-2.04,2.20))
+			if window:
+				spot = Vector3(side*rng.randf_range(2.15,3.69),1.18,Terrain.HOUSE.end.y+rng.randf_range(.34,.55))
+			spot.y += Terrain.GATE_SILL
+			var size := rng.randf_range(.48,.85) if window else rng.randf_range(.75,1.27)
+			var frame := Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),spot)
+			stems.append(frame)
+			blades.append(Color(.29+rng.randf()*.42,rng.randf(),0,0))
+			if window or rng.randf()<.29:
+				blooms.append(frame.scaled_local(Vector3(1.34,1.32,1.34)))
+				petals.append(Color(.52,rng.randf(),1.0,rng.randf()))
+	_batch(root,"Garden",stems,blades,tuft,mat)
+	_batch(root,"WindowAndBorderFlowers",blooms,petals,flowers,mat)
 
 static func scatter(terrain: Terrain, clearings: Array[Vector3]) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

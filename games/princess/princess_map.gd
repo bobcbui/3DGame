@@ -282,9 +282,28 @@ static func _bake_yunlan() -> ImageTexture:
 				var light := terrain.normal_at(local.x,local.y).dot(Vector3(-.48,.80,-.36))
 				tint = Color("486745").lerp(Color("a1b96c"),clampf(light,0.0,1.0))
 				if World.Geo.YunlanTerrain.path_distance(local.x,local.y)<0.0: tint = Color("efd19c")
-				if World.Geo.YUNLAN_COURT.has_point(p): tint = Color("aeb4b7")
+				if World.Geo.YUNLAN_COURT.has_point(p): tint = _yunlan_home_tint(local)
 			img.set_pixel(col,row,tint)
 	return ImageTexture.create_from_image(img)
+
+static func _yunlan_home_tint(local: Vector2) -> Color:
+	# Both maps use this north-up plan. Leave a clear walk from the south
+	# gate to the central doorway, even at the half-metre texture spacing.
+	const HOUSE := World.Geo.YunlanTerrain.HOUSE
+	const GATE_Z := World.Geo.YunlanTerrain.GATE_Z
+	var side := absf(local.x)
+	if HOUSE.has_point(local):
+		var ridge := local.x - HOUSE.get_center().x
+		if side > HOUSE.end.x - .5 or local.y < HOUSE.position.y + .5: return Color("71452e")
+		if local.y > HOUSE.end.y - .5: return Color("684632") if side < 1.1 else Color("f6dfb2")
+		if absf(ridge) < .25: return Color("f5ad69")
+		return Color("a4523e") if ridge < 0.0 else Color("d7794a")
+	if local.y > GATE_Z - .85 and side < 1.95:
+		return Color("f2cf95") if side < 1.30 else Color("784a30")
+	if side > World.Geo.YUNLAN_COURT.size.x * .5 - .5 or local.y > GATE_Z - .3 or local.y < HOUSE.position.y + .5:
+		return Color("8b7653")
+	if side < 1.30 or local.y < HOUSE.end.y + .85: return Color("efd19c")
+	return Color("91a663")
 
 func _draw_atlas_regions(frame: Rect2) -> void:
 	for region: Dictionary in Atlas.DATA.data.regions:

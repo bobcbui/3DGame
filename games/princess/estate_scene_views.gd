@@ -25,7 +25,7 @@ static func entries() -> Dictionary:
 static func travel_entries() -> Dictionary:
 	if _travel_views.is_empty():
 		_travel_views = _views.duplicate()
-		_add_gate(YUNLAN_ID,"云岚岛",World.Geo.YUNLAN_LANDING,"沿岛上小径前往城门，按 F 与居民交谈")
+		_add_gate(YUNLAN_ID,"云岚岛",World.Geo.YUNLAN_LANDING,"沿花径走到红瓦小院，按 F 推开院门或与居民交谈")
 		_add_gate(CASTLE_ID,"湖畔城堡",World.GATE-Vector2(0,4),"从正门回到湖心岛的家")
 	return _travel_views
 
