@@ -32,7 +32,11 @@ func _check() -> void:
 			var mat := mesh.surface_get_material(i)
 			if mat==original[i]: continue
 			var title := original[i].resource_name.to_lower()
-			for keep in ["bark","snow","petal","walnut","cedar plank","furrows"]:
+			if title.contains("petal"):
+				assert(mat is BaseMaterial3D and mat.albedo_color==original[i].albedo_color)
+				assert(mat.distance_fade_mode==BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER)
+				continue
+			for keep in ["bark","snow","walnut","cedar plank","furrows"]:
 				assert(not title.contains(keep),title)
 			assert(mat is ShaderMaterial and mat.shader==Trees.Grove.Leaves)
 			shaded+=1

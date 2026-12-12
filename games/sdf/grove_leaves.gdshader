@@ -52,6 +52,11 @@ float leaf(vec2 p, vec2 a, vec2 b, float width) {
 }
 
 void fragment() {
+    // Keep the third-person view clear when backing into a crown.
+    if (-VERTEX.z < 1.85) {
+        float threshold = fract(52.982 * fract(dot(FRAGCOORD.xy,vec2(.06711,.005837))));
+        if (smoothstep(.95,1.85,-VERTEX.z) <= threshold) discard;
+    }
     if (sprigs && UV.x > 1.5) {
         vec2 strip = vec2(UV.x - 2.0, fract(UV.y * 6.0));
         float blade = min(leaf(strip,vec2(.50,.01),vec2(.04,.81),.094),

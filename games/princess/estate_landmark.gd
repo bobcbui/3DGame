@@ -60,9 +60,19 @@ static func _prepare(source: Mesh, key: String) -> Dictionary:
 	for i in source.get_surface_count():
 		var original := source.surface_get_material(i)
 		if original==null: continue
+		# Keep the authored petals. Fade them at the same distance as the
+		# leaves, otherwise individual flowers can fill the entire view.
+		if original is BaseMaterial3D and original.resource_name.to_lower().contains("petal"):
+			if tree.mesh == source: tree.mesh = source.duplicate()
+			var blossom := original.duplicate() as BaseMaterial3D
+			blossom.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+			blossom.distance_fade_min_distance = .95
+			blossom.distance_fade_max_distance = 1.85
+			tree.mesh.surface_set_material(i,blossom)
+			continue
 		for prefix: String in FOLIAGE:
 			if not original.resource_name.begins_with(prefix): continue
-			if leaves.is_empty(): tree.mesh = source.duplicate()
+			if tree.mesh == source: tree.mesh = source.duplicate()
 			tree.mesh.surface_set_material(i,paint)
 			leaves.append(i)
 			break
