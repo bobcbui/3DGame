@@ -127,11 +127,14 @@ func _people(world,root: Node3D) -> void:
 		["旅商绫川",Plan.town+Vector2(-33,22.6),"港城市集","每天清晨都有新货运进拱廊。沿着湖边的灯柱往东，可以到暮色湖港搭渡船。","mint_jacket"],
 		["书吏伊诺",Plan.library_site("clerk"),"图书院天井","书龛里收着旧港的航海图和藏书。北面屋顶步道的石阶通向蓝顶钟亭，能望见港城和远山。","cream_knit"],
 		["渡船人夏渡",Plan.shore+Vector2(-5,-2.8),"暮色湖港","木栈台尽头停着往湖心岛的渡船。走到岸边的候船点按 F 即可上船。","night_jacket"],
+		["信使涟漪",Plan.town+Vector2(-3,2.8),"港城见闻","我想收集港城的故事。聊过三位街上的居民，记得按 L 在手记领取报酬。","cream_knit"],
+		["猎手洛森",Plan.town+Vector2(53,6),"林间巡查","从风铃草原营地出发，往北就能遇见兽群。小心碧冠蝰，它出招后会后撤。","night_jacket"],
+		["花商初晴",Plan.town+Vector2(-39,11.9),"街坊来信","沿街的房子都可以敲门。走近按 F 拜访四位不同的住户，再打开手记领取谢礼。","mint_jacket"],
 	]
 	for i in rows.size():
 		var row: Array = rows[i]
 		var profile := Profile.seeded_character("harbor-worker-%d" % i,{
-			"name":row[0],"gender":"female" if i==0 else "male","wardrobe":{"top":row[4],"pants":"cargo","shoes":"ink_shoes"}})
+			"name":row[0],"gender":"female" if i in [0,3,5] else "male","wardrobe":{"top":row[4],"pants":"cargo","shoes":"ink_shoes"}})
 		var actor := MorphAvatar.spawn_in_world(root,profile,PI if i==0 else .18,1)
 		actor.position = world.ground(row[1])+Vector3.UP*.022
 		if i==1: actor.position.y = RooftopsLibrary.library_floor()+.022
@@ -157,6 +160,10 @@ func prompt(key: String) -> String:
 func converse(game,key: String) -> bool:
 	if not speakers.has(key): return false
 	var entry: Array = speakers[key]
+	var contacts: Dictionary=game.inventory.preference("town_contacts",{}).duplicate()
+	if not contacts.has(key):
+		contacts[key]=true
+		if not game.inventory.set_preference("town_contacts",contacts): game._note("无法保存拜访记录")
 	game._show("talk",entry[1]+" · "+entry[2],entry[3])
 	return true
 

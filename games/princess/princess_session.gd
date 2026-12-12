@@ -2,6 +2,7 @@ extends "res://scripts/exploration.gd"
 
 const Estate := preload("res://games/princess/princess_world.gd")
 const Travel := preload("res://games/princess/estate_travel.gd")
+const Quests := preload("res://games/princess/estate_quest_log.gd")
 const Journal := preload("res://games/princess/princess_progress.gd")
 const Horse := preload("res://games/princess/princess_mount.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
@@ -317,6 +318,7 @@ func _hud() -> void:
 		if not _in_transit() and not underground: combat.cast(self,index))
 	hud.weapon_requested.connect(_switch_slot)
 	hud.armory_action.connect(_armory_action)
+	hud.commission_requested.connect(_commission)
 	hud.weapon_action_requested.connect(func():
 		_weapon_action()
 		_refresh())
@@ -1179,7 +1181,15 @@ func _island_interaction() -> Dictionary:
 func _near() -> String:
 	if _in_transit() or visits.crossing(): return ""
 	if visits.active(): return visits.near(self)
-	if not indoors and not underground and not mounted and not activities.car and visits.closest(self): return "visit_enter"
+	if not indoors and not underground and not mounted and not activities.car:
+		var entrance:=visits.closest(self)
+		if entrance:
+			var nearby:=estate.port_town.nearby(player.global_position)
+			if estate.port_town.speakers.has(nearby):
+				var resident: Node3D=estate.port_town.speakers[nearby][0]
+				if resident.global_position.distance_to(player.position)<entrance.global_position.distance_to(player.position):
+					return nearby
+			return "visit_enter"
 	if underground:
 		var exit := estate.caves.nearby(player.global_position,true)
 		return "cave_%d" % exit if exit>=0 else ""
@@ -1494,6 +1504,28 @@ func _switch_slot(slot: int) -> void:
 		armory.choose(id)
 		_select_firearm(id)
 
+func _commission(id: String) -> void:
+	if _page!="quest" or not Quests.JOBS.has(id) or Quests.paid(id,inventory): return
+	var job: Array=Quests.JOBS[id]
+	if Quests.progress(id,inventory,journal)<job[2]:
+		if not inventory.set_preference("tracking",id):
+			_note("无法保存任务追踪")
+			return
+		hud._waypoints[0]=Quests.destination(self,id)
+		_show("")
+		_note("已标记 · "+job[1])
+		return
+	var before:=inventory.hunter_level()
+	if not Quests.claim(id,inventory,journal):
+		_note("未能保存奖励，请重试")
+		return
+	var text: String=job[0]+" · 训练点 +%d"%job[4]
+	if before<inventory.hunter_level(): text+="　升至 Lv.%d"%inventory.hunter_level()
+	if before<Inventory.LEVEL_CAP and inventory.hunter_level()==Inventory.LEVEL_CAP: text+="　副本已开放"
+	_show("quest")
+	_note(text)
+	_refresh()
+
 func _armory_action(action: String,id: String,finish: String) -> void:
 	var slot:=Armory.slot_for(id)
 	if _page!="armory" or slot<0: return
@@ -1689,6 +1721,9 @@ func _refresh() -> void:
 	hud.update_play_controls(activities.car,inside_castle)
 	hud.update_tools(outings.photos.viewing,outings.fish.stage,outings.fish.tension)
 	hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
+	if not underground and not _in_transit() and not outings.tool_active() and not activities.hunt_active:
+		var hint:=Quests.hint(inventory,journal)
+		if not hint.is_empty(): hud.task.text+="\n"+hint
 	hud.firearm_caption = firearm.caption()+(" · 试用" if not _trial.is_empty() else "")
 	hud.active_slot=Armory.slot_for(_gear_id())
 	hud.growth.text="Lv.%d  ·  %s  ·  战力 %d"%[inventory.hunter_level(),inventory.experience_caption(),armory.power(_gear_id())]

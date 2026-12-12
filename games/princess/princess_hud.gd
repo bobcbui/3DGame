@@ -54,6 +54,7 @@ signal host_requested
 signal join_requested(endpoint: String)
 signal leave_room_requested
 signal room_permission_requested(id: String, value: bool)
+signal commission_requested(id: String)
 signal armory_action(action: String,id: String,finish: String)
 signal vehicle_requested(id: String)
 signal outfit_requested(slot: String, id: String)
@@ -847,7 +848,8 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 				var code := int(estate_settings.get("keys",{}).get(action,BINDINGS[action][0]))
 				_page_body.add_child(_shortcut(BINDINGS[action][1],"按键…" if binding_wait==action else OS.get_keycode_string(code),"",option_changed.emit.bind("bind",action)))
 		"quest":
-			_page_title.text = "庄园手记"
+			_page_title.text = "冒险委托与庄园手记"
+			preload("res://games/princess/estate_quest_log.gd").render(self,armory.inventory,journal)
 			_page_body.add_child(_heading(journal.task(indoors),"journal",16))
 			for entry: Array in [[journal.ridden,"在马场骑乘栗子"],[journal.fed,"给栗子喂草料"],
 					[journal.jumps>0,"骑马跃过障碍"],[journal.sword_hits>0,"在木桩练习剑术"],

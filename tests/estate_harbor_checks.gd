@@ -17,7 +17,9 @@ func verify() -> void:
 	assert(Game.Profile.write(Game.Profile.defaults(),game.profile_path)==OK)
 	root.add_child(game)
 	while not game.initial_content_built or game.is_loading(): await process_frame
-	assert(game.estate.port_town.staff.size()==3)
+	assert(game.estate.port_town.staff.size()==6)
+	for i in 6:
+		assert(game.estate.port_town.speakers.has("harbor_staff_%d"%i))
 	assert(game.estate.outside.has_node("LakeHarborTown"))
 	assert(Game.Estate.Geo.pedestrian_only(Plan.ISLAND_BOARD))
 	assert(game.estate.protection_at(Plan.port_board,.5).contains("渡口"))
