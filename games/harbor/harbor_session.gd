@@ -1532,7 +1532,7 @@ func _update_presence(delta: float) -> void:
 		var occupied := room.assignment(id)
 		var vehicle := vehicle_named(occupied.get("vehicle", ""))
 		if not _visitors.has(id):
-			var guest := RiggedAvatar.spawn_in_world(harbor, room.members[id].appearance) as RiggedAvatar
+			var guest := _spawn_avatar(harbor, room.members[id].appearance, 0.0)
 			guest.position = state[0]
 			var tag := Label3D.new()
 			tag.text = room.members[id].appearance.name

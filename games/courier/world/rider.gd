@@ -1,7 +1,9 @@
 extends CharacterBody3D
 ## Delivery scooter. Front is local +Z and speed is signed while reversing.
 
-const Rig := preload("res://scripts/rigged_avatar.gd")
+const Characters := preload("res://engine/character/character_factory.gd")
+var characters := Characters.new()
+var detailed_character := false
 
 var appearance: Dictionary
 var avatar: MorphAvatar
@@ -45,7 +47,7 @@ func _ready() -> void:
 	set_bike(bike_index)
 	var cargo: PackedScene = load("res://games/courier/assets/models/cargo.scn")
 	_vehicle.add_child(cargo.instantiate())
-	avatar = Rig.spawn_in_world(_courier, appearance)
+	avatar = characters.spawn(_courier, appearance, 0.0, 1, detailed_character, true)
 	avatar.position = Vector3(0, 0.43, -0.075)
 	avatar.scale *= 0.90
 	avatar.motion.seat_driver(_vehicle.to_global(Vector3(0.299, 1.20, 0.54)),

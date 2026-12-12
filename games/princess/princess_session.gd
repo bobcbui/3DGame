@@ -9,7 +9,6 @@ const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := preload("res://games/princess/princess_map.gd")
 const Motion := preload("res://scripts/character_motion.gd")
 const Island := preload("res://games/sdf/sdf_island.gd")
-const HybridRig := preload("res://engine/character/hybrid_rig.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
@@ -49,7 +48,6 @@ var _visitor_view: Visitors
 var _visitors: Dictionary[String, RiggedAvatar]:
 	get: return _visitor_view.avatars
 var yunlan: Island
-var _avatar_seed := HybridRig.DEFAULT_SEED
 var _last_room_mode := Room.Mode.SOLO
 var _last_meal_ms := -8000
 var building := false
@@ -103,13 +101,6 @@ var _resume_map_region := -1
 var _teleporting := false
 
 func _prepare_session() -> void:
-	# Exploration uses the flat profile for collision, wardrobe and room state.
-	# Invalid packets fall back to the same saved profile as an empty launch.
-	if character_data.has("version"):
-		var packet := character_data
-		character_data = HybridRig.DNA.decode(packet)
-		if not character_data.is_empty():
-			_avatar_seed = int(packet.seed)
 	journal = Journal.new(profile_path)
 	inventory = Inventory.new(profile_path)
 	armory = Armory.new(inventory)
@@ -126,13 +117,6 @@ func _prepare_session() -> void:
 	pitch = .18
 	distance = 3.75
 	_focused = DisplayServer.get_name() == "headless" or get_window().has_focus()
-
-func _spawn_avatar(parent: Node3D, data: Dictionary, facing: float, layer_mask := 1) -> RiggedAvatar:
-	var actor := HybridRig.new()
-	if parent == player:
-		actor.appearance_seed = _avatar_seed
-	actor.outdoor_fabric = true
-	return RiggedAvatar.spawn_in_world(parent, data, facing, layer_mask, actor)
 
 func _create_world() -> Node3D:
 	estate = Estate.new()
@@ -153,6 +137,7 @@ func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(50,"正在建造湖心岛城堡与跨湖石桥")
 	estate.build_estate(true)
 	yunlan = Island.new()
+	yunlan.models = models
 	yunlan.name = "YunlanIsland"
 	yunlan.position = Estate.Geo.yunlan_origin()
 	estate.outside.add_child(yunlan)

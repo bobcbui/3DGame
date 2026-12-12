@@ -10,4 +10,5 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
+detailed_characters = false
 world_title = "速度与萝莉"

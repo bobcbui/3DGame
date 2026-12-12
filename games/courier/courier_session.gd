@@ -8,11 +8,7 @@ func _ready() -> void:
 	set_physics_process(false)
 	set_process_input(false)
 	await _initial_load_step(29, "正在打开配送街区")
-	if character_data.is_empty():
-		character_data = Profile.read(profile_path)
-		if character_data.is_empty():
-			character_data = Profile.defaults()
-	character_data = Profile.validate(character_data)
+	character_data = characters.player_profile(character_data, profile_path)
 	var surface := SubViewportContainer.new()
 	surface.name = "CourierViewportContainer"
 	surface.stretch = true
@@ -27,6 +23,8 @@ func _ready() -> void:
 	world_cursor = Cursor.add_viewport_surface(viewport, Control.CURSOR_ARROW)
 	courier = Courier.new()
 	courier.appearance = character_data
+	courier.rider.characters = characters
+	courier.rider.detailed_character = detailed_characters
 	courier.cover = loading_screen
 	courier.ui.game_title = world_title
 	courier.ui.exit_text = exit_text

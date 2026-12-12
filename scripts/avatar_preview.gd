@@ -1,6 +1,7 @@
 extends Node3D
 
-const Avatar = preload("res://engine/character/hybrid_rig.gd")
+const Characters := preload("res://engine/character/character_factory.gd")
+const Avatar = Characters.Hybrid
 
 var camera: Camera3D
 var avatar: Avatar
@@ -54,7 +55,7 @@ func setup(focus: float, distance: float, show_platform := true, portrait_light 
 	camera.position = Vector3(0, focus, distance)
 	add_child(camera)
 	camera.look_at(Vector3(0, focus, 0))
-	avatar = Avatar.new()
+	avatar = Characters.detailed()
 	if portrait_light:
 		avatar.direct_light_gain = 0.93
 	add_child(avatar)

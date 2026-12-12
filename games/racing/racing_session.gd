@@ -112,7 +112,7 @@ func _build_rivals() -> void:
 		rival.vehicle.name = "RivalKart%d" % (i + 1)
 		track.add_child(rival.vehicle)
 		rival.vehicle.build(colors[i])
-		var driver := RiggedAvatar.spawn_in_world(rival.vehicle, profiles[i], PI)
+		var driver := _spawn_avatar(rival.vehicle, profiles[i], PI)
 		rival.vehicle.place_driver(driver)
 		rival.home_lane = lanes[i]
 		rival.pace = speeds[i]

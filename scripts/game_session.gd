@@ -1,13 +1,17 @@
 extends "res://scripts/interface.gd"
 ## Minimal contract shared by all lobby-launched games.
-## Each game chooses its own scene and character dependencies.
+## A session owns its model cache and character seed. No mutable global game state.
 
 signal cosmetic_earned(id: String)
 signal exit_requested
 signal initial_content_ready
 
+const Models := preload("res://engine/geometry/model_pipeline.gd")
+const Characters := preload("res://engine/character/character_factory.gd")
 const LoadingScreen := preload("res://scripts/game_loading_screen.gd")
 
+var models := Models.new()
+var characters := Characters.new()
 var profile_path := "user://character.json"
 var exit_text := "返回大厅"
 var character_data: Dictionary

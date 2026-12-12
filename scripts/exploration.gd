@@ -4,7 +4,7 @@ extends "res://scripts/game_session.gd"
 signal jumped
 
 const Profile := preload("res://scripts/character_profile.gd")
-const RiggedAvatar = preload("res://scripts/rigged_avatar.gd")
+const RiggedAvatar = Characters.Rig
 const Cursor := preload("res://scripts/game_cursor.gd")
 const WindowMouseLook := preload("res://scripts/window_mouse_look.gd")
 const LOCAL_AVATAR_LAYER := 2
@@ -12,6 +12,7 @@ const WALK_SPEED := 1.65
 const RUN_SPEED := 6.75
 const JUMP_WINDUP := 0.065
 const LEDGE_GRACE := 0.085
+@export var detailed_characters := true
 @export var first_person := false
 @export var world_title := ""
 @export var world_subtitle := ""
@@ -50,11 +51,8 @@ func _ready() -> void:
 		set_physics_process(false)
 		set_process_input(false)
 	await _initial_load_step(27, "正在创建游戏场景")
+	character_data = characters.player_profile(character_data, profile_path)
 	_prepare_session()
-	if character_data.is_empty():
-		character_data = Profile.read(profile_path)
-		if character_data.is_empty():
-			character_data = Profile.defaults()
 	_build_theme()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var world_surface := SubViewportContainer.new()
@@ -113,7 +111,7 @@ func _prepare_session() -> void:
 	pass
 
 func _spawn_avatar(parent: Node3D, data: Dictionary, facing: float, layer_mask := 1) -> RiggedAvatar:
-	return RiggedAvatar.spawn_in_world(parent, data, facing, layer_mask)
+	return characters.spawn(parent, data, facing, layer_mask, detailed_characters, parent == player)
 
 func _local_avatar_mask() -> int:
 	return (1 << (LOCAL_AVATAR_LAYER - 1)) if first_person else 1

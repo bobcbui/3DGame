@@ -2,7 +2,8 @@ extends Node3D
 ## Island adapter. The shared lobby rig faces +Z. Keep this root facing -Z
 ## so locomotion, the camera and the interaction code retain their axes.
 
-const Rig := preload("res://engine/character/hybrid_rig.gd")
+const Characters := preload("res://engine/character/character_factory.gd")
+const Rig := Characters.Hybrid
 const Profile := preload("res://scripts/character_profile.gd")
 
 const CHARACTER_LAYER := 2
@@ -13,16 +14,12 @@ var locks: Rig.Locks:
 	get: return rig.locks
 
 func build(appearance: Dictionary) -> bool:
-	var appearance_seed := Rig.DEFAULT_SEED
-	if appearance.has("version"):
-		var decoded := Rig.DNA.decode(appearance)
-		if decoded.is_empty(): return false
-		appearance_seed = int(appearance.seed)
-		settings = decoded
-	else:
-		settings = Profile.validate(appearance)
+	var decoded := Characters.decode(appearance)
+	if decoded.is_empty(): return false
+	var appearance_seed := int(appearance.get("seed", Rig.DEFAULT_SEED))
+	settings = decoded
 	if not is_instance_valid(rig):
-		rig = Rig.new()
+		rig = Characters.detailed(appearance_seed)
 		rig.name = "CharacterRig"
 		rig.rotation.y = PI
 		rig.render_layer = CHARACTER_LAYER
