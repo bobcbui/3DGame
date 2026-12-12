@@ -80,6 +80,13 @@ func _run() -> void:
 		avatar.animate(0.16)
 		_check(avatar._portrait.get_shader_parameter("blink") == 0.0, "The iris must be visible again after a blink")
 		var original_hair: MeshInstance3D = avatar.find_child("LayeredHairLocks", true, false)
+		var tips := 0
+		var hair_uvs: PackedVector2Array = original_hair.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+		for uv: Vector2 in hair_uvs:
+			if uv.y > 0.996: tips += 1
+			_check(uv.is_finite() and absf(uv.x) <= 1.001 and uv.y >= 0.0 and uv.y <= 1.001,
+				"The strand gradient must follow the swept surface")
+		_check(tips > 0, "Hat cropping must preserve the thin ends of the hair")
 		var recoloured := data.duplicate(true)
 		recoloured.hair_color = "#785e9a"
 		recoloured.eye_color = "#485a86"

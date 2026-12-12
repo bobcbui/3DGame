@@ -218,6 +218,7 @@ func _build_hair(wardrobe: Dictionary) -> void:
 	if hatted: cap = {"op": "intersection", "children": [cap, {"op": "plane", "height": 0.29}]}
 	_part(_head, "HairCrown", cap, AABB(Vector3(-0.18, 0.06, -0.145), Vector3(0.36, 0.32, 0.34)), 0.005, _hair.darkened(0.12), "hair")
 	var locks := {"op":"strand_group", "children":HairRecipe.create(_male, settings, wardrobe)}
+	if hatted: locks.clip = 0.291
 	_part(_head, "LayeredHairLocks", locks, AABB(), 0.0025, _hair, "strand")
 
 func _build_leg(side: float) -> void:

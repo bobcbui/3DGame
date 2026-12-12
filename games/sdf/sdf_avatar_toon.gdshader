@@ -66,16 +66,17 @@ void fragment() {
         }
     }
     if (strand_material) {
-        float root_shade = mix(0.81, 1.0, smoothstep(0.0, 0.22, UV.y));
+        float root_shade = mix(0.70, 1.0, smoothstep(0.0, 0.22, UV.y));
         float longitudinal = smoothstep(0.05, 0.25, UV.y) * (1.0 - smoothstep(0.81, 1.0, UV.y));
         float width = UV.x + sin(UV.y * 5.0) * 0.09;
-        float grooves = 0.5 + 0.5 * cos(width * 11.0);
+        float grooves = 0.5 + 0.5 * cos(width * 17.0);
         float detail = (1.0 - smoothstep(0.13, 0.45, fwidth(width))) * longitudinal;
-        float painted_band = exp(-pow((UV.y - 0.43 - 0.065 * UV.x) / 0.21, 2.0));
+        float height = (head_point.y - 0.302 - 0.007 * UV.x) / 0.030;
+        float painted_band = exp(-height * height);
         float ridge = (1.0 - smoothstep(0.13, 0.92, abs(width))) * painted_band;
-        ALBEDO *= root_shade * (1.0 - 0.09 * grooves * detail);
-        vec3 band_colour = mix(tint.rgb, vec3(0.68, 0.61, 0.52), 0.15);
-        ALBEDO = mix(ALBEDO, band_colour, ridge * (0.16 + graphic_highlight * 1.8));
+        ALBEDO *= root_shade * (1.0 - (0.085 * grooves + 0.27 * pow(abs(UV.x), 2.0)) * detail);
+        vec3 band_colour = mix(tint.rgb, vec3(1.0, 0.89, 0.80), 0.22);
+        ALBEDO = mix(ALBEDO, band_colour, ridge * (0.18 + graphic_highlight * 3.8));
     }
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;

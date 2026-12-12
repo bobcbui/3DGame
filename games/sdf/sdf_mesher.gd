@@ -297,24 +297,64 @@ static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, 
 	return surface.commit()
 
 static func _build_strands(group: Dictionary, step: float, use_native: bool) -> ArrayMesh:
+	# Sample a straight SDF in strand coordinates, then transport its zero
+	# surface along each spine. World-space sampling used to lose the last
+	# few millimetres of every tapered tip between adjacent grid planes.
+	var field := {"op":"cylinder", "radius":1.0, "half_height":6.0}
+	var box := AABB(Vector3(-1.48,-6.48,-1.48),Vector3(2.96,12.96,2.96))
+	var shape := build_mesh(field, box, clampf(step * 152.0, 0.24, 0.56), use_native)
+	var source: PackedVector3Array = shape.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var remap := PackedInt32Array()
+	var indices := {}
+	var coords := PackedVector3Array()
+	for p in source:
+		if not indices.has(p):
+			indices[p] = coords.size()
+			# Project the cylinder wall back onto the exact circular cross-section.
+			var v := Vector2(p.x, p.z)
+			if absf(p.y) < 5.99 or v.length_squared() > 0.88: v = v.normalized()
+			coords.append(Vector3(v.x, clampf((p.y + 6.0) / 12.0, 0.0, 1.0), v.y))
+		remap.append(indices[p])
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
+	var points := PackedVector3Array()
+	var directions := PackedVector3Array()
+	points.resize(coords.size())
+	directions.resize(coords.size())
+	var clip: float = group.get("clip", INF)
 	for strand: Dictionary in group.children:
-		var mesh := build_mesh(strand, strand.bounds, step, use_native)
-		if mesh == null or mesh.get_surface_count() == 0: continue
-		var arrays := mesh.surface_get_arrays(0)
-		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var shades := PackedColorArray()
-		shades.resize(points.size())
-		shades.fill(Color.WHITE.darkened(float(strand.get("shade", 0.0))))
-		var coords: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
-		if coords.is_empty(): coords.resize(points.size())
-		vertices.append_array(points)
-		normals.append_array(arrays[Mesh.ARRAY_NORMAL])
-		colors.append_array(shades)
-		uvs.append_array(coords)
+		if strand.bounds.position.y >= clip: continue
+		var spine: PackedVector3Array = strand.spine
+		var widths: PackedVector3Array = strand.width_axes
+		var depths: PackedVector3Array = strand.depth_axes
+		var radii: PackedVector2Array = strand.radii
+		var shade := Color.WHITE.darkened(strand.shade)
+		for i in coords.size():
+			var p := coords[i]
+			var along := p.y * (spine.size() - 1)
+			var j := mini(int(along), spine.size() - 2)
+			var t := along - j
+			var w := widths[j].lerp(widths[j+1], t).normalized()
+			var d := depths[j].lerp(depths[j+1], t).normalized()
+			var r := radii[j].lerp(radii[j+1], t)
+			var point := spine[j].lerp(spine[j+1], t) + w * (p.x * r.x) + d * (p.z * r.y)
+			# Gradient of the elliptical section with the slope of the taper.
+			var tangent := spine[j+1] - spine[j]
+			var slope := (radii[j+1] - radii[j]) / r
+			var grad := w * (p.x / r.x) + d * (p.z / r.y)
+			grad -= tangent * (slope.dot(Vector2(p.x*p.x, p.z*p.z)) / maxf(tangent.length_squared(), 0.0000001))
+			points[i] = Vector3(point.x, minf(clip, point.y), point.z)
+			directions[i] = grad.normalized()
+		for triangle in range(0, remap.size(), 3):
+			if points[remap[triangle]].y >= clip and points[remap[triangle+1]].y >= clip and points[remap[triangle+2]].y >= clip: continue
+			for corner in 3:
+				var id := remap[triangle + corner]
+				vertices.append(points[id])
+				normals.append(directions[id])
+				colors.append(shade)
+				uvs.append(Vector2(coords[id].x, coords[id].y))
 	var combined := ArrayMesh.new()
 	if vertices.is_empty(): return combined
 	var arrays: Array = []
