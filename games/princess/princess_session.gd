@@ -965,18 +965,7 @@ func _physics_process(delta: float) -> void:
 		_cave_tick(delta)
 		return
 	if _in_transit():
-		if ferry.active(): ferry.step(self,delta)
-		else: gondola.step(self,delta)
-		_update_daylight(delta)
-		_update_visitors(delta)
-		estate.stream.follow(Vector2(player.position.x,player.position.z))
-		_update_camera(delta)
-		_notice = maxf(0.0,_notice-delta)
-		if _notice==0.0: hud.notice.hide()
-		_readout -= delta
-		if _readout <= 0.0:
-			_readout = .085
-			_refresh()
+		_transit_tick(delta)
 		return
 	if _charge_held: _charge_time = minf(CHARGE_SECONDS,_charge_time+delta)
 	var previous := player.position
@@ -1026,12 +1015,18 @@ func _physics_process(delta: float) -> void:
 			health = 100
 			_rescue()
 			_note("已返回湖畔庄园安全点")
-	_notice = maxf(0.0,_notice-delta)
-	if _notice == 0.0: hud.notice.hide()
-	_readout -= delta
-	if _readout <= 0.0:
-		_readout = .085
-		_refresh()
+	_tick_readout(delta)
+
+
+func _transit_tick(delta: float) -> void:
+	if ferry.active(): ferry.step(self, delta)
+	else: gondola.step(self, delta)
+	_update_daylight(delta)
+	_update_visitors(delta)
+	estate.stream.follow(Vector2(player.position.x, player.position.z))
+	_update_camera(delta)
+	_tick_readout(delta)
+
 
 func _cave_tick(delta: float) -> void:
 	super._physics_process(delta)
@@ -1042,12 +1037,17 @@ func _cave_tick(delta: float) -> void:
 		_note("已回到洞道安全处")
 	elif player.is_on_floor() and _wading_depth()<.12:
 		_cave_safe = player.global_position
-	_notice = maxf(0.0,_notice-delta)
-	if _notice==0.0: hud.notice.hide()
+	_tick_readout(delta)
+
+
+func _tick_readout(delta: float) -> void:
+	_notice = maxf(0.0, _notice - delta)
+	if _notice == 0.0: hud.notice.hide()
 	_readout -= delta
-	if _readout<=0.0:
+	if _readout <= 0.0:
 		_readout = .085
 		_refresh()
+
 
 func _keep_transport_on_mainland(previous: Vector3) -> void:
 	if not mounted and Estate.Geo.pedestrian_only(Vector2(horse.position.x,horse.position.z)):
