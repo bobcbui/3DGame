@@ -6,6 +6,7 @@
 
 - `hybrid_avatar.gd` 接入大厅共用的男女基模、Zig 顶点变形、表情 BlendShape、骨骼、脚部 IK 与换装。玩家读取大厅档案，三名居民使用独立档案。角色以头骨静止高度做比例校准，帽子与马尾不参与身高计算。
 - `hybrid_locks.gd` 按变形后面部的包围范围建立椭球距离场，约束曲线发束的截面。局部 SDF 曲面经样条扫掠后挂到头骨。相同配方共享网格，各角色的材质、表情和发梢运动独立。
+- `hybrid_rig.gd` 在大厅原有表情与捏脸变形前，按基模名称和绑定顶点校验值加载 `portrait_sculpt.res`。只替换面部皮肤，保留原始眼睛、牙齿、眉毛和骨骼。眼镜由 `hybrid_eyewear.gd` 根据变形后的脸宽、鼻梁与眼睛位置生成。
 - `scripts/character_dna.gd` 可在统一档案与带版本的 JSON 参数间转换。用 `DNA.encode(profile, seed)` 导出，`DNA.decode(packet)` 还原。参数保持大厅的 0–100 单位，款式用目录 ID。游戏可接收参数包或旧档案。参数包不授予物品所有权，不会覆盖大厅存档。
 - 原生扩展不可用时，网格变形与场采样保留 GDScript 实现。原纯 SDF 角色 `sdf_avatar.gd` 用于独立回归与对照。
 
@@ -13,11 +14,22 @@
 
 - `Godot --headless --path . --script res://tests/character_dna_checks.gd` 检查 JSON 重建与版本校验。
 - `Godot --headless --path . --script res://tests/hybrid_avatar_checks.gd` 检查男女切换、六种发型、体型、换装、动态发梢、骨骼和网格复用。三角形统计取可见网格节点的最高细节索引数，包含着色器隐藏的原装表面，不包含材质附加渲染遍数。
-- `Godot --path . --script res://tests/sdf_avatar_visual_review.gd` 同机位对照大厅与混合角色。追加 `-- --accessories` 检查眼镜、帽子和背包，或 `-- --pure-sdf` 切换为纯 SDF 对照。对照使用相同的身高目标和场景灯光，不能代替实机运动与穿模检查。
+- `Godot --headless --path . --script res://tests/hybrid_game_checks.gd` 在可玩岛屿中检查玩家档案、三名居民、脚部定位、停止转向、起跳落地与技能栏。
+- `Godot --path . --script res://tests/sdf_avatar_visual_review.gd` 同机位对照大厅与混合角色。追加 `-- --original` 检查原装，`-- --accessories` 检查眼镜、帽子和背包，或 `-- --pure-sdf` 切换为纯 SDF 对照。对照使用相同的身高目标和场景灯光，不能代替实机运动与穿模检查。
 
 原生生成检查：`Godot --headless --path . --script res://tests/sdf_native_checks.gd`，直接检查扩展返回值，再将八类配方（含曲线发束、戴帽裁切和杏仁形眼部）与 GDScript 参考提取器逐顶点比较，并检查局部亚毫米细节采样。输出的小样本耗时不代表游戏帧率或完整人物加载耗时。
 
 操作：WASD 移动，Shift 奔跑，空格跳跃，鼠标移动转动镜头，按住 Alt 显示鼠标，滚轮缩放，F 推开城堡门或与角色交谈。M 地图、L 手记、B 背包、K 术法、F1 帮助，Esc 打开菜单。底部技能栏沿用原版样式，战斗尚未接入。
+
+## 更新基模后的面部重建
+
+在项目根目录依次执行以下命令，每一步成功结束后再进行下一步。导出和 Blender 处理的中间数据位于 `build/portrait`。安装后重新运行上面的人物和场景检查。
+
+```powershell
+Godot --headless --path . --script res://tests/blender/character_detail/portrait.gd -- --export
+& 'C:\Program Files\Blender Foundation\Blender 4.5\blender-launcher.exe' --background --factory-startup --python-exit-code 1 --python tests/blender/character_detail/portrait.py
+Godot --headless --path . --script res://tests/blender/character_detail/portrait.gd -- --install
+```
 
 ## 纯 SDF 对照角色
 
