@@ -4,6 +4,7 @@ extends RefCounted
 const PLAN := preload("res://games/princess/assets/villa_layout.json")
 const Model := preload("res://games/princess/assets/lakeside_inner_court.glb")
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
+const Field := preload("res://games/princess/estate_field.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Armory := preload("res://games/princess/estate_armory.gd")
 const TITLES := ["餐厅", "铁匠铺", "水果店", "内庭公园"]
@@ -79,10 +80,35 @@ static func placement_error(local: Vector2, radius: float) -> String:
 	if local.distance_to(FORGE_SITE)<radius+1.3: return "请给炉台留出空间"
 	return ""
 
+static func _lawns(world, parent: Node3D) -> void:
+	# The court is rotated with the castle. Its baked lawn tops are 13.2 cm
+	# above the floor in local space, independent of the lake terrain below.
+	if "stream" in world and world.stream!=null:
+		parent.set_meta(Field.COVER,world.stream.cover)
+	var grass: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2105
+	for lawn: Array in PLAN.data.district.lawns:
+		var center := Vector2(lawn[0],lawn[1])
+		# Leave the limestone border clear even when the wind bends the tips.
+		var radii := Vector2(lawn[2],lawn[3])-Vector2.ONE*.44
+		for i in 216:
+			var angle := i*2.39996+rng.randf_range(-.12,.12)
+			var p := center+Vector2.from_angle(angle)*radii*sqrt((i+rng.randf())/216.0)
+			var root := Vector3(p.x,.132,p.y)
+			var basis := Basis(Vector3.UP,rng.randf_range(0.0,TAU))
+			grass.append(Transform3D(basis.scaled(Vector3.ONE*rng.randf_range(.56,.86)),root))
+			if i%36==5:
+				flowers.append(Transform3D(basis.scaled(Vector3.ONE*rng.randf_range(.84,1.10)),root))
+	Field.batch(parent,Field.Model.GRASS,grass,1,48.0)
+	Field.batch(parent,Field.Model.FLOWERS,flowers,0,48.0)
+
 func build(world, parent: Node3D) -> void:
 	var art := world.Landmark.place(parent,Model,Vector3.ZERO) as Node3D
 	art.name = "CastleInnerCourt"
 	world._finish_stone(art)
+	_lawns(world,parent)
 	_box(world,parent,floor_area,-.26,.26)
 	_box(world,parent,Rect2(-half_width,back-.22,2.0*half_width,.44),0,height)
 	for side: float in [-1.0,1.0]:
