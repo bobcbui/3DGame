@@ -6,7 +6,7 @@ const Profile := preload("res://scripts/character_profile.gd")
 const VERSION := 1
 const ASSET_VERSION := 1
 const TEMPLATES := {"female_01":"female", "male_01":"male"}
-const HAIR := ["bangs", "hair_length", "hair_volume", "hair_sheen", "hair_color"]
+const HAIR := Profile.HAIR_STYLE_KEYS + ["hair_color"]
 const IDENTITY := ["gender", "name", "preset", "wardrobe", "outfit_color", "male_outfit_version"]
 
 static func encode(appearance: Dictionary, seed_value := 10248) -> Dictionary:

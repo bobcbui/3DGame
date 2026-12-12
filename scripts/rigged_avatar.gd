@@ -22,6 +22,7 @@ var model: Node3D
 var settings: Dictionary
 var render_layer := 1
 var skeleton: Skeleton3D
+var hair_accessory := preload("res://games/sdf/hairstyle_attachment.gd").new()
 var headwear := preload("res://scripts/avatar_headwear.gd").new()
 var _overlay_hat_id := ""
 var _overlay_hat: MeshInstance3D
@@ -151,6 +152,7 @@ func build(data: Dictionary) -> void:
 	last_coefficients = coefficients
 	last_palette = palette
 	_sync_shared_wardrobe()
+	hair_accessory.fit(self)
 	if _next_blink < 0.0:
 		_blink_random.seed = String(data.get("name", "")).hash() ^ get_instance_id()
 		_next_blink = _blink_random.randf_range(1.0, 4.6)
@@ -610,10 +612,12 @@ func _deform(original: Vector3, role: String) -> Vector3:
 func animate(delta: float, speed: float = 0.0, grounded := true, vertical_speed := 0.0, turn_rate := 0.0, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	_advance_blink(delta)
 	motion.advance(delta, speed, grounded, vertical_speed, turn_rate, crouch, floor_normal)
+	hair_accessory.advance(delta, motion, vertical_speed)
 
 func animate_swim(delta: float, speed: float, depth: float) -> void:
 	_advance_blink(delta)
 	motion.swim(delta, speed, depth)
+	hair_accessory.advance(delta, motion, 0.0)
 
 func play_combat_pose(kind: String, remaining := -1.0, heading := 0.0) -> void:
 	motion.combat.play(kind, remaining, heading)

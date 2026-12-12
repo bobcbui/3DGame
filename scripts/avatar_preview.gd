@@ -1,6 +1,6 @@
 extends Node3D
 
-const Avatar = preload("res://scripts/rigged_avatar.gd")
+const Avatar = preload("res://games/sdf/hybrid_rig.gd")
 
 var camera: Camera3D
 var avatar: Avatar
