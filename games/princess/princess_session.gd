@@ -120,6 +120,7 @@ func _prepare_session() -> void:
 
 func _create_world() -> Node3D:
 	estate = Estate.new()
+	estate.models = models
 	estate.clock.open(inventory)
 	estate.name = "LakesideEstate"
 	return estate

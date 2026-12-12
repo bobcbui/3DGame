@@ -64,8 +64,9 @@ func place(parent: Node3D, label: String, mesh: Mesh, material: Material,
 ## and authored collision. A missing optional scan never removes that fallback.
 func spawn(parent: Node3D, label: String, recipe: Recipe, origin := Vector3.ZERO) -> Node3D:
 	var selected := recipe.preferred()
-	if selected == Recipe.Backend.GAUSSIAN and not recipe.scan_path.is_empty():
-		var cloud := GaussianView.Cloud.read(recipe.scan_path) as GaussianView.Cloud
+	if selected == Recipe.Backend.GAUSSIAN:
+		var source := recipe.scan_source()
+		var cloud := GaussianView.Cloud.read(source) as GaussianView.Cloud if not source.is_empty() else null
 		if cloud != null:
 			var view := GaussianView.new()
 			view.name = label

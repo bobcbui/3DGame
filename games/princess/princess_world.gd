@@ -1,6 +1,7 @@
 extends Node3D
 ## The house and its grounds share world coordinates with the streamed hunting reserve.
 
+const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Trails := preload("res://games/princess/estate_trails.gd")
 const Geo := preload("res://games/princess/estate_survey.gd")
 const Scenery := preload("res://games/princess/estate_scenery.gd")
@@ -85,6 +86,7 @@ const Clock := preload("res://games/princess/estate_clock.gd")
 const Lighting := preload("res://games/princess/estate_lighting.gd")
 const STREET_LAMP := preload("res://games/princess/assets/lakeside_lamp.glb")
 const STONE_LAMP := preload("res://games/cultivation/assets/models/yunling_stone_lamp.glb")
+var models := Models.new()
 var clock := Clock.new()
 var lighting: Lighting
 var _fixed_lamps: Array[Vector2] = []

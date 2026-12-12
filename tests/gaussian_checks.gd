@@ -45,6 +45,7 @@ func _check() -> void:
 	var file := FileAccess.open(splat, FileAccess.WRITE)
 	file.store_buffer(fixture)
 	file.close()
+	_check_scene_pair(base)
 	var cloud := Cloud.read(splat) as Cloud
 	assert(cloud != null and cloud.centers.size() == 2)
 	assert(cloud.sorted_buffer(Vector3.BACK)[11] == -5.0)
@@ -104,7 +105,41 @@ func _check() -> void:
 		await RenderingServer.frame_post_draw
 		image = viewport.get_texture().get_image()
 		assert(image.get_pixel(128,128).r < .15)
+		_check_coastal_fallback(scenery)
+		await RenderingServer.frame_post_draw
 		print("GAUSSIAN_RENDER_OK")
 	viewport.free()
 	print("GAUSSIAN_DATA_OK")
 	quit()
+
+
+func _check_scene_pair(base: String) -> void:
+	var parent := Node3D.new()
+	var fallback := Node3D.new()
+	var asset := PackedScene.new()
+	assert(asset.pack(fallback) == OK)
+	fallback.free()
+	asset.take_over_path(base + ".tscn")
+	var recipe := Models.Recipe.new()
+	recipe.kind = Models.Recipe.Kind.COMPLEX_LANDSCAPE
+	recipe.scene = asset
+	var models := Models.new()
+	assert(models.spawn(parent, "WithScan", recipe) is View)
+	recipe.kind = Models.Recipe.Kind.INTERACTIVE
+	assert(not models.spawn(parent, "Moving", recipe) is View)
+	recipe.kind = Models.Recipe.Kind.STATIC_DECORATION
+	recipe.scan_path = base + ".absent.splat"
+	var instance := models.spawn(parent, "Fallback", recipe)
+	assert(instance and not instance is View)
+	parent.free()
+
+
+## Exercise the real district materials on a graphics device alongside the
+## generated 3DGS fixture. The dummy headless driver has no material storage.
+func _check_coastal_fallback(parent: Node3D) -> void:
+	const Coast := preload("res://games/princess/estate_coast.gd")
+	var anchor := Vector3(12, .4, -18)
+	var distant := Coast._distant_arch(Models.new(), parent, anchor)
+	assert(distant.position == anchor and is_equal_approx(distant.rotation.y, 1.08))
+	assert(distant.scale.is_equal_approx(Vector3.ONE * .48))
+	assert(distant is View or distant.scene_file_path == Coast.Arch.resource_path)

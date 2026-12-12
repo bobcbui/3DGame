@@ -28,3 +28,14 @@ func preferred() -> Backend:
 			return Backend.GAUSSIAN
 		_:
 			return Backend.MESH
+
+
+## For optional visual tiles the original PackedScene is also the fallback.
+## Explicit paths always win. Mesh and SDF routes never probe the filesystem.
+func scan_source() -> String:
+	if not scan_path.is_empty(): return scan_path
+	if scene and not scene.resource_path.is_empty():
+		var base := scene.resource_path.get_basename()
+		for suffix: String in [".splat", ".ply"]:
+			if FileAccess.file_exists(base + suffix): return base + suffix
+	return ""

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Plan := preload("res://games/princess/assets/estate_coast_plan.json")
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
@@ -231,12 +232,24 @@ func _reef(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var distant_arch_base: Vector3 = world.ground(distant_arch_site)
 	if Atlas.water_kind(distant_arch_site)!=Atlas.WATER_NONE:
 		distant_arch_base.y = maxf(distant_arch_base.y,Atlas.water_level(distant_arch_site)-.82)
-	var distant_arch: Node3D = world.Landmark.place(root,Arch,distant_arch_base,1.08,.48)
-	distant_arch.name = "TidalShelfSeaArch"
+	_distant_arch(world.models, root, distant_arch_base)
+	_rails(world,root,at+Vector2(-9.1,8.4),at+Vector2(-16.4,10.2),"ReefWalkRailing")
+
+
+## Only the offshore panorama is replaceable. Keep the main arch, promenade,
+## cave mouth and their gameplay geometry independent of scan availability.
+static func _distant_arch(models: Models, root: Node3D, base: Vector3) -> Node3D:
+	var recipe := Models.Recipe.new()
+	recipe.kind = Models.Recipe.Kind.COMPLEX_LANDSCAPE
+	recipe.scene = Arch
+	var distant_arch := models.spawn(root, "TidalShelfSeaArch", recipe, base)
+	distant_arch.rotation.y = 1.08
+	distant_arch.scale = Vector3.ONE * .48
 	for part: MeshInstance3D in distant_arch.find_children("*","MeshInstance3D",true,false):
 		for i in part.mesh.get_surface_count():
 			part.set_surface_override_material(i,Ruins._skin(.38,[Color("a5a18f"),Color("c0b495"),Color("b0a281")][i%3],.38))
-	_rails(world,root,at+Vector2(-9.1,8.4),at+Vector2(-16.4,10.2),"ReefWalkRailing")
+	return distant_arch
+
 
 func _waterfall(world,root: Node3D,at: Vector2) -> void:
 	# The river drops from the high east bank into the lower southern channel here.
