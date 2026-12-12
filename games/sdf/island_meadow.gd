@@ -44,7 +44,7 @@ static func scatter(terrain: Terrain, clearings: Array[Vector3]) -> Array[Dictio
 					var x := TILE * (tx + (col + rng.randf()) / ROW)
 					var z := TILE * (tz + (row + rng.randf()) / ROW)
 					var y := terrain.height_at(x, z)
-					if y < 0.49 or Terrain.castle_distance(x, z) < 0.0: continue
+					if y < 0.49 or Terrain.courtyard_distance(x, z) < 0.0: continue
 					var up := terrain.normal_at(x, z)
 					var trail := Terrain.path_distance(x, z)
 					if up.y < 0.74 or trail < -0.08: continue

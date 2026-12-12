@@ -8,7 +8,9 @@ const HALF := 30.0
 const CELLS := 240
 const STEP := 2.0 * HALF / CELLS
 const STRIDE := CELLS + 1
-const FOUNDATION := 2.86
+const HOUSE := Rect2(-4.8, -11.25, 9.6, 7.4)
+const GATE_Z := 3.1
+const FOUNDATION := 2.10
 const GATE_SILL := FOUNDATION + 0.755
 const SEABED := -3.0
 
@@ -51,7 +53,7 @@ func _init(world_seed: int = ProjectSettings.get_setting("cultivation/world_seed
 				_normals[i] = Vector3(_heights[i-1] - _heights[i+1], 2.0 * STEP,
 						_heights[i-STRIDE] - _heights[i+STRIDE]).normalized()
 
-static func castle_distance(x: float, z: float) -> float:
+static func courtyard_distance(x: float, z: float) -> float:
 	var q := Vector2(absf(x), absf(z + 4.0)) - Vector2(7.6, 7.6)
 	return q.max(Vector2.ZERO).length() + minf(0.0, maxf(q.x, q.y)) - 0.9
 
@@ -69,33 +71,34 @@ static func _hill(x: float, z: float, rx: float, rz: float) -> float:
 	return exp(-Vector2(x / rx, z / rz).length_squared())
 
 func _elevation(x: float, z: float, trail: float, noise: float, fine: float) -> float:
-	# The windward coast breaks into low, eroded shelves. The southern
-	# landing is protected from the strongest shoreline displacement.
-	var shore := 23.8 - Vector2(x * 0.943, z).length()
-	shore += (noise * 3.9 + fine * 0.48 + sin(x * 0.39 + z * 0.28) * 0.65) * smoothstep(2.5, 10.0, absf(x))
+	# Keep the irregular waterline and submerged shelf. Ease the dry beach
+	# onto a broader contour so each inlet does not cut a gully up the hill.
+	var coast := 23.8 - Vector2(x * 0.943, z).length()
+	var windward := smoothstep(2.5, 10.0, absf(x))
+	var bend := sin(x * 0.39 + z * 0.28) * 0.65
+	var shore := coast + (noise * 3.9 + fine * 0.48 + bend) * windward
 	if shore < -4.0: return SEABED
 	var sand := sea_level + 0.22 * shore + 0.07 * fine
 	var shelf := lerpf(SEABED, sand, smoothstep(-4.0, -0.25, shore))
-	var high := 1.0 + 1.8 * smoothstep(1.6, 10.0, shore)
-	high += 1.72 * _hill(x + 8.7, z - 11.1, 5.6, 4.8)
-	high += 1.96 * _hill(x - 11.0, z - 8.3, 5.2, 5.9)
-	high += 1.65 * _hill(x + 12.8, z + 8.0, 6.1, 8.5)
-	high += 1.20 * noise + 0.18 * fine + 0.24 * sin(x * 0.69 + z * 0.38)
-	var ledge := Vector2((x - 14.6) / 5.6, (z + 4.3) / 9.1).length() + noise * 0.14
-	var spur := Vector2((x + 15.0) / 5.2, (z + 7.3) / 6.7).length() + noise * 0.16
-	var bluff := minf(ledge, spur)
-	high += 1.7 * (1.0 - smoothstep(0.89, 1.09, bluff))
-	high += 1.4 * (1.0 - smoothstep(0.52, 0.75, bluff))
-	var land := lerpf(shelf, high, smoothstep(1.45, 5.6, shore))
-	var clearance := castle_distance(x, z)
-	land = lerpf(FOUNDATION, land, smoothstep(0.0, 3.8, clearance))
-	# A continuous grade from the beach to the top of the courtyard slab.
-	# Keep the lip just below the slab behind the threshold, never coplanar.
-	var ramp := GATE_SILL - 0.52 * smoothstep(3.4, 10.5, z)
-	ramp -= 1.22 * smoothstep(10.0, 18.9, z)
-	ramp -= 1.52 * smoothstep(18.1, 22.5, z)
-	ramp -= 0.012 + 0.055 * (1.0 - smoothstep(2.6, 3.2, z))
-	var approach := (1.0 - smoothstep(-0.05, 2.9, trail)) * smoothstep(1.45, 3.07, z)
+	var inland := coast + (noise * 0.78 + bend) * windward
+	var beach := lerpf(shelf, sea_level + 0.17 * inland, smoothstep(0.4, 4.8, shore))
+	var high := FOUNDATION
+	high += 0.35 * _hill(x + 8.7, z - 11.1, 6.8, 6.4)
+	high += 0.44 * _hill(x - 11.0, z - 8.3, 6.2, 6.8)
+	high += 0.34 * _hill(x + 12.8, z + 8.0, 7.4, 9.2)
+	high += 0.22 * noise + 0.022 * fine + 0.06 * sin(x * 0.69 + z * 0.38)
+	# A single rounded shoulder on either side instead of two narrow steps.
+	var ledge := Vector2((x - 14.6) / 5.6, (z + 4.3) / 9.1).length()
+	var spur := Vector2((x + 15.0) / 5.2, (z + 7.3) / 6.7).length()
+	high += 0.52 * (1.0 - smoothstep(0.12, 1.35, minf(ledge, spur)))
+	var rise := smoothstep(1.0, 11.6, inland) * smoothstep(0.4, 3.6, shore)
+	var land := lerpf(beach, high, rise)
+	land = lerpf(FOUNDATION, land, smoothstep(0.0, 4.6, courtyard_distance(x, z)))
+	# A continuous cubic grade, level at the gate and tangent to the beach.
+	var run := clampf((z - 3.4) / (23.8 - 3.4), 0.0, 1.0)
+	var ramp := lerpf(GATE_SILL - 0.012, sea_level, run * run * (1.8 - 0.8 * run))
+	ramp -= 0.055 * (1.0 - smoothstep(2.6, 3.2, z))
+	var approach := (1.0 - smoothstep(-0.05, 4.2, trail)) * smoothstep(1.45, 3.07, z)
 	approach *= 1.0 - smoothstep(22.0, 23.3, z)
 	return lerpf(land, ramp, approach)
 

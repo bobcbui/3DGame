@@ -232,7 +232,7 @@ static func _frame(rng: RandomNumberGenerator, place: Vector3, y: float) -> Tran
 	return Transform3D(basis, Vector3(place.x, y, place.y))
 
 static func _clear(terrain, x: float, z: float, radius: float) -> bool:
-	return terrain.path_distance(x, z) > radius and terrain.castle_distance(x, z) > radius
+	return terrain.path_distance(x, z) > radius and terrain.courtyard_distance(x, z) > radius
 
 static func _collide(body: StaticBody3D, shape: Shape3D, frame: Transform3D) -> void:
 	var hit := CollisionShape3D.new()
