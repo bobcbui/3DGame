@@ -1,6 +1,6 @@
 extends MultiMeshInstance3D
-## One movable batch of close grass. Each instance covers exactly one pair of
-## triangles in the existing terrain. Heights and clearances persist across steps.
+## Two reusable layers follow the player. Each instance covers one pair of
+## terrain triangles and shares the same sampled heights and clearances.
 
 const Geo := preload("res://games/princess/estate_survey.gd")
 const Lake := preload("res://games/princess/estate_lakefront.gd")
@@ -10,35 +10,47 @@ const Wetlands := preload("res://games/princess/estate_wetlands.gd")
 const Coast := preload("res://games/princess/estate_coast.gd")
 const Winter := preload("res://games/princess/estate_winter.gd")
 const Frontier := preload("res://games/princess/estate_frontier.gd")
-const RADIUS := 7
-const SIDE := RADIUS * 2 + 1
-const TUFT_ROWS := 11
+const Island := preload("res://games/sdf/island_meadow.gd")
+const RADIUS := 8
+const NEAR_RADIUS := 3
+const UNDERSTORY_ROWS := 10
+const DENSE_ROWS := 16
+const BLOOM_ROWS := 5
 
 var _center := Vector2i.MAX
 var _corners: Dictionary[Vector2i,Vector2] = {}
 var _samples: Dictionary[Vector2i,Array] = {}
+var _detail := MultiMeshInstance3D.new()
+var _paint := ShaderMaterial.new()
 
 func _init() -> void:
 	name = "MeadowBlades"
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	extra_cull_margin = 3.0
-	var paint := ShaderMaterial.new()
-	paint.shader = preload("res://games/princess/assets/meadow_blades.gdshader")
-	paint.set_shader_parameter("cell_width",Geo.CELL)
-	material_override = paint
-	multimesh = MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.use_colors = true
-	multimesh.use_custom_data = true
-	multimesh.mesh = _blades()
-	multimesh.instance_count = SIDE * SIDE
-	multimesh.visible_instance_count = 0
+	_detail.name = "FloweringGrass"
+	add_child(_detail)
+	_paint.shader = preload("res://games/princess/assets/meadow_blades.gdshader")
+	_paint.set_shader_parameter("cell_width",Geo.CELL)
+	_prepare(self,RADIUS)
+	_prepare(_detail,NEAR_RADIUS)
+
+func _prepare(node: MultiMeshInstance3D, radius: int) -> void:
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.extra_cull_margin = 3.0
+	node.material_override = _paint
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.use_custom_data = true
+	batch.mesh = _patch(node == _detail)
+	batch.instance_count = (radius*2+1)*(radius*2+1)
+	batch.visible_instance_count = 0
+	node.multimesh = batch
 
 func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> void:
+	_paint.set_shader_parameter("footsteps",point)
 	var at := Vector2i((point/Geo.CELL).floor())
 	if _center == at: return
 	var start := at - Vector2i.ONE * RADIUS
-	var last := start + Vector2i.ONE * SIDE
+	var last := at + Vector2i.ONE * (RADIUS+1)
 	var first_tile := Vector2i((Vector2(start)*Geo.CELL/tile_width).floor())
 	var last_tile := Vector2i((Vector2(last)*Geo.CELL/tile_width).floor())
 	for key: Vector2i in _samples.keys():
@@ -52,6 +64,7 @@ func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> v
 			var tile: MeshInstance3D = tiles.get(key)
 			if tile == null:
 				multimesh.visible_instance_count = 0
+				_detail.multimesh.visible_instance_count = 0
 				_center = Vector2i.MAX
 				return
 			_samples[key] = tile.mesh.surface_get_arrays(0)
@@ -73,16 +86,24 @@ func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> v
 			var tint: Color = arrays[Mesh.ARRAY_COLOR][index]
 			var roads: Vector2 = arrays[Mesh.ARRAY_TEX_UV2][index]
 			var normal: Vector3 = arrays[Mesh.ARRAY_NORMAL][index]
-			var cover := smoothstep(.01,.09,tint.g-maxf(tint.r,tint.b)) * smoothstep(.78,.94,normal.y)
+			# Yellow pasture can carry shorter shoots. Leave grey scree, blue
+			# riverbeds, snow and red canyon terrain clear.
+			var cover := smoothstep(-.041,.069,tint.g-tint.r) * smoothstep(.014,.072,tint.g-tint.b)
+			cover *= smoothstep(.78,.94,normal.y)
 			if cover > 0.0 and (maxf(roads.x,roads.y) > .08 or not _open(world,p,height,tint.a)):
 				cover = 0.0
 			active[corner] = Vector2(height,cover)
 	_corners = active
 	_center = at
 	var count := 0
+	var detail_count := 0
 	for z in range(start.y,last.y):
 		for x in range(start.x,last.x):
 			var cell := Vector2i(x,z)
+			var delta := cell-at
+			# Trim the corners, leaving room for the player's movement within a cell.
+			var nearest := (delta.abs()-Vector2i.ONE).max(Vector2i.ZERO)
+			if nearest.length_squared() >= RADIUS*RADIUS: continue
 			var a := active[cell]
 			var b := active[cell+Vector2i.RIGHT]
 			var c := active[cell+Vector2i.DOWN]
@@ -91,11 +112,21 @@ func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> v
 			var p := (Vector2(cell)+Vector2.ONE*.5)*Geo.CELL
 			var h := (b.x+c.x)*.5
 			var yaw := posmod(hash(cell),4)*PI*.5
-			multimesh.set_instance_transform(count,Transform3D(Basis(Vector3.UP,yaw),Vector3(p.x,h,p.y)))
-			multimesh.set_instance_custom_data(count,Color(a.x-h,b.x-h,c.x-h,d.x-h))
-			multimesh.set_instance_color(count,Color(a.y,b.y,c.y,d.y))
+			var frame := Transform3D(Basis(Vector3.UP,yaw),Vector3(p.x,h,p.y))
+			var heights := Color(a.x-h,b.x-h,c.x-h,d.x-h)
+			var cover := Color(a.y,b.y,c.y,d.y)
+			_set_patch(multimesh,count,frame,heights,cover)
 			count += 1
+			if nearest.length_squared() < NEAR_RADIUS*NEAR_RADIUS:
+				_set_patch(_detail.multimesh,detail_count,frame,heights,cover)
+				detail_count += 1
 	multimesh.visible_instance_count = count
+	_detail.multimesh.visible_instance_count = detail_count
+
+func _set_patch(batch: MultiMesh, index: int, frame: Transform3D, heights: Color, cover: Color) -> void:
+	batch.set_instance_transform(index,frame)
+	batch.set_instance_custom_data(index,heights)
+	batch.set_instance_color(index,cover)
 
 static func atlas_open(p: Vector2) -> bool:
 	var parcel := (p-Geo.Harbor.town).abs()
@@ -122,48 +153,55 @@ func _open(world: Node, p: Vector2, height: float, atlas: float) -> bool:
 		return world._meadow_point_open(p)
 	return true
 
-func _blades() -> ArrayMesh:
+func _patch(dense: bool) -> ArrayMesh:
+	# Stamp the island's curved blades and seven-petalled flowers into a single
+	# cell. UV2 carries each plant's local root, including the entire flower.
 	var rng := RandomNumberGenerator.new()
-	rng.seed = Geo.SEED + 291
-	var mesh := SurfaceTool.new()
-	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in TUFT_ROWS * TUFT_ROWS:
-		var cell := Vector2(i%TUFT_ROWS,floori(float(i)/TUFT_ROWS))
-		var tuft := (cell+Vector2(rng.randf(),rng.randf()))/TUFT_ROWS
-		var size := rng.randf_range(.17,.36)
-		for j in 7:
-			var angle := rng.randf_range(0.0,TAU)
-			var outward := Vector2.from_angle(angle)
-			var root := (tuft-Vector2.ONE*.5)*Geo.CELL + outward*rng.randf_range(.015,.18)
-			root = root.clamp(Vector2.ONE*(-Geo.CELL*.5+.01),Vector2.ONE*(Geo.CELL*.5-.01))
-			var half_width := rng.randf_range(.024,.046)
-			var reach := size*(1.34 if j == 0 else rng.randf_range(.65,1.25))
-			var lean := rng.randf_range(.09,.61)
-			var origin := Vector3(root.x,0,root.y)
-			var edge := Vector3(-outward.y,0,outward.x)*half_width
-			var bend := Vector3(outward.x,0,outward.y)*lean*reach
-			mesh.set_uv2(root)
-			mesh.set_uv(Vector2(0,0))
-			mesh.add_vertex(origin-edge)
-			mesh.set_uv(Vector2(1,0))
-			mesh.add_vertex(origin+edge)
-			# Let the taller shoots curve above the shorter blades in each clump.
-			if j == 0:
-				var center := origin + Vector3.UP*reach*.67 + bend*.32
-				var left := center-edge*.64
-				var right := center+edge*.64
-				mesh.set_uv(Vector2(.05,.67))
-				mesh.add_vertex(left)
-				mesh.add_vertex(left)
-				mesh.set_uv(Vector2(1,0))
-				mesh.add_vertex(origin+edge)
-				mesh.set_uv(Vector2(.95,.67))
-				mesh.add_vertex(right)
-				mesh.set_uv(Vector2(.05,.67))
-				mesh.add_vertex(left)
-				mesh.set_uv(Vector2(.95,.67))
-				mesh.add_vertex(right)
-			mesh.set_uv(Vector2(.5,1))
-			mesh.add_vertex(origin+Vector3.UP*reach+bend)
-	mesh.index()
-	return mesh.commit()
+	rng.seed = Geo.SEED ^ (81231 if dense else 291)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if dense:
+		var base := _scatter(st,rng,Island._blades(rng),DENSE_ROWS,0)
+		_scatter(st,rng,Island._daisy(),BLOOM_ROWS,base,4.0)
+	else:
+		_scatter(st,rng,_understory(rng),UNDERSTORY_ROWS,0)
+	return st.commit()
+
+func _scatter(st: SurfaceTool, rng: RandomNumberGenerator, plant: ArrayMesh, rows: int, base: int, kind := 0.) -> int:
+	var arrays := plant.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices := PackedInt32Array()
+	if arrays[Mesh.ARRAY_INDEX] != null:
+		indices = arrays[Mesh.ARRAY_INDEX]
+	else:
+		for j in points.size(): indices.append(j)
+	for row in rows:
+		for col in rows:
+			var spot := Vector2(col+rng.randf(),row+rng.randf())/rows - Vector2.ONE*.5
+			var root := spot*Geo.CELL
+			var scale := rng.randf_range(.74,1.29)
+			var axis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(1,scale,1))
+			var foot := Vector3(root.x,0.,root.y)
+			st.set_uv2(root)
+			for j in points.size():
+				st.set_uv(uv[j]+Vector2(kind,0))
+				st.add_vertex(foot+axis*points[j])
+			for j in indices: st.add_index(base+j)
+			base += points.size()
+	return base
+
+func _understory(rng: RandomNumberGenerator) -> ArrayMesh:
+	# The distant layer keeps broad silhouettes without the close-up bends.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 7:
+		var out := Vector3.RIGHT.rotated(Vector3.UP,i*2.4)
+		var foot := out*rng.randf_range(.015,.16) - Vector3.UP*.026
+		var edge := out.cross(Vector3.UP)*rng.randf_range(.024,.042)
+		st.set_uv(Vector2(3,0))
+		st.add_vertex(foot-edge)
+		st.add_vertex(foot+edge)
+		st.set_uv(Vector2(3,1))
+		st.add_vertex(foot + out*rng.randf_range(.035,.13) + Vector3.UP*rng.randf_range(.18,.38))
+	return st.commit()

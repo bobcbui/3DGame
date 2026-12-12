@@ -143,10 +143,10 @@ void fragment() {
 	float grass_mask = smoothstep(.015,.10,COLOR.g - max(COLOR.r,COLOR.b))
 		* smoothstep(.71,.94,terrain_normal.y) * turf_cover;
 	float view_distance = distance(CAMERA_POSITION_WORLD, vec3(location.x, altitude, location.y));
-	float sun = .56 * pasture_light(location) + .19 * meadow + .25 * clover_patch;
-	sun = mix(sun,.35 + .25 * meadow, smoothstep(25.,125.,view_distance));
-	vec3 pasture = pasture_paint(sun + .22 * (fine - .5)) * (.94 + .15 * (grass_luma - .45));
-	color = mix(color,pasture,grass_mask * .75);
+	float sun = .82 * pasture_light(location) + .18 * clover_patch;
+	sun = mix(sun,.36 + .26 * meadow, smoothstep(30.,136.,view_distance));
+	vec3 pasture = pigment(meadow_color(sun + .20 * (fine - .5))) * (.95 + .16 * (grass_luma - .45));
+	color = mix(color,pasture,grass_mask * .87);
 	vec3 forest_turf = color * mix(vec3(0.70, 0.89, 0.77), vec3(0.86, 1.03, 0.81), meadow);
 	color = mix(color, forest_turf, woodland * 0.66);
 	color *= 0.96 + (fine - 0.5) * 0.12;

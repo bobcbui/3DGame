@@ -1,10 +1,11 @@
-// Keep the sunlit ground, moving stems and distant turf on one color scale.
-float pasture_light(vec2 p) {
-	return 0.48 + 0.13 * sin(dot(p,vec2(0.53,0.31)) + 1.6*sin(p.y*0.67))
-		+ 0.11 * sin(dot(p,vec2(-0.26,0.34)) + sin(p.x*.62)) + 0.06 * cos(dot(p,vec2(1.25,0.62)));
-}
+// Keep the island palette and grain function, avoiding a name collision with
+// the mainland ground material's existing "grain" sampler.
+#define grain pasture_noise
+#include "res://games/sdf/island_paint.gdshaderinc"
+#undef grain
 
-vec3 pasture_paint(float lightness) {
-	vec3 paint = mix(vec3(.16,.452,.29),vec3(.62,.77,.31),smoothstep(.06,.98,lightness));
-	return OUTPUT_IS_SRGB ? paint : pow(paint,vec3(2.2));
+float pasture_light(vec2 p) {
+	return .52 + .47*(pasture_noise(p*.21)-.5)
+		+ .096*sin(dot(p,vec2(.48,.24)) + sin(p.y*.87))
+		+ .069*cos(dot(p,vec2(-.19,.39)) + sin(p.x*.55));
 }
