@@ -60,7 +60,10 @@ func check() -> void:
 		passed[Map.region(Map.xz(car.position))] = true
 		if id == "island_village":
 			assert(car.position.z > 104 and car.position.y > .40 and not game.swimming)
-	assert(passed.size() == 5, str(passed))
+	var expected := ["city", "harbor", "bay", "island", "wetland", "airfield"]
+	assert(passed.size() == expected.size(), str(passed))
+	for id: String in expected:
+		assert(passed.has(Map.REGIONS[id].title), str(passed))
 	assert(world == game.harbor)
 	print("HARBOR_ROAD_ROUTE_OK ", passed.keys())
 	await brake(car)

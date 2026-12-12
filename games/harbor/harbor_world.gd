@@ -367,7 +367,8 @@ func _airfield() -> void:
 	tarmac.material_override = _vertex_surface()
 	tarmac.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tarmac)
-	tarmac.create_trimesh_collision()
+	# Like the streets, the runway is paint on Map.ground. Its raised mesh
+	# would form a second collision edge across the wetland road.
 
 	for side: float in [-1.0, 1.0]:
 		var edge_x := 146.0 + side * 7.35
