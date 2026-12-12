@@ -802,7 +802,7 @@ func _edit_selected(action: String) -> void:
 		_moving_placement = selected
 		_note("已选中%s，移动到新位置再按 F" % Inventory.ITEMS[construction.rows[selected].item].title)
 	else:
-		var reach := float(Construction.PROPS[construction.rows[selected].item].radius) + 1.9
+		var reach := Construction.placement_reach(construction.rows[selected].item)
 		_edit_construction(action, selected, _build_anchor(reach))
 
 func _edit_construction(action: String, item: String, point: Vector2) -> void:
@@ -815,7 +815,7 @@ func _undo_build() -> void:
 	_update_preview()
 
 func _preview_position(item: String) -> Vector2:
-	var point:=_build_anchor(float(Construction.PROPS[item].radius)+1.9)
+	var point := _build_anchor(Construction.placement_reach(item))
 	return point.snapped(Vector2.ONE*.25) if _grid_snap else point
 
 func _update_preview() -> void:

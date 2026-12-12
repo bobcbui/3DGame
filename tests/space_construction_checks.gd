@@ -37,7 +37,9 @@ func check() -> void:
 	game._toggle_build()
 	assert(game.building and game.hud.build_catalog.visible and game.hud.build_help.visible)
 	var point := Space.Estate.GATE
-	game._walk_to(game.estate.ground(point + Vector2(0, 2.42)))
+	var offset := Vector2(0, Space.Construction.placement_reach(Inventory.LAMP))
+	game._walk_to(game.estate.ground(point + offset))
+	assert(game._preview_position(Inventory.LAMP).is_equal_approx(point))
 	var lamp := game.hud.find_child("Place_" + Inventory.LAMP, true, false) as Button
 	lamp.pressed.emit()
 	assert(game.inventory.count(Inventory.LAMP) == 1 and game.construction.rows.is_empty())
@@ -51,15 +53,18 @@ func check() -> void:
 		if point != Space.Estate.GATE:
 			break
 	assert(point != Space.Estate.GATE)
-	game._walk_to(game.estate.ground(point + Vector2(0, 2.42)))
+	game._walk_to(game.estate.ground(point + offset))
 	lamp.pressed.emit()
 	assert(game.inventory.count(Inventory.LAMP) == 0 and game.construction.rows.size() == 1, game.hud.notice.text)
 	var id: String = game.construction.rows.keys()[0]
+	assert(game.construction.position_of(game.construction.rows[id]).is_equal_approx(point))
+	var placed := game.construction.models[id].position
 	game.free()
 	game = preload("res://games/princess/game.tscn").instantiate() as Space
 	game.profile_path = fixture
 	root.add_child(game)
 	assert(game.construction.models.has(id))
+	assert(game.construction.models[id].position.is_equal_approx(placed))
 	assert(game.construction.models[id].position.is_equal_approx(game.estate.ground(point)+Vector3.UP*.04))
 	assert(game.construction.rows[id].owner == player_id)
 	game.free()

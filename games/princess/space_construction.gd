@@ -27,6 +27,9 @@ var preview_item := ""
 var preview_tint := StandardMaterial3D.new()
 static var specimen_paints := {}
 
+static func placement_reach(item: String) -> float:
+	return 1.9 + float(PROPS[item].radius)
+
 func setup(world: Estate, store: Inventory) -> void:
 	estate = world
 	inventory = store
