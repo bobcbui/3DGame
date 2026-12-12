@@ -26,6 +26,13 @@ void vertex() {
         float elbow = 1.0 - smoothstep(0.0, 0.075, abs(abs(UV.x) - 0.34));
         float cuff = smoothstep(sleeve - 0.064, sleeve - 0.020, abs(UV.x));
         VERTEX -= NORMAL * arm * (0.016 - 0.006 * elbow + 0.002 * cuff);
+        // A stiff zipper bridges the fitted front panels instead of sinking
+        // between them. Fade the extra ease to zero at the neck and hem.
+        float zip = 1.0 - smoothstep(0.0, 0.074, abs(UV.x));
+        float support = 1.0 - smoothstep(0.018, 0.079, abs(UV.y - neck + 0.146));
+        float bridge = zip * support * smoothstep(0.032, 0.068, -UV2.x);
+        VERTEX.x += 0.82 * UV.x * bridge;
+        VERTEX.z -= 0.019 * bridge;
     }
 }
 
