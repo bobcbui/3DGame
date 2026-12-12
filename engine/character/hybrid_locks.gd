@@ -3,9 +3,9 @@ extends RefCounted
 ## Only the geometry is shared. Colour, motion and attachments are per actor.
 
 const Rig := preload("res://scripts/rigged_avatar.gd")
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
-const Hair := preload("res://games/sdf/sdf_hair_recipe.gd")
-const Toon := preload("res://games/sdf/sdf_avatar_toon.gdshader")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
+const Hair := preload("res://engine/character/sdf_hair_recipe.gd")
+const Toon := preload("res://engine/rendering/sdf_avatar_toon.gdshader")
 const CACHE_LIMIT := 32
 static var _cache: Dictionary = {}
 

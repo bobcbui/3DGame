@@ -2,11 +2,11 @@ extends "res://scripts/rigged_avatar.gd"
 ## Same animation, morph kernel and wardrobe as the lobby. Install the
 ## portrait and fringe before fitting the live morph and expression vertices.
 
-const Eyewear := preload("res://games/sdf/hybrid_eyewear.gd")
+const Eyewear := preload("res://engine/character/hybrid_eyewear.gd")
 const DNA := preload("res://scripts/character_dna.gd")
-const Locks := preload("res://games/sdf/hybrid_locks.gd")
+const Locks := preload("res://engine/character/hybrid_locks.gd")
 const DEFAULT_SEED := 10248
-const PORTRAITS := preload("res://games/sdf/portrait_sculpt.res")
+const PORTRAITS := preload("res://engine/character/portrait_sculpt.res")
 static var _portrait_surfaces: Dictionary[Mesh, Array] = {}
 static var _fringe_surfaces: Dictionary[Mesh, Array] = {}
 static var _profiles: Dictionary[String, ImageTexture] = {}

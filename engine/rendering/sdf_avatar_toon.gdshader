@@ -21,7 +21,7 @@ uniform int jacket_colourway = 0;
 uniform vec4 panel_tint : source_color = vec4(1.0);
 uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
-#include "res://games/sdf/sdf_portrait.gdshaderinc"
+#include "res://engine/rendering/sdf_portrait.gdshaderinc"
 #include "res://assets/anime_hair.gdshaderinc"
 
 float stripe(float coordinate, float centre, float width) {

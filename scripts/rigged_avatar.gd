@@ -4,6 +4,7 @@ extends Node3D
 
 signal clothing_fit_changed
 
+const Zig := preload("res://engine/native/zig_kernel.gd")
 const Profile = preload("res://scripts/character_profile.gd")
 const TOON = preload("res://assets/anime_toon.gdshader")
 const FACE_INK = preload("res://assets/anime_face_ink.gdshader")
@@ -22,7 +23,7 @@ var model: Node3D
 var settings: Dictionary
 var render_layer := 1
 var skeleton: Skeleton3D
-var hair_accessory := preload("res://games/sdf/hairstyle_attachment.gd").new()
+var hair_accessory := preload("res://engine/character/hairstyle_attachment.gd").new()
 var headwear := preload("res://scripts/avatar_headwear.gd").new()
 var _overlay_hat_id := ""
 var _overlay_hat: MeshInstance3D
@@ -42,7 +43,7 @@ var eye_x := 0.042
 var mouth_y := 1.41
 var head_y := 1.50
 var motion = preload("res://scripts/character_motion.gd").new()
-var native_geometry := ClassDB.class_has_method(&"MorphClothKernel", &"morph_vertices") if ClassDB.class_exists(&"MorphClothKernel") else false
+var native_geometry := Zig.supports(&"morph_vertices")
 var last_coefficients := PackedFloat64Array()
 var last_palette := []
 var expression_face: MeshInstance3D
@@ -165,13 +166,8 @@ func build(data: Dictionary) -> void:
 
 func _fit_vertices(original: PackedVector3Array, role: String, coefficients: PackedFloat64Array) -> PackedVector3Array:
 	var fitted := PackedVector3Array()
-	if native_geometry:
-		var flags := int(role.contains("HAIR")) | (int(role.contains("FaceBrow")) << 1)
-		if role.contains("Face") or role.contains("Eye"):
-			flags |= 4
-		var batch: Array = ClassDB.class_call_static(&"MorphClothKernel", &"morph_vertices", original, coefficients, flags)
-		if batch.size() == 1:
-			fitted = batch[0]
+	if native_geometry and Zig.supports(&"morph_vertices"):
+		fitted = Zig.morph(original, coefficients, role)
 	if fitted.is_empty():
 		fitted = original.duplicate()
 		for j in fitted.size():

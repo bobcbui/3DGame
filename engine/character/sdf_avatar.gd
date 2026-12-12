@@ -2,13 +2,13 @@ extends Node3D
 ## Shared, model-file-free character recipe. All surfaces are sampled SDFs.
 ## Coordinates use metres, with the soles at zero and the face toward -Z.
 
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
-const TOON := preload("res://games/sdf/sdf_avatar_toon.gdshader")
-const HairRecipe := preload("res://games/sdf/sdf_hair_recipe.gd")
-const FaceRecipe := preload("res://games/sdf/sdf_face_recipe.gd")
-const GarmentSkin := preload("res://games/sdf/sdf_garment_skin.gd")
+const TOON := preload("res://engine/rendering/sdf_avatar_toon.gdshader")
+const HairRecipe := preload("res://engine/character/sdf_hair_recipe.gd")
+const FaceRecipe := preload("res://engine/character/sdf_face_recipe.gd")
+const GarmentSkin := preload("res://engine/character/sdf_garment_skin.gd")
 const CACHE_LIMIT := 192
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}

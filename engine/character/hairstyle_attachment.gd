@@ -2,8 +2,8 @@ extends RefCounted
 ## A hairstyle follows the same head bone in the studio, game and guest avatars.
 ## Meshes are reusable, while colours and secondary motion belong to the wearer.
 
-const Shapes := preload("res://games/sdf/hairstyle_shapes.gd")
-const Toon := preload("res://games/sdf/sdf_avatar_toon.gdshader")
+const Shapes := preload("res://engine/character/hairstyle_shapes.gd")
+const Toon := preload("res://engine/rendering/sdf_avatar_toon.gdshader")
 const CACHE_LIMIT := 48
 static var _meshes := {}
 static var _hidden_tail: ShaderMaterial

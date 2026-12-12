@@ -2,7 +2,7 @@ extends RefCounted
 ## An oak canopy, forked bole and wave-worn granite, each extracted once.
 ## All dimensions are metres. Planting coordinates are (east, south, scale).
 
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 const Leaves := preload("res://games/sdf/grove_leaves.gdshader")
 const Surface := preload("res://games/sdf/grove_surface.gdshader")
 const BUSH_SINK := 3.38

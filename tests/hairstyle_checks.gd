@@ -1,6 +1,6 @@
 extends SceneTree
 ## Verify the live attachments, not just the thumbnails or saved IDs.
-const Rig := preload("res://games/sdf/hybrid_rig.gd")
+const Rig := preload("res://engine/character/hybrid_rig.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 
 func _initialize() -> void:

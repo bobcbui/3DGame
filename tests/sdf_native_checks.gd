@@ -1,7 +1,7 @@
 extends SceneTree
 ## ABI and geometry parity guard for the analytic SDF accelerator.
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
-const Native := preload("res://games/sdf/sdf_native_mesher.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
+const Native := preload("res://engine/native/sdf_native_mesher.gd")
 var failures := 0
 
 func _initialize() -> void:

@@ -1,10 +1,10 @@
 extends SceneTree
 ## Run with --headless --path . --script res://tests/sdf_avatar_checks.gd.
 
-const Avatar := preload("res://games/sdf/sdf_avatar.gd")
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Avatar := preload("res://engine/character/sdf_avatar.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 const Profile := preload("res://scripts/character_profile.gd")
-const FaceRecipe := preload("res://games/sdf/sdf_face_recipe.gd")
+const FaceRecipe := preload("res://engine/character/sdf_face_recipe.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:

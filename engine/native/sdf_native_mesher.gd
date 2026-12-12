@@ -2,19 +2,20 @@ extends RefCounted
 ## Compile analytic recipes into the bounded Zig sampler. Mesh data is output,
 ## never an input. Unsupported world recipes retain the reference GDScript path.
 
+const Zig := preload("res://engine/native/zig_kernel.gd")
 const OPS := {"sphere":0, "ellipsoid":1, "segment":2, "box":3, "rounded_box":3,
 	"torus":4, "plane":5, "loft":6, "union":7, "smooth_union":8,
 	"difference":9, "intersection":10, "sweep":11, "cylinder":12, "eye_lens":13}
 
 static func available() -> bool:
-	return ClassDB.class_exists(&"MorphClothKernel") and ClassDB.class_has_method(&"MorphClothKernel", &"sdf_surface")
+	return Zig.supports(&"sdf_surface")
 
 static func generate(field: Dictionary, bounds: AABB, step: float) -> Array:
 	if not available(): return []
 	var nodes := PackedInt32Array()
 	var parameters := PackedFloat32Array()
 	if not _compile(field, nodes, parameters): return []
-	return ClassDB.class_call_static(&"MorphClothKernel", &"sdf_surface", nodes, parameters,
+	return ClassDB.class_call_static(Zig.KERNEL, &"sdf_surface", nodes, parameters,
 		PackedFloat32Array([bounds.position.x, bounds.position.y, bounds.position.z, bounds.size.x, bounds.size.y, bounds.size.z, step]))
 
 static func _compile(field: Dictionary, nodes: PackedInt32Array, parameters: PackedFloat32Array) -> bool:

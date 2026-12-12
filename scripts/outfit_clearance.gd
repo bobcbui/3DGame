@@ -33,8 +33,9 @@ var vertex_frame := PackedInt64Array()
 var face_frame := PackedInt64Array()
 var frame := 0
 
-const KERNEL := &"MorphClothKernel"
-var native_enabled := _native_available()
+const Zig := preload("res://engine/native/zig_kernel.gd")
+const KERNEL := Zig.KERNEL
+var native_enabled := Zig.cloth_available()
 var influence_starts := PackedInt32Array()
 var influence_joints := PackedInt32Array()
 var influence_offsets := PackedVector4Array()
@@ -42,19 +43,10 @@ var joint_palette := PackedVector3Array()
 var face_order := PackedInt32Array()
 var native_mesh := PackedVector3Array()
 var native_binding := false
-var use_native_binding := native_enabled and ClassDB.class_has_method(KERNEL, &"cloth_groups")
-var _has_native_contact_query := native_enabled and ClassDB.class_has_method(KERNEL, &"contact_nearby")
+var use_native_binding := native_enabled and Zig.supports(&"cloth_groups") and Zig.supports(&"bind_cloth")
+var _has_native_contact_query := native_enabled and Zig.supports(&"contact_nearby")
 var binding_sources: Array[Dictionary] = []
 static var _native_bindings: Dictionary[String, Dictionary] = {}
-
-static func _native_available() -> bool:
-	if ClassDB.class_exists(KERNEL):
-		return true
-	if OS.has_feature("windows") and OS.has_feature("x86_64") and OS.has_feature("single"):
-		# Also support starting the project before the editor has indexed extensions.
-		if FileAccess.file_exists("res://native/cloth/bin/morph_cloth.dll"):
-			GDExtensionManager.load_extension("res://native/cloth/cloth.gdextension")
-	return ClassDB.class_exists(KERNEL)
 
 func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	native_binding = native_enabled and use_native_binding

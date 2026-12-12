@@ -4,7 +4,7 @@ extends Node3D
 
 signal progress_changed(percent: float, detail: String)
 
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 const Terrain := preload("res://games/sdf/island_terrain.gd")
 const Grove := preload("res://games/sdf/island_grove.gd")
 const Meadow := preload("res://games/sdf/island_meadow.gd")

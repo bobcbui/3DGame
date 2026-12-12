@@ -2,7 +2,7 @@ extends RefCounted
 ## Additional hair in the head bone rest frame. Recipes use millimetres
 ## relative to the eye line, with positive Z towards the back of the head.
 
-const Hair := preload("res://games/sdf/sdf_hair_recipe.gd")
+const Hair := preload("res://engine/character/sdf_hair_recipe.gd")
 const SIDES := [-1.0, 1.0]
 const TEMPLE_LENGTHS := [86, 126, 65, 132, 151, 86, 115, 138, 108, 73, 169, 155, 67, 167, 217, 105, 150]
 const SECTION := [Vector2(1,0), Vector2(0.707107,0.707107), Vector2(0,1), Vector2(-0.707107,0.707107),

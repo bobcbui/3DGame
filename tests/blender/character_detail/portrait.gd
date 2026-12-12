@@ -3,7 +3,7 @@ extends "res://tests/blender/character_detail/exchange.gd"
 ## existing binary exchange for vertex, UV, skin and expression attributes.
 
 const MODELS := ["Victoria_Rubin", "Sendagaya_Shino", "Rosewatch_Adventurer"]
-const DESTINATION := "res://games/sdf/portrait_sculpt.res"
+const DESTINATION := "res://engine/character/portrait_sculpt.res"
 var fringe := {}
 var profiles := {}
 

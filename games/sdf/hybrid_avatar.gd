@@ -2,7 +2,7 @@ extends Node3D
 ## Island adapter. The shared lobby rig faces +Z. Keep this root facing -Z
 ## so locomotion, the camera and the interaction code retain their axes.
 
-const Rig := preload("res://games/sdf/hybrid_rig.gd")
+const Rig := preload("res://engine/character/hybrid_rig.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 
 const CHARACTER_LAYER := 2

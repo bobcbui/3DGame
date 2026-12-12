@@ -1,8 +1,8 @@
 extends SceneTree
 
-const Avatar := preload("res://games/sdf/sdf_avatar.gd")
+const Avatar := preload("res://engine/character/sdf_avatar.gd")
 const Profile := preload("res://scripts/character_profile.gd")
-const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:

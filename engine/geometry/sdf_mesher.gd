@@ -1,7 +1,7 @@
 extends RefCounted
 ## Bounded SDF extraction for island scenery and procedural character parts.
 
-const Native := preload("res://games/sdf/sdf_native_mesher.gd")
+const Native := preload("res://engine/native/sdf_native_mesher.gd")
 
 const CUBE_CORNERS := [
 	Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
