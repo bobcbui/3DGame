@@ -153,6 +153,10 @@ func shade_clearings(clearings: Array[Vector3]) -> void:
 	var image := Image.create_from_data(STRIDE, STRIDE, false, Image.FORMAT_R8, shadows)
 	_paint.set_shader_parameter("contact_map", ImageTexture.create_from_image(image))
 
+## Row-major RF texture data for the surrounding lake's shallow-water mask.
+func height_bytes() -> PackedByteArray:
+	return _heights.to_byte_array()
+
 func height_at(x: float, z: float) -> float:
 	if absf(x) >= HALF or absf(z) >= HALF: return SEABED
 	var u := (x + HALF) / STEP

@@ -14,6 +14,7 @@ const OVERLOOK_PATH := [Vector2(-45,41),Vector2(-52,48),Vector2(-63,50),Geo.LAKE
 const COVE_PATH := [Vector2(-29,55),Vector2(-32,63),Vector2(-28,68),Geo.LAKE_COVE]
 const GATE_SITE := Vector2(-57,49)
 static var _survey: ImageTexture
+static var _yunlan_bed: ImageTexture
 static var _headland_route := Geo.route_points(Geo.HEADLAND_GRADE)
 static var _island_route := Geo.route_points(Geo.ISLAND_GRADE)
 
@@ -30,6 +31,17 @@ static func bind_water(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"lake_depth",_survey)
 	material.set_shader_parameter(&"lake_origin",DEPTH_ORIGIN)
 	material.set_shader_parameter(&"lake_extent",DEPTH_EXTENT)
+	# The main lake grid is 4 m. Keep the island's 25 cm shelf and small
+	# inlets at their native resolution, using the same vertices as the shore.
+	var island := Geo.yunlan_terrain()
+	if _yunlan_bed == null:
+		var size := island.STRIDE
+		_yunlan_bed = ImageTexture.create_from_image(Image.create_from_data(
+			size,size,false,Image.FORMAT_RF,island.height_bytes()))
+	material.set_shader_parameter(&"yunlan_bed",_yunlan_bed)
+	material.set_shader_parameter(&"yunlan_grid",Vector4(Geo.YUNLAN_CENTER.x,Geo.YUNLAN_CENTER.y,
+		island.HALF,island.sea_level))
+	material.set_shader_parameter(&"yunlan_max_depth",island.sea_level-island.SEABED)
 	Geo.Atlas.bind_water_field(material)
 
 static func build(world) -> void:

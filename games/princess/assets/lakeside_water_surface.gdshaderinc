@@ -4,6 +4,9 @@ uniform float daylight = 1.0;
 uniform sampler2D lake_depth : filter_linear, repeat_disable;
 uniform vec2 lake_origin = vec2(-352.0, 48.0);
 uniform vec2 lake_extent = vec2(704.0, 400.0);
+uniform sampler2D yunlan_bed : filter_linear, repeat_disable;
+uniform vec4 yunlan_grid; // center XZ, half size, waterline in island coordinates
+uniform float yunlan_max_depth;
 varying vec3 surface;
 varying vec2 river_extents;
 
@@ -56,6 +59,19 @@ void fragment() {
 	bool in_survey = all(greaterThanEqual(lake_uv,vec2(0.0))) && all(lessThanEqual(lake_uv,vec2(1.0)));
 	vec2 texels = vec2(textureSize(lake_depth, 0));
 	float depth = in_survey ? texture(lake_depth,(lake_uv*(texels-1.0)+0.5)/texels).r : 6.0;
+	vec2 shore_at = p - yunlan_grid.xy;
+	float island = 1.0 - smoothstep(2.1,4.5,length(shore_at)/max(yunlan_grid.z,.01));
+	float shore_margin = yunlan_grid.z - max(abs(shore_at.x),abs(shore_at.y));
+	if (shore_margin > 0.) {
+		float grid_size = float(textureSize(yunlan_bed,0).x);
+		vec2 uv = .5 + shore_at * ((grid_size-1.)/(2.*yunlan_grid.z*grid_size));
+		float island_depth = yunlan_grid.w - textureLod(yunlan_bed,uv,0.).r;
+		// The flat submerged part of the island mesh should not outline the
+		// rectangular survey when it meets the deeper original lake bed.
+		float weight = (1. - smoothstep(.72*yunlan_max_depth,yunlan_max_depth,island_depth))
+			* smoothstep(0.,.95,shore_margin);
+		depth = mix(depth,island_depth,weight);
+	}
 	float ocean_shallows = 1.0 - smoothstep(0.32, 5.25, depth);
 	float river_mask = smoothstep(-2410.0, -2360.0, p.y) * (1.0 - smoothstep(-1320.0, -1270.0, p.y));
 	float river_x = -185.0 + 173.0 * sin((p.y + 1350.0) * 0.0045) + 91.0 * sin((p.y + 1100.0) * 0.009);
@@ -70,6 +86,24 @@ void fragment() {
 		* mix(0.18, 0.78, smoothstep(0.32, 0.70, bank_noise)) * river_mask;
 	float foam_depth = abs(depth - (0.26 + ripple * 0.17 + bank_noise * 0.11));
 	float shore_foam = (1.0-smoothstep(0.085,0.40,foam_depth)) * smoothstep(0.24,0.67,bank_noise) * (1.0-river_mask);
+	float streak_phase = sin(dot(p,vec2(1.24,-0.43))+1.72*detail+TIME*.91);
+	float streak = smoothstep(.73,.96,streak_phase)*smoothstep(.45,.70,bank_noise)
+		*(1.0-smoothstep(275.0,720.0,length(CAMERA_POSITION_WORLD-surface)));
+	float shoal_light = 0.;
+	if (island > 0.) {
+		// Short broken facets instead of continuous parallel specular stripes.
+		vec2 wave = vec2(.86*p.x+.50*p.y,.86*p.y-.50*p.x);
+		float crest = atlas_ripple_noise(wave*vec2(.92,2.31)+vec2(.13,-.23)*TIME+.37*ripple);
+		float swirl = atlas_ripple_noise(wave*vec2(1.92,4.1)+vec2(-.24,.42)*TIME+crest*.54);
+		float chop = .63*crest + .37*swirl;
+		float flecks = smoothstep(.72,.9,chop);
+		float surge = .12 + .06*ripple + .11*(crest-.5);
+		float edge = 1. - smoothstep(.012,.082,abs(depth-surge));
+		float froth = edge*smoothstep(.32,.70,chop)*.77 + .21*(1.-smoothstep(.0,.065,depth));
+		shoal_light = (.11 * (crest - .5) + .06*(swirl-.5) + .09 * flecks) * shallows;
+		shore_foam = mix(shore_foam,froth,island);
+		streak = mix(streak, flecks + .17*smoothstep(.47,.74,chop),island);
+	}
 	float sun_align = max(0.0, dot(reflect(-sun_direction, normal), view_direction));
 	float sun_glint = (pow(sun_align, 72.0) * .72 + pow(sun_align, 21.0)*.28) * daylight;
 	float moon_glint = pow(max(0.0, dot(reflect(-moon_direction, normal), view_direction)), 112.0)
@@ -77,9 +111,6 @@ void fragment() {
 	vec2 caustic_flow = vec2(TIME * 0.045, -TIME * 0.031) + vec2(broad, cross_wave) * 0.18;
 	float caustic = smoothstep(0.73, 0.95, water_noise(p * 0.62 + caustic_flow)) * shallows;
 	float glimmer = smoothstep(0.91, 0.985, water_noise(p * 1.08 + vec2(TIME * 0.026, TIME * 0.019))) * daylight;
-	float streak_phase = sin(dot(p,vec2(1.24,-0.43))+1.72*detail+TIME*.91);
-	float streak = smoothstep(.73,.96,streak_phase)*smoothstep(.45,.70,bank_noise)
-		*(1.0-smoothstep(275.0,720.0,length(CAMERA_POSITION_WORLD-surface)));
 	vec3 deep_day = vec3(0.039, 0.265, 0.405);
 	vec3 shallow_day = vec3(0.12, 0.52, 0.46);
 	vec3 deep_night = vec3(0.012, 0.055, 0.12);
@@ -87,6 +118,14 @@ void fragment() {
 	vec3 daytime = mix(deep_day, shallow_day, shallows * 0.88);
 	vec3 nighttime = mix(deep_night, shallow_night, shallows * 0.80);
 	vec3 water_color = mix(nighttime, daytime, daylight);
+	if (island > 0.) {
+		float shelf = 1.-smoothstep(.12,.96*yunlan_max_depth,depth);
+		vec3 lagoon = mix(vec3(.072,.345,.495),vec3(.14,.57,.59),shelf);
+		lagoon = mix(lagoon,vec3(.49,.685,.61),1.-smoothstep(.0,.37,depth));
+		lagoon *= .95 + .095*detail + .046*bank_noise;
+		lagoon += shoal_light;
+		water_color = mix(water_color,lagoon,island*daylight);
+	}
 	water_color *= 0.95 + broad * 0.024 + cross_wave * 0.020 + long_ripple * 0.010 + (detail - 0.5) * 0.050;
 	vec3 foam = mix(vec3(0.38,0.49,0.58),vec3(0.83,0.91,0.86),daylight);
 	water_color = mix(water_color, foam, max(river_foam * 0.46, shore_foam * .69));
