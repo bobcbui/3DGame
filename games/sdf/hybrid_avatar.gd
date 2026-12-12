@@ -2,7 +2,7 @@ extends Node3D
 ## Island adapter. The shared lobby rig faces +Z. Keep this root facing -Z
 ## so locomotion, the camera and the interaction code retain their axes.
 
-const Rig := preload("res://scripts/rigged_avatar.gd")
+const Rig := preload("res://games/sdf/hybrid_rig.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const DNA := preload("res://scripts/character_dna.gd")
 const Locks := preload("res://games/sdf/hybrid_locks.gd")
@@ -24,15 +24,19 @@ func build(appearance: Dictionary) -> bool:
 		settings = Profile.validate(appearance)
 		_seed = 10248
 	if not is_instance_valid(rig):
-		rig = Rig.spawn_in_world(self, settings, PI, CHARACTER_LAYER)
+		rig = Rig.new()
 		rig.name = "CharacterRig"
-	else:
-		rig.build(settings)
+		rig.rotation.y = PI
+		rig.render_layer = CHARACTER_LAYER
+		rig.direct_light_gain = 0.65
+		rig.sunlit_skin_limit = 0.40
+		rig.outdoor_fabric = true
+		add_child(rig)
+	rig.build(settings)
 	# Normalize the template by its rest skull, never by an animated AABB,
 	# ponytail, hat, or backpack. The lobby applies the DNA height in model.scale.
 	var stature := 1.90 / (rig.head_y + 0.215)
 	rig.scale = Vector3.ONE * (stature * Profile.height_factor(settings) / rig.model.scale.y)
-	rig.enable_outdoor_fabric()
 	locks.fit(rig, _seed)
 	return true
 

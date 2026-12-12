@@ -1,0 +1,62 @@
+extends "res://tests/blender/character_detail/exchange.gd"
+## Export only face skin from the actual post-import game meshes. Reuse the
+## existing binary exchange for vertex, UV, skin and expression attributes.
+
+const MODELS := ["Victoria_Rubin", "Sendagaya_Shino", "Rosewatch_Adventurer"]
+const DESTINATION := "res://games/sdf/portrait_sculpt.res"
+
+func run() -> void:
+	folder = "res://build/portrait/"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	baking = "--install" in OS.get_cmdline_user_args()
+	var bank := MeshLibrary.new()
+	if baking:
+		records = JSON.parse_string(FileAccess.get_file_as_string(folder + "refined.json"))
+	stream = FileAccess.open(folder + ("refined.bin" if baking else "source.bin"), FileAccess.READ if baking else FileAccess.WRITE)
+	for model: String in MODELS:
+		var scene := (load("res://assets/characters/" + model + ".glb") as PackedScene).instantiate()
+		for part: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+			if part.mesh.get_blend_shape_count() != 4: continue
+			for i in part.mesh.get_surface_count():
+				var role := part.mesh.surface_get_material(i).resource_name
+				if not ("Face" in role and role.ends_with("_SKIN")): continue
+				sculpt(bank, model, part.mesh, i)
+		scene.free()
+	stream.close()
+	if baking:
+		assert(bank.get_item_list().size() == MODELS.size())
+		save(bank, DESTINATION)
+	else:
+		var manifest := FileAccess.open(folder + "source.json", FileAccess.WRITE)
+		manifest.store_string(JSON.stringify(records))
+	print("PORTRAIT_EXCHANGE_OK")
+	quit()
+
+func sculpt(bank: MeshLibrary, model: String, mesh: ArrayMesh, i: int) -> void:
+	var original := mesh.surface_get_arrays(i)
+	var faces: PackedInt32Array = original[Mesh.ARRAY_INDEX]
+	if not baking:
+		var poses := []
+		for pose in mesh.surface_get_blend_shape_arrays(i): poses.append(encode(pose))
+		records[model] = {"relative":mesh.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE,
+			"base":encode(original), "poses":poses}
+		return
+	var row: Dictionary = records[model]
+	var arrays := decode(row.base)
+	var poses: Array[Array] = []
+	for pose in row.poses: poses.append(decode(pose))
+	var result := ArrayMesh.new()
+	result.blend_shape_mode = mesh.blend_shape_mode
+	for j in mesh.get_blend_shape_count(): result.add_blend_shape(mesh.get_blend_shape_name(j))
+	var levels: Array = mesh.get_meta("character_lods", [])
+	var lods: Dictionary = levels[i].duplicate() if i < levels.size() else read_levels(mesh, i)
+	add_lower_level(lods, faces, arrays[Mesh.ARRAY_INDEX].size(), NEAR_ERROR * 0.5)
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, poses, lods, mesh.surface_get_format(i) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+	assert(result.get_surface_count() == 1)
+	result.set_meta("lods", lods)
+	result.set_meta("bind_hash", hash(original[Mesh.ARRAY_VERTEX]))
+	var id := bank.get_last_unused_item_id()
+	bank.create_item(id)
+	bank.set_item_name(id, model)
+	bank.set_item_mesh(id, result)
+	print(model, " face skin triangles ", faces.size()/3, " -> ", arrays[Mesh.ARRAY_INDEX].size()/3, ", LODs ", lods.size())

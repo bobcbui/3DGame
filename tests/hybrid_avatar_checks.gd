@@ -38,7 +38,17 @@ func _run() -> void:
 			print(gender, " cut=", cut, " rebuild_ms=", Time.get_ticks_msec()-start, " triangles=", _triangles(actor))
 			assert(actor.export_dna() == packet)
 			assert(actor.settings == data and actor.rig.masculine == (gender == "male"))
-			assert(actor.rig.expression_face.mesh.get_blend_shape_count() == 4)
+			assert(actor.rig.sculpted)
+			var face := actor.rig.expression_face.mesh as ArrayMesh
+			assert(face.get_blend_shape_count() == 4)
+			for source in actor.rig.sources:
+				if source.node != actor.rig.expression_face: continue
+				for i in source.roles.size():
+					if not ("Face" in source.roles[i] and source.roles[i].ends_with("_SKIN")): continue
+					assert(face.surface_get_array_index_len(i) >= 5000 * 3)
+					assert(not source.lods[i].is_empty())
+					for pose: Array in face.surface_get_blend_shape_arrays(i):
+						assert(pose[Mesh.ARRAY_VERTEX].size() == face.surface_get_array_len(i))
 			assert(actor.rig.wardrobe_nodes.size() == data.wardrobe.size())
 			assert(actor.locks.attachment.get_parent() == actor.rig.skeleton)
 			assert(actor.locks.attachment.bone_idx == actor.rig.skeleton.find_bone("J_Bip_C_Head"))
