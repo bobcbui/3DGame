@@ -17,6 +17,7 @@ const INDOOR_SITE := Rect2(World.CASTLE_SITE-Vector2(21,12),Vector2(42,52))
 const OUTDOOR_SITE := World.Geo.BOUNDS
 const INDOOR_PINS := {"客厅":Vector2.ZERO,"卧室":Vector2(12,-3),"书房":Vector2(-12,-3),"衣帽间":Vector2(-12,3),"庭院":Vector2(0,6),"楼梯":Vector2(4.8,2.8),"藏书大厅":Vector2(0,-15)}
 static var _relief: Texture2D
+static var _yunlan_relief: Texture2D
 static var _atlas_chart: Texture2D
 static var _island_map: Texture2D
 static var _cave_relief: Texture2D
@@ -79,13 +80,13 @@ func reset_view() -> void:
 func select_scene_view(id: int,focus := true) -> void:
 	selected_view = id
 	if focus and id>0:
-		var view: Dictionary = Views.entries()[id]
+		var view: Dictionary = Views.travel_entries()[id]
 		var stand := _map_coordinate(Views.view_point(view,underground))
 		var place := _map_coordinate(_scene_marker(view))
 		var separation := place.distance_to(stand)
 		var fit := _frame().size/_site().size
 		var close_up := minf(fit.x,fit.y)*maxf(150.0,separation*2.25)
-		_zoom = clampf(_frame().size.x/maxf(1.0,close_up),2.1,27.0)
+		_zoom = 110.0 if id in [Views.YUNLAN_ID,Views.CASTLE_ID] else clampf(_frame().size.x/maxf(1.0,close_up),2.1,27.0)
 		_map_pan = place.lerp(stand,.48)-_site().get_center()
 	queue_redraw()
 
@@ -157,6 +158,7 @@ func _draw() -> void:
 	draw_rect(frame, Color("253b32") if inside else SEA)
 	if not inside:
 		_draw_surface(frame)
+		_draw_yunlan(frame)
 	if not _uses_island_art(): _draw_grid(frame)
 	if inside:
 		for rect: Rect2 in ([World.Villa.hall,World.Villa.balcony,World.Villa.rear_hall] if upper_floor else [World.HALL_FLOOR,World.ROOM_FLOOR,World.WEST_FLOOR,World.Villa.rear_hall]):
@@ -183,6 +185,9 @@ func _draw() -> void:
 			_draw_portal(frame,Caves.surface_at(portal),Caves.room_name(int(portal.room)))
 	var pins := _map_pins()
 	for title: String in pins:
+		if overview and title in ["云岚岛","湖畔城堡"]:
+			if title=="云岚岛" and _scale()<17.0: continue
+			if selected_view in [Views.YUNLAN_ID,Views.CASTLE_ID] and title==Views.travel_entries()[selected_view].name: continue
 		if not inside and overview and Harbor.places.has(title) and _scale()<1.18: continue
 		if _uses_island_art() and _scale()<1.0 and title not in ["湖畔城堡","风铃草原","深林河谷","赤岩峡谷","群峰巢穴","白石崖",Harbor.PORT_NAME,"湖港城镇"]: continue
 		var region:=World.Geo.NAMES.find(title) if not inside else -1
@@ -249,6 +254,37 @@ func _draw_surface(frame: Rect2) -> void:
 		if _atlas_chart != null:
 			var density := Vector2(_atlas_chart.get_size())/atlas_area.size
 			draw_texture_rect_region(_atlas_chart,region,Rect2((region.position-atlas_area.position)*density,region.size*density))
+
+func _draw_yunlan(frame: Rect2) -> void:
+	# The atlas samples a 60 m island at less than two pixels. Overlay the
+	# walkable coastline, approach and courtyard at local map scales.
+	var bounds := World.Geo.YUNLAN_BOUNDS
+	var extent := Rect2(project(bounds.position),project(bounds.end)-project(bounds.position))
+	if extent.size.x<14.0: return
+	var clipped := extent.intersection(frame)
+	if not clipped.has_area(): return
+	if _yunlan_relief==null: _yunlan_relief = _bake_yunlan()
+	var density := Vector2(_yunlan_relief.get_size())/extent.size
+	draw_texture_rect_region(_yunlan_relief,clipped,Rect2((clipped.position-extent.position)*density,clipped.size*density))
+
+static func _bake_yunlan() -> ImageTexture:
+	var terrain := World.Geo.yunlan_terrain()
+	var img := Image.create_empty(120,120,false,Image.FORMAT_RGBA8)
+	var bounds := World.Geo.YUNLAN_BOUNDS
+	for row in img.get_height():
+		for col in img.get_width():
+			var p := bounds.position+bounds.size*Vector2(col+.5,row+.5)/Vector2(img.get_size())
+			var local := p-World.Geo.YUNLAN_CENTER
+			var h := terrain.height_at(local.x,local.y)-terrain.sea_level
+			if h < -1.0: continue
+			var tint := Color("548d94") if h < 0.0 else Color("d9c891")
+			if h > .42:
+				var light := terrain.normal_at(local.x,local.y).dot(Vector3(-.48,.80,-.36))
+				tint = Color("486745").lerp(Color("a1b96c"),clampf(light,0.0,1.0))
+				if World.Geo.YunlanTerrain.path_distance(local.x,local.y)<0.0: tint = Color("efd19c")
+				if World.Geo.YUNLAN_COURT.has_point(p): tint = Color("aeb4b7")
+			img.set_pixel(col,row,tint)
+	return ImageTexture.create_from_image(img)
 
 func _draw_atlas_regions(frame: Rect2) -> void:
 	for region: Dictionary in Atlas.DATA.data.regions:
@@ -351,7 +387,7 @@ func _scene_shown(view: Dictionary) -> bool:
 
 
 func _draw_scenes(frame: Rect2) -> void:
-	var entries := Views.entries()
+	var entries := Views.travel_entries()
 	for view: Dictionary in entries.values():
 		if not _scene_shown(view): continue
 		var position := project(_scene_marker(view))
@@ -365,7 +401,7 @@ func _draw_scenes(frame: Rect2) -> void:
 	var landmark := _scene_marker(active)
 	var station := Views.view_point(active,underground)
 	_draw_line(frame,landmark,station,Color("e3f1ea9c"),1.25)
-	_draw_pin(frame,landmark,"%03d  %s" % [selected_view,active.name])
+	_draw_pin(frame,landmark,("%03d  %s" % [selected_view,active.name]) if Views.entries().has(selected_view) else active.name)
 	var icon := project(station)
 	if not frame.grow(-14.0).has_point(icon): return
 	draw_circle(icon,8.5,SHADOW,true,-1,true)
@@ -384,7 +420,7 @@ func _pick_scene(pixel: Vector2) -> int:
 	if inside: return 0
 	var best := 8.0
 	var result := 0
-	for view: Dictionary in Views.entries().values():
+	for view: Dictionary in Views.travel_entries().values():
 		if not _scene_shown(view): continue
 		var distance := project(_scene_marker(view)).distance_to(pixel)
 		if distance>=best: continue

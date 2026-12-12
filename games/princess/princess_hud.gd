@@ -108,6 +108,8 @@ var _prompt_key: Label
 var _map_caption: Label
 var _map_range: Label
 var _map_heading: Label
+var _yunlan_trip: Button
+var _castle_trip: Button
 var _map_detail: Label
 var _map_scene_row: HBoxContainer
 var _map_scene_region: OptionButton
@@ -518,6 +520,7 @@ func update_prompt(caption: String, charging: bool) -> void:
 	_prompt_key.visible = not charging
 
 func update_map(position: Vector3, indoors: bool, yaw: float, upper := false, below := false) -> void:
+	var was_on_island := not mini.underground and Map.World.Geo.on_yunlan(mini.at)
 	mini.locate(position, indoors, yaw, upper, below)
 	chart.locate(position, indoors, yaw, upper, below)
 	var point := _waypoints[3 if below else (2 if upper else int(indoors))]
@@ -525,6 +528,9 @@ func update_map(position: Vector3, indoors: bool, yaw: float, upper := false, be
 	chart.set_waypoint(point)
 	_map_caption.text = "舆图 · " + area.text
 	_map_heading.text = "地下洞网 · 出入口" if below else (("庄园地图 · 二楼" if upper else "庄园地图 · 一楼") if indoors else "大世界舆图")
+	var on_island := not below and Map.World.Geo.on_yunlan(mini.at)
+	_yunlan_trip.visible = not on_island
+	_castle_trip.visible = on_island
 	_map_scene_row.visible = not indoors
 	_map_scene_note.visible = not indoors
 	if _map_catalog_below!=below:
@@ -532,6 +538,11 @@ func update_map(position: Vector3, indoors: bool, yaw: float, upper := false, be
 		_map_scene_region.disabled = below
 		_map_scene_region.select(7 if below else 0)
 		_fill_scene_options(6 if below else -1)
+	if was_on_island != on_island and not below and not indoors:
+		if on_island:
+			_focus_gate(Map.Views.YUNLAN_ID)
+		elif mini.at.distance_to(Map.World.GATE)<12.0:
+			_focus_gate(Map.Views.CASTLE_ID)
 	if point.is_finite():
 		_map_range.text = "途标 %d 米" % roundi(mini.at.distance_to(point))
 		_map_detail.text = _map_range.text + " · 右键清除"
@@ -621,8 +632,20 @@ func update_room(room: Room) -> void:
 
 func _map_box() -> void:
 	var stack := _column(8)
+	var heading := HBoxContainer.new()
 	_map_heading = label("", 24, Style.HUD_LIGHT)
-	stack.add_child(_map_heading)
+	_map_heading.size_flags_horizontal = SIZE_EXPAND_FILL
+	heading.add_child(_map_heading)
+	# A direct route also works from the residence's floor plan, which hides
+	# the outdoor location selector.
+	_yunlan_trip = _shortcut("传送至云岚岛","","",map_teleport_requested.emit.bind(Map.Views.YUNLAN_ID,-1))
+	_castle_trip = _shortcut("返回湖畔城堡","","",map_teleport_requested.emit.bind(Map.Views.CASTLE_ID,-1))
+	_castle_trip.hide()
+	for trip: Button in [_yunlan_trip,_castle_trip]:
+		trip.size_flags_horizontal = SIZE_SHRINK_END
+		trip.custom_minimum_size.x = 142
+		heading.add_child(trip)
+	stack.add_child(heading)
 	chart = Map.new()
 	chart.overview = true
 	chart.size_flags_vertical = SIZE_EXPAND_FILL
@@ -637,10 +660,12 @@ func _map_box() -> void:
 	_map_scene_row.add_theme_constant_override("separation",8)
 	_map_scene_region = OptionButton.new()
 	_map_scene_region.add_theme_font_override("font",Map.FONT)
-	_map_scene_region.add_item("全部区域",-1)
+	# OptionButton assigns the current row number for an ID of -1, colliding
+	# with the first real region (0). Use a distinct ID for the unfiltered row.
+	_map_scene_region.add_item("全部区域",Map.Atlas.DATA.data.regions.size())
 	for region: Dictionary in Map.Atlas.DATA.data.regions:
 		_map_scene_region.add_item(region.short,int(region.id))
-	_map_scene_region.item_selected.connect(func(index: int): _choose_map_region(_map_scene_region.get_item_id(index)))
+	_map_scene_region.item_selected.connect(func(index: int): _choose_map_region(-1 if index==0 else _map_scene_region.get_item_id(index)))
 	_map_scene_row.add_child(_map_scene_region)
 	_map_scenes = OptionButton.new()
 	_map_scenes.add_theme_font_override("font",Map.FONT)
@@ -686,25 +711,36 @@ func _fill_scene_options(region: int) -> void:
 	_map_scenes.clear()
 	_map_scenes.add_item("选择场景与机位",0)
 	var first_id := 0
-	for view: Dictionary in Map.Views.entries().values():
+	for view: Dictionary in Map.Views.travel_entries().values():
 		if region<0 or view.region==region:
-			_map_scenes.add_item("%03d  %s" % [view.id,view.name],view.id)
+			var caption: String = "%03d  %s" % [view.id,view.name] if Map.Views.entries().has(view.id) else view.name
+			_map_scenes.add_item(caption,view.id)
 			if first_id==0: first_id=int(view.id)
 	var index := _map_scenes.get_item_index(first_id)
 	_map_scenes.select(index if index>=0 else 0)
 	_select_scene(first_id,false)
 
 func _choose_map_region(region: int) -> void:
-	var index := _map_scene_region.get_item_index(region)
+	var index := 0 if region<0 else _map_scene_region.get_item_index(region)
 	if index>=0: _map_scene_region.select(index)
 	_fill_scene_options(region)
 	chart.focus_region(region)
 
 func focus_map_region(region: int) -> void:
 	_choose_map_region(region)
+	if mini.underground or mini.inside: return
+	if Map.World.Geo.on_yunlan(mini.at):
+		_focus_gate(Map.Views.YUNLAN_ID)
+	elif mini.at.distance_to(Map.World.GATE)<12.0:
+		_focus_gate(Map.Views.CASTLE_ID)
+
+func _focus_gate(id: int) -> void:
+	var region := int(Map.Views.travel_entries()[id].region)
+	if chart.view_region>=0 and chart.view_region!=region: _choose_map_region(region)
+	_select_scene(id,true)
 
 func _request_map_teleport() -> void:
-	map_teleport_requested.emit(_map_scenes.get_selected_id(),_map_scene_region.get_selected_id())
+	map_teleport_requested.emit(_map_scenes.get_selected_id(),chart.view_region)
 
 func _select_scene(id: int,focus: bool) -> void:
 	chart.select_scene_view(id,focus)
@@ -716,7 +752,11 @@ func _select_scene(id: int,focus: bool) -> void:
 		_map_scene_note.text = "圆点为场景 · 箭头为拍摄机位 · 采用北 0°、东 90°"
 		_map_scene_note.tooltip_text = ""
 		return
-	var view: Dictionary = Map.Views.entries()[id]
+	var view: Dictionary = Map.Views.travel_entries()[id]
+	if not Map.Views.entries().has(id):
+		_map_scene_note.text = view.note
+		_map_scene_note.tooltip_text = view.note
+		return
 	var stand: Vector3 = view.stand
 	var note := "站位 %.1f, %.1f, %.1f  ·  %s  ·  方位 %d° / 俯仰 %d°" % [stand.x,stand.y,stand.z,str(view.standing_on),roundi(view.yaw),roundi(view.pitch)]
 	note += "  ·  途标指向洞口" if view.below and not chart.underground else "  ·  "+str(view.note)
@@ -725,7 +765,7 @@ func _select_scene(id: int,focus: bool) -> void:
 
 func _mark_scene() -> void:
 	if chart.selected_view>0:
-		var view: Dictionary = Map.Views.entries()[chart.selected_view]
+		var view: Dictionary = Map.Views.travel_entries()[chart.selected_view]
 		chart.waypoint_changed.emit(Map.Views.view_point(view,chart.underground))
 
 func _journal_box() -> void:

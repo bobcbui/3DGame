@@ -7,8 +7,8 @@
 script = ExtResource("1")
 title = "我的空间"
 genre = "私人庄园 · 自由狩猎"
-description = "从湖心岛的城堡出发，沿石拱桥前往庄园。骑马穿过四片猎区，把旅途中的收藏带回自己的城堡。"
-button_text = "回到湖心岛城堡"
+description = "从湖畔城堡出发，骑马穿过四片猎区，或按 M 传送到云岚岛，沿草甸花径拜访岛上的居民。"
+button_text = "进入我的空间"
 button_name = &"PlayCultivation"
 accent = Color(0.91, 0.67, 0.72, 1)
 cover = ExtResource("3")

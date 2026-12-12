@@ -4,6 +4,7 @@ extends RefCounted
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
 const Foundations := preload("res://games/princess/estate_foundations.gd")
+const YunlanTerrain := preload("res://games/sdf/island_terrain.gd")
 const RACE := Rect2(-520, -540, 500, 500)
 const HUNT := Rect2(-2500, -5610, 5000, 5050)
 const TARN := Rect2(-1450, -2900, 500, 300)
@@ -28,6 +29,12 @@ const WHITE_CRAG := Vector2(-218,-990)
 const TIGER_TRAIL := [Vector2(78,-790),Vector2(-15,-846),Vector2(-121,-932),WHITE_CRAG]
 const CELL := 4.0
 const LAKE_LEVEL := .4
+const YUNLAN_CENTER := Vector2(55,190)
+const YUNLAN_GATE := YUNLAN_CENTER + Vector2(0,3.5)
+const YUNLAN_BOUNDS := Rect2(YUNLAN_CENTER-Vector2.ONE*YunlanTerrain.HALF,Vector2.ONE*YunlanTerrain.HALF*2.0)
+const YUNLAN_COURT := Rect2(YUNLAN_CENTER-Vector2(7.3,11.3),Vector2(14.6,14.6))
+static var YUNLAN_LANDING := YUNLAN_CENTER + Vector2(YunlanTerrain.path_center(18.0),18.0)
+static var _yunlan: YunlanTerrain
 const LAKE_OVERLOOK := Vector2(-75,54)
 const LAKE_COVE := Vector2(-23,72)
 const LAKE_COVE_WATER := Rect2(-61,62,54,47)
@@ -70,7 +77,19 @@ static func hunt_area() -> float:
 static func hunt_contains(p: Vector2) -> bool:
 	return HUNT.has_point(p) and not TARN.has_point(p) and not CLIFF.has_point(p)
 
+static func yunlan_terrain() -> YunlanTerrain:
+	# Returning players need the same grid before the estate scene is attached.
+	if _yunlan == null: _yunlan = YunlanTerrain.new()
+	return _yunlan
+
+static func yunlan_origin() -> Vector3:
+	return Vector3(YUNLAN_CENTER.x,LAKE_LEVEL-yunlan_terrain().sea_level,YUNLAN_CENTER.y)
+
+static func on_yunlan(point: Vector2) -> bool:
+	return YUNLAN_BOUNDS.has_point(point)
+
 static func playable(p: Vector2) -> bool:
+	if on_yunlan(p): return floor_at(p) >= LAKE_LEVEL-1.0
 	if Harbor.within_pier(p) or Harbor.on_moon_landing_steps(p): return true
 	if is_finite(Atlas.country_dock_at(p)): return true
 	if is_finite(Atlas.winter_dock_at(p)): return true
@@ -85,7 +104,7 @@ static func island_land(p: Vector2) -> bool:
 	return (ISLAND_GROUNDS.has_point(p) or LAKE_HEADLAND.has_point(p)) and floor_at(p) > LAKE_LEVEL+.18
 
 static func pedestrian_only(point: Vector2) -> bool:
-	return ISLAND_GROUNDS.has_point(point) or Harbor.island_transport_restricted(point) \
+	return on_yunlan(point) or ISLAND_GROUNDS.has_point(point) or Harbor.island_transport_restricted(point) \
 		or Harbor.on_moon_landing_steps(point) or on_road(point,PEDESTRIAN_APPROACH,5.0)
 
 static func route_points(grade: Array) -> Array:
@@ -95,8 +114,9 @@ static func route_points(grade: Array) -> Array:
 	return points
 
 static func wading_depth(p: Vector2) -> float:
-	if not LAKE_WADING.has_point(p) and Atlas.water_kind(p)==Atlas.WATER_NONE: return 0.0
-	var water_y := LAKE_LEVEL if LAKE_WADING.has_point(p) else Atlas.water_level(p)
+	var lakeside := LAKE_WADING.has_point(p) or on_yunlan(p)
+	if not lakeside and Atlas.water_kind(p)==Atlas.WATER_NONE: return 0.0
+	var water_y := LAKE_LEVEL if lakeside else Atlas.water_level(p)
 	var depth := water_y - floor_at(p)
 	return depth if depth > 0.0 and depth <= 1.0 else 0.0
 
@@ -408,6 +428,13 @@ static func clear_terrain_noise_cache() -> void:
 	_terrain_noise_layers.clear()
 
 static func floor_at(p: Vector2) -> float:
+	# Keep the 4 m stream mesh on the lake bed. The island owns the finer surface
+	# and collision, including the raised castle floor immediately behind the gate.
+	if on_yunlan(p):
+		var local := p-YUNLAN_CENTER
+		var y := yunlan_terrain().height_at(local.x,local.y)
+		if YUNLAN_COURT.has_point(p): y = maxf(y,YunlanTerrain.GATE_SILL)
+		return yunlan_origin().y+y
 	var cell := (p / CELL).floor()*CELL
 	var f := (p-cell)/CELL
 	var b := elevation(cell+Vector2(CELL,0))

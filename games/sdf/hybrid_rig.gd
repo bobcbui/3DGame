@@ -16,6 +16,8 @@ var appearance_seed := DEFAULT_SEED
 
 func build(data: Dictionary) -> void:
 	super.build(data)
+	if get_parent() is CharacterBody3D:
+		motion.follow_ground(get_parent())
 	# Refit after the skeleton, headwear bounds and outfit have settled.
 	locks.fit(self, appearance_seed)
 

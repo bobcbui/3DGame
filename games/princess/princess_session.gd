@@ -7,6 +7,7 @@ const Wildling := preload("res://games/princess/princess_wildling.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := preload("res://games/princess/princess_map.gd")
 const Motion := preload("res://scripts/character_motion.gd")
+const Island := preload("res://games/sdf/sdf_island.gd")
 const HybridRig := preload("res://games/sdf/hybrid_rig.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
@@ -43,6 +44,7 @@ var outings := preload("res://games/princess/estate_outings.gd").new()
 var firearm := Firearm.new()
 var _presence_left := 0.0
 var _visitors: Dictionary[String, RiggedAvatar] = {}
+var yunlan: Island
 var _avatar_seed := HybridRig.DEFAULT_SEED
 var _visitor_rides: Dictionary[String, Node3D] = {}
 var _last_room_mode := Room.Mode.SOLO
@@ -150,6 +152,14 @@ func _attach_initial_world(world: Node3D) -> void:
 			await _initial_load_step(36.0+ready/9.0*10.0,"正在加载出生地区块 %d / 9" % ready)
 	await _initial_load_step(50,"正在建造湖心岛城堡与跨湖石桥")
 	estate.build_estate(true)
+	yunlan = Island.new()
+	yunlan.name = "YunlanIsland"
+	yunlan.position = Estate.Geo.yunlan_origin()
+	estate.outside.add_child(yunlan)
+	if staged:
+		yunlan.progress_changed.connect(func(percent: float, detail: String):
+			if is_loading(): loading_screen.update_progress(52.0 + 0.12 * percent, detail))
+	await yunlan.build(Estate.Geo.yunlan_terrain(), staged)
 	construction = Construction.new()
 	construction.name = "Construction"
 	estate.outside.add_child(construction)
@@ -268,7 +278,7 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
 		return
-	var entries := Map.Views.entries()
+	var entries := Map.Views.travel_entries()
 	var selected: Dictionary = entries.get(view_id,{})
 	if not selected.is_empty() and region>=0 and int(selected.region)!=region:
 		selected={}
@@ -1177,6 +1187,7 @@ func _physics_process(delta: float) -> void:
 	activities.step(self, delta)
 	outings.step(delta)
 	estate.courtyard.step(delta,player.global_position)
+	yunlan.follow_player(delta,player.global_position)
 	estate.riverside.step(delta,player.global_position)
 	estate.woodland.step(delta,player.global_position,estate.clock.hours())
 	estate.country.step(delta,player.global_position)
@@ -1349,11 +1360,16 @@ func _rescue() -> void:
 		_return_horse_to_stable()
 	_walk_to(_spawn_position())
 
+func _island_interaction() -> Dictionary:
+	return yunlan.nearest_interaction(yunlan.to_local(player.global_position))
+
 func _near() -> String:
 	if _in_transit(): return ""
 	if underground:
 		var exit := estate.caves.nearby(player.global_position,true)
 		return "cave_%d" % exit if exit>=0 else ""
+	if not indoors and Estate.Geo.on_yunlan(Vector2(player.position.x,player.position.z)):
+		if not _island_interaction().is_empty(): return "yunlan"
 	var outing:=outings.interaction()
 	if not outing.is_empty() and outing!="fish_bank": return outing
 	if mounted: return "dismount"
@@ -1394,6 +1410,13 @@ func _near() -> String:
 
 func _interact() -> void:
 	var near := _near()
+	if near == "yunlan":
+		var target := _island_interaction()
+		if target.id in ["gate", "hall"]:
+			_clear_weapon_input()
+			character.play_combat_pose("door_push")
+		_note(yunlan.interact(target))
+		return
 	if near.begins_with("cave_"):
 		_use_cave_portal(int(near.trim_prefix("cave_")))
 		return
@@ -1809,6 +1832,7 @@ func _refresh() -> void:
 	if underground: hud.area.text = Caves.location(Caves.local_xz(map_point))
 	elif ferry.active(): hud.area.text = "湖上渡船"
 	elif gondola.active(): hud.area.text = "群岛高索道"
+	elif Estate.Geo.on_yunlan(p): hud.area.text = "云岚岛"
 	elif hud.area.text.is_empty(): hud.area.text = Harbor.display_name(p)
 	if hud.area.text.is_empty(): hud.area.text = Estate.Highlands.name_at(p)
 	if hud.area.text.is_empty(): hud.area.text = Estate.Ruins.name_at(p)
@@ -1834,6 +1858,7 @@ func _refresh() -> void:
 	if ferry.active(): activity=ferry.status()
 	elif gondola.active(): activity=gondola.status()
 	if underground: activity="地下洞网 · M 查看洞道和出口"
+	elif Estate.Geo.on_yunlan(p) and not ferry.active(): activity="沿花径拜访城堡 · M 返回湖畔城堡"
 	elif inside_castle: activity="J 查看餐厅、铁匠铺、水果店和内庭公园的位置"
 	elif Estate.Geo.ISLAND_GROUNDS.has_point(p): activity="步行区 · 进入城堡后按 J 查看导览"
 	hud.update_play_controls(activities.car,inside_castle)
@@ -1860,6 +1885,10 @@ func _refresh() -> void:
 		"enter_car":"F  驾驶车辆",
 		"leave_car":"F  下车",
 	}.get(nearest,Estate.Courtyard.PROMPTS.get(nearest,outings.PROMPTS.get(nearest,estate.port_town.prompt(nearest))))
+	if nearest == "yunlan":
+		var target := _island_interaction()
+		var action := "交谈 · " if target.id == "npc" else ("查看" if target.id == "bed" else "开关")
+		prompt="F  "+action+str(target.name)
 	if nearest.begins_with("range_"): prompt="F  拿起"+Estate.RangeRack.title(nearest.trim_prefix("range_"))
 	if nearest.begins_with("gondola_"): prompt="F  搭乘缆车去往"+Gondola.NAMES[1-int(nearest.trim_prefix("gondola_"))]
 	if nearest.begins_with("tiger_track_"): prompt="F  辨认白虎踪迹"

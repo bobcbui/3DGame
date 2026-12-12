@@ -135,27 +135,6 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 		"plane":
 			var normal: Vector3 = field.get("normal", Vector3.UP)
 			return local.dot(normal.normalized()) - float(field.get("height", 0.0))
-		"island":
-			var height := island_height(local.x, local.z)
-			var rx := float(field.get("radius_x", 25.0))
-			var rz := float(field.get("radius_z", 25.0))
-			var edge := (Vector2(local.x / rx, local.z / rz).length() - 1.0) * minf(rx, rz)
-			return maxf(maxf(local.y - height, float(field.get("bottom", -2.5)) - local.y), edge)
-		"road":
-			var route: Array = field.get("points", [])
-			var horizontal := 100000.0
-			for i in range(route.size() - 1):
-				var a: Vector2 = route[i]
-				var b: Vector2 = route[i + 1]
-				var ab := b - a
-				var t := clampf((Vector2(local.x, local.z) - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-				var closest := a + ab * t
-				var d := Vector2(local.x, local.z).distance_to(closest)
-				if d < horizontal:
-					horizontal = d
-			var road_y := island_height(local.x, local.z) + float(field.get("lift", 0.10))
-			return maxf(horizontal - float(field.get("width", 1.6)) * 0.5,
-				absf(local.y - road_y) - float(field.get("thickness", 0.10)) * 0.5)
 	return 100000.0
 
 static func eye_profile(field: Dictionary, x: float) -> Vector2:
@@ -192,16 +171,6 @@ static func _loft_section(sections: Array, height: float) -> Vector4:
 		var t3 := t2 * t
 		return a * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * span * (t3 - 2.0 * t2 + t) + b * (-2.0 * t3 + 3.0 * t2) + m1 * span * (t3 - t2)
 	return sections[-1]
-
-static func island_height(x: float, z: float) -> float:
-	var radius := Vector2(x / 25.0, z / 24.0).length()
-	var plateau := 1.0 - smoothstep(0.16, 0.39, radius)
-	var coast_hill := 0.28 + 2.0 * (1.0 - smoothstep(0.32, 1.0, radius))
-	var ridges := 2.8 * exp(-pow((x + 11.0) / 7.4, 2.0) - pow((z + 7.0) / 10.0, 2.0)) \
-		+ 4.2 * exp(-pow((x - 12.0) / 6.6, 2.0) - pow((z + 3.0) / 8.0, 2.0)) \
-		+ 2.5 * exp(-pow((x + 4.0) / 8.0, 2.0) - pow((z - 13.0) / 5.4, 2.0))
-	var undulation := sin(x * 0.24 + sin(z * 0.16)) * 0.34 + cos(z * 0.28 - x * 0.11) * 0.20
-	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
 
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, use_native := true) -> ArrayMesh:
 	var step := clampf(requested_step, 0.00075, 2.0)
@@ -474,16 +443,6 @@ static func _add_vertex(surface: SurfaceTool, point: Vector3, source_normal: Vec
 
 static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color, field := {}) -> Color:
 	match palette:
-		"land":
-			if normal.y < 0.67:
-				return Color("#72818b").lightened(clampf(0.07 * sin(point.x * 1.9 + point.z * 1.3), -0.04, 0.06))
-			if point.y < 1.04:
-				return Color("#c9b58f").lightened(0.04 * sin(point.x * 0.7 + point.z))
-			return Color("#78a76f").lightened(0.05 * sin(point.x * 1.1) * cos(point.z * 0.8))
-		"water":
-			return Color("#45b8bb").lightened(0.08 * sin(point.x * 0.33 + point.z * 0.21))
-		"leaves":
-			return base.lightened(0.10 * sin(point.x * 6.2 + point.y * 4.8 + point.z * 5.4))
 		"stone":
 			return base.lightened(0.06 * sin(point.x * 4.6 + point.y * 2.7 + point.z * 3.8))
 	return base

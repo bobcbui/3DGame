@@ -1,10 +1,13 @@
 extends Node3D
-## Compact, walkable SDF-built island. The field descriptions below are the
-## source geometry for the land, water, paths, castle and furnishings.
+## A walkable landmark in the estate lake. Lighting, water, the horizon and
+## the day/night cycle belong to the surrounding world.
 
 signal progress_changed(percent: float, detail: String)
 
 const Mesher := preload("res://games/sdf/sdf_mesher.gd")
+const Terrain := preload("res://games/sdf/island_terrain.gd")
+const Grove := preload("res://games/sdf/island_grove.gd")
+const Meadow := preload("res://games/sdf/island_meadow.gd")
 const Avatar := preload("res://games/sdf/hybrid_avatar.gd")
 
 const STONE := Color("#8e9daa")
@@ -13,51 +16,34 @@ const ROOF := Color("#5d718a")
 const WOOD := Color("#755947")
 const GOLD := Color("#d6ac68")
 
-var base_height := 0.0
+var base_height := Terrain.FOUNDATION
+var terrain: Terrain
+var grass: ShaderMaterial
 var gate_doors: Array[Dictionary] = []
 var hall_doors: Array[Dictionary] = []
 var people: Array[Dictionary] = []
 var _residents: Array[Avatar] = []
+var _active := false
 var _gate_open := false
 var _hall_open := false
 
-func build(show_progress := true) -> void:
-	_build_lighting()
-	progress_changed.emit(8.0, "正在提取岛屿地形等值面")
-	if show_progress:
-		await get_tree().process_frame
-	var ground_field := {"op": "island", "radius_x": 26.0, "radius_z": 25.0, "bottom": -3.0, "palette": "land"}
-	var ground := _add_field(self, "SDFIslandTerrain", ground_field,
-		AABB(Vector3(-27.5, -3.1, -26.5), Vector3(55.0, 14.5, 53.0)), 0.92, Color.WHITE, true)
-	if ground != null:
-		_add_concave_collision(ground, ground.mesh)
-	progress_changed.emit(18.0, "正在生成环岛浅海")
-	if show_progress:
-		await get_tree().process_frame
-	_add_field(self, "SDFSea", {"op": "plane", "normal": Vector3.UP, "height": -0.08, "palette": "water"},
-		AABB(Vector3(-55, -0.6, -55), Vector3(110, 1.2, 110)), 2.0, Color.WHITE, false)
-	progress_changed.emit(25.0, "正在生成城堡山路")
-	if show_progress:
-		await get_tree().process_frame
-	# Use the road's visible surface for movement as well. Keep its collision
-	# inside the terrain at the edges so it does not form a raised kerb.
-	var road := _add_field(self, "SDFCastlePath", {
-		"op": "road", "width": 2.2, "thickness": 0.38, "lift": -0.135, "palette": "stone",
-		"color": Color("#d0bea0"),
-		"points": [Vector2(0, 22), Vector2(-1.0, 18), Vector2(1.0, 15), Vector2(0.0, 12),
-			Vector2(-1.4, 9.5), Vector2(0, 7.0), Vector2(0.0, 4.1)]
-	}, AABB(Vector3(-3.4, -0.2, 3.5), Vector3(6.8, 8.0, 19.2)), 0.18, LIGHT_STONE, true)
-	if road != null:
-		_add_concave_collision(road, road.mesh)
+func build(field: Terrain, show_progress: bool) -> void:
+	terrain = field
+	progress_changed.emit(8.0, "正在生成云岚岛山坡与城堡小径")
+	if show_progress: await get_tree().process_frame
+	terrain.build_surface(self)
 	progress_changed.emit(48.0, "正在以 SDF 生成城堡石墙与屋顶")
 	if show_progress:
 		await get_tree().process_frame
-	base_height = Mesher.island_height(0.0, -4.0)
 	await _build_castle(show_progress)
 	progress_changed.emit(69.0, "正在生成林木、礁石与庭院")
 	if show_progress:
 		await get_tree().process_frame
-	await _build_landscape_props(show_progress)
+	var clearings := Grove.populate(self, terrain)
+	terrain.shade_clearings(clearings)
+	progress_changed.emit(76.0, "正在铺设草甸与野花")
+	if show_progress: await get_tree().process_frame
+	grass = Meadow.populate(self, terrain, clearings)
 	progress_changed.emit(84.0, "正在生成角色与城堡陈设")
 	if show_progress:
 		await get_tree().process_frame
@@ -66,8 +52,14 @@ func build(show_progress := true) -> void:
 	if show_progress:
 		await get_tree().process_frame
 
-func player_spawn() -> Vector3:
-	return Vector3(0.0, Mesher.island_height(0.0, 18.0) + 0.18, 18.0)
+func follow_player(delta: float, at: Vector3) -> void:
+	var near := at.distance_squared_to(global_position) < 34.0 * 34.0
+	if not near and not _active: return
+	grass.set_shader_parameter("footsteps", at)
+	for resident: Avatar in _residents:
+		if near != _active: resident.visible = near
+		if near: resident.animate(delta)
+	_active = near
 
 func nearest_interaction(position: Vector3) -> Dictionary:
 	var choices: Array[Dictionary] = [
@@ -98,57 +90,10 @@ func interact(target: Dictionary) -> String:
 		_animate_pair(hall_doors, _hall_open, 1.38)
 		return "大厅门已%s" % ("推开" if _hall_open else "关上")
 	if id == "bed":
-		return "这是你的房间 · 床铺、书桌和窗边都由 SDF 现场生成"
+		return "这是你在云岚岛的房间，窗边可以看见湖畔城堡。"
 	if id == "npc":
 		return "%s · %s：%s" % [str(target.name), str(target.title), str(target.line)]
 	return "这里没有可交互的物件"
-
-func _build_lighting() -> void:
-	var environment_node := WorldEnvironment.new()
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#5d9ed1")
-	sky_material.sky_horizon_color = Color("#c1e0eb")
-	sky_material.ground_bottom_color = Color("#586d6b")
-	sky_material.ground_horizon_color = Color("#c6d1c8")
-	sky.sky_material = sky_material
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#d2dce3")
-	environment.ambient_light_energy = 0.46
-	environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG
-	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	environment_node.environment = environment
-	add_child(environment_node)
-	var sun := DirectionalLight3D.new()
-	sun.name = "SDFSun"
-	sun.rotation_degrees = Vector3(-41, -28, 0)
-	sun.light_color = Color("#fff1dc")
-	sun.light_energy = 0.36
-	sun.shadow_enabled = true
-	sun.shadow_bias = 0.12
-	sun.shadow_normal_bias = 1.2
-	sun.directional_shadow_max_distance = 50.0
-	add_child(sun)
-	# Keep the unlit side of a turning face readable without whitening light hair.
-	var fill := DirectionalLight3D.new()
-	fill.name = "SDFSkyFill"
-	fill.rotation_degrees = Vector3(-17, 148, 0)
-	fill.light_color = Color("#e5edff")
-	fill.light_energy = 0.13
-	fill.shadow_enabled = false
-	add_child(fill)
-	# A broad, warm sky bounce for the shaded side of characters. The shore
-	# and white stone already receive enough fill from the environment.
-	var bounce := DirectionalLight3D.new()
-	bounce.name = "CharacterBounce"
-	bounce.light_cull_mask = Avatar.CHARACTER_LAYER
-	bounce.rotation_degrees = Vector3(-8, 162, 0)
-	bounce.light_color = Color("#ffecda")
-	bounce.light_energy = 0.32
-	add_child(bounce)
 
 func _build_castle(show_progress: bool) -> void:
 	var castle_origin := Vector3(0, base_height, -4.0)
@@ -165,7 +110,7 @@ func _build_castle(show_progress: bool) -> void:
 	var wing := (width - gate_clear) * 0.5
 	walls.append(_box(Vector3(-(gate_clear + wing) * 0.5, wall_y, depth * 0.5), Vector3(wing, wall_height, thickness), 0.10))
 	walls.append(_box(Vector3((gate_clear + wing) * 0.5, wall_y, depth * 0.5), Vector3(wing, wall_height, thickness), 0.10))
-	walls.append(_box(Vector3(0, wall_y + wall_height * 0.49, depth * 0.5), Vector3(gate_clear + 0.4, 0.55, thickness), 0.10))
+	walls.append(_box(Vector3(0, 6.035, depth * 0.5), Vector3(gate_clear + 0.4, 3.53, thickness), 0.10))
 	walls.append(_box(Vector3(0, 0.48, 0), Vector3(width - 0.4, 0.55, depth - 0.4), 0.12))
 	for z_side in [-1.0, 1.0]:
 		if z_side < 0.0:
@@ -204,10 +149,10 @@ func _build_castle(show_progress: bool) -> void:
 	if courtyard != null:
 		_add_concave_collision(courtyard, courtyard.mesh)
 	await _build_hall(castle_origin, show_progress)
-	_build_door_pair(gate_doors, "SDFCastleGate", Vector3(-1.45, base_height + 0.30, 3.10),
-		Vector3(1.45, base_height + 0.30, 3.10), 1.45, 3.6, WOOD)
-	_build_door_pair(hall_doors, "SDFHallDoors", Vector3(-1.0, base_height + 0.28, -3.85),
-		Vector3(1.0, base_height + 0.28, -3.85), 1.0, 2.8, Color("#624535"))
+	_build_door_pair(gate_doors, "SDFCastleGate", Vector3(-1.45, base_height + 0.73, 3.10),
+		Vector3(1.45, base_height + 0.73, 3.10), 1.45, 3.6, WOOD)
+	_build_door_pair(hall_doors, "SDFHallDoors", Vector3(-1.0, base_height + 0.73, -3.85),
+		Vector3(1.0, base_height + 0.73, -3.85), 1.0, 2.8, Color("#624535"))
 	for x in [-7.1, 7.1]:
 		var lamp := OmniLight3D.new()
 		lamp.position = Vector3(x, base_height + 5.8, 3.15)
@@ -268,66 +213,9 @@ func _build_hall(origin: Vector3, show_progress: bool) -> void:
 		_box(Vector3(1.15, 0.53, -2.6), Vector3(0.14, 0.88, 0.66), 0.06),
 	]}, AABB(Vector3(-1.2, 0.2, -3.2), Vector3(2.9, 1.5, 1.4)), 0.12, Color("#897256"), false, origin)
 
-func _build_landscape_props(show_progress: bool) -> void:
-	var tree_field := {"op": "cylinder", "offset": Vector3(0, 1.35, 0), "radius": 0.25, "half_height": 1.35,
-		"palette": "stone", "color": Color("#715343")}
-	var tree_bounds := AABB(Vector3(-2.2, 0, -2.2), Vector3(4.4, 7.0, 4.4))
-	var trunk := _add_field(self, "SDFWillowTrunk", tree_field, tree_bounds, 0.13, Color("#715343"), false)
-	var crown_shape: Array = []
-	for offset: Vector3 in [Vector3(-0.55, 3.1, 0), Vector3(0.48, 3.4, 0.12), Vector3(0, 3.85, -0.32), Vector3(0.1, 2.95, 0.45)]:
-		crown_shape.append({"op": "ellipsoid", "offset": offset, "radii": Vector3(1.25, 1.18, 1.25)})
-	var crown := _add_field(self, "SDFWillowCanopy", {"op": "union", "children": crown_shape, "palette": "leaves", "color": Color("#56966c")},
-		AABB(Vector3(-2.0, 1.7, -2.0), Vector3(4.0, 4.6, 4.0)), 0.13, Color("#56966c"), false)
-	if trunk != null and crown != null:
-		trunk.visible = false
-		crown.visible = false
-		for tree_position: Vector3 in [Vector3(-10, 0, 4), Vector3(10, 0, 6), Vector3(-17, 0, -4), Vector3(18, 0, -8), Vector3(-12, 0, -16), Vector3(16, 0, 15)]:
-			var h := Mesher.island_height(tree_position.x, tree_position.z)
-			var yaw := float(int(absf(tree_position.x * 13.0 + tree_position.z * 9.0)) % 7) * 0.71
-			var scale_factor := 0.78 + float(int(absf(tree_position.x * 7.0 + tree_position.z * 15.0)) % 5) * 0.09
-			for template: MeshInstance3D in [trunk, crown]:
-				var instance := MeshInstance3D.new()
-				instance.mesh = template.mesh
-				instance.material_override = template.material_override
-				instance.position = Vector3(tree_position.x, h, tree_position.z)
-				instance.rotation.y = yaw
-				instance.scale = Vector3.ONE * scale_factor
-				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				add_child(instance)
-		var tree_body := StaticBody3D.new()
-		var trunk_collider := CollisionShape3D.new()
-		var capsule := CapsuleShape3D.new()
-		capsule.radius = 0.22
-		capsule.height = 2.8
-		trunk_collider.shape = capsule
-		trunk_collider.position.y = 1.4
-		tree_body.position = Vector3(-10, Mesher.island_height(-10, 4), 4)
-		tree_body.add_child(trunk_collider)
-		add_child(tree_body)
-	progress_changed.emit(77.0, "岛屿树木已完成，正在生成岩石与海岸细节")
-	if show_progress:
-		await get_tree().process_frame
-	var rock_shape := {"op": "smooth_union", "smoothness": 0.22, "palette": "stone", "color": Color("#8797a1"), "children": [
-		{"op": "ellipsoid", "offset": Vector3(-0.34, 0.0, 0.0), "radii": Vector3(0.88, 0.52, 0.73)},
-		{"op": "ellipsoid", "offset": Vector3(0.36, 0.11, -0.16), "radii": Vector3(0.72, 0.58, 0.67)},
-		{"op": "ellipsoid", "offset": Vector3(0.03, 0.26, 0.32), "radii": Vector3(0.64, 0.50, 0.55)},
-	]}
-	var rock_template := _add_field(self, "SDFRockCluster", rock_shape,
-		AABB(Vector3(-1.4, -0.4, -1.2), Vector3(2.8, 1.7, 2.7)), 0.12, Color("#8797a1"), false)
-	if rock_template != null:
-		rock_template.visible = false
-		for rock_pos: Vector3 in [Vector3(-20, 0, 8), Vector3(21, 0, 5), Vector3(-19, 0, -12), Vector3(19, 0, -18), Vector3(8, 0, 21)]:
-			var instance := MeshInstance3D.new()
-			instance.mesh = rock_template.mesh
-			instance.material_override = rock_template.material_override
-			instance.position = Vector3(rock_pos.x, Mesher.island_height(rock_pos.x, rock_pos.z), rock_pos.z)
-			instance.rotation.y = rock_pos.x * 0.13
-			instance.scale = Vector3.ONE * (0.72 + absf(rock_pos.z) * 0.008)
-			add_child(instance)
-
 func _build_people_and_furnishings(show_progress: bool) -> void:
 	var characters: Array[Dictionary] = [
-		{"name": "埃德蒙", "title": "国王", "line": "城堡的门和庭院都可以亲手整理。", "position": Vector3(-4.5, base_height + 0.755, -2.6),
+		{"name": "埃德蒙", "title": "国王", "line": "沿着花径走到南岸，就能看见湖畔城堡。", "position": Vector3(-4.5, base_height + 0.755, -2.6),
 			"gender": "male", "skin_color": "#e6c8b0", "hair_color": "#75624c", "eye_color": "#6c7f8d", "outfit_color": "#4e617d", "body_height": 57.0},
 		{"name": "伊莎贝拉", "title": "王后", "line": "欢迎回家，窗边能看到整座岛。", "position": Vector3(4.4, base_height + 0.755, -2.5),
 			"gender": "female", "skin_color": "#f1d6c6", "hair_color": "#b58358", "eye_color": "#6886a7", "outfit_color": "#8a667e", "body_height": 52.0},
@@ -342,15 +230,12 @@ func _build_people_and_furnishings(show_progress: bool) -> void:
 		avatar.rotation.y = atan2(person.position.x, person.position.z - 3.1)
 		add_child(avatar)
 		avatar.build(person)
+		avatar.visible = false
 		people.append(person)
 		_residents.append(avatar)
 		if show_progress and index < characters.size() - 1:
 			progress_changed.emit(86.0 + float(index + 1) * 3.0, "正在生成城堡居民外观")
 			await get_tree().process_frame
-
-func animate_residents(delta: float) -> void:
-	for resident: Avatar in _residents:
-		resident.animate(delta)
 
 func _build_door_pair(array: Array[Dictionary], prefix: String, left: Vector3, right: Vector3,
 		leaf_width: float, leaf_height: float, tint: Color) -> void:
@@ -360,21 +245,21 @@ func _build_door_pair(array: Array[Dictionary], prefix: String, left: Vector3, r
 		pivot.name = str(data.name)
 		pivot.position = data.position
 		add_child(pivot)
-		var field := {"op": "rounded_box", "offset": Vector3(float(data.hand) * leaf_width * 0.5,
+		var field := {"op": "rounded_box", "offset": Vector3(-float(data.hand) * leaf_width * 0.5,
 			leaf_height * 0.5, 0), "size": Vector3(leaf_width, leaf_height, 0.28), "rounding": 0.05,
 			"palette": "stone", "color": tint}
-		var mesh := _add_field(pivot, "SDFDoorLeaf", field,
-			AABB(Vector3(-0.08, -0.08, -0.20), Vector3(leaf_width + 0.16, leaf_height + 0.16, 0.40)), 0.07, tint, false)
+		_add_field(pivot, "SDFDoorLeaf", field,
+			AABB(Vector3(minf(0, -float(data.hand) * leaf_width) - 0.08, -0.08, -0.20), Vector3(leaf_width + 0.16, leaf_height + 0.16, 0.40)), 0.07, tint, false)
 		var body := StaticBody3D.new()
 		body.name = "DoorCollision"
 		var collision := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		box.size = Vector3(leaf_width, leaf_height, 0.3)
 		collision.shape = box
-		collision.position = Vector3(float(data.hand) * leaf_width * 0.5, leaf_height * 0.5, 0)
+		collision.position = Vector3(-float(data.hand) * leaf_width * 0.5, leaf_height * 0.5, 0)
 		body.add_child(collision)
 		pivot.add_child(body)
-		array.append({"pivot": pivot, "collision": collision, "hand": float(data.hand), "closed": 0.0, "open": -1.25 * float(data.hand)})
+		array.append({"pivot": pivot, "collision": collision, "hand": float(data.hand)})
 
 func _animate_pair(array: Array[Dictionary], opening: bool, angle: float) -> void:
 	for door: Dictionary in array:
@@ -382,7 +267,9 @@ func _animate_pair(array: Array[Dictionary], opening: bool, angle: float) -> voi
 		var collision := door.collision as CollisionShape3D
 		collision.set_deferred("disabled", opening)
 		var goal := angle * float(door.hand) * (-1.0 if opening else 0.0)
+		if door.has("tween"): door.tween.kill()
 		var tween := create_tween()
+		door.tween = tween
 		tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tween.tween_property(pivot, "rotation:y", goal, 0.72)
 

@@ -33,7 +33,6 @@ const CHERRIES := preload("res://assets/lobby/cherry-orbit.svg")
 const LOBBY_HERO := preload("res://games/princess/assets/estate_cover.webp")
 const GALLERY_ART := {
 	&"PlayCultivation": LOBBY_HERO,
-	&"PlaySdfSpace": LOBBY_HERO,
 	&"PlayCargoShip": preload("res://games/shooter/assets/ruin_cover.webp"),
 	&"PlayHarbor": preload("res://assets/terrace/harbor-card.webp"),
 	&"PlayRunner": preload("res://assets/terrace/runner-card.webp"),
@@ -45,7 +44,6 @@ const GALLERY_ART := {
 signal game_entered
 const GAMES: Array[Entry] = [
 	preload("res://games/princess/game.tres"),
-	preload("res://games/sdf/game.tres"),
 	preload("res://games/town/game.tres"),
 	preload("res://games/shooter/game.tres"),
 	preload("res://games/harbor/game.tres"),

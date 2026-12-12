@@ -1,6 +1,14 @@
-# 我的空间 · SDF 版
+# 我的空间 · 云岚岛与混合人物
 
-大厅里的《我的空间 · SDF 版》保留独立岛屿场景。地形、海水、石径、城堡、室内陈设和植被从距离场提取。角色采用混合方案。原《我的空间》和其他小游戏的场景入口与存档保持不变。
+大厅只保留一个《我的空间》入口，使用 `games/princess/game.tscn`、同一份角色档案、庄园进度和背包。按 M 打开地图，选择「传送至云岚岛」。登岛后地图上可选择「返回湖畔城堡」。再次进入游戏时从最近的安全传送点继续。
+
+## 岛屿地形与草甸
+
+- 云岚岛位于原湖东部，沿用主世界的湖面、天光、昼夜、操作和 HUD。城墙、树木、礁石等从距离场生成。两道城门、三名居民和房间可以用 F 交互。
+- `island_terrain.gd` 以 0.25 米间隔采样同一高度场。渲染、碰撞、地图、放置和寻址共享网格与三角形对角线，主世界低精度地形保留在湖底。
+- `island_meadow.gd` 沿坡向种植，避开海岸、陡壁、城堡、道路和树石。草尖随风与脚步弯折，远处渐隐到地表配色。主世界的 `estate_meadow.gd` 复用 4 米地形网格和道路避让规则。
+- `tests/island_terrain_checks.gd` 检查地形复现、草甸分布和物理射线。`tests/estate_yunlan_checks.gd` 检查地图入口、传送地标、城门高度和禁建范围。
+- 用 `Godot --path . --script res://tests/sdf_landscape_review.gd -- yunlan` 在游戏内传送并导出固定机位截图至 `build/`。
 
 ## 玩家和城堡居民
 
@@ -14,12 +22,12 @@
 
 - `Godot --headless --path . --script res://tests/character_dna_checks.gd` 检查 JSON 重建与版本校验。
 - `Godot --headless --path . --script res://tests/hybrid_avatar_checks.gd` 检查男女切换、六种发型、体型、换装、动态发梢、骨骼和网格复用。三角形统计取可见网格节点的最高细节索引数，包含着色器隐藏的原装表面，不包含材质附加渲染遍数。
-- `Godot --headless --path . --script res://tests/hybrid_game_checks.gd` 在可玩岛屿中检查玩家档案、三名居民、脚部定位、停止转向、起跳落地与技能栏。
+- `Godot --headless --path . --script res://tests/hybrid_game_checks.gd` 在完整庄园检查玩家档案、双向传送、脚部定位、起跳落地、城门通行、居民交互和技能栏。
 - `Godot --path . --script res://tests/sdf_avatar_visual_review.gd` 同机位对照大厅与混合角色。追加 `-- --original` 检查原装，`-- --accessories` 检查眼镜、帽子和背包，或 `-- --pure-sdf` 切换为纯 SDF 对照。对照使用相同的身高目标和场景灯光，不能代替实机运动与穿模检查。
 
 原生生成检查：`Godot --headless --path . --script res://tests/sdf_native_checks.gd`，直接检查扩展返回值，再将八类配方（含曲线发束、戴帽裁切和杏仁形眼部）与 GDScript 参考提取器逐顶点比较，并检查局部亚毫米细节采样。输出的小样本耗时不代表游戏帧率或完整人物加载耗时。
 
-操作：WASD 移动，Shift 奔跑，空格跳跃，鼠标移动转动镜头，按住 Alt 显示鼠标，滚轮缩放，F 推开城堡门或与角色交谈。M 地图、L 手记、B 背包、K 术法、F1 帮助，Esc 打开菜单。底部技能栏沿用原版样式，战斗尚未接入。
+操作：WASD 移动，Shift 奔跑，空格跳跃，鼠标移动转动镜头，按住 Alt 显示鼠标，滚轮缩放，F 推开城堡门或与角色交谈。M 地图、L 手记、B 背包、K 术法、F1 帮助，Esc 打开菜单。底部技能栏、装备和战斗功能沿用庄园玩法。
 
 ## 更新基模后的面部重建
 

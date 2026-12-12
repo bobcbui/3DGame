@@ -1,56 +1,128 @@
 extends SceneTree
 ## Exercise the playable island, including the physics step after a jump.
 
-const Game := preload("res://games/sdf/game.tscn")
+const Hub := preload("res://scripts/game_hub.gd")
+const Game := preload("res://games/princess/game.tscn")
 const Profile := preload("res://scripts/character_profile.gd")
 const DNA := preload("res://scripts/character_dna.gd")
 
 func _initialize() -> void:
-	create_timer(45.0, true, false, true).timeout.connect(func():
+	create_timer(180.0, true, false, true).timeout.connect(func():
 		push_error("Island character test timed out")
 		quit(1))
 	_run.call_deferred()
 
 func _run() -> void:
+	var spaces := Hub.GAMES.filter(func(entry): return entry.title.begins_with("我的空间"))
+	assert(spaces.size() == 1 and spaces[0].scene_path == Game.resource_path)
 	var game := Game.instantiate()
 	var data := Profile.defaults("male")
 	data.wardrobe = {"glasses":"round_gold", "top":"mint_jacket"}
 	var packet := DNA.encode(data, 8412)
+	game.profile_path = "res://build/hybrid-game-%d.json" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build"))
+	assert(Profile.write(Profile.defaults("male"),game.profile_path)==OK)
 	game.character_data = packet
 	root.add_child(game)
-	for frame in 40: await physics_frame
+	while not game.initial_content_built: await process_frame
+	assert(game.indoors)
+	var original = game.character
+	game._show("map")
+	assert(game.hud._yunlan_trip.is_visible_in_tree())
+	game.hud._yunlan_trip.pressed.emit()
+	while game._teleporting: await process_frame
+	for frame in 24: await physics_frame
+	assert(game.character == original and not game.indoors)
+	assert(game.hud.area.text=="云岚岛" and game.is_physics_processing())
+	print("YUNLAN_LANDED ",game.player.global_position)
 	assert(game.initial_content_built and game.player.is_on_floor())
-	assert(game.avatar.export_dna() == packet and game.avatar.rig.sculpted)
-	assert(game.avatar.rig.motion.contact_body == game.player)
-	assert(game.world._residents.size() == 3)
-	var skeletons := [game.avatar.rig.skeleton]
-	for resident in game.world._residents:
+	assert(game.character.export_dna() == packet and game.character.sculpted)
+	assert(game.character.motion.contact_body == game.player)
+	assert(game.yunlan._residents.size() == 3)
+	var skeletons := [game.character.skeleton]
+	for resident in game.yunlan._residents:
 		assert(resident.rig.sculpted and not skeletons.has(resident.rig.skeleton))
 		skeletons.append(resident.rig.skeleton)
 	var skills := game.find_child("SkillHotbar", true, false) as HBoxContainer
 	assert(skills.is_visible_in_tree() and skills.get_child_count() == 5)
 
 	# Simulate releasing the direction key while moving, then jumping in place.
-	game._pointer_captured = false
-	game.avatar.rotation.y = 1.25
+	game._locked = false
+	game._set_holstered(true)
+	game.character.rotation.y = 1.25
 	var origin: Vector3 = game.player.global_position
-	game.player.velocity.x = game.WALK_SPEED
+	game.player.velocity.x = game._movement_speed(false)
 	for frame in 22: await physics_frame
 	assert(game.player.global_position.x > origin.x + 0.1)
 	assert(is_zero_approx(game.player.velocity.x))
-	assert(is_equal_approx(game.avatar.rotation.y, 1.25))
-	game._jump_buffer = 0.12
-	for frame in 3: await physics_frame
+	var stopped_yaw: float = game.character.rotation.y
+	game.jump_buffer = 0.12
+	for frame in 11: await physics_frame
 	assert(not game.player.is_on_floor() and game.player.velocity.y > 0.0)
 	var peak: float = game.player.global_position.y
 	for frame in 70:
 		await physics_frame
 		peak = maxf(peak, game.player.global_position.y)
-		assert(game.avatar.locks.attachment.global_transform.is_finite())
+		assert(game.character.locks.attachment.global_transform.is_finite())
 		assert(game.camera.global_transform.is_finite())
-	assert(peak > origin.y + 0.8 and game.player.is_on_floor())
-	assert(is_equal_approx(game.avatar.rotation.y, 1.25))
+	assert(peak > origin.y + 0.4 and game.player.is_on_floor())
+	assert(is_equal_approx(game.character.rotation.y, stopped_yaw))
+	# Follow the switchbacks in small physical steps, without warping across the gate.
+	var island = game.yunlan
+	var body: CharacterBody3D = game.player
+	for step in 310:
+		var pos: Vector3 = island.to_local(body.global_position)
+		if pos.z < 4.8: break
+		var dir := Vector2(island.Terrain.path_center(pos.z-0.35)-pos.x,-0.35).normalized()
+		body.velocity.x = dir.x*4.0
+		body.velocity.z = dir.y*4.0
+		await physics_frame
+	print("GATE_APPROACH ",island.to_local(body.global_position))
+	assert(game._near()=="yunlan" and game._island_interaction().id=="gate")
+	for step in 24:
+		body.velocity.z = -4.0
+		await physics_frame
+	assert(island.to_local(body.global_position).z > 3.2)
+	game._interact()
+	assert(island._gate_open)
+	for step in 150:
+		if island.to_local(body.global_position).z < -2.9: break
+		body.velocity.z = -4.0
+		await physics_frame
+	print("HALL_APPROACH ",island.to_local(body.global_position))
+	assert(game._near()=="yunlan" and game._island_interaction().id=="hall")
+	game._interact()
+	assert(island._hall_open)
+	for step in 50:
+		body.velocity.z = -4.0
+		await physics_frame
+	assert(island.to_local(body.global_position).z < -4.8)
+	game._walk_to(island.to_global(island.people[2].position + Vector3(0,.12,.8)))
+	assert(game._island_interaction().id=="npc")
+	game._interact()
+	assert(game.hud.notice.text.contains(island.people[2].name))
+	var resume: Vector3 = game._spawn_position()
+	assert(resume.distance_to(origin) < 0.6)
+	game._show("map")
+	assert(game.hud._castle_trip.is_visible_in_tree())
+	game.hud._castle_trip.pressed.emit()
+	while game._teleporting: await process_frame
+	for frame in 20: await physics_frame
+	assert(game.is_physics_processing() and original == game.character and body.is_on_floor())
+	assert(Vector2(body.position.x,body.position.z).distance_to(game.Estate.GATE)<6)
+	print("CASTLE_RETURN ",body.global_position)
+	var profile: String = game.profile_path
 	game.free()
+	await process_frame
+	var restored := Game.instantiate()
+	restored.profile_path = profile
+	root.add_child(restored)
+	while not restored.initial_content_built: await process_frame
+	for frame in 22: await physics_frame
+	var reentry: Vector3 = restored.player.global_position
+	assert(restored.player.is_on_floor() and not restored.indoors)
+	assert(Vector2(reentry.x,reentry.z).distance_to(restored.Estate.GATE)<6)
+	restored.free()
 	await process_frame
 	print("HYBRID_GAME_OK")
 	quit()

@@ -9,13 +9,36 @@ const Harbor := World.Geo.Harbor
 const Caves := World.Underground.Plan
 const Survey := preload("res://games/princess/assets/estate_scene_views.json")
 const DEFAULT_LENS := Vector3(2.15, 1.30, 60.0)
+# The live travel network has its own IDs, separate from the reference image IDs.
+const YUNLAN_ID := 1001
+const CASTLE_ID := 1002
 
 static var _surface_pins := _outdoor_map_pins()
 static var _views := _build()
+static var _travel_views: Dictionary = {}
 
 
 static func entries() -> Dictionary:
 	return _views
+
+
+static func travel_entries() -> Dictionary:
+	if _travel_views.is_empty():
+		_travel_views = _views.duplicate()
+		_add_gate(YUNLAN_ID,"云岚岛",World.Geo.YUNLAN_LANDING,"沿岛上小径前往城门，按 F 与居民交谈")
+		_add_gate(CASTLE_ID,"湖畔城堡",World.GATE-Vector2(0,4),"从正门回到湖心岛的家")
+	return _travel_views
+
+
+static func _add_gate(id: int, title: String, site: Vector2, note: String) -> void:
+	var landmark: Vector2 = World.PINS[title]
+	var stand := _floor(site,false)
+	var delta := landmark-site
+	_travel_views[id] = {
+		"id":id, "name":title, "region":int(Atlas.source_point(12).region), "below":false,
+		"landmark":landmark, "entry":site, "stand":stand, "note":note,
+		"yaw":fposmod(rad_to_deg(atan2(delta.x,-delta.y)),360.0)
+	}
 
 
 static func outdoor_pins() -> Dictionary:
