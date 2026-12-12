@@ -1639,8 +1639,8 @@ func _refresh() -> void:
 	if hud.area.text.is_empty(): hud.area.text = Estate.Wetlands.name_at(p)
 	if hud.area.text.is_empty():
 		var zone := Estate.Geo.biome(p)
-		if Estate.Geo.Atlas.terrain_weight(p)>.65: hud.area.text = Estate.Geo.Atlas.region_name(p)
-		elif zone >= 0: hud.area.text = Estate.Geo.region_title(zone)
+		if zone >= 0: hud.area.text = Estate.Geo.region_title(zone)
+		elif Estate.Geo.Atlas.terrain_weight(p)>.65: hud.area.text = Estate.Geo.Atlas.region_name(p)
 		else: hud.area.text = "湖心岛" if Estate.Geo.ISLAND_GROUNDS.has_point(p) else "湖畔庄园"
 	if is_instance_valid(room):
 		var direction:=estate.trails.direction_at(p,hud._waypoints[0],yaw,activities.car) if not indoors and not underground else ""

@@ -25,7 +25,7 @@ const HUNT_ROAD := [GATE,CAMPS[0],Vector2(88,-800),Vector2(65,-1040),Vector2(-23
 	FORK,BRIDGE-Vector2(37,0),BRIDGE,BRIDGE+Vector2(37,0),EAST_FORK,Vector2(-70,-2010),Vector2(65,-2240),Vector2(130,-2420),Vector2(490,-2690),CAMPS[2],
 	Vector2(345,-3290),Vector2(25,-3570),Vector2(-195,-3810),Vector2(-90,-4090),Vector2(175,-4420),CAMPS[3]]
 const NAMES := ["风铃草原", "深林河谷", "赤岩峡谷", "群峰巢穴"]
-const LEVELS := [Vector2i(1,8),Vector2i(9,18),Vector2i(19,30),Vector2i(31,45)]
+const LEVELS := [Vector2i(1,5),Vector2i(6,10),Vector2i(11,15),Vector2i(16,20)]
 const WHITE_CRAG := Vector2(-218,-990)
 const TIGER_TRAIL := [Vector2(78,-790),Vector2(-15,-846),Vector2(-121,-932),WHITE_CRAG]
 const CELL := Foundations.TERRAIN_CELL

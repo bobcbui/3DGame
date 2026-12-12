@@ -2,6 +2,8 @@ extends CharacterBody3D
 
 const Geo := preload("res://games/princess/estate_survey.gd")
 const TIGER := 7
+const VIPER := 8
+const CRANE := 9
 enum TigerMove { STALK, WARN, POUNCE, EXPOSED }
 const SPECIES := [
 	["角鹿",preload("res://games/princess/assets/outing_stag.glb"),48,.95,3.8],
@@ -12,6 +14,8 @@ const SPECIES := [
 	["晶脊狼",preload("res://games/cultivation/assets/models/crest_wolf.glb"),170,1.25,4.7],
 	["古岩巨像",preload("res://games/cultivation/assets/models/golem.scn"),480,2.0,2.7],
 	["白石崖白虎",preload("res://games/princess/assets/white_crag_tiger.glb"),455,1.46,5.4],
+	["碧冠蝰",preload("res://games/cultivation/assets/models/crest_serpent.glb"),114,1.19,3.5],
+	["霜羽鹤",preload("res://games/cultivation/assets/models/crest_crane.glb"),98,1.06,5.1],
 ]
 var resident := false
 var kind := 1
@@ -64,6 +68,8 @@ func setup(point: Vector3, species := 1, beast_level := 1) -> void:
 	health = maximum
 	walk_speed = float(SPECIES[kind][4])
 	attack_range = 4.5 if kind==6 else (2.7 if kind>=4 else 1.7)
+	if kind==VIPER: attack_range=3.9
+	if kind==CRANE: attack_range=3.1
 	home = point
 	position = point
 
@@ -114,7 +120,7 @@ func _ready() -> void:
 		add_child(telegraph)
 		telegraph.hide()
 	if kind==2: serpent_neck=visual.find_child("Neck",true,false)
-	if kind==6:
+	if kind in [6,VIPER,CRANE]:
 		telegraph = MeshInstance3D.new()
 		var ring := TorusMesh.new()
 		ring.inner_radius = attack_range-.13
@@ -123,7 +129,7 @@ func _ready() -> void:
 		ring.ring_segments = 6
 		telegraph.mesh = ring
 		var paint := StandardMaterial3D.new()
-		paint.albedo_color = Color("ff8b55")
+		paint.albedo_color = {VIPER:Color("99e74c"),CRANE:Color("66e2ff")}.get(kind,Color("ff8b55"))
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		telegraph.material_override = paint
 		telegraph.position.y = .12
@@ -173,10 +179,14 @@ func step(delta: float, hero: Vector3) -> int:
 			recovery = .96 if enraged else 1.60
 			if disturbed and offset.length() < attack_range+.35: hit = roundi((36 if enraged else (24 if kind>=4 else 10))*(1.0+.018*(level-1)))
 	elif kind!=0 and disturbed and offset.length() < attack_range and recovery == 0.0:
-		warmup = .85 if kind==6 else .47
+		warmup = .85 if kind in [6,VIPER] else .47
 	var running := route.length() > (1.22 if disturbed else .30) and warmup == 0.0
 	var direction := route.normalized()
 	var desired := direction * (walk_speed*(1.35 if enraged else 1.0) if disturbed else 1.0) if running else Vector3.ZERO
+	# Serpents recoil after striking. Cranes circle while recovering.
+	if disturbed and recovery>.65 and not offset.is_zero_approx():
+		if kind==VIPER: desired=-direction*2.7
+		if kind==CRANE: desired=direction.rotated(Vector3.UP,1.9)*walk_speed
 	velocity.x = desired.x
 	velocity.z = desired.z
 	velocity.y = maxf(-17,velocity.y-delta*25)
@@ -216,6 +226,8 @@ func follow_echo(delta: float) -> void:
 		pose_tiger(echo_speed)
 
 func combat_hint() -> String:
+	if kind==VIPER and warmup>0: return " · 蛇吻蓄势"
+	if kind==CRANE and recovery>.65: return " · 盘旋"
 	if kind!=TIGER: return ""
 	match tiger_move:
 		TigerMove.WARN: return " · 伏身蓄势"

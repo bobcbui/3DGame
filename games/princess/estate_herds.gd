@@ -7,10 +7,10 @@ const ENTER := 130.0
 const LEAVE := 161.0
 const TIGER_ID := -900000
 const HERDS := [
-	[[0,0,0],[1,1],[0,0,4]],
-	[[1,1,1],[2,2,1],[4,0,0]],
-	[[3,3],[5,1,1],[2,3,3]],
-	[[5,5],[4,3,3],[3,5,3]]]
+	[[0,0,0,0],[1,1,1],[0,0,4,0]],
+	[[1,1,1,9],[2,2,1,8],[4,0,0,9]],
+	[[3,3,8,3],[5,1,1,9],[2,3,3,8]],
+	[[5,5,9,8],[4,3,3,9,4],[3,5,3,8,9]]]
 var live: Dictionary[int,Wildling]={}
 var route_sites: Dictionary[int,Vector2]={}
 var shelved: Dictionary={}
@@ -38,7 +38,12 @@ func setup(store) -> void:
 static func valid_site(p: Vector2) -> bool:
 	if not Geo.hunt_contains(p) or Geo.camp_at(p,43)>=0 or p.distance_to(Geo.WHITE_CRAG)<49: return false
 	if p.distance_to(Geo.BRIDGE)<43 or p.distance_to(Geo.FORD)<32: return false
-	if Geo.river_surface_contains(p,8.0): return false
+	if Geo.river_surface_contains(p,8.0) or not Geo.playable(p): return false
+	# The atlas shoreline can cut across the older reserve. Leave dry ground
+	# around the herd for patrols and approaching players.
+	if Geo.Atlas.terrain_weight(p)>.65:
+		for side in 8:
+			if not Geo.playable(p+Vector2.from_angle(side*PI/4)*14): return false
 	return Geo.floor_normal(p).y>.82
 
 func clue_at(p: Vector2) -> int:
@@ -93,6 +98,7 @@ func refresh(game,visitors: Array,delta: float) -> bool:
 			for slot in group.size():
 				var id:=-(key*8+slot)
 				var position:=at+Vector2.from_angle(.93*key+2.35*slot)*(3.0+slot*1.3)
+				if slot>=3 and (not valid_site(position) or Geo.biome(position)!=region): continue
 				var level:=Geo.beast_level(region,key+slot,int(visitor.rank))
 				_want(desired,id,position,int(group[slot]),level,p,now,visitors)
 	var changed:=false
