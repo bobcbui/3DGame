@@ -20,7 +20,7 @@ func _run() -> void:
 	for gender: String in Profile.GENDERS:
 		for extreme in [0.0, 100.0]:
 			var data := Profile.defaults(gender)
-			data.merge({"body_build":extreme, "body_height":extreme, "hip_size":extreme, "face_width":extreme, "face_length":extreme, "eye_size":extreme, "eye_height":extreme, "hair_length":100.0, "hair_volume":100.0}, true)
+			data.merge({"body_build":extreme, "body_height":extreme, "hip_size":extreme, "face_width":extreme, "face_length":extreme, "eye_size":extreme, "eye_height":extreme, "eyelid_open":extreme, "hair_length":100.0, "hair_volume":100.0}, true)
 			data.wardrobe = {"hat":hats[index], "backpack":"forest_pack", "glasses":"round_gold", "pants":"cargo" if index % 2 == 0 else "jogger", "shoes":"cream_shoes"}
 			var avatar := Avatar.new()
 			root.add_child(avatar)
@@ -36,6 +36,9 @@ func _run() -> void:
 			_check(overlap == 0, "%s %s: long hair crosses backpack at %d vertices" % [gender, extreme, overlap])
 			var eye: Node3D = avatar._head.get_node("EyeLeft")
 			_check(eye.has_node("GlassesRim"), "Glasses rim must follow the eye transform")
+			var sclera: MeshInstance3D = eye.get_node("Sclera")
+			var eye_bounds := sclera.mesh.get_aabb()
+			_check(eye_bounds.position.y > -0.043 and eye_bounds.end.y < 0.043, "Eye opening extremes must stay inside their sampling bounds")
 			_check(avatar.find_child("CapBill", true, false) != null if hats[index] == "navy_cap" else true, "Navy cap needs a forward bill")
 			for frame in 180:
 				avatar.animate(1.0 / 60.0, 7.0, true, 0.0)

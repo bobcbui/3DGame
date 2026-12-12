@@ -17,12 +17,17 @@ func _run() -> void:
 	if not rejected.is_empty():
 		failures+=1
 		push_error("Truncated curve data must be rejected at the native boundary")
+	var fine := Native.generate({"op":"ellipsoid","radii":Vector3(0.0015,0.001,0.001)},AABB(Vector3.ONE*-0.003,Vector3.ONE*0.006),0.0008)
+	if fine.size()!=3 or fine[0].is_empty():
+		failures+=1
+		push_error("Facial detail sampling must return native geometry below one millimetre")
 	var fields: Array = [
 		{"op":"ellipsoid", "radii":Vector3(0.10,0.16,0.07)},
 		{"op":"rounded_box", "size":Vector3(0.2,0.3,0.14), "rounding":0.02, "rotation_y":0.3, "rotation_x":0.2, "scale":Vector3(1,0.9,1.1)},
 		{"op":"loft", "sections":[Vector4(-0.15,0.08,0.04,0),Vector4(0,0.12,0.08,0.01),Vector4(0.15,0.06,0.03,0)]},
 		{"op":"difference", "children":[{"op":"sphere","radius":0.13},{"op":"torus","major_radius":0.10,"minor_radius":0.04}]},
 		{"op":"intersection", "children":[{"op":"smooth_union", "smoothness":0.03, "children":[{"op":"segment","start":Vector3(-0.06,-0.10,0),"end":Vector3(0.06,0.10,0),"radius":0.055,"tip_radius":0.025},{"op":"ellipsoid","radii":Vector3(0.09,0.08,0.07)}]},{"op":"plane","height":0.08}]},
+		{"op":"eye_lens","radii":Vector3(0.14,0.08,0.035),"lower_ratio":0.66,"rotation_z":0.2,"offset":Vector3(0,0.01,0)},
 	]
 	var bounds := AABB(Vector3(-0.25,-0.25,-0.25),Vector3.ONE*0.5)
 	var curve := {"op":"sweep", "spine":PackedVector3Array([Vector3(-0.05,-0.10,0),Vector3(-0.025,0,-0.03),Vector3(0.04,0.12,0)]),

@@ -48,9 +48,11 @@ void fragment() {
 
 void light() {
     float facing = dot(NORMAL, LIGHT);
-    float feather = mix(0.10, 0.20, face_softness);
-    float lit = smoothstep(0.04 - feather, 0.04 + feather, facing);
-    float upper = smoothstep(0.64 - feather, 0.64 + feather, facing);
+    float lit = mix(smoothstep(-0.16,0.30,facing),smoothstep(-0.52,0.72,facing),face_softness);
+    if (strand_material) {
+        lit = 0.55 * smoothstep(-0.40,0.52,facing) + 0.45 * smoothstep(-0.30,0.90,facing);
+    }
+    float upper = smoothstep(0.48,0.90,facing);
     vec3 shade = mix(shadow_tint.rgb * 0.35, vec3(0.80), lit);
     shade = mix(shade, vec3(1.0), upper * 0.55);
     // Broad painted accents replace a physically glossy specular lobe.

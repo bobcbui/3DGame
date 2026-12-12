@@ -56,7 +56,7 @@ const Field = struct {
     fn valid(f: Field, node: usize, depth: usize) bool {
         if (depth > 32 or node >= f.nodes.len / 3) return false;
         const n = f.nodes[node * 3 ..][0..3];
-        if (n[0] < 0 or n[0] > 12 or n[1] < 0 or n[2] <= node or n[2] > f.nodes.len / 3) return false;
+        if (n[0] < 0 or n[0] > 13 or n[1] < 0 or n[2] <= node or n[2] > f.nodes.len / 3) return false;
         const offset: usize = @intCast(n[1]);
         if (offset + 12 >= f.params.len) return false;
         const p = f.params[offset + 12 ..];
@@ -70,9 +70,11 @@ const Field = struct {
             6 => 2,
             11 => 1,
             12 => 2,
+            13 => 4,
             else => 1,
         };
         if (p.len < need) return false;
+        if (n[0] == 13 and (p[0] <= 0 or p[1] <= 0 or p[2] <= 0 or p[3] <= 0 or p[3] > 1.5)) return false;
         if (n[0] == 6 or n[0] == 11) {
             const limit: f32 = if (n[0] == 6) 128 else 256;
             if (p[0] < 2 or p[0] > limit or @floor(p[0]) != p[0]) return false;
@@ -189,6 +191,15 @@ const Field = struct {
                 const d1 = @abs(q[1]) - s[1];
                 return @min(@max(d0, d1), 0) + @sqrt(std.math.pow(f32, @max(d0, 0), 2) + std.math.pow(f32, @max(d1, 0), 2));
             },
+            13 => {
+                const section = @max(0, 1 - std.math.pow(f32, q[0] / @max(s[0], 0.0005), 2));
+                const upper = s[1] * std.math.pow(f32, section, 0.72);
+                const lower = -s[1] * s[3] * std.math.pow(f32, section, 0.60);
+                const half_height = @max((upper - lower) * 0.5, 0.0005);
+                const center = (upper + lower) * 0.5;
+                const radial = @sqrt(std.math.pow(f32, (q[1] - center) / half_height, 2) + std.math.pow(f32, q[2] / @max(s[2], 0.0005), 2)) - 1;
+                return @max(radial * @min(half_height, s[2]), @abs(q[0]) - s[0]);
+            },
             else => return 1e6,
         }
     }
@@ -264,7 +275,7 @@ export fn sdf_surface(args: [*]const b.Buffer, out: *b.Output) c_int {
     if (nodes.len < 3 or nodes.len % 3 != 0 or nodes.len > 3072 or space.len != 7 or params.len > 131072) return 0;
     for (space) |p| if (!std.math.isFinite(p)) return 0;
     for (params) |p| if (!std.math.isFinite(p)) return 0;
-    if (space[6] < 0.001 or space[3] <= 0 or space[4] <= 0 or space[5] <= 0) return 0;
+    if (space[6] < 0.0005 or space[3] <= 0 or space[4] <= 0 or space[5] <= 0) return 0;
     const field: Field = .{ .nodes = nodes, .params = params };
     if (nodes[2] != nodes.len / 3 or !field.valid(0, 0)) return 0;
     const nx: usize = @intFromFloat(@max(2, @ceil(space[3] / space[6]) + 1));

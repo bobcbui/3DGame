@@ -23,6 +23,13 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 	local = Vector3(local.x / maxf(absf(scale.x), 0.0001),
 		local.y / maxf(absf(scale.y), 0.0001), local.z / maxf(absf(scale.z), 0.0001))
 	match str(field.get("op", "sphere")):
+		"eye_lens":
+			var radii: Vector3 = field.radii
+			var edge := eye_profile(field,local.x)
+			var half_height := maxf((edge.x-edge.y)*0.5,0.0005)
+			var center := (edge.x+edge.y)*0.5
+			var radial := Vector2((local.y-center)/half_height,local.z/maxf(radii.z,0.0005)).length()-1.0
+			return maxf(radial*minf(half_height,radii.z),absf(local.x)-radii.x)
 		"sweep":
 			var best := 100000.0
 			for i in range(field.spine.size() - 1):
@@ -153,6 +160,11 @@ static func distance(field: Dictionary, point: Vector3) -> float:
 				absf(local.y - road_y) - float(field.get("thickness", 0.10)) * 0.5)
 	return 100000.0
 
+static func eye_profile(field: Dictionary, x: float) -> Vector2:
+	var radii: Vector3 = field.radii
+	var section := maxf(0.0,1.0-pow(x/maxf(radii.x,0.0005),2.0))
+	return Vector2(radii.y*pow(section,0.72),-radii.y*float(field.get("lower_ratio",0.66))*pow(section,0.60))
+
 static func _loft_section(sections: Array, height: float) -> Vector4:
 	if height <= float(sections[0].x): return sections[0]
 	if height >= float(sections[-1].x): return sections[-1]
@@ -194,7 +206,7 @@ static func island_height(x: float, z: float) -> float:
 	return lerpf(coast_hill + ridges + undulation, 2.85 + undulation * 0.20, plateau)
 
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, use_native := true) -> ArrayMesh:
-	var step := clampf(requested_step, 0.0015, 2.0)
+	var step := clampf(requested_step, 0.00075, 2.0)
 	if str(field.get("op")) == "strand_group":
 		return _build_strands(field, step, use_native)
 	if use_native:
@@ -410,7 +422,7 @@ static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base
 	match palette:
 		"portrait_skin":
 			var front := smoothstep(-0.015, -0.095, point.z)
-			var cheeks := exp(-pow((absf(point.x) - 0.086) / 0.042, 2.0) - pow((point.y - 0.080) / 0.038, 2.0)) * front
+			var cheeks := exp(-pow((absf(point.x) - 0.086) / 0.042, 2.0) - pow((point.y - float(field.get("cheek_height",0.080))) / 0.032, 2.0)) * front
 			var blush := cheeks * float(field.get("blush", 0.4)) * 0.25
 			var tint := base.lerp(Color("d98889"), blush)
 			# Sparse freckles use deterministic coordinates rather than image assets.

@@ -4,6 +4,7 @@ extends SceneTree
 const Avatar := preload("res://games/sdf/sdf_avatar.gd")
 const Mesher := preload("res://games/sdf/sdf_mesher.gd")
 const Profile := preload("res://scripts/character_profile.gd")
+const FaceRecipe := preload("res://games/sdf/sdf_face_recipe.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:
@@ -15,6 +16,11 @@ func _check(condition: bool, message: String) -> void:
 		push_error(message)
 
 func _run() -> void:
+	var eye := FaceRecipe.eye_lens(0.027)
+	_check(Mesher.distance(eye,Vector3(0,0.005,0))<0,"Eye opening must enclose the visible lens centre")
+	_check(Mesher.distance(eye,Vector3(0,-0.024,0))>0,"Lower lid must close below the almond opening")
+	_check(Mesher.distance(eye,Vector3(0.045,0,0))>0,"Eye corners must end inside the authored width")
+	_check(Mesher.distance(eye,Vector3(0,0,0.02))>0,"The lens must remain a bounded volume")
 	var loft := {"op":"loft", "sections":[Vector4(0, 0.1, 0.1, 0), Vector4(0.5, 0.2, 0.15, 0), Vector4(1, 0.1, 0.1, 0)]}
 	_check(Mesher.distance(loft, Vector3(0, 0.5, 0)) < 0.0, "Loft centre must be inside")
 	_check(Mesher.distance(loft, Vector3(0.3, 0.5, 0)) > 0.0, "Loft outside radius must be positive")
