@@ -132,8 +132,7 @@ func _sign_gap(id: int) -> Vector2:
 
 func _sign(world,root: Node3D,title: String,at: Vector2) -> void:
 	var base: Vector3 = world.ground(at)
-	world.Landmark.place(root,Uplands.Mark,base+.02*Vector3.UP,.24,.91)
-	var caption: Label3D = world._placard(root,title,base+Vector3.UP*2.60,Color("fff0cc"),31.0)
+	var caption: Label3D = world.Landmark.waymarker(world,root,base,.24,title,Color("fff0cc"),31.0)
 	caption.pixel_size = .0065
 
 func _bluebells(world,root: Node3D,at: Vector2) -> void:
@@ -405,14 +404,9 @@ func _fence(world,root: Node3D,items: Array[Transform3D],a: Vector2,b: Vector2,h
 	Uplands._fence(world,root,items,a,b,maxi(1,roundi(a.distance_to(b)/3.0)),height)
 
 func _shelter(world,root: Node3D,at: Vector2,yaw: float,scale: float,closed: bool) -> void:
-	var building: Node3D = world.Landmark.place(root,Uplands.Hut if closed else Uplands.Lookout,world.ground(at),yaw,scale)
+	var building: Node3D = world.Landmark.building(world,root,Uplands.Hut if closed else Uplands.Lookout,world.ground(at),yaw,scale)
 	building.name = "CedarFieldShelter"
-	if closed:
-		world.solid(building,Vector3(0,1.42,0),Vector3(8.9,2.91,6.15))
-	else:
-		for x in [-2.92,2.92]:
-			for z in [-1.84,1.84]: world.solid(building,Vector3(x,1.8,z),Vector3(.48,3.6,.48))
-	_lantern(world,root,at+Vector2(0,3.83),yaw)
+	_lantern(world,root,at+Vector2(-2.62,4.2).rotated(-yaw)*building.scale.x,yaw)
 
 func _lantern(world,root: Node3D,at: Vector2,yaw: float) -> void:
 	for shift: Vector2 in [Vector2.ZERO,Vector2(-2.7,1.53),Vector2(3.1,-1.46),Vector2(1.2,4.2),Vector2(-1.4,-4.15)]:

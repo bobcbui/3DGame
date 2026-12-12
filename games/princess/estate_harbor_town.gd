@@ -90,7 +90,7 @@ func build(world) -> void:
 func _house(world,center: Node3D,lot: Array) -> void:
 	var at := Plan.town+Vector2(lot[0],lot[1])
 	var skin := int(lot[2])
-	var scale: float = lot[4]
+	var scale := maxf(lot[4],world.Landmark.TOWN_SCALE)
 	var model: Node3D = world.Landmark.place(center,HOUSE_TYPES[skin],world.ground(at),lot[3],scale)
 	var foot: Vector2 = HOUSE_SIZE[skin]
 	world.solid(model,Vector3(0,2.58,0),Vector3(foot.x,7.55,foot.y))

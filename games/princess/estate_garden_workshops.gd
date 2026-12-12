@@ -208,8 +208,8 @@ func _workshops(world,root: Node3D) -> void:
 	for x: float in [-2.11,2.08]:
 		world.solid(shed,Vector3(x,1.34,-.42),Vector3(3.75,2.68,2.35))
 	for i in 3:
-		var at := Plan.town+Vector2(-46.3-float(i)*7.60,50.65+float(i)*.24)
-		var home := _building(world,root,WorkshopHouse,"TiledWorkshopHouse%d" % i,at,PI+(i-1)*.06,.81+.035*i)
+		var at := Plan.town+Vector2(-46.3-float(i)*8.35,50.65+float(i)*.24)
+		var home := _building(world,root,WorkshopHouse,"TiledWorkshopHouse%d" % i,at,PI+(i-1)*.06,world.Landmark.TOWN_SCALE)
 		world.solid(home,Vector3.UP*2.55,Vector3(7.25,6.65,7.30))
 		_lantern(world,root,home.to_global(Vector3(-1.68,3.01,3.90)))
 	var west := _building(world,root,Gate,"WorkshopStreetArch",Plan.workshop_site("gate"),PI*.5,.89)

@@ -164,8 +164,7 @@ func _paver_triangle(world,tool: SurfaceTool,base: Vector3,center: Vector2,point
 
 func _waymark(world,root: Node3D,title: String,at: Vector2,yaw: float) -> void:
 	var floor: Vector3 = world.ground(at)
-	world.Landmark.place(root,Uplands.Mark,floor,yaw,.92)
-	world._placard(root,title,floor+Vector3.UP*2.67,Color("fff0ca"),30.0)
+	world.Landmark.waymarker(world,root,floor,yaw,title,Color("fff0ca"),30.0)
 
 func _oaks(world,root: Node3D) -> void:
 	var trees: Array[Transform3D] = []

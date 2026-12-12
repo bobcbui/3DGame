@@ -8,7 +8,6 @@ const Hut := preload("res://games/princess/assets/atlas_highland_pasture_hut.glb
 const Lookout := preload("res://games/princess/assets/atlas_highland_lookout.glb")
 const Steps := preload("res://games/princess/assets/atlas_highland_stair_tread.glb")
 const Parapet := preload("res://games/princess/assets/atlas_highland_parapet.glb")
-const Mark := preload("res://games/princess/assets/atlas_highland_waymarker.glb")
 const Eave := preload("res://games/princess/assets/atlas_highland_rock_eave.glb")
 const Fern := preload("res://games/princess/assets/atlas_cave_ferns.glb")
 const RockArch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
@@ -65,8 +64,7 @@ static func build(world) -> void:
 		var at: Vector2 = _points[title]
 		if title in ["碎石天梯","崖边索桥","高原牧屋","鹰隼岩廊","高山草甸湖","日出观山台"]: continue
 		var sign_at := world.ground(at+Vector2(0,5.5)) as Vector3
-		world.Landmark.place(root,Mark,sign_at,.25,.93)
-		world._placard(root,title,sign_at+Vector3.UP*2.63,Color("fff4d4"),34.0)
+		world.Landmark.waymarker(world,root,sign_at,.25,title,Color("fff4d4"),34.0)
 		world._place_lantern(at+Vector2(1,7.25),true)
 		if title in ["盘山石道","云海鞍口","红石峡口","秋色山道","双峰山谷"]:
 			_slope_plants(world,root,at,title,32.0)
@@ -74,9 +72,8 @@ static func build(world) -> void:
 static func _hut(world,root: Node3D) -> void:
 	var at := pixel(720,230.0)
 	var base: Vector3 = world.ground(at)
-	var building: Node3D = world.Landmark.place(root,Hut,base-Vector3.UP*.06,.24,1.23)
+	var building: Node3D = world.Landmark.building(world,root,Hut,base,.24,1.23)
 	building.name = "PastureHut"
-	world.solid(building,Vector3(0,1.55,0),Vector3(9.18,3.12,6.04))
 	world._placard(root,"高原牧屋",base+Vector3(0,2.74,4.7),Color("ffe7b0"),32.0)
 	world._place_lantern(at+Vector2(-3.68,5.5),true)
 	var fences: Array[Transform3D] = []
@@ -138,9 +135,7 @@ static func _lookout(world,root: Node3D,node_name: String,at: Vector2,yaw: float
 	root.add_child(plaza)
 	plaza.create_trimesh_collision()
 	Kit._batch(world,root,Parapet,node_name+"Parapet",panels,385.0)
-	var shelter: Node3D = world.Landmark.place(root,Lookout,base+Vector3(-3.0,.16,-1.8),yaw,.92)
-	for x: float in [-2.92,2.92]:
-		for z: float in [-1.84,1.84]: world.solid(shelter,Vector3(x,1.9,z),Vector3(.49,3.8,.48))
+	world.Landmark.building(world,root,Lookout,base+Vector3(-3.0,.20,-1.8),yaw,1.0)
 	for side: float in [-1.0,1.0]: world._place_lantern(at+Vector2(side*(radius-1.02),-2.08),true)
 	_slope_plants(world,root,at,node_name+"Verge",13.7)
 	if node_name=="SunriseTerrace":
@@ -253,7 +248,7 @@ static func _ledge(world,root: Node3D) -> void:
 	world._placard(root,"鹰隼岩廊",world.ground(eave_approach+Vector2(11.9,3.1))+Vector3.UP*2.2,Color("fff3dd"),35.0)
 	world._place_lantern(eave_approach+Vector2(4.1,5.4),true)
 	var shelter_at := eave_approach+Vector2(-8.0,3.0)
-	var shelter: Node3D = world.Landmark.place(root,Lookout,world.ground(shelter_at),-.68,.48)
+	var shelter: Node3D = world.Landmark.building(world,root,Lookout,world.ground(shelter_at),-.68,1.0)
 	shelter.name = "FalconLedgeShelter"
 	_slope_plants(world,root,eave_approach,"FalconLedgeVerge",15.7)
 
@@ -269,7 +264,7 @@ static func _waterfront(world,root: Node3D) -> void:
 	var north := Atlas.position_of(28)
 	var side := pixel(652.4,238.0)
 	var bank: Vector3 = world.ground(side)
-	world.Landmark.place(root,Lookout,bank,.65,.68)
+	world.Landmark.building(world,root,Lookout,bank,.65,1.0)
 	var arch_point := pixel(638.0,240.0)
 	var arch_base: Vector3 = world.ground(arch_point)
 	if Atlas.water_kind(arch_point)!=Atlas.WATER_NONE:
@@ -298,7 +293,7 @@ static func _redstone(world,root: Node3D) -> void:
 			part.set_surface_override_material(i,_weathered_stone(palettes[i%4],.78))
 		part.create_trimesh_collision()
 	var hut_at := pixel(943.0,350.0)
-	var hut: Node3D = world.Landmark.place(root,Hut,world.ground(hut_at)-Vector3.UP*.06,.48,.65)
+	var hut: Node3D = world.Landmark.building(world,root,Hut,world.ground(hut_at),.48,1.08)
 	hut.name = "RedstoneCanyonWayhouse"
 	_slope_plants(world,root,hut_at,"RedstoneCanyonVerge",20.0)
 

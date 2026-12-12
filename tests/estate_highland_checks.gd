@@ -32,15 +32,17 @@ func verify() -> void:
 	assert(Game.Profile.write(Game.Profile.defaults(),test_profile)==OK)
 	root.add_child(game)
 	while not game.initial_content_built or game.is_loading(): await process_frame
+	await game.estate.prepare_scenery(Atlas.position_of(23))
 	var landmarks := game.estate.outside.get_node("AtlasHighlands")
 	for name in ["PastureHut","TalusSteps","SunriseTerrace","CliffOutpost","FalconRockEave"]:
 		assert(landmarks.has_node(name))
 	var main: Array = Plan.Layout.data.main
-	await approach(at(main[6]))
+	await approach(Atlas.position_of(21))
 	game._refresh()
 	assert(game.hud.area.text=="盘山石道")
 	assert(game.hud.chart._map_pins()["高原牧屋"]==Atlas.position_of(23))
 	assert(game.hud.chart._map_pins()["崖边索桥"]==Atlas.position_of(26))
+	await approach(at(main[6]))
 	var start_height := game.player.position.y
 	for i in range(7,22):
 		assert(await walk(at(main[i])),"Switchback row %d" % i)

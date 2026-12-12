@@ -22,6 +22,7 @@ func verify() -> void:
 	assert(Game.Profile.write(Game.Profile.defaults("male"),game.profile_path)==OK)
 	root.add_child(game)
 	while not game.initial_content_built or game.is_loading(): await process_frame
+	await game.estate.prepare_scenery(Atlas.position_of(8))
 	var forest := game.estate.outside.get_node("AtlasWoodland")
 	assert(forest.get_child_count()==10)
 	assert(forest.has_node("Woodland3/AncientOak"))

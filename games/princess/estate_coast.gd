@@ -93,8 +93,7 @@ func build(world) -> void:
 				at = house+Vector2(10,0)
 		var sign := _verge_point(world,at,id)
 		var stand: Vector3 = world.ground(sign)
-		world.Landmark.place(root,Uplands.Mark,stand,-.31,.78)
-		world._placard(root,Atlas.source_point(id).name,stand+Vector3.UP*2.16,Color("fce8ba"),52.0)
+		world.Landmark.waymarker(world,root,stand,-.31,Atlas.source_point(id).name,Color("fce8ba"),52.0)
 		world._place_lantern(sign+Vector2(.8,-1.3),false)
 		_garden(world,root,at,rng,22.0 if id==13 else 29.0)
 	for pixel_point: Vector2 in [Vector2(1371,664),Vector2(1411,527),Vector2(1391,454),Vector2(1424,373),Vector2(1440,224)]:
@@ -191,10 +190,8 @@ func _steps(world,root: Node3D,at: Vector2) -> void:
 	apron.material_override = Ruins._skin(.4,Color("bdb496"),.52)
 	root.add_child(apron)
 	var overlook := at+Vector2(5.9,-10.7)
-	var pavilion: Node3D = world.Landmark.place(root,Lookout,world.ground(overlook),-.91,.91)
+	var pavilion: Node3D = world.Landmark.building(world,root,Lookout,world.ground(overlook),-.91,1.0)
 	pavilion.name = "LakeStepsOverlook"
-	for x: float in [-2.76,2.76]:
-		for z: float in [-1.84,1.84]: world.solid(pavilion,Vector3(x,1.33,z),Vector3(.59,2.68,.61))
 	var oak := at+Vector2(10.3,14.7)
 	world.Landmark.place(root,Oak,world.ground(oak),-.63,1.04)
 	_rails(world,root,at+Vector2(0.1,-8.5),at+Vector2(3.5,-14.9),"LakeStepsParapet")
@@ -362,10 +359,9 @@ func _wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:
 	root.add_child(mesh,true)
 
 static func _cottage(world,root: Node3D,at: Vector2,yaw: float,size: float,title: String) -> void:
-	var cottage: Node3D = world.Landmark.place(root,Shed,world.ground(at)-Vector3.UP*.31,yaw,size)
+	var cottage: Node3D = world.Landmark.building(world,root,Shed,world.ground(at),yaw,size)
 	cottage.name = title
 	world.lighting.bind_windows(cottage)
-	world.solid(cottage,Vector3(0,2.02,.0),Vector3(5.42,4.32,3.70))
 
 static func _verge_point(world,center: Vector2,id: int) -> Vector2:
 	var offset := Vector2(-4.55,4.30) if id!=18 else Vector2(5.2,-4.0)

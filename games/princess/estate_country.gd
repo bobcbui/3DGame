@@ -203,8 +203,7 @@ func _sign_offset(id: int) -> Vector2:
 
 func _sign(world,root: Node3D,title: String,at: Vector2) -> void:
 	var base: Vector3 = world.ground(at)
-	world.Landmark.place(root,Highland.Mark,base,.26,.88)
-	var text: Label3D = world._placard(root,title,base+Vector3.UP*2.56,Color("fff1d0"),37.0)
+	var text: Label3D = world.Landmark.waymarker(world,root,base,.26,title,Color("fff1d0"),37.0)
 	text.pixel_size = .0067
 
 func _wheat_lane(world,root: Node3D,at: Vector2) -> void:
@@ -467,17 +466,10 @@ func _retain(world,root: Node3D,a: Vector2,b: Vector2,bank: Vector2,title: Strin
 	Kit._batch(world,root,Highland.Parapet,"%s%d" % [title,root.get_child_count()],rails,343.0)
 
 func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,scale: float) -> void:
-	var home: Node3D = world.Landmark.place(root,asset,world.ground(at)-Vector3.UP*.085,yaw,scale)
+	var home: Node3D = world.Landmark.building(world,root,asset,world.ground(at),yaw,scale)
 	home.name = "CountryOpenShed" if asset==Shed else "VillageCottage"
 	world._finish_stone(home,true)
 	world.lighting.register_lantern(home)
-	if asset==Shed:
-		world.solid(home,Vector3(0,1.33,-2.15),Vector3(7.4,2.78,.60))
-		world.solid(home,Vector3(-3.59,1.33,0),Vector3(.53,2.78,4.35))
-		for x in [-3.59,-1.14,1.26,3.56]: world.solid(home,Vector3(x,1.50,2.14),Vector3(.29,2.99,.31))
-	else:
-		var tall := asset==Cottage
-		world.solid(home,Vector3(0,1.99,0),Vector3(8.85 if tall else 10.5,4.15,6.08 if tall else 5.69))
 
 func _hedges(world,root: Node3D,id: int,at: Vector2) -> void:
 	var grass: Array[Transform3D] = []

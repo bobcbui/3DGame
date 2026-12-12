@@ -24,6 +24,15 @@ func verify() -> void:
 			game.estate.load_scenery(job)
 	var district := game.estate.outside.get_node("AtlasCountryside")
 	assert(district.get_child_count()==10)
+	# Check the assembled scenes, including the transforms used by physics.
+	for house: Node3D in district.find_children("VillageCottage*", "Node3D", true, false):
+		assert(house.scale.y * (2.22 - .04) >= 2.31)
+		var body := house.find_children("*", "StaticBody3D", true, false)[0] as StaticBody3D
+		var footprint := (body.get_child(0).shape as BoxShape3D).size
+		assert(footprint.x >= 8.85 and footprint.z >= 5.69)
+	for shed: Node3D in district.find_children("CountryOpenShed*", "Node3D", true, false):
+		assert(shed.scale.y >= 1.0)
+		assert(shed.find_children("*", "StaticBody3D", true, false).size()==6)
 	for route: String in ["Country31/CultivatedFurrows","Country33/FloweringPearRows","Country36/VillageCottage",
 		"Country38/CountryPier/CountryPierDeck","Country38/MooringSkiff0","Country39/ApiaryGardenWall","Country40/VillageGateFlagstones"]:
 		assert(district.has_node(route),route)

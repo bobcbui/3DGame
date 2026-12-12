@@ -430,7 +430,7 @@ static func _beds(world,root: Node3D,origin: Vector2,sites: Array[Vector3]) -> v
 
 
 static func _house(world,root: Node3D,asset: PackedScene,title: String,at: Vector2,yaw: float,scale: float) -> Node3D:
-	var house := _model(world,root,asset,title,world.ground(at),yaw,scale)
+	var house := _model(world,root,asset,title,world.ground(at),yaw,maxf(world.Landmark.TOWN_SCALE,scale))
 	var size := Vector3(7.65,5.51,6.20) if asset==BankHouse else Vector3(8.0,5.50,6.60)
 	world.solid(house,Vector3.UP*2.64,size)
 	return house

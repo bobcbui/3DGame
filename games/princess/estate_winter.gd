@@ -109,8 +109,7 @@ static func build(world) -> void:
 		if id==90: _warm_valley_view(world,root,at)
 		var sign := _sign_point(world,at,id)
 		if id!=85:
-			world.Landmark.place(root,Uplands.Mark,world.ground(sign),.44,.74)
-			world._placard(root,Atlas.source_point(id).name,world.ground(sign)+Vector3.UP*2.15,Color("ffe9c6"),58.0)
+			world.Landmark.waymarker(world,root,world.ground(sign),.44,Atlas.source_point(id).name,Color("ffe9c6"),58.0)
 			if Atlas.water_kind(sign)==Atlas.WATER_NONE: world._place_lantern(sign+Vector2(-.9,-1.4),false)
 	_rock_ring(world,district,pixel(577,129),.85,1.40)
 
@@ -237,12 +236,9 @@ static func _snow_trail(world,root: Node3D,route: Array[Vector2]) -> void:
 
 static func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,size: float,label: String) -> void:
 	var base: Vector3 = world.ground(at)
-	var house: Node3D = world.Landmark.place(root,asset,base-Vector3.UP*.20,yaw,size)
+	var house: Node3D = world.Landmark.building(world,root,asset,base,yaw,size)
 	house.name = label
 	world.lighting.bind_windows(house)
-	var width := 7.62 if asset==Watchhouse else 5.52
-	var depth := 5.50 if asset==Watchhouse else 4.75
-	world.solid(house,Vector3(0,2.04,0),Vector3(width,4.21,depth))
 
 static func _warm_valley_view(world,root: Node3D,at: Vector2) -> void:
 	var route: Array[Vector2] = [at+Vector2(-6,-4),at+Vector2(2,-1),at+Vector2(14,2),

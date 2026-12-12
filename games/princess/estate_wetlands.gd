@@ -152,8 +152,14 @@ static func build(world) -> void:
 		_verge(world,root,at,seed,id)
 		var sign_at := at + (Vector2(2.9,1.0) if id in [72,75,19] else Vector2(-3.7,-4.60))
 		var sign_y := surface(world,sign_at)
-		world._placard(root,Atlas.source_point(id).name,Vector3(sign_at.x,sign_y+2.36,sign_at.y),Color("f9e5bc"),56.0)
-		if id not in [72,75,19] and Atlas.water_kind(sign_at)==Atlas.WATER_NONE: world._place_lantern(sign_at,false,sign_y)
+		var foot := Vector3(sign_at.x,sign_y,sign_at.y)
+		if Atlas.water_kind(sign_at)==Atlas.WATER_NONE:
+			world.Landmark.waymarker(world,root,foot,.22,Atlas.source_point(id).name,Color("f9e5bc"),56.0)
+			var light := sign_at+Vector2(-1.85,.55)
+			if id not in [72,75,19] and Atlas.water_kind(light)==Atlas.WATER_NONE:
+				world._place_lantern(light,false,surface(world,light))
+		else:
+			world._placard(root,Atlas.source_point(id).name,foot+Vector3.UP*3.17,Color("f9e5bc"),56.0)
 
 static func surface(world,at: Vector2) -> float:
 	var base: Vector3 = world.ground(at)
@@ -381,10 +387,9 @@ static func _pavilion_arch(world,root: Node3D,site: Vector2,arch_scale := .94,fa
 static func _hut(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,size: float,title: String) -> void:
 	var base: Vector3 = world.ground(at)
 	if Atlas.water_kind(at)!=Atlas.WATER_NONE and base.y<Atlas.water_level(at)+.09: return
-	var hut: Node3D = world.Landmark.place(root,asset,base-Vector3.UP*.16,yaw,size)
+	var hut: Node3D = world.Landmark.building(world,root,asset,base,yaw,size)
 	hut.name = title
 	world.lighting.bind_windows(hut)
-	if asset==Cottage: world.solid(hut,Vector3(0,1.6,0),Vector3(5.0,3.2,3.26))
 
 static func _spring(world,root: Node3D,at: Vector2) -> void:
 	var inlet := at+Vector2(-8.1,6.8)

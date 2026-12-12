@@ -117,8 +117,7 @@ static func build(world) -> void:
 				_house(world,root,Shed,beach_path,1.18,.83,"IslandLookoutShelter")
 				_garden(world,root,beach_path,rng,27.0)
 		var post := _marker(world,at,id)
-		world.Landmark.place(root,Uplands.Mark,world.ground(post),.34,.77)
-		world._placard(root,Atlas.source_point(id).name,world.ground(post)+Vector3.UP*2.31,Color("f9e5bd"),56.0)
+		world.Landmark.waymarker(world,root,world.ground(post),.34,Atlas.source_point(id).name,Color("f9e5bd"),56.0)
 		if id!=96 and Atlas.water_kind(post)==Atlas.WATER_NONE: world._place_lantern(post+Vector2(.99,-1.43),false)
 		var green := id in [91,92,93,94,96,99]
 		_garden(world,root,at,rng,48.0 if green else 25.0,510 if green else 165)
@@ -133,14 +132,9 @@ static func _marker(world,at: Vector2,id: int) -> Vector2:
 
 static func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,scale: float,title: String) -> void:
 	var base: Vector3 = world.ground(at)
-	var cabin: Node3D = world.Landmark.place(root,asset,base-Vector3.UP*.13,yaw,scale)
+	var cabin: Node3D = world.Landmark.building(world,root,asset,base,yaw,scale)
 	cabin.name = title
 	world.lighting.bind_windows(cabin)
-	if asset==Cottage:
-		world.solid(cabin,Vector3(0,1.60,0),Vector3(5.0,3.25,3.26))
-	elif asset==Shelter:
-		for x: float in [-2.43,2.43]:
-			for z: float in [-1.94,1.94]: world.solid(cabin,Vector3(x,1.6,z),Vector3(.49,3.25,.49))
 
 static func _hot_springs(world,root: Node3D,at: Vector2) -> void:
 	var steam := ShaderMaterial.new()
