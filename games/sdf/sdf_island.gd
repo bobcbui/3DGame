@@ -17,6 +17,7 @@ var base_height := 0.0
 var gate_doors: Array[Dictionary] = []
 var hall_doors: Array[Dictionary] = []
 var people: Array[Dictionary] = []
+var _residents: Array[Avatar] = []
 var _gate_open := false
 var _hall_open := false
 
@@ -321,9 +322,14 @@ func _build_people_and_furnishings(show_progress: bool) -> void:
 		add_child(avatar)
 		avatar.build(person)
 		people.append(person)
+		_residents.append(avatar)
 		if show_progress and index < characters.size() - 1:
 			progress_changed.emit(86.0 + float(index + 1) * 3.0, "正在生成城堡居民外观")
 			await get_tree().process_frame
+
+func animate_residents(delta: float) -> void:
+	for resident: Avatar in _residents:
+		resident.animate(delta)
 
 func _build_door_pair(array: Array[Dictionary], prefix: String, left: Vector3, right: Vector3,
 		leaf_width: float, leaf_height: float, tint: Color) -> void:

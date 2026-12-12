@@ -36,9 +36,16 @@ func _run() -> void:
 			_check(overlap == 0, "%s %s: long hair crosses backpack at %d vertices" % [gender, extreme, overlap])
 			var eye: Node3D = avatar._head.get_node("EyeLeft")
 			_check(eye.has_node("GlassesRim"), "Glasses rim must follow the eye transform")
-			var sclera: MeshInstance3D = eye.get_node("Sclera")
-			var eye_bounds := sclera.mesh.get_aabb()
-			_check(eye_bounds.position.y > -0.043 and eye_bounds.end.y < 0.043, "Eye opening extremes must stay inside their sampling bounds")
+			var eyes: Vector4 = avatar._portrait.get_shader_parameter("eyes")
+			_check(absf(eye.position.x + eyes.x) < 0.0001 and absf(eye.position.y - eyes.y) < 0.0001,
+				"Glasses centres must track the rendered eye landmarks")
+			_check(eyes.w < 0.043 and eyes.z < eyes.x and eyes.x + eyes.z < 0.12,
+				"Eye openings must remain separate and within the face")
+			var head := Avatar.FaceRecipe.head_field(avatar.settings, Avatar.FaceRecipe.landmarks(avatar.settings))
+			for x in [-1.0, 0.0, 1.0]:
+				for y in [-1.0, 0.0, 1.0]:
+					var sample := Vector3(eyes.x + x*eyes.z, eyes.y + y*eyes.w, -0.065)
+					_check(Mesher.distance(head, sample) < 0.0, "The eye field needs a front-facing skin surface")
 			_check(avatar.find_child("CapBill", true, false) != null if hats[index] == "navy_cap" else true, "Navy cap needs a forward bill")
 			var deepest_knee := 0.0
 			var ankle_roll := 0.0

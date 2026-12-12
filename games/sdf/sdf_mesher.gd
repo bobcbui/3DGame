@@ -420,20 +420,6 @@ static func _add_vertex(surface: SurfaceTool, point: Vector3, source_normal: Vec
 
 static func _vertex_color(palette: String, point: Vector3, normal: Vector3, base: Color, field := {}) -> Color:
 	match palette:
-		"portrait_skin":
-			var front := smoothstep(-0.015, -0.095, point.z)
-			var cheeks := exp(-pow((absf(point.x) - 0.086) / 0.042, 2.0) - pow((point.y - float(field.get("cheek_height",0.080))) / 0.032, 2.0)) * front
-			var blush := cheeks * float(field.get("blush", 0.4)) * 0.25
-			var tint := base.lerp(Color("d98889"), blush)
-			# Sparse freckles use deterministic coordinates rather than image assets.
-			var freckle := pow(maxf(0.0, sin(point.x * 760.0) * cos(point.y * 690.0)), 20.0)
-			return tint.lerp(Color("956649"), freckle * cheeks * float(field.get("freckles", 0.0)) * 0.24)
-		"iris":
-			var eye_height := maxf(float(field.get("eye_open", 0.025)), 0.001)
-			var radial := Vector2(point.x / float(field.get("iris_width",0.018)), point.y / (eye_height * 0.88)).length()
-			var rim := smoothstep(0.70, 1.0, radial)
-			var shade := clampf(point.y / eye_height * 0.26, -0.16, 0.24)
-			return base.darkened(maxf(0.0, shade) + rim * 0.38).lightened(maxf(0.0, -shade) * 0.30)
 		"land":
 			if normal.y < 0.67:
 				return Color("#72818b").lightened(clampf(0.07 * sin(point.x * 1.9 + point.z * 1.3), -0.04, 0.06))

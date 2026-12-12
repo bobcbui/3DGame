@@ -645,6 +645,7 @@ func _physics_process(delta: float) -> void:
 	if velocity.length() > 0.15:
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-12.0 * delta))
 	avatar.animate(delta, velocity.length(), player.is_on_floor(), player.velocity.y)
+	world.animate_residents(delta)
 	_update_camera(delta)
 	_update_prompt()
 	_time += delta

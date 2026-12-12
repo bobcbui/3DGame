@@ -5,12 +5,14 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 shadow_tint : source_color = vec4(0.67, 0.65, 0.79, 1.0);
 uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
+uniform bool neck = false;
 uniform bool strand_material = false;
 uniform bool continuous_top = false;
 uniform int jacket_colourway = 0;
 uniform vec4 panel_tint : source_color = vec4(1.0);
 uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
+#include "res://games/sdf/sdf_portrait.gdshaderinc"
 
 float stripe(float coordinate, float centre, float width) {
     float feather = max(fwidth(coordinate) * 0.65, 0.00075);
@@ -22,11 +24,24 @@ vec3 to_linear(vec3 value) {
 }
 
 void vertex() {
+    head_point = VERTEX;
+    if (portrait && VERTEX.z < -0.04) {
+        // Slight orbital recess around a convex lens, continuous through the cheek.
+        vec2 p = (vec2(abs(VERTEX.x), VERTEX.y) - eyes.xy) / eyes.zw;
+        float r2 = dot(p, p);
+        VERTEX.z += (0.008 * exp(-0.45 * r2) - 0.012 * exp(-1.30 * r2) * (1.0 - blink));
+    }
     painted_colour = OUTPUT_IS_SRGB ? COLOR.rgb : to_linear(COLOR.rgb);
 }
 
 void fragment() {
     ALBEDO = painted_colour * tint.rgb;
+    if (portrait) {
+        ALBEDO = paint_portrait(ALBEDO, head_point);
+    } else if (neck) {
+        float occlusion = 0.38 + 0.62 * smoothstep(1.517, 1.57, head_point.y);
+        ALBEDO *= mix(vec3(1.0), vec3(0.69, 0.55, 0.56), occlusion);
+    }
     if (continuous_top) {
         // UV and UV2 carry the garment's undeformed surface measurements.
         float sleeve = smoothstep(0.18, 0.82, UV.x);

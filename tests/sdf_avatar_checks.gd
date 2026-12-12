@@ -37,6 +37,7 @@ func _run() -> void:
 		root.add_child(avatar)
 		var started := Time.get_ticks_msec()
 		avatar.build(data)
+		print("SDF avatar ", gender, " build ms=", Time.get_ticks_msec() - started)
 		_check(avatar.settings.gender == gender, "Gender must survive profile validation")
 		_check(avatar._arms.size() == 2 and avatar._knees.size() == 2, "Both sides need articulated limbs")
 		var meshes := avatar.find_children("*", "MeshInstance3D", true, false)
@@ -71,15 +72,29 @@ func _run() -> void:
 		root.add_child(clone)
 		clone.build(data)
 		_check(clone.find_children("*", "MeshInstance3D", true, false)[0].mesh == original_mesh, "Identical appearances must reuse mesh resources")
+		var old_face := avatar._head.get_node("FaceAndEars") as MeshInstance3D
+		_check(avatar._portrait != clone._portrait, "Expression state must be private to each avatar")
+		avatar.animate(avatar._blink_interval - 0.425 - avatar._breath)
+		_check(avatar._portrait.get_shader_parameter("blink") > 0.99, "Both eyelids must close fully")
+		_check(clone._closure == 0.0, "Blinking must not propagate into another face")
+		avatar.animate(0.16)
+		_check(avatar._portrait.get_shader_parameter("blink") == 0.0, "The iris must be visible again after a blink")
 		var original_hair: MeshInstance3D = avatar.find_child("LayeredHairLocks", true, false)
 		var recoloured := data.duplicate(true)
 		recoloured.hair_color = "#785e9a"
+		recoloured.eye_color = "#485a86"
+		recoloured.skin_color = "#f2ccaa"
+		recoloured.freckles = 72.0
 		var recolour_start := Time.get_ticks_msec()
 		clone.build(recoloured)
+		var new_face := clone._head.get_node("FaceAndEars") as MeshInstance3D
+		_check(old_face.mesh == new_face.mesh, "Changing complexion and iris colour must reuse the head geometry")
+		_check(clone._portrait.get_shader_parameter("iris_tint") == Color(recoloured.eye_color), "The iris must use the new colour")
+		_check(clone._portrait.get_shader_parameter("tint") == Color(recoloured.skin_color), "The face must use the new skin colour")
 		var updated_hair: MeshInstance3D = clone.find_child("LayeredHairLocks", true, false)
 		_check(updated_hair.mesh == original_hair.mesh, "Hair colour changes must not remesh the hairstyle")
 		_check(updated_hair.material_override != original_hair.material_override, "Hair colour changes need a matching material")
-		print("Hair recolour ms=", Time.get_ticks_msec() - recolour_start)
+		print("Hair and face recolour ms=", Time.get_ticks_msec() - recolour_start)
 		var root_count := avatar.get_child_count()
 		avatar.build(data)
 		_check(avatar.get_child_count() == root_count, "Rebuilding must replace the old hierarchy")
