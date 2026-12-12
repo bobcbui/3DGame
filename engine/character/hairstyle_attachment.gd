@@ -3,6 +3,7 @@ extends RefCounted
 ## Meshes are reusable, while colours and secondary motion belong to the wearer.
 
 const Shapes := preload("res://engine/character/hairstyle_shapes.gd")
+const Surfaces := preload("res://engine/rendering/surfaces.gd")
 const Toon := preload("res://engine/rendering/sdf_avatar_toon.gdshader")
 const CACHE_LIMIT := 48
 static var _meshes := {}
@@ -40,9 +41,7 @@ func fit(rig) -> void:
 		strands.extra_cull_margin = 0.13
 		strands.basis = rest.basis.inverse()
 		attachment.add_child(strands)
-		_paint = ShaderMaterial.new()
-		_paint.shader = Toon
-		_paint.set_shader_parameter("strand_material", true)
+		_paint = Surfaces.npr(Toon, {"strand_material": true})
 		strands.material_override = _paint
 	var bounds: AABB = rig.headwear.face_bounds()
 	bounds.position -= rest.origin

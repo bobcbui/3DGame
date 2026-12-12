@@ -5,6 +5,7 @@ extends RefCounted
 const Rig := preload("res://scripts/rigged_avatar.gd")
 const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
 const Hair := preload("res://engine/character/sdf_hair_recipe.gd")
+const Surfaces := preload("res://engine/rendering/surfaces.gd")
 const Toon := preload("res://engine/rendering/sdf_avatar_toon.gdshader")
 const CACHE_LIMIT := 32
 static var _cache: Dictionary = {}
@@ -33,9 +34,7 @@ func fit(rig: Rig, seed_value: int) -> void:
 		strands.visibility_range_end_margin = 2.0
 		strands.basis = rest.basis.inverse()
 		attachment.add_child(strands)
-		_paint = ShaderMaterial.new()
-		_paint.shader = Toon
-		_paint.set_shader_parameter("strand_material", true)
+		_paint = Surfaces.npr(Toon, {"strand_material": true})
 		strands.material_override = _paint
 	var data := rig.settings
 	var bounds := rig.headwear.face_bounds()

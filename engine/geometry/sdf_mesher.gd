@@ -172,13 +172,28 @@ static func _loft_section(sections: Array, height: float) -> Vector4:
 		return a * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * span * (t3 - 2.0 * t2 + t) + b * (-2.0 * t3 + 3.0 * t2) + m1 * span * (t3 - t2)
 	return sections[-1]
 
+# Match the Zig grid limits before either backend allocates a sample buffer.
+# Strand groups use their own bounded canonical cylinder instead of a world grid.
+static func fits_grid(bounds: AABB, step: float) -> bool:
+	if not bounds.position.is_finite() or not bounds.size.is_finite() or not is_finite(step) or step <= 0:
+		return false
+	var size := bounds.size
+	if minf(size.x, minf(size.y, size.z)) <= 0: return false
+	var cells := size / step
+	if maxf(cells.x, maxf(cells.y, cells.z)) > 511.0: return false
+	return (ceili(cells.x) + 1) * (ceili(cells.y) + 1) * (ceili(cells.z) + 1) <= 8000000
+
+
 static func build_mesh(field: Dictionary, bounds: AABB, requested_step := 0.35, use_native := true) -> ArrayMesh:
+	if not is_finite(requested_step) or requested_step <= 0.0: return null
 	var step := clampf(requested_step, 0.00075, 2.0)
 	if str(field.get("op")) == "strand_group":
 		return _build_strands(field, step, use_native)
+	if not fits_grid(bounds, step): return null
 	if use_native:
 		var generated := Native.generate(field, bounds, step)
-		if generated.size() == 3 and not generated[0].is_empty():
+		if generated.size() == 3 and not generated[0].is_empty() and generated[0].size() % 3 == 0 \
+				and generated[0].size() == generated[1].size() and generated[0].size() == generated[2].size():
 			var arrays: Array = []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX] = generated[0]

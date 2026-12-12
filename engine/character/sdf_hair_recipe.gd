@@ -1,6 +1,7 @@
 extends RefCounted
 ## Swept, flattened locks following authored scalp curves. No model assets.
 
+const Sweep := preload("res://engine/geometry/curve_sweep.gd")
 const SCALP := Vector3(0, 0.217, 0.022)
 
 static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Array:
@@ -103,42 +104,11 @@ static func _scalp(angle: float, slope: float, lift: float, volume: float) -> Ve
 	return SCALP + p + p.normalized() * lift
 
 static func curve_lock(path: Array, breadth: float, thickness: float, index: int, scalp := SCALP) -> Dictionary:
-	var spine := PackedVector3Array()
-	var widths := PackedVector3Array()
-	var depths := PackedVector3Array()
-	var radii := PackedVector2Array()
-	var bounds := AABB()
-	var previous_width := Vector3.ZERO
-	for i in 25:
-		var t := float(i) / 24.0
-		var center := _curve(path, t)
-		var tangent := (_curve(path, minf(1.0, t + 0.004)) - _curve(path, maxf(0.0, t - 0.004))).normalized()
-		var outward := (center - scalp).normalized()
-		var width := tangent.cross(outward).normalized()
-		if i > 0:
-			width = (previous_width - tangent * previous_width.dot(tangent)).normalized()
-		if width.length_squared() < 0.5: width = Vector3.RIGHT
-		if i > 0 and width.dot(previous_width) < 0.0: width = -width
-		previous_width = width
-		var depth := width.cross(tangent).normalized()
-		var taper := maxf(0.012, (0.55 + 0.45 * sin(t * PI)) * pow(1.0 - smoothstep(0.61, 1.0, t), 0.52))
-		spine.append(center)
-		widths.append(width)
-		depths.append(depth)
-		var radius := Vector2(breadth, thickness) * taper
-		radii.append(radius)
-		var extent := width.abs() * radius.x + depth.abs() * radius.y + tangent.abs() * minf(radius.x,radius.y)
-		bounds = AABB(center - extent,extent * 2.0) if i == 0 else bounds.expand(center - extent).expand(center + extent)
-	var result := {"spine":spine, "width_axes":widths, "depth_axes":depths, "radii":radii, "bounds":bounds.grow(0.005)}
+	var result := Sweep.field(path, _section.bind(Vector2(breadth, thickness)), scalp)
 	result.shade = 0.018 + 0.125 * (float((index * 17) % 13) / 12.0)
 	return result
 
-static func _curve(points: Array, amount: float) -> Vector3:
-	var scaled := amount * float(points.size() - 1)
-	var i := mini(int(scaled), points.size() - 2)
-	var t := scaled - float(i)
-	var a: Vector3 = points[maxi(i - 1, 0)]
-	var b: Vector3 = points[i]
-	var c: Vector3 = points[i + 1]
-	var d: Vector3 = points[mini(i + 2, points.size() - 1)]
-	return 0.5 * (2.0 * b + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (-a + 3.0 * b - 3.0 * c + d) * t * t * t)
+
+static func _section(t: float, radius: Vector2) -> Vector2:
+	var taper := maxf(0.012, (0.55 + 0.45 * sin(t * PI)) * pow(1.0 - smoothstep(0.61, 1.0, t), 0.52))
+	return radius * taper

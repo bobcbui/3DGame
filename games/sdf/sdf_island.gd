@@ -4,7 +4,8 @@ extends Node3D
 
 signal progress_changed(percent: float, detail: String)
 
-const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
+const Models := preload("res://engine/geometry/model_pipeline.gd")
+const Surfaces := Models.Surfaces
 const Terrain := preload("res://games/sdf/island_terrain.gd")
 const Grove := preload("res://games/sdf/island_grove.gd")
 const Meadow := preload("res://games/sdf/island_meadow.gd")
@@ -25,6 +26,7 @@ const WOOD := Color("#70432d")
 const TILE := Color("#b14a32")
 const GOLD := Color("#d6ac68")
 
+var models := Models.new()
 var base_height := Terrain.FOUNDATION
 var terrain: Terrain
 var grass: ShaderMaterial
@@ -147,7 +149,7 @@ func _build_homestead(show_progress: bool) -> void:
 	var home := Terrain.HOUSE.get_center()
 	var origin := Vector3(home.x,level,home.y)
 	_build_house(origin,trim)
-	trim.finish(self,level)
+	trim.finish(self, level, models)
 	progress_changed.emit(65.0, "正在布置大厅和卧室")
 	if show_progress: await get_tree().process_frame
 	_furnish(yard-Vector3.UP*.21)
@@ -237,14 +239,14 @@ class Joinery:
 		frames.append(Transform3D(Basis(Vector3.BACK,roll).scaled_local(size),center))
 		colors.append(tint)
 
-	func finish(parent: Node3D, level: float) -> void:
+	func finish(parent: Node3D, level: float, pipeline: Models) -> void:
 		fence.position.y = level
 		fence.name = "GardenRailings"
 		parent.add_child(fence)
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.use_custom_data = true
-		batch.mesh = Mesher.build_mesh({"op":"rounded_box","size":Vector3.ONE,"rounding":.06,"palette":"solid"},
+		batch.mesh = pipeline.resolve({"op":"rounded_box","size":Vector3.ONE,"rounding":.06,"palette":"solid"},
 			AABB(-Vector3.ONE*.88,Vector3.ONE*1.76),.445)
 		batch.instance_count = frames.size()
 		for i in frames.size():
@@ -254,10 +256,7 @@ class Joinery:
 		node.name = "SDFCottageJoinery"
 		node.position.y = level
 		node.multimesh = batch
-		var material := ShaderMaterial.new()
-		material.shader = Facade
-		material.set_shader_parameter("kind",Finish.JOINERY)
-		node.material_override = material
+		node.material_override = Surfaces.npr(Facade, {"kind": Finish.JOINERY})
 		parent.add_child(node)
 
 func _furnish(origin: Vector3) -> void:
@@ -340,54 +339,23 @@ func _animate_pair(array: Array[Dictionary], opening: bool, angle: float) -> voi
 
 func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AABB, step: float,
 		color: Color, collision: bool, origin := Vector3.ZERO) -> MeshInstance3D:
-	field["color"] = field.get("color", color)
-	if FINISHES.has(node_name): field["palette"] = "solid"
-	var mesh := Mesher.build_mesh(field, bounds, step)
-	if mesh == null or mesh.get_surface_count() == 0:
-		return null
-	var root: Node3D = parent
-	if collision:
-		var body := StaticBody3D.new()
-		body.name = node_name + "Body"
-		body.position = origin
-		parent.add_child(body)
-		root = body
-	var instance := MeshInstance3D.new()
-	instance.name = node_name
-	instance.mesh = mesh
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if collision else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	instance.position = Vector3.ZERO if collision else origin
+	var recipe := field.duplicate()
+	recipe["color"] = field.get("color", color)
+	var material: Material
 	if FINISHES.has(node_name):
-		var material := ShaderMaterial.new()
-		material.shader = Facade
-		material.set_shader_parameter("kind",FINISHES[node_name])
+		recipe["palette"] = "solid"
+		var params := {"kind": FINISHES[node_name]}
 		if node_name == "SDFDoorLeaf":
-			material.set_shader_parameter("leaf_size", Vector2(field.size.x, field.size.y))
-		instance.material_override = material
+			params["leaf_size"] = Vector2(field.size.x, field.size.y)
+		material = Surfaces.npr(Facade, params)
 	else:
-		var material := StandardMaterial3D.new()
-		material.vertex_color_use_as_albedo = true
-		material.roughness = 0.82
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		instance.material_override = material
-	root.add_child(instance)
-	if collision: _add_concave_collision(instance,mesh)
+		material = Surfaces.painted()
+	var mesh := models.resolve(recipe, bounds, step)
+	var instance := models.place(parent, node_name, mesh, material, origin, collision)
+	if instance and not collision:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return instance
 
-func _add_concave_collision(instance: MeshInstance3D, mesh: ArrayMesh) -> void:
-	if instance == null or mesh == null:
-		return
-	var body := instance.get_parent() as StaticBody3D
-	if body == null:
-		return
-	var faces := mesh.get_faces()
-	if faces.is_empty():
-		return
-	var collision := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
-	collision.shape = shape
-	body.add_child(collision)
 
 func _box(origin: Vector3, size: Vector3, rounding: float) -> Dictionary:
 	return {"op": "rounded_box", "offset": origin, "size": size, "rounding": rounding, "bounds_size": size}

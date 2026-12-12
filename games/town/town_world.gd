@@ -1,6 +1,7 @@
 extends Node3D
 ## Orthographic riverfront diorama. Each lot is drawn as one vertex-colored mesh.
 
+const Surfaces := preload("res://engine/rendering/surfaces.gd")
 const Sim := preload("res://games/town/town_sim.gd")
 const TILE := 2.6
 const WIDTH := Sim.SIZE.x * TILE
@@ -81,7 +82,7 @@ var focus := CENTER
 var angle := 0.61
 var zoom := 37.0
 var sim: Sim
-var _material := StandardMaterial3D.new()
+var _material := Surfaces.painted(.90, true)
 var _lots: Dictionary[Vector2i, MeshInstance3D] = {}
 var _grid: MeshInstance3D
 var _brush: MeshInstance3D
@@ -93,11 +94,6 @@ var _car_progress := PackedFloat32Array()
 
 func build(city: Sim) -> void:
 	sim = city
-	_material.vertex_color_use_as_albedo = true
-	_material.vertex_color_is_srgb = true
-	_material.roughness = .9
-	# Tile crowns, trim and shoreline use the same matte lighting.
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var atmosphere := WorldEnvironment.new()
 	atmosphere.environment = Environment.new()
 	atmosphere.environment.background_mode = Environment.BG_COLOR
