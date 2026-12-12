@@ -25,7 +25,10 @@ static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, hat
 	# Only the female half-up base includes a long loose underlayer.
 	if style == 14 and data.gender == "male": shape._mane(style)
 	shape._compose(style)
-	if data.gender == "female" and style not in [14, 19]: shape._side_layers()
+	if data.gender == "male":
+		shape._nape()
+	elif style not in [14, 19]:
+		shape._side_layers()
 	return shape._sweep()
 
 func _compose(style: int) -> void:
@@ -56,7 +59,7 @@ func _compose(style: int) -> void:
 		_add([Vector3(80 * side, 39 if _hat else 72, -24), Vector3(side * 101, 8, -33),
 			Vector3(side * 109, -end * 0.54, -46), Vector3(side * (95 if end > 125 else 105), -end, -75)], 12, 6)
 
-func _add(path: Array, width: float, depth: float) -> void:
+func _add(path: Array, width: float, depth: float, stride := 1) -> void:
 	for i in path.size():
 		var point: Vector3 = path[i]
 		# Sweep the centre of the curtain over the top edge of the backpack.
@@ -65,7 +68,30 @@ func _add(path: Array, width: float, depth: float) -> void:
 		path[i] = _origin + point * _scale
 	var lock := Hair.curve_lock(path, width * _scale.x, depth * _scale.z,
 		_locks.size(), _origin + Vector3(0, 0.032, 0))
+	lock.stride = stride
 	_locks.append(lock)
+
+func _nape() -> void:
+	# The cropped male base leaves the back of the head open below the tie.
+	# Overlap it with fans that turn in at the neck and taper behind the ears.
+	for i in range(-7, 8):
+		var angle := i * 0.194
+		var x := sin(angle)
+		var z := cos(angle)
+		var edge := absf(x)
+		var stagger := sin(2.38 * i + 0.9)
+		var path := [Vector3(x * 80, 30, z * 81 + 5)] if _hat else [
+			Vector3(x * 60, 129, z * 42 + 5),
+			Vector3(x * 89 - z * 6, 103, z * 85 + 10),
+			Vector3(x * 102 - z * 7, 71 + 8 * stagger, z * 108 + 8)]
+		path.append_array([
+			Vector3(x * 103, 35, z * 114 + 7),
+			Vector3(x * 102, 4, z * 110 + 8),
+			Vector3(x * 98 + stagger * 4, -23 + 14 * edge, z * 101 + 11),
+			Vector3(x * 88 + stagger * 6, -52 + 25 * edge, z * 83 + 21),
+			Vector3(x * 84 + stagger * 9, -86 + 37 * edge + 13 * stagger, z * 64 + 31)])
+		# Twelve segments suffice for the short, nearly straight nape strands.
+		_add(path, 20, 11 + stagger * 2, 2)
 
 func _side_layers() -> void:
 	# Five overlapping meridians replace the exposed side of the short base
@@ -200,7 +226,7 @@ func _sweep() -> ArrayMesh:
 		var spine: PackedVector3Array = lock.spine
 		var radii: PackedVector2Array = lock.radii
 		var shade := Color.WHITE.darkened(lock.shade * 0.58)
-		for j in spine.size():
+		for j in range(0, spine.size(), lock.stride):
 			var w: Vector3 = lock.width_axes[j]
 			var d: Vector3 = lock.depth_axes[j]
 			var r := radii[j]
