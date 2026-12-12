@@ -62,7 +62,7 @@ static func _town_ground(at: Vector2, natural: float) -> float:
 	# The arcades widen around the southernmost canal house.
 	var promenade := float(Layout.data.old_town.promenade[3])
 	var arcade := smoothstep(-9.0,3.0,at.y)*(1.0-smoothstep(15.0,27.0,at.y))
-	var canal_edge := lerpf(-64.0,-52.0,arcade)-4.0*smoothstep(39.0,47.0,at.y)
+	var canal_edge := lerpf(-64.0,-47.5,arcade)-4.0*smoothstep(39.0,47.0,at.y)
 	height = lerpf(promenade,height,smoothstep(canal_edge-4.0,canal_edge,at.x))
 	if at.x>-24.0 and at.x<12.0 and at.y>-1.0 and at.y<23.0:
 		height = _market_steps(at,height,square)

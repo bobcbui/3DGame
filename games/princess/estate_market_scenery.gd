@@ -78,10 +78,9 @@ static func _terrace(world,parent: Node3D) -> void:
 	var profile := PackedVector2Array([Vector2(center.x-4.28,world.ground(center-Vector2(4.28,0)).y+.009)])
 	for i in 7:
 		var at := center+Vector2(-3.18+float(i)*.93,0.0)
-		var top: float = world.Geo.floor_at(at)
-		for x: float in [-.45,.45]:
-			for z: float in [-3.68,0.0,3.68]:
-				top = maxf(top,world.Geo.floor_at(at+Vector2(x,z)))
+		# The north verge abuts a raised shop foundation. Sampling its height
+		# across the whole stair made the first step a 1.2 m barrier.
+		var top: float = maxf(world.Geo.floor_at(at),world.Geo.floor_at(at+Vector2(.45,0)))
 		top += .039
 		treads.append(Transform3D(Basis.from_scale(Vector3(.937,.31,7.4)),Vector3(at.x,top-.155,at.y)))
 		profile.append(Vector2(at.x,top+.009))

@@ -6,7 +6,10 @@ const Geo := Game.Estate.Geo
 var game: Game
 
 func _initialize() -> void:
-	create_timer(350.0).timeout.connect(func():
+	# The expanded atlas alone has a 3.2 km causeway and two 6 km sailings.
+	var coast_seconds:=Plan.town.distance_to(Plan.shore)/5.1
+	var boat_seconds:=Plan.board(0).distance_to(Plan.board(1))/Game.Ferry.TOP_SPEED
+	create_timer(350.0+coast_seconds+2.0*boat_seconds).timeout.connect(func():
 		push_error("Harbor walking and ferry checks timed out")
 		quit(1))
 	verify.call_deferred()
@@ -35,8 +38,12 @@ func verify() -> void:
 	print("ATLAS_PORT_OUTBOUND_OK")
 	var route: Array = Plan.Layout.data.connecting_roads[2].duplicate()
 	route.reverse()
-	for raw: Array in route:
+	for raw: Array in route.slice(0,-1):
 		assert(await walk(Plan.Atlas.to_world(Vector2(raw[0],raw[1])),true),"Port causeway segment %s" % str(raw))
+	# The atlas route ends at the town centre. Walk around the inn's eastern
+	# wall and follow the east-west street for the last block.
+	for corner in [Vector2(79,40),Vector2(62,30),Vector2(62,0),Vector2.ZERO]:
+		assert(await walk(Plan.town+corner,true),"Port approach %s"%corner)
 	assert(await walk(Plan.town+Vector2(-33,0)))
 	assert(await walk(Plan.town+Vector2(-33,20.9)))
 	await settle()
