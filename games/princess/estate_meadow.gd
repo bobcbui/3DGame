@@ -45,6 +45,34 @@ func _prepare(node: MultiMeshInstance3D, radius: int) -> void:
 	batch.visible_instance_count = 0
 	node.multimesh = batch
 
+# Several curved paths are narrower than a terrain cell. A one-metre
+# distance mask lets individual grass roots follow their edges between the
+# four samples used for soil and slope. Roads are fixed for the whole session.
+static func road_mask(segments: Array, bounds: Rect2) -> Image:
+	var data := Image.create(int(bounds.size.x),int(bounds.size.y),false,Image.FORMAT_R8)
+	for segment: Dictionary in segments:
+		var a: Vector2 = segment.a-bounds.position
+		var b: Vector2 = segment.b-bounds.position
+		var half_width := float(segment.width)*.5
+		var margin := Vector2.ONE*(half_width+1.25)
+		var first := Vector2i((a.min(b)-margin).floor().max(Vector2.ZERO))
+		var last := Vector2i((a.max(b)+margin).ceil().min(bounds.size))
+		for y in range(first.y,last.y):
+			for x in range(first.x,last.x):
+				var p := Vector2(x+.5,y+.5)
+				var edge := p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))-half_width
+				var blocked := clampf(.63-edge*.5,0.,1.)
+				if blocked > data.get_pixel(x,y).r:
+					data.set_pixel(x,y,Color(blocked,0.,0.))
+	return data
+
+func set_roads(segments: Array) -> void:
+	var bounds := Geo.GROUNDS
+	_paint.set_shader_parameter("road_bounds",Vector4(bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y))
+	_paint.set_shader_parameter("roads",ImageTexture.create_from_image(road_mask(segments,bounds)))
+	_corners.clear()
+	_center = Vector2i.MAX
+
 func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> void:
 	_paint.set_shader_parameter("footsteps",point)
 	var at := Vector2i((point/Geo.CELL).floor())
@@ -90,7 +118,9 @@ func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> v
 			# riverbeds, snow and red canyon terrain clear.
 			var cover := smoothstep(-.041,.069,tint.g-tint.r) * smoothstep(.014,.072,tint.g-tint.b)
 			cover *= smoothstep(.78,.94,normal.y)
-			if cover > 0.0 and (maxf(roads.x,roads.y) > .08 or not _open(world,p,height,tint.a)):
+			# Low road weights are meadow shoulders, not bare pavement.
+			cover *= 1.0-smoothstep(.18,.54,roads.x)
+			if cover > 0.0 and (roads.y>.08 or not _open(world,p,height,tint.a)):
 				cover = 0.0
 			active[corner] = Vector2(height,cover)
 	_corners = active
@@ -128,18 +158,18 @@ func _set_patch(batch: MultiMesh, index: int, frame: Transform3D, heights: Color
 	batch.set_instance_custom_data(index,heights)
 	batch.set_instance_color(index,cover)
 
-static func atlas_open(p: Vector2) -> bool:
+static func atlas_open(p: Vector2, grass := false) -> bool:
 	var parcel := (p-Geo.Harbor.town).abs()
 	if parcel.x<96.0 and parcel.y<60.0: return false
 	if p.distance_squared_to(Geo.Harbor.shore)<28.0*28.0: return false
 	if Geo.Harbor.in_moon_windows(p): return false
-	return not (Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p)
+	return not (Woodland.set_glade(p) or (Country.cultivated(p) if grass else Country.tended(p)) or Wetlands.tended(p) or Coast.tended(p)
 		or Winter.tended(p) or Frontier.tended(p) or Geo.Atlas.ruin_tree_clearance(p))
 
 func _open(world: Node, p: Vector2, height: float, atlas: float) -> bool:
 	if height < Geo.LAKE_LEVEL+.7 or height > 190.0: return false
 	if atlas > .5:
-		if Geo.Atlas.water_kind(p) != Geo.Atlas.WATER_NONE or not atlas_open(p): return false
+		if Geo.Atlas.water_kind(p) != Geo.Atlas.WATER_NONE or not atlas_open(p,true): return false
 		for pad: Dictionary in Geo.Foundations.nearby(p):
 			var delta := (p-Vector2(pad.center)).rotated(float(pad.yaw)).abs()-Vector2(pad.half)
 			if maxf(delta.x,delta.y)<2.0: return false
@@ -150,7 +180,7 @@ func _open(world: Node, p: Vector2, height: float, atlas: float) -> bool:
 	if Lake._castle_landmark(p) or Geo.on_road(p,Lake.OVERLOOK_PATH,3.0) or Geo.on_road(p,Lake.COVE_PATH,3.0):
 		return false
 	if Geo.GROUNDS.has_point(p) and world != null:
-		return world._meadow_point_open(p)
+		return world._meadow_point_open(p,false)
 	return true
 
 func _patch(dense: bool) -> ArrayMesh:

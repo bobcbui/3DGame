@@ -21,6 +21,11 @@ func _check() -> void:
 		tile.mesh = stream._mesh(key)
 		stream.add_child(tile)
 		tiles[key] = tile
+	var bends := [{"a":Vector2(-7,-5),"b":Vector2(7,5),"width":3.2},
+		{"a":Vector2(0,-10),"b":Vector2(0,10),"width":4.0}]
+	var mask := Meadow.road_mask(bends,Rect2(-10,-10,20,20))
+	assert(mask.get_pixel(10,10).r>.95 and mask.get_pixel(4,6).r>.95)
+	assert(mask.get_pixel(10,1).r>.95 and mask.get_pixel(3,16).r==0.)
 	field.follow(start,tiles,Stream.TILE,Stream.STEPS)
 	var details := field.get_node("FloweringGrass") as MultiMeshInstance3D
 	assert(details.multimesh.visible_instance_count > 0)

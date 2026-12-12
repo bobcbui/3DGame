@@ -5,6 +5,8 @@ render_mode world_vertex_coords, cull_disabled, specular_disabled;
 
 uniform float cell_width;
 uniform vec2 footsteps;
+uniform sampler2D roads : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 road_bounds = vec4(0.,0.,1.,1.);
 varying vec3 paint;
 varying vec3 up;
 
@@ -29,6 +31,11 @@ void vertex() {
 	float fade = far_layer ? 1.-smoothstep(18.+variation*4.,32.,reach)
 		: 1.-smoothstep(6.+variation*2.,11.9,reach);
 	float patch = pasture_noise(root*.56);
+	vec2 road_uv = (root - road_bounds.xy) / road_bounds.zw;
+	if (all(greaterThanEqual(road_uv,vec2(0.))) && all(lessThan(road_uv,vec2(1.)))) {
+		float paving = textureLod(roads,road_uv,0.).r;
+		soil *= 1.-smoothstep(.22,.62,paving+(patch-.5)*.18);
+	}
 	float growth = (.66+.61*patch) * smoothstep(.33,.84,soil);
 	float lightness = pasture_light(root) + (variation-.5)*.15 + (patch-.5)*.16;
 	if (flower) {
