@@ -10,6 +10,7 @@ from mathutils import Matrix, Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import arched, beam, box, ellipse, finish, loft, mat, mesh, point
 
 
@@ -39,6 +40,9 @@ def export(name):
 
 
 def roof(x,y,z,w,d,h,tiles,gable=None,tile_courses=None):
+    if tile_courses is None:
+        craft.roof(x,y,z,d,w*.5,h,craft.SEA,across=True,infill=gable)
+        return
     verts=[point(x+dx*w*.5,y+dy*h,z+dz*d*.5) for dx,dy,dz in
            ((-1,0,-1),(1,0,-1),(0,1,-1),(-1,0,1),(1,0,1),(0,1,1))]
     mesh("Tiled roof backing",verts,[(0,3,5,2),(2,5,4,1)],tiles[0])
@@ -53,7 +57,7 @@ def roof(x,y,z,w,d,h,tiles,gable=None,tile_courses=None):
             for direction in (-1,1):
                 timber("Gable half brace",(x+direction*w*.38,y+.18,at),
                        (x+direction*w*.13,y+h*.64,at),.13,.112)
-    (tile_courses or shingles)(x,y,z,w,d,h,tiles)
+    tile_courses(x,y,z,w,d,h,tiles)
     beam("Lapped ridge caps",(x,y+h+.08,z-d*.51),(x,y+h+.08,z+d*.51),.105,tiles[2],9)
     for side in (-1,1):
         beam("Mortised roof fascia",(x+side*w*.49,y-.04,z-d*.52),(x+side*w*.49,y-.04,z+d*.52),.155,oak)
@@ -84,38 +88,6 @@ def on_side(action,x,angle):
     for ob in bpy.context.scene.objects:
         if ob not in original:
             ob.matrix_world=turn @ ob.matrix_world
-
-
-def shingles(x,y,z,w,d,h,tiles):
-    rng=random.Random(round(w*341+d*31+h*83))
-    vertices,faces,paints=[],[],[]
-    n,m=round(math.hypot(w*.5,h)/.46),round(d/.50)
-    for side in (-1,1):
-        outward=Vector((side*h,0,w*.5)).normalized()
-        for row in range(n):
-            along=(row+.08)/n
-            upper=(row+.97)/n
-            for col in range(m+(row%2)):
-                first=-d*.5+(col-.50*(row%2))*d/m
-                left=max(-d*.5,first)+.011
-                right=min(d*.5,first+d/m)-.011
-                if right-left<.06:
-                    continue
-                middle=(left+right)*.5
-                offset=rng.uniform(-.014,.018)
-                base=len(vertices)
-                for fraction,rim in ((along,.112),(upper,.069)):
-                    rx=x+side*w*.5*(1.-fraction)
-                    ry=y+fraction*h
-                    for across,crown in ((left,.0),(middle,.035),(right,.0)):
-                        vertices.append(point(rx,ry,z+across)+outward*(rim+crown+offset))
-                patch=[(base,base+3,base+4,base+1),(base+1,base+4,base+5,base+2)]
-                faces.extend(patch if side>0 else [tuple(reversed(face)) for face in patch])
-                paint=rng.choices(range(4),weights=(34,12,5,5),k=1)[0]
-                paints.extend([paint,paint])
-    tilework=mesh("Staggered curved slate courses",vertices,faces,tiles[0],True)
-    for paint in tiles[1:]: tilework.data.materials.append(paint)
-    for polygon,slot in zip(tilework.data.polygons,paints): polygon.material_index=slot
 
 
 def window(x,y,z,w=1.14,h=1.3,shutters=True,glass_paint=glass):
@@ -248,7 +220,20 @@ def house(name,w,d,h,variant):
     for y in (.68,1.36,1.91):
         box("Black strap hinge",(.04,y,at+.109),(1.32,.09,.069),iron,.016)
     ellipse("Ring pull",(.60,1.12,at+.139),(.074,.085,.028),brass,12)
-    rise=(2.73,3.36,3.02)[variant]
+    rise=(3.24,3.82,3.12)[variant]
+    for side in (-1,1):
+        craft.pendant(side*1.19,2.13,at+.30)
+        craft.awning(side*w*.29,2.44,at+.14,2.02)
+    craft.roof(0,2.62,at+.37,1.27,1.48,.81,craft.SEA,across=True,infill=craft.DARK)
+    if variant==1:
+        box("Inn balcony joists",(0,3.40,at+1.07),(5.1,.20,1.39),oak)
+        for i in range(15):
+            box("Carved baluster",((i-7)*.34,3.94,at+1.72),(.088,.97,.087),cedar)
+        box("Inn rail",(0,4.45,at+1.72),(5.13,.144,.134),oak)
+        for side in (-1,1):
+            box("Balcony return",(side*2.43,4.45,at+1.09),(.121,.142,1.33),oak)
+            timber("Brace",(side*2.37,2.68,at+.165),(side*2.37,3.33,at+1.52),.137,.16)
+    craft.finial(0,h+rise,d_top*.47,.53 if variant!=1 else .89)
     roof(0,h,0,w_top+.74,d_top+.73,rise,slate,lime[variant])
     if variant in (0,1):
         for sign in ([-1] if variant==0 else [-1,1]):
@@ -371,7 +356,33 @@ def well():
 def boathouse():
     w,d=8.0,7.0
     plinth(w,d,3.44)
-    roof(-.85,3.47,0,10.0,7.64,2.16,clay)
+    craft.roof(-.85,3.47,0,7.64,5.0,2.81,craft.SEA,across=True,infill=craft.LIME)
+    # Service entrance on the pier side as well as the inland landing.
+    for sign in (-1,1):
+        edge = 3.61*sign
+        box("Timber belt",(0,3.31,edge),(8.18,.18,.20),oak)
+        for dx in (-3.96,-2.51,-.42,3.94):
+            box("Harbor framing",(dx,1.71,edge),(.19,3.42,.16),oak)
+        craft.finial(-.85,6.28,edge,.68)
+        before=set(bpy.context.scene.objects)
+        window(-.85,4.33,3.88,1.21,1.13,False)
+        craft.planter(-.85,3.75,4.11,1.73)
+        craft.roof(-1.43,2.57,4.12,1.49,1.57,.89,craft.SEA,across=True,infill=craft.LIME)
+        craft.pendant(-.18,2.08,3.99)
+        craft.awning(1.53,2.78,3.74,2.46)
+        if sign<0:
+            window(1.53,1.66,3.68,1.51,1.29)
+            box("Harbour gate",(-1.43,1.16,3.73),(1.65,2.32,.134),cedar)
+            for k in range(6):
+                box("Dressed planks",(-1.43+(k-2.5)*.256,1.14,3.807),(.225,2.27,.06),oak,.012)
+            craft.turn_since(before)
+    for side in (-1,1):
+        before=set(bpy.context.scene.objects)
+        for sz in (-1.56,1.56):
+            window(sz,1.63,4.05,1.31,1.34)
+            craft.planter(sz,.93,4.32,1.66)
+            craft.awning(sz,2.73,4.14,2.40)
+        craft.turn_since(before,side*math.pi/2)
     for x in (-5.66,3.92):
         for z in (-3.56,3.56):
             box("Portico column",(x,1.62,z),(.235,3.29,.27),oak,.053)

@@ -234,3 +234,19 @@ def observatory(y):
                  (x+c*math.cos(angle),y+.93+d,c*math.sin(angle)),.052,gold,5)
     finial(x,y+1.9,0,.38)
     armillary(1.18,y+.115,.23,.82)
+
+
+def awning(x,y,z,w):
+    """Sewn scalloped indigo awning, with a warm narrow binding."""
+    count = max(4,round(w/.43))
+    for i in range(count):
+        u,v = x+w*(i/count-.5), x+w*((i+1)/count-.5)
+        panel = [point(x1,h,z1) for x1,h,z1 in
+                 ((u,y,z),(v,y,z),(v,y-.28,z+.77),(u,y-.28,z+.77),
+                  (u,y-.42,z+.77),((u+v)*.5,y-.51,z+.77),(v,y-.42,z+.77))]
+        mesh("Canopy gore",panel,[(0,3,2,1),(3,4,5,6,2)],INDIGO)
+        beam("Piping",(u,y,z),(u,y-.28,z+.77),.021,LIGHT,5)
+        for edge in (u,v):
+            beam("Scallop binding",(edge,y-.42,z+.77),((u+v)*.5,y-.51,z+.77),.029,gold,5)
+    for edge in (x-w*.5,x+w*.5):
+        beam("Canopy stay",(edge,y-.56,z),(edge,y-.30,z+.76),.052,DARK)

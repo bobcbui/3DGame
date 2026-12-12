@@ -15,6 +15,7 @@ from estate_harbor_town import timber, window, window_box
 from estate_lakefront import oak as bake_oak
 from estate_market_gallery import cloth_flag, hanging_ivy, wall_roof
 from estate_old_town import masonry_ring
+import estate_craft as craft
 from princess_estate import arched, beam, box, loft, mat, mesh, point
 
 
@@ -104,6 +105,9 @@ def roof_foundation():
                 box("Set-back arched doorway planks",((i-2.5)*.22,1.08,at+.19),
                     (.20,2.02,.09),oak,.014)
             hanging_ivy(4.33,at+.13,3.33,2.31,518)
+    for x in (-3.18,3.18):
+        craft.awning(x,2.89,3.09,2.32)
+        craft.pendant(x*.68,2.15,3.31)
     export("atlas_rooftop_lower_houses")
 
 
@@ -262,6 +266,8 @@ def reading_apse():
         x=(i-11.5)*.714
         timber("Back arcade timber eave bracket",(x,4.31,-1.91),(x,4.30,1.57),.139,.207,oak)
     wall_roof(0,4.46,-.57,width+.47,4.47,1.48,blue_tile)
+    box("Orrery platform",(0,5.99,-.57),(2.48,.21,2.18),oak)
+    craft.armillary(0,6.08,-.57,1.56)
     export("atlas_reading_court_book_wall")
 
 

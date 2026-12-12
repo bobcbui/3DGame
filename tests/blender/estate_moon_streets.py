@@ -19,6 +19,7 @@ from estate_inn_warehouse import board_paints, canvas, cask, crate, rounded_door
 from estate_market_gallery import hanging_ivy, wall_roof
 from estate_roofs_library import chalk
 from estate_woodland import OAK_BARK, bark_tube, foliage
+import estate_craft as craft
 from princess_estate import arched, beam, box, ellipse, finish, loft, mat, mesh, point
 
 
@@ -457,6 +458,12 @@ def night_house(name,tone,variant):
         for y in (3.05,3.31,5.43):
             box("Oiled oak floor tie at the upper storey",(0,y,contact),(w+.34,.225,.232),cedar,.028)
         if end<0:
+            before = set(bpy.context.scene.objects)
+            for x in (-w*.28,w*.28):
+                window(x,4.20,-contact+.09,1.14,1.31,False)
+                craft.planter(x,3.53,-contact+.31,1.41)
+                window(x,1.62,z+.14,.97,1.04,False)
+            craft.turn_since(before)
             continue
         for x in (-w*.29,w*.27):
             window(x,4.26,contact+.105,1.19,1.46,True)
@@ -494,6 +501,15 @@ def night_house(name,tone,variant):
     for x,y in ((-w*.48,5.22),(-w*.06,3.75),(w*.48,3.59)):
         hanging_ivy(x,z+.39,y,2.30 if abs(x)>2.0 else 1.29,847+variant*87+round(x*9))
     pot(door_x+.92,z+.70,.36,.49,761+variant*83)
+    craft.finial(-w*.421,7.74+(variant==2)*.48,-.09,.71)
+    for side in (-1,1):
+        before=set(bpy.context.scene.objects)
+        for a in (-1.52,1.52):
+            window(a,4.26,w*.50+.175,1.10,1.36,False)
+            craft.planter(a,3.56,w*.50+.45,1.33)
+            window(a,1.53,w*.50+.129,.972,1.32,False)
+            craft.awning(a,2.68,w*.50+.14,1.95)
+        craft.turn_since(before,side*math.pi/2)
     export(name)
 
 

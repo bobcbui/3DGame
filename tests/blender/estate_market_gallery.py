@@ -12,7 +12,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from estate_harbor_town import brass, clay, export, foliage, glass, iron, jade, lime, oak
 from estate_harbor_town import roof, shade, stone, timber, window, window_box
-from princess_estate import arched, box, loft, mat, mesh, point
+import estate_craft as craft
+from princess_estate import arched, beam, box, loft, mat, mesh, point
 
 
 SPAN = 6.8
@@ -143,6 +144,9 @@ def gallery():
     wall_roof(7.39,8.04,-.06,5.90,5.75,2.51)
     for i,x in enumerate((-12.7,-6.4,3.12,11.96)):
         hanging_ivy(x,2.81,5.49,2.65 if i%2 else 2.05,149+i*36)
+    for x in (-10.2,-3.4,3.4,10.2):
+        craft.awning(x,7.83,2.09,2.74)
+        craft.dormer(x,8.39,1.66,1.84,1.57,craft.SEA)
     export("atlas_market_stone_gallery")
 
 
@@ -164,23 +168,35 @@ def tower_cap():
                     mesh("Lapped roof tiles on the copper bell tower",[
                         lo.lerp(hi,u)+rim,lo.lerp(hi,v)+rim,
                         up_a.lerp(up_b,v),up_a.lerp(up_b,u)
-                    ],[(3,2,1,0)],clay[(i+n+k)%len(clay)])
+                    ],[(3,2,1,0)],craft.SEA[(i+n+k)%len(craft.SEA)])
 
 
 def tower():
     box("Solid limestone bell tower shaft",(0,4.90,0),(6.35,10.36,6.35),stone[1],.072)
     for y in (.48,4.74,9.91,10.22,14.72):
         box("Tower belt cornice",(0,y,0),(6.68,.29,6.68),stone[2],.046)
+    # Four independent dials; keep the bell and the open bays above them.
     before=set(bpy.context.scene.objects)
-    for y in (5.37,8.10):
-        window(0,y,3.196,1.31,1.84,False)
+    window(0,4.00,3.196,1.08,1.26,False)
+    for depth,radius,paint in ((3.235,2.04,oak),(3.316,1.925,craft.gold),
+                               (3.368,1.732,craft.SEA[0]),(3.421,1.42,craft.PANE)):
+        beam("Clock bezel",(0,7.25,depth-.081),(0,7.25,depth),radius*2,paint,48)
+    for i in range(12):
+        angle=math.tau*i/12
+        def dial(r,z):
+            return (math.sin(angle)*r,7.25+math.cos(angle)*r,z)
+        beam("Brass hour index",dial(1.46,3.40),dial(1.71,3.40),.12,craft.gold,6)
+    for tip in ((-1.02,7.91,3.48),(.76,7.78,3.48)):
+        beam("Enamel clock hand",(0,7.25,3.48),tip,.118,craft.DARK)
+    beam("Gilt boss",(0,7.25,3.41),(0,7.25,3.59),.31,craft.gold,12)
     details=set(bpy.context.scene.objects)-before
     bpy.context.view_layer.update()
-    for ob in details:
+    for ob in sorted(details,key=lambda item:item.name):
         for angle in (math.pi*.5,math.pi,-math.pi*.5):
             clone=ob.copy()
             bpy.context.collection.objects.link(clone)
             clone.matrix_world=Matrix.Rotation(angle,4,"Z") @ ob.matrix_world
+    craft.finial(0,18.56,0,1.53)
     for x in (-2.61,2.61):
         for z in (-2.61,2.61):
             box("Free-standing belfry pier",(x,12.51,z),(.83,4.73,.83),stone[1],.063)
