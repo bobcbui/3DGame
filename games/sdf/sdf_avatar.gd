@@ -93,73 +93,85 @@ func build(appearance: Dictionary) -> void:
 
 func _build_torso(wardrobe: Dictionary) -> void:
 	var w := _build_width
-	var shoulder := (0.197 if _male else 0.176) * w
+	var shoulder := (0.201 if _male else 0.181) * w
 	var waist_width := 0.144 if _male else 0.123
 	var hip_width := 0.167 if _male else 0.157
 	var chest_width := 0.192 if _male else 0.177
 	var chest := lerpf(0.132, 0.157, float(settings.chest_size) / 100.0) if not _male else 0.142
 	var top_id := str(wardrobe.get("top", ""))
 	var jacket := top_id == "mint_jacket"
-	var hips := hip_width * w * _hip_width
+	var hips := (hip_width + 0.011) * w * _hip_width
 	var torso := _loft([
-		Vector4(0.904, hips * 0.95, 0.117, 0),
-		Vector4(0.938, hips, 0.125, 0),
-		Vector4(1.00, hips * 0.94, 0.120, 0),
-		Vector4(1.13, waist_width * w, 0.111, 0),
+		Vector4(0.927, hips * 0.98, 0.122, 0),
+		Vector4(0.947, hips, 0.128, 0),
+		Vector4(0.964, hips * 0.98, 0.126, 0),
+		Vector4(0.987, hips * 1.015, 0.134, 0.002),
+		Vector4(1.013, hips * 0.96, 0.127, 0.001),
+		Vector4(1.112, (waist_width + 0.006) * w, 0.110, 0),
+		Vector4(1.194, (chest_width - 0.030) * w, chest * w * 0.88, -0.004),
 		Vector4(1.29, chest_width * w, chest * w, -0.008),
 		Vector4(1.37, shoulder, 0.126 * w, 0),
-		Vector4(1.42, shoulder * 0.89, 0.112 * w, 0.006),
-		Vector4(1.46, shoulder * 0.72, 0.092 * w, 0.008),
+		Vector4(1.42, shoulder * 0.97, 0.112 * w, 0.006),
+		Vector4(1.46, shoulder * 0.78, 0.092 * w, 0.008),
 		Vector4(1.49, 0.069, 0.069, 0.008),
 	])
-	torso.fold_strength = 0.005
+	torso.fold_strength = 0.007
 	var top_fields: Array = [torso]
 	for side in [-1.0, 1.0]:
 		var sleeve := _sleeve_field(top_id)
 		sleeve.offset = _shoulder_origin(side)
 		sleeve.rotation_z = side * GarmentSkin.SPLAY
 		top_fields.append(sleeve)
-	var top_field := {"op":"smooth_union", "smoothness":0.036, "children":top_fields,
+	var top_field := {"op":"smooth_union", "smoothness":0.052, "children":top_fields,
 		"garment_trim":_cloth.darkened(0.24)}
 	if jacket:
-		top_field.palette = "jacket"
-		top_field.accent_color = _trim
 		top_field.colourway = 2 if Profile.fit_style(settings) == 1 else 1
+		top_field.accent_color = _trim if top_field.colourway == 2 else _trim.lerp(Color("f8ffeb"), 0.57)
 	_top = _part(_body, "TailoredTop", top_field, AABB(Vector3(-0.44, 0.82, -0.20), Vector3(0.88, 0.70, 0.40)), 0.006, _cloth, "top")
 	_part(_body, "Neck", _loft([
 		Vector4(1.456, 0.067, 0.064, 0.009), Vector4(1.507, 0.044, 0.045, 0.009),
 		Vector4(1.553, 0.041, 0.044, 0.009), Vector4(1.613, 0.050, 0.052, 0.006)]),
 		AABB(Vector3(-0.08, 1.44, -0.07), Vector3(0.16, 0.19, 0.16)), 0.005, _skin, "neck")
-	var collar := {"op": "torus", "offset": Vector3(0, 1.475, 0.008), "major_radius": 0.069, "minor_radius": 0.012, "scale": Vector3(1, 1, 0.9)}
+	var collar := {"op":"torus", "offset":Vector3(0, 1.475, 0.008), "major_radius":0.069, "minor_radius":0.012, "scale":Vector3(1,1,0.9)}
 	if jacket:
-		collar = {"op":"difference", "children":[{"op":"cylinder", "offset":Vector3(0,1.49,0.008), "radius":0.073,"half_height":0.028}, {"op":"cylinder","offset":Vector3(0,1.49,0.008),"radius":0.058,"half_height":0.04}]}
-	_part(_body, "Collar", collar, AABB(Vector3(-0.11, 1.45, -0.09), Vector3(0.22, 0.085, 0.20)), 0.003, _cloth.darkened(0.16) if jacket else _trim, "cloth")
-	if jacket:
-		var stripe := {"op":"torus", "offset":Vector3(0,1.498,0.008),"major_radius":0.073,"minor_radius":0.0025}
-		_part(_body,"CollarStripe",stripe,AABB(Vector3(-0.08,1.493,-0.072),Vector3(0.16,0.012,0.16)),0.002,_trim,"cloth")
+		var outer := _loft([
+			Vector4(1.463,0.083,0.080,0.006), Vector4(1.48,0.078,0.074,0.007),
+			Vector4(1.517,0.069,0.068,0.007), Vector4(1.524,0.066,0.065,0.007)])
+		var inner := {"op":"cylinder", "offset":Vector3(0,1.49,0.007), "radius":0.057,"half_height":0.052}
+		var notch := _box(Vector3(0,1.498,-0.067),Vector3(0.011,0.082,0.046),0.003)
+		collar = {"op":"difference", "children":[outer,inner,notch]}
+	_part(_body, "Collar", collar, AABB(Vector3(-0.11,1.445,-0.094),Vector3(0.22,0.092,0.21)),0.0027,
+		_cloth.darkened(0.23) if jacket else _trim, "rib_collar" if jacket else "cloth")
+	if top_id == "cream_knit": return
 	# Follow the changing front surface instead of laying a floating straight zipper.
 	var seam: Array = []
-	var last := _front_of_torso(torso.sections, 0.0, 0.914)
+	var last := _front_of_torso(torso.sections, 0.0, 0.93)
 	for i in 20:
-		var next := _front_of_torso(torso.sections, 0.0, lerpf(0.914, 1.486, float(i + 1) / 20.0))
-		seam.append(_segment(last, next, 0.003))
+		var next := _front_of_torso(torso.sections, 0.0, lerpf(0.93, 1.481, float(i + 1) / 20.0))
+		seam.append(_segment(last, next, 0.0042))
 		last = next
-	_part(_body, "FrontFastening", _union(seam), AABB(Vector3(-0.012, 0.906, -0.21), Vector3(0.024, 0.588, 0.16)), 0.0025, Color("967451"), "metal")
-	var pull_position := _front_of_torso(torso.sections, 0.0, 1.455) + Vector3(0, 0, -0.004)
-	var pull := {"op":"torus", "offset":pull_position,"major_radius":0.007,"minor_radius":0.002,"rotation_x":PI*0.5}
-	_part(_body,"ZipperPull",pull,AABB(pull_position-Vector3(0.013,0.013,0.0065),Vector3(0.026,0.026,0.013)),0.0015,Color("b89558"),"metal")
+	if jacket: seam.append(_segment(last,Vector3(0,1.522,-0.059),0.0042))
+	_part(_body, "FrontFastening", _union(seam), AABB(Vector3(-0.012,0.91,-0.21),Vector3(0.024,0.624,0.17)),
+		0.0025, Color("b38755"), "zipper")
+	var pull_position := _front_of_torso(torso.sections, 0.0, 1.458) + Vector3(0,0,-0.004)
+	var pull := _union([
+		{"op":"torus", "major_radius":0.007,"minor_radius":0.0023,"rotation_x":PI*0.5},
+		_box(Vector3(0,-0.012,-0.008),Vector3(0.013,0.028,0.005),0.002).merged({"rotation_x":0.53})])
+	pull.offset = pull_position
+	_part(_body,"ZipperPull",pull,AABB(pull_position-Vector3(0.013,0.032,0.021),Vector3(0.026,0.046,0.028)),
+		0.0016,Color("e6b965"),"metal")
 	var pockets: Array = []
 	for side in [-1.0, 1.0]:
 		for section in 3:
 			var t0 := float(section) / 3.0
 			var t1 := float(section + 1) / 3.0
-			var a := _front_of_torso(torso.sections, side * lerpf(0.06, waist_width * 0.83, t0), lerpf(1.015, 1.095, t0))
-			var b := _front_of_torso(torso.sections, side * lerpf(0.06, waist_width * 0.83, t1), lerpf(1.015, 1.095, t1))
+			var a := _front_of_torso(torso.sections, side * w * lerpf(0.048, waist_width * 0.83, t0), lerpf(1.031, 1.094, t0))
+			var b := _front_of_torso(torso.sections, side * w * lerpf(0.048, waist_width * 0.83, t1), lerpf(1.031, 1.094, t1))
 			pockets.append(_segment(a, b, 0.0055))
 	_part(_body, "PocketWelts", _union(pockets), AABB(Vector3(-0.16, 1.0, -0.15), Vector3(0.32, 0.11, 0.13)), 0.003, _cloth.darkened(0.18) if jacket else _trim.darkened(0.1), "cloth")
 
 func _shoulder_origin(side: float) -> Vector3:
-	return Vector3(side * (0.213 if _male else 0.196) * _build_width, 1.391, 0)
+	return Vector3(side * (0.202 if _male else 0.184) * _build_width, 1.404, 0)
 
 func _sleeve_field(top_id: String) -> Dictionary:
 	var sleeve_width := lerpf(0.94, 1.08, float(settings.body_build) / 100.0)
@@ -168,18 +180,18 @@ func _sleeve_field(top_id: String) -> Dictionary:
 	var sleeve := _loft([
 		Vector4(GarmentSkin.CLOSED_WRIST, 0.037, 0.039, -0.002),
 		Vector4(-0.525, 0.039, 0.043, -0.002),
-		Vector4(-0.494, 0.050, 0.054, 0.005),
-		Vector4(-0.466, 0.054, 0.060, 0.008),
-		Vector4(-0.433, 0.049, 0.053, 0.000),
-		Vector4(-0.381, 0.061, 0.066, 0.005),
-		Vector4(-0.333, 0.058, 0.062, 0.001),
+		Vector4(-0.494, 0.058, 0.059, 0.005),
+		Vector4(-0.466, 0.060, 0.065, 0.008),
+		Vector4(-0.433, 0.053, 0.056, 0.000),
+		Vector4(-0.381, 0.065, 0.069, 0.005),
+		Vector4(-0.333, 0.054, 0.060, 0.001),
 		Vector4(-0.287, 0.059, 0.063, -0.002),
 		Vector4(-0.242, 0.064, 0.068, 0.003),
 		Vector4(-0.178, 0.065, 0.071, 0.003),
 		Vector4(-0.092, 0.070, 0.075, 0.003),
 		Vector4(-0.023, 0.067, 0.072, 0.001),
-		Vector4(0.025, 0.047, 0.055, 0),
-		Vector4(0.047, 0.011, 0.019, 0),
+		Vector4(0.025, 0.051, 0.059, 0),
+		Vector4(0.049, 0.011, 0.019, 0),
 	])
 	for i in sleeve.sections.size():
 		var section: Vector4 = sleeve.sections[i]
@@ -461,7 +473,6 @@ func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, s
 	var hem_tint: Color = field.get("garment_trim", Color.WHITE)
 	field.erase("garment_trim")
 	if colourway != 0:
-		field.erase("palette")
 		field.erase("accent_color")
 		field.erase("colourway")
 	field.color = Color.WHITE
@@ -490,6 +501,8 @@ static func _material(kind: String, sheen: float, tint: Color, colourway: int, p
 	material.set_shader_parameter("neck", kind == "neck")
 	material.set_shader_parameter("strand_material", kind == "strand")
 	material.set_shader_parameter("continuous_top", kind == "top")
+	material.set_shader_parameter("rib_collar", kind == "rib_collar")
+	material.set_shader_parameter("zipper", kind == "zipper")
 	material.set_shader_parameter("trousers", kind in ["trousers", "denim"])
 	material.set_shader_parameter("denim", kind == "denim")
 	material.set_shader_parameter("shadow_tint", Color("d6b7c2") if kind == "skin" else Color("a7a3ca"))

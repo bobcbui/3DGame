@@ -7,6 +7,8 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
+uniform bool rib_collar = false;
+uniform bool zipper = false;
 uniform bool trousers = false;
 uniform bool denim = false;
 uniform bool continuous_top = false;
@@ -44,10 +46,21 @@ void fragment() {
         float occlusion = 0.38 + 0.62 * smoothstep(1.517, 1.57, head_point.y);
         ALBEDO *= mix(vec3(1.0), vec3(0.69, 0.55, 0.56), occlusion);
     }
+    if (rib_collar) {
+        float across = atan(head_point.z - 0.007, head_point.x);
+        float rib = 0.5 + 0.5 * cos(94.0 * across);
+        ALBEDO = mix(ALBEDO, vec3(0.96, 0.91, 0.79), stripe(head_point.y, 1.500, 0.0038));
+        ALBEDO *= 1.0 - 0.19 * rib * (1.0 - smoothstep(0.011, 0.038, fwidth(across)));
+    }
+    if (zipper) {
+        float tooth = cos(head_point.y * 1075.0) * (1.0 - smoothstep(0.0015, 0.004, fwidth(head_point.y)));
+        ALBEDO *= (1.0 - 0.38 * smoothstep(0.0014, 0.0038, abs(head_point.x))) * (1.0 + tooth * 0.24);
+    }
     if (continuous_top) {
         // UV and UV2 carry the garment's undeformed surface measurements.
         float sleeve = smoothstep(0.18, 0.82, UV.x);
-        float body_edge = UV2.y - (1.204 + abs(UV2.x) * 0.16);
+        float slope = jacket_colourway == 1 ? -0.19 : 0.16;
+        float body_edge = UV2.y - (1.251 + abs(UV2.x) * slope);
         float feather = max(fwidth(body_edge) * 0.72, 0.00075);
         if (jacket_colourway != 0) {
             float upper_panel = smoothstep(-feather, feather, body_edge);
@@ -56,13 +69,16 @@ void fragment() {
             ALBEDO = mix(ALBEDO, panel_tint.rgb, accent_panel);
             float piping = stripe(body_edge, 0.0, 0.0017) * (1.0 - sleeve);
             piping = max(piping, stripe(UV.y, -0.25, 0.0022) * sleeve);
-            ALBEDO = mix(ALBEDO, mix(tint.rgb, panel_tint.rgb, 0.72), piping);
+            ALBEDO = mix(ALBEDO, mix(tint.rgb, panel_tint.rgb, 0.50), piping);
+            float raglan = abs(UV2.x) + (UV2.y - 1.48) * 0.70;
+            float seam = stripe(raglan, 0.070, 0.0015) * smoothstep(1.29, 1.37, UV2.y);
+            ALBEDO *= 1.0 - 0.21 * seam;
         }
-        float hem = (1.0 - smoothstep(0.936, 0.943, UV2.y)) * (1.0 - sleeve);
+        float hem = (1.0 - smoothstep(0.960, 0.965, UV2.y)) * (1.0 - sleeve);
         float cuff = (1.0 - smoothstep(-0.523, -0.514, UV.y)) * sleeve;
         ALBEDO = mix(ALBEDO, hem_tint.rgb, max(hem, cuff));
         if (jacket_colourway != 0) {
-            float trim_line = max(stripe(UV2.y, 0.921, 0.0025) * hem,
+            float trim_line = max(stripe(UV2.y, 0.944, 0.0025) * hem,
                                   stripe(UV.y, -0.536, 0.0024) * cuff);
             ALBEDO = mix(ALBEDO, panel_tint.rgb, trim_line * 0.92);
         }
@@ -96,6 +112,14 @@ void fragment() {
         ALBEDO *= root_shade * (1.0 - (0.085 * grooves + 0.27 * pow(abs(UV.x), 2.0)) * detail);
         vec3 band_colour = mix(tint.rgb, vec3(1.0, 0.89, 0.80), 0.22);
         ALBEDO = mix(ALBEDO, band_colour, ridge * (0.18 + graphic_highlight * 3.8));
+    }
+    // A broad transition keeps shapes readable under flat ambient fill.
+    float facing_view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+    float contour = 1.0 - smoothstep(0.0, 0.84, facing_view);
+    if (continuous_top || trousers || rib_collar) {
+        ALBEDO *= vec3(1.065) - contour * vec3(0.30, 0.29, 0.25);
+    } else if (portrait || strand_material) {
+        ALBEDO *= 1.0 - contour * 0.12;
     }
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
