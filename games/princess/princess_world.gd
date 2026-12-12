@@ -65,7 +65,7 @@ const JUMPS := [Vector2(29,-68),Vector2(38,-86),Vector2(28,-106)]
 const PINS := {"湖畔城堡": GATE, "跑车收藏馆": GARAGE, "装备收藏馆": ARMORY,
 	"私人赛车场": RACE_SITE, "马场": HORSE_SITE, "训练场": RANGE_SITE, "樱花庭院": FOUNTAIN,
 	"河谷石桥": Geo.BRIDGE,"石滩浅渡": Geo.FORD,"游艇码头": DOCK, "岬角观景台": Geo.LAKE_OVERLOOK,
-	"白石浅湾": Geo.LAKE_COVE, "云岚岛": Geo.YUNLAN_GATE,
+	"白石浅湾": Geo.LAKE_COVE, "漂游岛": Geo.YUNLAN_GATE,
 	"风铃草原": HUNT_SITE, "深林河谷": Geo.CAMPS[1], "赤岩峡谷": Geo.CAMPS[2], "群峰巢穴": Geo.CAMPS[3], "白石崖": Geo.WHITE_CRAG}
 const RangeRack := preload("res://games/princess/estate_practice_range.gd")
 const Villa := preload("res://games/princess/villa_floors.gd")
@@ -266,9 +266,9 @@ func build_estate(lazy := false) -> void:
 	for label: String in PINS:
 		var point: Vector2 = PINS[label]
 		if label=="白石崖": point+=Vector2(-23,-11)
-		var offset := Geo.YunlanTerrain.GATE_SIGN_OFFSET if label=="云岚岛" else Vector3(0,3.15,1)
+		var offset := Geo.YunlanTerrain.GATE_SIGN_OFFSET if label=="漂游岛" else Vector3(0,3.15,1)
 		var placard := _placard(outside,label,ground(point)+offset,Color("fff0c9"),40.0)
-		if label=="云岚岛": placard.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		if label=="漂游岛": placard.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	for j in JUMPS:
 		for sign_value: float in [-1.,1.]:
 			_timber(ground(j)+Vector3(1.65*sign_value,.57,0),Vector3(.17,1.16,.19),Color("f0d9aa"))
@@ -687,7 +687,7 @@ func ground(at: Vector2) -> Vector3:
 	return Vector3(at.x,Geo.floor_at(at),at.y)
 
 func protection_at(point: Vector2, radius: float, upper := false) -> String:
-	if Geo.YUNLAN_BOUNDS.grow(radius).has_point(point): return "云岚岛为步行游览区，请在岛外建造"
+	if Geo.YUNLAN_BOUNDS.grow(radius).has_point(point): return "漂游岛为步行游览区，请在岛外建造"
 	var local := castle_local(point)
 	if not upper:
 		var court := Courtyard.placement_error(local,radius)

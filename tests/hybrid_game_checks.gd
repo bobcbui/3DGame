@@ -34,7 +34,7 @@ func _run() -> void:
 	while game._teleporting: await process_frame
 	for frame in 24: await physics_frame
 	assert(game.character == original and not game.indoors)
-	assert(game.hud.area.text=="云岚岛" and game.is_physics_processing())
+	assert(game.hud.area.text=="漂游岛" and game.is_physics_processing())
 	print("YUNLAN_LANDED ",game.player.global_position)
 	assert(game.initial_content_built and game.player.is_on_floor())
 	assert(game.character.export_dna() == packet and game.character.sculpted)

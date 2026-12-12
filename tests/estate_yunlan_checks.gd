@@ -66,7 +66,9 @@ func _run() -> void:
 	frame.size = Vector2(1440,960)
 	var hud := HUD.new()
 	frame.add_child(hud)
-	hud.build("云岚")
+	hud.build("旅行者")
+	assert(entries[Views.YUNLAN_ID].name=="漂游岛")
+	assert(hud._yunlan_trip.find_child("Caption",true,false).text=="传送至漂游岛")
 	hud.map_panel.show()
 	var destinations: Array[int] = []
 	hud.map_teleport_requested.connect(func(id: int, region: int):

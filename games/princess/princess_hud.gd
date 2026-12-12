@@ -638,7 +638,7 @@ func _map_box() -> void:
 	heading.add_child(_map_heading)
 	# A direct route also works from the residence's floor plan, which hides
 	# the outdoor location selector.
-	_yunlan_trip = _shortcut("传送至云岚岛","","",map_teleport_requested.emit.bind(Map.Views.YUNLAN_ID,-1))
+	_yunlan_trip = _shortcut("传送至漂游岛","","",map_teleport_requested.emit.bind(Map.Views.YUNLAN_ID,-1))
 	_castle_trip = _shortcut("返回湖畔城堡","","",map_teleport_requested.emit.bind(Map.Views.CASTLE_ID,-1))
 	_castle_trip.hide()
 	for trip: Button in [_yunlan_trip,_castle_trip]:

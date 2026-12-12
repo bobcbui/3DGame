@@ -32,7 +32,7 @@ func _run() -> void:
 	root.add_child(game)
 	while not game.initial_content_built: await process_frame
 	await game._teleport_map_view(game.Map.Views.YUNLAN_ID,-1)
-	assert(game.hud.area.text == "云岚岛")
+	assert(game.hud.area.text == "漂游岛")
 	game.estate.clock.follow_host(10.75)
 	game._update_daylight(0.0,true)
 	game._set_holstered(true)

@@ -181,8 +181,8 @@ func _draw() -> void:
 			_draw_portal(frame,Caves.surface_at(portal),Caves.room_name(int(portal.room)))
 	var pins := _map_pins()
 	for title: String in pins:
-		if overview and title in ["云岚岛","湖畔城堡"]:
-			if title=="云岚岛" and _scale()<17.0: continue
+		if overview and title in ["漂游岛","湖畔城堡"]:
+			if title=="漂游岛" and _scale()<17.0: continue
 			if selected_view in [Views.YUNLAN_ID,Views.CASTLE_ID] and title==Views.travel_entries()[selected_view].name: continue
 		if not inside and overview and Harbor.places.has(title) and _scale()<1.18: continue
 		if _atlas_overview() and _scale()<1.0 and title not in ["湖畔城堡","风铃草原","深林河谷","赤岩峡谷","群峰巢穴","白石崖",Harbor.PORT_NAME,"湖港城镇"]: continue

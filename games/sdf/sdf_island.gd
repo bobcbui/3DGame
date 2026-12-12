@@ -41,10 +41,10 @@ var _hall_open := false
 
 func build(field: Terrain, show_progress: bool) -> void:
 	terrain = field
-	progress_changed.emit(8.0, "正在生成云岚岛草坡与花径")
+	progress_changed.emit(8.0, "正在生成漂游岛草坡与花径")
 	if show_progress: await get_tree().process_frame
 	terrain.build_surface(self)
-	progress_changed.emit(48.0, "正在以 SDF 生成云岚小院与陶瓦屋顶")
+	progress_changed.emit(48.0, "正在以 SDF 生成漂游小院与陶瓦屋顶")
 	if show_progress:
 		await get_tree().process_frame
 	await _build_homestead(show_progress)
@@ -102,7 +102,7 @@ func interact(target: Dictionary) -> String:
 		_animate_pair(hall_doors, _hall_open, 1.38)
 		return "大厅门已%s" % ("推开" if _hall_open else "关上")
 	if id == "bed":
-		return "这是你在云岚岛的房间，窗边可以看见湖畔城堡。"
+		return "这是你在漂游岛的房间，窗边可以看见湖畔城堡。"
 	if id == "npc":
 		return "%s · %s：%s" % [str(target.name), str(target.title), str(target.line)]
 	return "这里没有可交互的物件"
@@ -145,7 +145,7 @@ func _build_homestead(show_progress: bool) -> void:
 	trim.beam(sign_at-Vector3.BACK*.125,Vector3(1.54,.49,.105),Color("#40271b"))
 	for side: float in [-1,1]:
 		trim.beam(sign_at+Vector3(0,side*.216,-.067),Vector3(1.48,.026,.021),GOLD)
-	progress_changed.emit(59.0, "正在搭建云岚小院主屋")
+	progress_changed.emit(59.0, "正在搭建漂游小院主屋")
 	if show_progress: await get_tree().process_frame
 	var home := Terrain.HOUSE.get_center()
 	var origin := Vector3(home.x,level,home.y)
