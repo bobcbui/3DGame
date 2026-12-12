@@ -1,9 +1,10 @@
 extends "res://tests/blender/character_detail/exchange.gd"
-## Export only face skin from the actual post-import game meshes. Reuse the
+## Export face skin and foreground locks from post-import game meshes. Reuse the
 ## existing binary exchange for vertex, UV, skin and expression attributes.
 
 const MODELS := ["Victoria_Rubin", "Sendagaya_Shino", "Rosewatch_Adventurer"]
 const DESTINATION := "res://games/sdf/portrait_sculpt.res"
+var fringe := {}
 
 func run() -> void:
 	folder = "res://build/portrait/"
@@ -16,21 +17,48 @@ func run() -> void:
 	for model: String in MODELS:
 		var scene := (load("res://assets/characters/" + model + ".glb") as PackedScene).instantiate()
 		for part: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
-			if part.mesh.get_blend_shape_count() != 4: continue
 			for i in part.mesh.get_surface_count():
 				var role := part.mesh.surface_get_material(i).resource_name
-				if not ("Face" in role and role.ends_with("_SKIN")): continue
-				sculpt(bank, model, part.mesh, i)
+				if role.contains("Face") and role.ends_with("_SKIN") and part.mesh.get_blend_shape_count() == 4:
+					sculpt(bank, model, part.mesh, i)
+				elif (model == "Victoria_Rubin" and role.ends_with("_HAIR_02")
+						or model == "Sendagaya_Shino" and role.ends_with("_HAIR_01")
+						or role == "Rosewatch_Locks_HAIR"):
+					sculpt_fringe(model, part.mesh.surface_get_arrays(i))
 		scene.free()
 	stream.close()
 	if baking:
 		assert(bank.get_item_list().size() == MODELS.size())
+		assert(fringe.size() == 5)
+		bank.set_meta("fringe", fringe)
 		save(bank, DESTINATION)
 	else:
 		var manifest := FileAccess.open(folder + "source.json", FileAccess.WRITE)
 		manifest.store_string(JSON.stringify(records))
 	print("PORTRAIT_EXCHANGE_OK")
 	quit()
+
+func sculpt_fringe(model: String, source: Array) -> void:
+	var key := hash(source[Mesh.ARRAY_VERTEX])
+	var id := model + "/" + str(key)
+	if not baking:
+		records[id] = {"base":encode(source), "poses":[], "relative":false}
+		return
+	var refined := decode(records[id].base)
+	assert(refined[Mesh.ARRAY_TANGENT] != null)
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var indices := PackedInt32Array()
+	for i in source[Mesh.ARRAY_VERTEX].size():
+		if source[Mesh.ARRAY_VERTEX][i] == refined[Mesh.ARRAY_VERTEX][i]: continue
+		indices.append(i)
+		positions.append(refined[Mesh.ARRAY_VERTEX][i])
+		normals.append(refined[Mesh.ARRAY_NORMAL][i])
+		tangents.append_array(refined[Mesh.ARRAY_TANGENT].slice(i*4, i*4+4))
+	assert(not indices.is_empty())
+	fringe[key] = [indices, positions, normals, tangents]
+	print(id, " fringe vertices ", indices.size())
 
 func sculpt(bank: MeshLibrary, model: String, mesh: ArrayMesh, i: int) -> void:
 	var original := mesh.surface_get_arrays(i)

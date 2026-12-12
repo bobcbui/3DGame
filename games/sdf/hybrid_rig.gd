@@ -1,15 +1,44 @@
 extends "res://scripts/rigged_avatar.gd"
-## Same animation, morph kernel and wardrobe as the lobby. Swap only the
-## skin of the face, before fitting the live morph and expression vertices.
+## Same animation, morph kernel and wardrobe as the lobby. Install the
+## portrait and fringe before fitting the live morph and expression vertices.
 
 const Eyewear := preload("res://games/sdf/hybrid_eyewear.gd")
 const PORTRAITS := preload("res://games/sdf/portrait_sculpt.res")
 static var _portrait_surfaces: Dictionary[Mesh, Array] = {}
+static var _fringe_surfaces: Dictionary[Mesh, Array] = {}
 var sculpted := false
+
+func _sweep_fringe(imported: ArrayMesh, original: Array) -> Array:
+	if _fringe_surfaces.has(imported): return _fringe_surfaces[imported]
+	var changes: Dictionary = PORTRAITS.get_meta("fringe")
+	var output := original
+	for i in original.size():
+		if not "HAIR" in original[i].role: continue
+		var vertices: PackedVector3Array = original[i].arrays[Mesh.ARRAY_VERTEX]
+		var patch: Array = changes.get(hash(vertices), [])
+		if patch.is_empty(): continue
+		var arrays: Array = original[i].arrays.duplicate()
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL].duplicate()
+		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT].duplicate()
+		vertices = vertices.duplicate()
+		for k in patch[0].size():
+			var id: int = patch[0][k]
+			vertices[id] = patch[1][k]
+			normals[id] = patch[2][k]
+			for axis in 3: tangents[id * 4 + axis] = patch[3][k * 4 + axis]
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TANGENT] = tangents
+		arrays[Mesh.ARRAY_CUSTOM0] = vertices.to_byte_array().to_float32_array()
+		arrays.make_read_only()
+		if is_same(output, original): output = original.duplicate()
+		output[i] = original[i].merged({"arrays":arrays}, true)
+	_fringe_surfaces[imported] = output
+	return output
 
 func _read_surfaces(imported: ArrayMesh) -> Array:
 	var original := super._read_surfaces(imported)
-	if imported.get_blend_shape_count() != 4: return original
+	if imported.get_blend_shape_count() != 4: return _sweep_fringe(imported, original)
 	if _portrait_surfaces.has(imported):
 		sculpted = true
 		return _portrait_surfaces[imported]

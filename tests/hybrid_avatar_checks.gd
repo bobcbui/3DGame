@@ -41,7 +41,17 @@ func _run() -> void:
 			assert(actor.rig.sculpted)
 			var face := actor.rig.expression_face.mesh as ArrayMesh
 			assert(face.get_blend_shape_count() == 4)
+			var swept := false
 			for source in actor.rig.sources:
+				if source.node.visible:
+					for i in source.roles.size():
+						if "HAIR" not in source.roles[i]: continue
+						var positions: PackedVector3Array = source.arrays[i][Mesh.ARRAY_VERTEX]
+						var patches: Dictionary = actor.rig.PORTRAITS.get_meta("fringe")
+						for patch: Array in patches.values():
+							if patch[0][-1] >= positions.size(): continue
+							if positions[patch[0][0]] == patch[1][0]:
+								swept = true
 				if source.node != actor.rig.expression_face: continue
 				for i in source.roles.size():
 					if not ("Face" in source.roles[i] and source.roles[i].ends_with("_SKIN")): continue
@@ -49,6 +59,7 @@ func _run() -> void:
 					assert(not source.lods[i].is_empty())
 					for pose: Array in face.surface_get_blend_shape_arrays(i):
 						assert(pose[Mesh.ARRAY_VERTEX].size() == face.surface_get_array_len(i))
+			assert(swept)
 			assert(actor.rig.wardrobe_nodes.size() == data.wardrobe.size())
 			if cut > 0:
 				var glasses := actor.rig.wardrobe_nodes.glasses.get_child(0) as MeshInstance3D

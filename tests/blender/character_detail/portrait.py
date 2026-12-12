@@ -13,15 +13,90 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from refine import refine_surfaces, unit
 
+EYE_HEIGHT = {"Victoria_Rubin": 1.5576, "Sendagaya_Shino": 1.4778, "Rosewatch_Adventurer": 1.4753}
+
 
 def smoothstep(a, b, x):
     t = np.clip((x-a)/(b-a), 0, 1)
     return t*t*(3-2*t)
 
 
+def sweep_fringe(name, surface):
+    """Curve whole front locks, keeping both sides of each hair card together."""
+    pts = surface[0]
+    mesh = bpy.data.meshes.new(name + "_fringe")
+    mesh.from_pydata(pts.tolist(), [], surface[12].tolist())
+    mesh.update()
+    adjacent = [[] for _ in pts]
+    for edge in mesh.edges:
+        a, b = edge.vertices
+        adjacent[a].append(b)
+        adjacent[b].append(a)
+    # Import splits the tip cap, sides and reverse surface at UV seams.
+    # Treat their coincident points as linked only while finding a lock.
+    seam = {}
+    for i, point in enumerate(pts):
+        j = seam.setdefault(tuple(point), i)
+        if i != j:
+            adjacent[i].append(j)
+            adjacent[j].append(i)
+    # Key by lateral position at the tip in mm. The remaining columns give
+    # tip sweep, lift and forward clearance. The short cut keeps open brows.
+    if name == "Victoria_Rubin":
+        guide = [(-75,-4,-6,1), (-65,-9,4,2), (-45,-11,11,4), (-18,-15,-5,4),
+                 (8,-12,-13,5), (34,-9,10,2), (51,-6,6,1), (65,4,9,1),
+                 (77,4,-7,1), (85,3,-14,0)]
+    elif name == "Sendagaya_Shino":
+        guide = [(-58,-3,-5,1), (-53,-7,7,2), (-51,-9,4,2), (-34,-12,12,3),
+                 (-20,-7,4,4), (4,6,-10,4), (9,12,-5,4), (44,13,5,2)]
+    else:
+        guide = [(-81,-2,-8,1), (-65,-3,-4,1), (-55,12,-9,3), (-36,9,-5,4),
+                 (-12,15,-16,6), (-7,20,-8,5), (7,-9,-11,5), (12,-8,-12,4),
+                 (38,-14,-15,5), (60,4,-3,2), (66,-6,-5,4), (81,2,-4,0)]
+    visited = set()
+    count = 0
+    for start in range(len(pts)):
+        if start in visited:
+            continue
+        pending, group = [start], []
+        while pending:
+            v = pending.pop()
+            if v not in visited:
+                visited.add(v)
+                group.append(v)
+                pending.extend(adjacent[v])
+        if len(group) < 9:
+            continue
+        xyz = pts[group].astype(np.float64)
+        x, y, z = xyz[xyz[:,1].argmin()]
+        if not (-.012 < y-EYE_HEIGHT[name] < .074 and z < -.03 and abs(x) < .089):
+            continue
+        _, dx, dy, dz = min(guide, key=lambda row: abs(row[0]-x*1000))
+        move = np.array([dx, dy, -dz]) * .001
+        # A smooth cubic falloff leaves roots and the parting fixed. The
+        # Jacobian maps tangents, its inverse transpose maps normals.
+        span = EYE_HEIGHT[name] + .12 - y
+        t = np.clip(1-(xyz[:,1]-y)/span, 0, 1)
+        falloff = (t*t*(3-2*t))[:, None]
+        gradient = (-6*t*(1-t)/span)[:, None]*move
+        pts[group] = xyz + falloff*move
+        normals = surface[1][group].astype(np.float64)
+        normals[:,1] -= (gradient*normals).sum(axis=1)/(1+gradient[:,1])
+        surface[1][group] = unit(normals)
+        tangents = surface[2][group,:3]
+        surface[2][group,:3] = unit(tangents + tangents[:,1:2]*gradient)
+        count += 1
+    mesh.vertices.foreach_set("co", pts.ravel())
+    mesh.update()
+    assert len(np.unique(pts, axis=0)) == len(seam), "Hair seam opened or separate locks merged"
+    assert count and not mesh.validate(verbose=True)
+    print(name, count, "swept fringe islands")
+    bpy.data.meshes.remove(mesh)
+
+
 def sculpt(name, base, targets):
     male = name == "Rosewatch_Adventurer"
-    eyes = {"Victoria_Rubin": 1.5576, "Sendagaya_Shino": 1.4778, "Rosewatch_Adventurer": 1.4753}[name]
+    eyes = EYE_HEIGHT[name]
     if male:
         # The men's base has only 1,342 face triangles. Subdivide the weighted
         # edges in bind space, preserving all old indices for the distant LOD.
@@ -104,7 +179,10 @@ def main(folder):
             assert not record["relative"]
             groups = [record["base"]] + record["poses"]
             arrays = [read(g) for g in groups]
-            sculpt(name, arrays[0], arrays[1:])
+            if "/" in name:
+                sweep_fringe(name.split("/")[0], arrays[0])
+            else:
+                sculpt(name, arrays[0], arrays[1:])
             for fields, data in zip(groups, arrays):
                 assert len(data[0]) == len(arrays[0][0])
                 for index, values in data.items():
