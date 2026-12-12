@@ -129,7 +129,8 @@ static func _north_range(point: Vector2) -> float:
 	var rise := clampf((-point.y - 149.0) / 25.0, 0.0, 1.0)
 	rise = rise * rise * (3.0 - 2.0 * rise)
 	if rise <= 0.0:
-		return 0.0
+		# Outside its footprint the range must not fill negative seabed heights.
+		return -INF
 	var spine_z := -218.0 + sin(point.x * .019) * 10.0 + sin(point.x * .047) * 4.0
 	var spine_gap := (point.y - spine_z) / 45.0
 	var height := 4.5 + 19.0 * exp(-spine_gap * spine_gap)

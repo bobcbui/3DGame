@@ -64,7 +64,7 @@ func _run() -> void:
 
 func _drive(city: City) -> void:
 	city.player.position = Vector3(-5.4, 0.08, 4.8)
-	_tap(KEY_F)
+	_tap(KEY_E)
 	await _frames(4)
 	var car = city.driving
 	assert(is_instance_valid(car) and not city.character.visible and city.player.collision_layer == 0)
@@ -73,7 +73,7 @@ func _drive(city: City) -> void:
 	_key(KEY_W, true)
 	await _frames(68)
 	assert(car.speed > 5.5 and car.position.z < origin.z - 3.0)
-	_tap(KEY_F)
+	_tap(KEY_E)
 	await _frames(2)
 	assert(city.driving == car)
 	var heading: float = car.rotation.y
@@ -104,7 +104,7 @@ func _drive(city: City) -> void:
 	_key(KEY_W, false)
 	assert(car.position.z > 20.3 and car.position.z < 22.0 and absf(car.speed) < 0.7,
 		"shore barrier: car=%s speed=%f floor=%s" % [car.position, car.speed, car.is_on_floor()])
-	_tap(KEY_F)
+	_tap(KEY_E)
 	await _frames(9)
 	assert(city.driving == null and city.player.collision_layer == 1 and city.character.visible and city.player.is_on_floor())
 	print("MORPH_HARBOR_DRIVE_OK")
