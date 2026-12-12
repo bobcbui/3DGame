@@ -25,7 +25,7 @@ export fn gaussian_sort(args: [*]const b.Buffer, out: *b.Output) c_int {
         entry.* = .{ .key = key, .index = @intCast(i) };
     }
     inline for (.{ 0, 8, 16, 24 }) |shift| {
-        var offsets = [_]usize{0} ** 256;
+        var offsets: [256]usize = @splat(0);
         for (items) |entry| offsets[(entry.key >> shift) & 255] += 1;
         var start: usize = 0;
         for (&offsets) |*offset| {

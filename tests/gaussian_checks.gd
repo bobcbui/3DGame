@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Models := preload("res://engine/geometry/model_pipeline.gd")
 const View := preload("res://engine/gaussian/gaussian_view.gd")
 const Cloud := View.Cloud
 
@@ -45,7 +46,6 @@ func _check() -> void:
 	file.store_buffer(fixture)
 	file.close()
 	var cloud := Cloud.read(splat) as Cloud
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(splat))
 	assert(cloud != null and cloud.centers.size() == 2)
 	assert(cloud.sorted_buffer(Vector3.BACK)[11] == -5.0)
 	assert(cloud.sorted_buffer(Vector3.FORWARD)[11] == -4.0)
@@ -78,9 +78,15 @@ func _check() -> void:
 	camera.environment.background_mode = Environment.BG_COLOR
 	camera.environment.background_color = Color.BLACK
 	viewport.add_child(camera)
-	var view := View.new()
-	view.configure(cloud)
-	viewport.add_child(view)
+	var recipe := Models.Recipe.new()
+	recipe.kind = Models.Recipe.Kind.DISTANT_BUILDING
+	recipe.scan_path = splat
+	recipe.mesh = BoxMesh.new()
+	var scenery := Node3D.new()
+	viewport.add_child(scenery)
+	var view := Models.new().spawn(scenery, "Scan", recipe) as View
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(splat))
+	assert(view != null)
 	await process_frame
 	await process_frame
 	assert(view.multimesh.instance_count == 2 and view.get_child_count() == 0)

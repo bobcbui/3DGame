@@ -2,6 +2,8 @@ extends SceneTree
 
 const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Materials := Models.Surfaces
+const Recipe := Models.Recipe
+const Kind := Recipe.Kind
 
 func _initialize() -> void:
 	var models := Models.new(2)
@@ -35,6 +37,34 @@ func _initialize() -> void:
 	assert(a.get_parent().get_child(0).shape.get_faces().size() == sphere.get_faces().size())
 	assert(b.get_parent() == parent and b.position == Vector3.LEFT)
 	assert(a.mesh == b.mesh and a.material_override != b.material_override)
+	_check_routing(models, parent, fallback)
 	parent.free()
 	print("MODEL_PIPELINE_OK")
 	quit()
+
+
+func _check_routing(models: Models, parent: Node3D, fallback: Mesh) -> void:
+	var recipe := Recipe.new()
+	recipe.mesh = fallback
+	recipe.field = {"op":"difference", "children":[
+		{"op":"box", "size":Vector3(1.5, 1.5, 1.5)},
+		{"op":"ellipsoid", "radii":Vector3(.34, .45, 1.6)}]}
+	recipe.bounds = AABB(-Vector3.ONE, Vector3.ONE * 2)
+	recipe.solid = true
+	var field_mesh: Mesh
+	for kind in [Kind.BUILDING, Kind.TERRAIN, Kind.CAVE, Kind.ROCK]:
+		recipe.kind = kind
+		var solid := models.spawn(parent, str(kind), recipe) as MeshInstance3D
+		assert(solid.get_parent() is StaticBody3D and solid.mesh is ArrayMesh)
+		if not field_mesh: field_mesh = solid.mesh
+		assert(solid.mesh == field_mesh)
+	for kind in [Kind.CHARACTER, Kind.VEHICLE, Kind.WEAPON, Kind.INTERACTIVE]:
+		recipe.kind = kind
+		var movable := models.spawn(parent, str(kind), recipe) as MeshInstance3D
+		assert(movable.get_parent() == parent and movable.mesh == fallback)
+	for kind in [Kind.SCAN, Kind.DISTANT_BUILDING, Kind.COMPLEX_LANDSCAPE, Kind.STATIC_DECORATION]:
+		recipe.kind = kind
+		recipe.scan_path = "user://no-such-tile.splat"
+		var visual := models.spawn(parent, str(kind), recipe) as MeshInstance3D
+		assert(recipe.preferred() == Recipe.Backend.GAUSSIAN)
+		assert(visual.get_parent() == parent and visual.mesh == fallback)
