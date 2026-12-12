@@ -21,6 +21,7 @@ var _top: MeshInstance3D
 var _top_rig: TopSkin
 var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
+var _ankles: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _elbows: Array[Node3D] = []
 var _soles: Array[MeshInstance3D] = []
@@ -43,6 +44,7 @@ func build(appearance: Dictionary) -> void:
 		child.queue_free()
 	_legs.clear()
 	_knees.clear()
+	_ankles.clear()
 	_arms.clear()
 	_elbows.clear()
 	_soles.clear()
@@ -295,8 +297,9 @@ func _build_leg(side: float) -> void:
 	var width := _build_width * lerpf(0.96, 1.05, float(settings.hip_size) / 100.0)
 	var hip := _pivot(_hips, "LeftHip" if side < 0 else "RightHip", Vector3(side * (0.086 if _male else 0.082) * _hip_width, 0, 0))
 	var thigh_width := 0.086 if _male else 0.080
-	var thigh := _loft([Vector4(-0.405, 0.061 * width, 0.067, -0.013), Vector4(-0.30, 0.068 * width, 0.075, -0.009), Vector4(-0.12, thigh_width * width, 0.095, 0), Vector4(0.045, (thigh_width - 0.003) * width, 0.100, 0)])
-	thigh = {"op":"intersection", "children":[thigh, {"op":"plane", "height":-0.025}]}
+	var thigh := _loft([Vector4(-0.405, 0.061 * width, 0.067, -0.013), Vector4(-0.30, 0.068 * width, 0.075, -0.009),
+		Vector4(-0.12, thigh_width * width, 0.095, 0), Vector4(-0.027, (thigh_width - 0.009) * width, 0.089, 0),
+		Vector4(0.020, 0.052 * width, 0.061, 0.006), Vector4(0.057, 0.021 * width, 0.027, 0.010)])
 	_part(hip, "ThighCloth", thigh, AABB(Vector3(-0.13, -0.43, -0.13), Vector3(0.26, 0.51, 0.27)), 0.009, _pants, "cloth")
 	var trouser_style := str(settings.wardrobe.get("pants", ""))
 	if trouser_style == "cargo":
@@ -310,11 +313,13 @@ func _build_leg(side: float) -> void:
 		_part(knee, "TrouserCuff", _box(Vector3(0, -0.383, 0.01), Vector3(0.106 * width, 0.042, 0.122), 0.016),
 			AABB(Vector3(-0.08, -0.42, -0.07), Vector3(0.16, 0.08, 0.16)), 0.012, _pants.darkened(0.12), "cloth")
 	var low_shoe := not str(settings.wardrobe.get("shoes", "")).is_empty()
+	var ankle := _pivot(knee, "FootJoint", Vector3(0, -0.405, 0.004))
+	var foot := _pivot(ankle, "Foot", -ankle.position)
 	if low_shoe:
 		_part(knee, "Ankle", _ellipsoid(Vector3(0, -0.398, 0.004), Vector3(0.044, 0.055, 0.047)),
 			AABB(Vector3(-0.06, -0.47, -0.06), Vector3(0.12, 0.14, 0.13)), 0.015, _skin, "skin")
 	var boot := _loft([Vector4(-0.51, 0.055, 0.115, -0.033), Vector4(-0.47, 0.060, 0.119, -0.037), Vector4(-0.44 if low_shoe else -0.42, 0.053, 0.087, -0.008), Vector4(-0.425 if low_shoe else -0.34, 0.053, 0.063, 0.006)])
-	_part(knee, "ShoeUpper", boot, AABB(Vector3(-0.075, -0.53, -0.175), Vector3(0.15, 0.22, 0.27)), 0.006, _shoes, "leather")
+	_part(foot, "ShoeUpper", boot, AABB(Vector3(-0.075, -0.53, -0.175), Vector3(0.15, 0.22, 0.27)), 0.006, _shoes, "leather")
 	if low_shoe:
 		var laces: Array = []
 		for i in 4:
@@ -326,14 +331,15 @@ func _build_leg(side: float) -> void:
 					var a := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t0)*diagonal,y-t0*0.006)
 					var b := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t1)*diagonal,y-t1*0.006)
 					laces.append(_segment(a,b,0.002))
-		_part(knee,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.002,_shoes.lightened(0.25),"cloth")
+		_part(foot,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.002,_shoes.lightened(0.25),"cloth")
 	if low_shoe:
 		var shoe_rim := {"op":"torus", "offset":Vector3(0, -0.423, 0.006), "major_radius":0.052, "minor_radius":0.004, "scale":Vector3(1, 1, 1.18)}
-		_part(knee, "ShoeOpeningTrim", shoe_rim, AABB(Vector3(-0.065, -0.435, -0.065), Vector3(0.13, 0.025, 0.145)), 0.005, _shoes.darkened(0.25), "leather")
-	var sole := _part(knee, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
+		_part(foot, "ShoeOpeningTrim", shoe_rim, AABB(Vector3(-0.065, -0.435, -0.065), Vector3(0.13, 0.025, 0.145)), 0.005, _shoes.darkened(0.25), "leather")
+	var sole := _part(foot, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
 	_soles.append(sole)
 	_legs.append(hip)
 	_knees.append(knee)
+	_ankles.append(ankle)
 
 func _build_arm(side: float) -> void:
 	var shoulder := _pivot(_body, "LeftShoulder" if side < 0 else "RightShoulder", _shoulder_origin(side))
@@ -395,28 +401,57 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 	var running := smoothstep(3.8,6.6,speed) * _stride
 	for i in 2:
 		var phase := _phase + float(i) * PI
-		_legs[i].rotation.x = sin(phase) * stride
-		_knees[i].rotation.x = -maxf(0.0, -sin(phase)) * stride * 1.1
-		_arms[i].rotation.x = -sin(phase) * stride * 0.90 - running * 0.08
-		_elbows[i].rotation.x = 0.10 + running * 0.92 + stride * 0.15 + maxf(0.0, sin(phase)) * stride * 0.15
+		var step_position := fposmod(phase / TAU, 1.0)
+		var run_pose := _run_leg(step_position)
+		var hip := lerpf(sin(phase) * stride, run_pose.x, running)
+		var knee := lerpf(-maxf(0.0, -sin(phase)) * stride * 1.1, run_pose.y, running)
+		_legs[i].rotation.x = hip
+		_knees[i].rotation.x = knee
+		_ankles[i].rotation.x = lerpf(clampf(-hip - knee, -0.25, 0.25) * _stride, run_pose.z, running)
+		_arms[i].rotation.x = lerpf(-sin(phase) * stride * 0.85, -run_pose.x * 0.78 - 0.03, running)
+		_elbows[i].rotation.x = 0.10 + running * (0.91 - run_pose.x * 0.22) + stride * 0.18
 		if not grounded:
 			_legs[i].rotation.x = -0.14 if i == 0 else 0.19
 			_knees[i].rotation.x = -0.30
+			_ankles[i].rotation.x = -0.07
 	if is_instance_valid(_top_rig): _top_rig.sync_pose()
 	var hip_height := 0.94
 	if grounded:
 		# Follow the lowest supporting sole. The idle pose and running pose now
 		# share a ground contact instead of lifting both shoes on every stride.
 		hip_height = clampf(0.020 - _lowest_sole(), 0.80, 0.97)
-	_body.position.y = hip_height - 0.94 + sin(_breath * 1.8) * 0.002 * (1.0 - _stride)
 	_hips.position.y = hip_height
-	_body.rotation.x = -0.035 * _stride + clampf(vertical_speed * 0.0015, -0.025, 0.025)
+	_body.rotation.x = -0.035 * _stride - 0.085 * running + clampf(vertical_speed * 0.0015, -0.025, 0.025)
+	# The torso leans around the hips, so the jacket stays seated on the waist.
+	var hip_anchor := Vector3(0, 0.94, 0)
+	var breath := sin(_breath * 1.8) * 0.002 * (1.0 - _stride)
+	_body.position = Vector3(0, hip_height + breath, 0) - _body.basis * hip_anchor
+
+static func _run_leg(step_position: float) -> Vector3:
+	# The stance leg sweeps back with a nearly extended knee. In swing the
+	# heel lifts first, then the thigh advances and the foot opens for landing.
+	const TOE_OFF := 0.48
+	const CONTACT_HIP := 0.63
+	const BACK_HIP := -0.51
+	const CONTACT_KNEE := -0.17
+	if step_position < TOE_OFF:
+		var stance := step_position / TOE_OFF
+		var hip := lerpf(CONTACT_HIP, BACK_HIP, smoothstep(0.0, 1.0, stance))
+		var knee := CONTACT_KNEE - 0.26 * sin(stance * PI)
+		var landing := clampf(-hip - knee, -0.38, 0.32)
+		var ankle := lerpf(landing, -0.32, smoothstep(0.58, 1.0, stance))
+		return Vector3(hip, knee, ankle)
+	var swing := (step_position - TOE_OFF) / (1.0 - TOE_OFF)
+	var hip := lerpf(BACK_HIP, CONTACT_HIP, smoothstep(0.0, 0.85, swing))
+	var knee := CONTACT_KNEE - 1.31 * pow(sin(swing * PI), 0.84) * (1.0 - 0.25 * swing)
+	var ankle := lerpf(-0.32, clampf(-hip - knee, -0.38, 0.32), smoothstep(0.08, 0.82, swing))
+	return Vector3(hip, knee, ankle)
 
 func _lowest_sole() -> float:
 	var lowest := INF
 	for i in _soles.size():
 		var bounds := _soles[i].mesh.get_aabb()
-		var limb := _legs[i].transform * _knees[i].transform
+		var limb := _legs[i].transform * _knees[i].transform * _ankles[i].transform * (_soles[i].get_parent() as Node3D).transform
 		for corner in 8:
 			lowest = minf(lowest, (limb * bounds.get_endpoint(corner)).y)
 	return lowest

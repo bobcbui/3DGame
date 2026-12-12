@@ -40,10 +40,18 @@ func _run() -> void:
 			var eye_bounds := sclera.mesh.get_aabb()
 			_check(eye_bounds.position.y > -0.043 and eye_bounds.end.y < 0.043, "Eye opening extremes must stay inside their sampling bounds")
 			_check(avatar.find_child("CapBill", true, false) != null if hats[index] == "navy_cap" else true, "Navy cap needs a forward bill")
+			var deepest_knee := 0.0
+			var ankle_roll := 0.0
 			for frame in 180:
 				avatar.animate(1.0 / 60.0, 7.0, true, 0.0)
 				var contact: float = avatar._hips.position.y + avatar._lowest_sole()
 				_check(contact >= -0.005 and contact <= 0.035, "%s %s: running loses supporting foot contact: %.4f" % [gender, extreme, contact])
+				var waist: Vector3 = avatar._body.transform * Vector3(0,0.94,0)
+				_check(waist.distance_to(avatar._hips.position)<0.003, "The jacket waist must stay at the hips when leaning")
+				deepest_knee = minf(deepest_knee, avatar._knees[0].rotation.x)
+				ankle_roll = maxf(ankle_roll, absf(avatar._ankles[0].rotation.x))
+			_check(deepest_knee < -1.12, "The running swing must lift the heel with a bent knee")
+			_check(ankle_roll > 0.20, "Running must articulate the ankle independently")
 			print("Fit checked: ", gender, " body=", extreme, " hat=", hats[index], " hair/pack overlap=", overlap)
 			avatar.queue_free()
 			await process_frame
