@@ -125,9 +125,15 @@ var _road_paint: ShaderMaterial
 var _stone_finishes: Dictionary[Material,ShaderMaterial]
 var _scenery := Scenery.new(country)
 
-func build_landscape(warm := true) -> void:
-	add_child(outside)
+# Own both roots even when a staged load ends before the interior is built.
+func _init() -> void:
 	outside.name = "LakesideGrounds"
+	inside.name = "LakesideResidence"
+	add_child(outside)
+	add_child(inside)
+
+
+func build_landscape(warm := true) -> void:
 	stream = Stream.new()
 	outside.set_meta(Field.COVER,stream.cover)
 	stream.name = "TerrainStream"
@@ -558,8 +564,6 @@ func _timber(at: Vector3,extent: Vector3,color: Color) -> void:
 	outside.add_child(part)
 
 func build_interior() -> void:
-	add_child(inside)
-	inside.name = "LakesideResidence"
 	inside.position = castle_point(Vector3.ZERO)
 	inside.rotation.y = PI
 	solid(inside,Vector3(0,-.16,0),Vector3(31.2,.32,12))

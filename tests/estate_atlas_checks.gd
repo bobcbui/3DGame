@@ -12,7 +12,6 @@ func _initialize() -> void:
 func verify() -> void:
 	var estate := World.new()
 	root.add_child(estate)
-	estate.add_child(estate.outside)
 	World.AtlasCrossings.build(estate)
 	await physics_frame
 	await physics_frame
@@ -66,12 +65,24 @@ func _check_map() -> void:
 	var map := Chart.new()
 	map.overview = true
 	map.size = Vector2(1080,720)
-	map._zoom = 6.0
 	root.add_child(map)
 	var bridge := Atlas.crossings()[0]
 	var center := bridge.grade[bridge.grade.size()/2]
 	var point := Vector2(center.x,center.z)
-	map._map_pan = point-Geo.BOUNDS.get_center()
+	assert(Chart._chart_texture() != null)
+	for row: Dictionary in Atlas.DATA.data.regions:
+		var anchor := Atlas.to_world(Vector2(row.x, row.y))
+		map.focus_region(int(row.id))
+		assert(map.project(anchor).distance_to(map._frame().get_center()) < .01)
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+		wheel.pressed = true
+		wheel.position = Vector2(340, 430)
+		var before := map._world_point(wheel.position)
+		map._gui_input(wheel)
+		assert(map.project(before).distance_to(wheel.position) < .01)
+	map._zoom = 6.0
+	map._map_pan = map._map_coordinate(point) - map._site().get_center()
 	assert(map._select_point(map.project(point)+Vector2(4,1)).is_equal_approx(point))
 	assert(not Atlas.road_traces()[0].is_empty())
 
