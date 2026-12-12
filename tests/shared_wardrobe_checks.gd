@@ -35,6 +35,9 @@ func _check() -> void:
 		_press(hub.screen, button_name)
 		await hub.game_entered
 		_verify_outfit(hub.screen.character, outfit)
+		assert(hub.screen.character.settings.hair_style == 9)
+		var strands: MeshInstance3D = hub.screen.character.hair_accessory.strands
+		assert(is_instance_valid(strands) and strands.layers == hub.screen.character.render_layer)
 		if hub.screen is Cultivation:
 			hub.screen.journal.wardrobe_apply_requested.emit({"head": "cloud_cap"})
 			assert(not hub.screen.character.wardrobe_nodes.hat.visible)
@@ -105,6 +108,10 @@ func _check_workshop(hub: Control) -> Dictionary:
 	studio._reset_wardrobe()
 	assert(avatar.wardrobe_nodes.is_empty())
 	studio.undo_button.pressed.emit()
+	_verify_outfit(avatar, outfit)
+	tabs.current_tab = hub.LobbyTab.FACE
+	studio._select_category(studio.Pane.HAIR)
+	studio._set_bangs(9)
 	_verify_outfit(avatar, outfit)
 	studio.save_button.pressed.emit()
 	tabs.current_tab = hub.LobbyTab.GAMES
