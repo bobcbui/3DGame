@@ -2,6 +2,7 @@ extends "res://scripts/rigged_avatar.gd"
 ## Same animation, morph kernel and wardrobe as the lobby. Swap only the
 ## skin of the face, before fitting the live morph and expression vertices.
 
+const Eyewear := preload("res://games/sdf/hybrid_eyewear.gd")
 const PORTRAITS := preload("res://games/sdf/portrait_sculpt.res")
 static var _portrait_surfaces: Dictionary[Mesh, Array] = {}
 var sculpted := false
@@ -66,3 +67,7 @@ func _fit_clothing(equipped: Dictionary) -> void:
 		if is_instance_valid(piece):
 			var fabric := piece.material_override as ShaderMaterial
 			if fabric: fabric.set_shader_parameter("illustrated", true)
+
+func _sync_shared_wardrobe() -> void:
+	super._sync_shared_wardrobe()
+	Eyewear.fit(self)

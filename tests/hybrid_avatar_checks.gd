@@ -50,6 +50,12 @@ func _run() -> void:
 					for pose: Array in face.surface_get_blend_shape_arrays(i):
 						assert(pose[Mesh.ARRAY_VERTEX].size() == face.surface_get_array_len(i))
 			assert(actor.rig.wardrobe_nodes.size() == data.wardrobe.size())
+			if cut > 0:
+				var glasses := actor.rig.wardrobe_nodes.glasses.get_child(0) as MeshInstance3D
+				assert(glasses.mesh.resource_path.is_empty())
+				var arrays := glasses.mesh.surface_get_arrays(0)
+				for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
+					assert(n.is_finite() and n.is_normalized())
 			assert(actor.locks.attachment.get_parent() == actor.rig.skeleton)
 			assert(actor.locks.attachment.bone_idx == actor.rig.skeleton.find_bone("J_Bip_C_Head"))
 			assert(actor.rig.skeleton.global_basis.z.normalized().is_equal_approx(Vector3.BACK))
@@ -78,6 +84,17 @@ func _run() -> void:
 			assert(not actor.build({"version":99}) and actor.locks.strands.mesh == hair)
 			await process_frame
 			assert(actor.find_children("TempleLocks", "BoneAttachment3D", true, false).size() == 1)
+	# Refit the same mount in place, then unequip and verify no orphan.
+	var look := Profile.defaults()
+	look.wardrobe = {"glasses":"oval_teal"}
+	look.face_width = 0.0
+	assert(actor.build(look))
+	var frame := actor.rig.wardrobe_nodes.glasses.get_child(0) as MeshInstance3D
+	var width := frame.mesh.get_aabb().size.x
+	look.face_width = 100.0
+	assert(actor.build(look) and frame.mesh.get_aabb().size.x > width)
+	look.wardrobe.clear()
+	assert(actor.build(look) and not actor.rig.wardrobe_nodes.has("glasses"))
 	actor.free()
 	print("HYBRID_AVATAR_OK")
 	quit()
