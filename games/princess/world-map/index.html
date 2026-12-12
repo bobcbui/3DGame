@@ -52,6 +52,8 @@
     #markers button:hover, #markers button:focus-visible { z-index: 2; background: #26444b; }
     #markers .region-pin { border-radius: 99px; padding: 4px 9px; font-size: clamp(11px, 1.1vw, 15px); white-space: nowrap; }
     #markers .place-pin { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+    #markers .travel-pin { transform: translate(-50%, -50%) scale(var(--marker-scale, 1)) translateX(31px); }
+    #markers .place-pin.travel-pin::before { position:absolute; right:100%; width:10px; height:1px; border-radius:0; }
     #markers .place-pin::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pin); }
     #markers .place-pin[aria-pressed="true"] { outline: 2px solid #f8f4df; z-index: 2; }
     .north {
@@ -68,13 +70,14 @@
     .layer-toggle { display: flex; align-items: center; gap: 6px; }
     .layer-toggle select { border: 1px solid var(--line); border-radius: 7px; background: #13232a; padding: 5px 8px; }
     #cursor-coordinate { color:#f3dfb8; font-variant-numeric:tabular-nums; }
-    .map-overview { position: absolute; z-index: 3; right: 12px; top: 54px; width: clamp(148px, 18vw, 238px); aspect-ratio: 3 / 2; border: 1px solid #d9c391; border-radius: 9px; overflow: hidden; background: #13232a; box-shadow: 0 4px 18px #071014ad; }
+    .map-overview { pointer-events:none; position: absolute; z-index: 3; right: 12px; top: 54px; width: clamp(110px, min(18vw, 24vh), 238px); aspect-ratio: 3 / 2; border: 1px solid #d9c391; border-radius: 9px; overflow: hidden; background: #13232a; box-shadow: 0 4px 18px #071014ad; }
     .map-overview img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .map-overview svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .map-overview rect { fill: #ffe7a61c; stroke: #ffe2a5; stroke-width: 5; vector-effect: non-scaling-stroke; }
     .map-overview circle { fill: #ffd073; stroke: #14242a; stroke-width: 3; vector-effect: non-scaling-stroke; }
     .map-overview[hidden] { display: none; }
-    #markers .place-pin.show-index::after { content: attr(data-label); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(var(--label-scale, 1)); padding: 1px 3px; border-radius: 4px; color: #f8edcc; font-size: 10px; line-height: 1; background: #14242ae8; white-space: nowrap; }
+    .map-overview.on-left { left:56px; right:auto; top:12px; }
+    #markers .place-pin.show-index::after { content: attr(data-label); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 1px 3px; border-radius: 4px; color: #f8edcc; font-size: 10px; line-height: 1; background: #14242ae8; white-space: nowrap; }
     input[type="checkbox"] { accent-color: var(--gold); }
     aside { padding: 13px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
     .filter { display: grid; gap: 8px; }
@@ -116,6 +119,10 @@
     .context-details { min-width:0; }
     #compare-info { color:var(--muted); font-size:14px; }
     #compare-info p { margin:4px 0; }
+    #compare-info b, .compare-context summary { color:var(--gold); }
+    .compare-pair a { display:block; cursor:zoom-in; }
+    .compare-context summary { cursor:pointer; font-size:14px; }
+    #scene-prompt, #scene-style { color:var(--muted); font-size:14px; margin:4px 0; }
     .nearby-panel { margin-top:10px; padding-top:9px; border-top:1px solid var(--line); }
     .nearby-panel h3 { margin:0 0 7px; font-size:14px; color:#f2dfb8; }
     #nearby-places { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px; }
@@ -123,6 +130,9 @@
     .neighbor-card:hover { border-color:var(--gold); background:#294044; }
     .neighbor-card span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .neighbor-card small { flex:none; color:var(--muted); }
+    @media (max-width: 1100px) {
+      .atlas { grid-template-columns:minmax(0, 1fr) 230px; }
+    }
     @media (max-width: 800px) {
       .atlas { grid-template-columns: minmax(0, 1fr) minmax(155px, 34%); }
       aside { width: 100%; }
@@ -146,7 +156,7 @@
       <figure aria-label="地表与地下地点分布">
         <div class="map">
           <div id="world-layer">
-            <img class="terrain" src="world-terrain-island.png" width="1536" height="1024" alt="四面环海的岛屿地图，雪岭融水穿过高原与城镇流向东南湿地，西侧有森林和田园。">
+            <img class="terrain" src="island-art.png" width="1536" height="1024" alt="四面环海的岛屿地图，雪岭融水穿过高原与城镇流向东南湿地，西侧有森林和田园。">
             <canvas id="routes" width="1536" height="1024" aria-hidden="true"></canvas>
             <div id="markers" aria-label="地图地点"></div>
           </div>
@@ -156,7 +166,7 @@
           </div>
           <span class="north" aria-label="北方朝上">北 ↑</span>
           <div class="map-overview" id="map-overview" hidden aria-label="全岛位置总览">
-            <img id="overview-terrain" src="world-terrain-island.png" alt="全岛位置总览">
+            <img id="overview-terrain" src="island-art.png" alt="全岛位置总览">
             <svg viewBox="0 0 1536 1024" aria-hidden="true">
               <rect id="overview-window" x="0" y="0" width="1536" height="1024"></rect>
               <circle id="overview-active" cx="768" cy="512" r="14" hidden></circle>
@@ -191,8 +201,8 @@
   <dialog id="compare-dialog" aria-labelledby="compare-title">
     <div class="compare-head"><h2 id="compare-title"></h2><button class="control" id="compare-close" type="button">关闭</button></div>
     <div class="compare-pair">
-      <figure><figcaption>参考原图</figcaption><img id="compare-source" alt="参考原图"></figure>
-      <figure><figcaption>游戏实机视图</figcaption><img id="compare-game" alt="游戏实机视图"></figure>
+      <figure><figcaption>美术效果图</figcaption><a target="_blank" rel="noopener" title="打开大图"><img id="compare-source" alt="美术效果图"></a></figure>
+      <figure><figcaption>游戏实机截图</figcaption><a target="_blank" rel="noopener" title="打开大图"><img id="compare-game" alt="游戏实机截图"></a></figure>
     </div>
     <div class="compare-context">
       <figure>
@@ -206,6 +216,7 @@
       </figure>
       <div class="context-details">
         <div id="compare-info"></div>
+        <details><summary>展开地点与风格提示词</summary><p id="scene-prompt"></p><p id="scene-style"></p></details>
         <section class="nearby-panel" aria-labelledby="nearby-title">
           <h3 id="nearby-title">相邻地点 · 沿路线继续查看</h3>
           <div id="nearby-places"></div>
@@ -219,22 +230,12 @@
     (() => {
       "use strict";
 
-      const { width, height, regions, points, connections, roadTraces } = window.WORLD_MAP;
+      const { width, height, regions, travelPoints, roadTraces } = window.WORLD_MAP;
+      // Travel destinations have stable game IDs separate from the terrain generator's points.
+      const points = [...window.WORLD_MAP.points, ...travelPoints];
+      const connections = [...window.WORLD_MAP.connections, ...travelPoints.map(p => [p.near, p.id, "传送"])];
       const cameras = new Map((window.WORLD_CAMERAS || []).map(camera => [camera.id, camera]));
-      // Captured game views use the pre-expansion world scale. Reproject their
-      // camera XZ positions into atlas pixels around the shared control point.
-      const cameraMapAnchor = { worldX: -128, worldZ: 194, pixelX: 1018, pixelY: 566 };
-      const cameraMetresPerPixel = 3.75;
-      for (const point of points) {
-        const camera = cameras.get(point.id);
-        if (!camera || point.region === 6 || !Array.isArray(camera.eye)) continue;
-        const x = cameraMapAnchor.pixelX + (Number(camera.eye[0]) - cameraMapAnchor.worldX) / cameraMetresPerPixel;
-        const y = cameraMapAnchor.pixelY + (Number(camera.eye[2]) - cameraMapAnchor.worldZ) / cameraMetresPerPixel;
-        if (x >= 0 && x <= width && y >= 0 && y <= height) {
-          point.x = x;
-          point.y = y;
-        }
-      }
+      // Markers belong to the atlas. A camera may stand several metres away, or underground.
       const byId = new Map(points.map(point => [point.id, point]));
       const exits = new Map(points.map(point => [point.id, []]));
       for (const [from, to, mode] of connections) {
@@ -254,6 +255,7 @@
       const canvas = routesElement.getContext("2d");
       const mapViewport = document.querySelector(".map");
       const terrainImage = document.querySelector(".terrain");
+      const mapCaption = document.querySelector(".atlas > figure > figcaption");
       const overview = find("map-overview");
       const overviewImage = find("overview-terrain");
       const overviewWindow = find("overview-window");
@@ -271,9 +273,9 @@
 
       const number = id => String(id).padStart(3, "0");
       // The completed island reframes the original map within the same image size.
-      const islandPoint = point => ({ x: point.x * .84 + 215, y: point.y * .82 + 119 });
+      const islandPoint = point => point.illustration || ({ x: point.x * .84 + 215, y: point.y * .82 + 119 });
       const mapPoint = point => gameTerrain ? { x: point.x, y: point.y } : islandPoint(point);
-      const mapSource = mode => mode ? "../princess/assets/estate_atlas_chart.png" : "world-terrain-island.png";
+      const mapSource = mode => mode ? "../assets/estate_atlas_chart.png" : "island-art.png";
       const pinStyle = (el, color) => el.style.setProperty("--pin", color);
       const button = () => Object.assign(document.createElement("button"), { type: "button" });
       const small = value => Object.assign(document.createElement("small"), { textContent: value });
@@ -312,27 +314,44 @@
         openComparison(point);
       }
 
-      function setImageWithFallback(image, src, message) {
-        image.onerror = () => {
-          image.onerror = null;
-          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#152a2d"/><path d="M0 430 Q180 320 360 430 T800 400 V600 H0Z" fill="#234345"/><text x="400" y="290" text-anchor="middle" fill="#e7d6aa" font-size="28" font-family="Microsoft YaHei,sans-serif">${message}</text></svg>`;
-          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-          image.alt = message;
-        };
+      function showImage(id, src, description) {
+        const image = find(id);
+        image.alt = description;
         image.src = src;
+        image.parentElement.href = src;
       }
 
       function openComparison(point) {
-        const camera = cameras.get(point.id) || {};
-        find("compare-title").textContent = `${number(point.id)} · ${point.name} · 原图 / 实机对照`;
-        setImageWithFallback(find("compare-source"), point.src, "该地点的参考图尚未收录");
-        setImageWithFallback(find("compare-game"), `../../artifacts/estate-map-reference-review/game-full/${number(point.id)}.jpg`, "该地点尚无实机截图");
+        const camera = cameras.get(point.id);
+        find("compare-title").textContent = `${number(point.id)} · ${point.name} · 效果图与实机对照`;
+        showImage("compare-source", point.src, `${point.name}的美术效果图`);
+        showImage("compare-game", point.gameSrc, `${point.name}的游戏实机截图`);
         drawLocationContext(point);
         drawNearbyPlaces(point);
-        const xyz = values => values ? `(${values.map(v => Number(v).toFixed(2)).join(", ")}) m` : "—";
-        const prompt = `原创二次元半写实 3D 实时游戏画面；${point.position}；${camera.view || "按参考图的机位和地标布局还原"}；保留当前世界地图地形与道路关系。`;
-        find("compare-info").innerHTML = `<p><b>地点：</b>${point.position}</p><p><b>大地图坐标：</b>(${Number(point.x).toFixed(1)}, ${Number(point.y).toFixed(1)}) / ${width} × ${height}</p><p><b>所属地区：</b>${regions[point.region].name}　<b>站立地面：</b>${camera.standing || "自然地面"}　<b>拍摄时刻：</b>${camera.time ?? "—"} h</p><p><b>相机眼位：</b>${xyz(camera.eye)}　<b>取景目标：</b>${xyz(camera.aim)}</p><p><b>机位角度：</b>朝向 ${camera.heading == null ? "—" : Number(camera.heading).toFixed(1)+"°"}，俯仰 ${camera.pitch == null ? "—" : Number(camera.pitch).toFixed(1)+"°"}，FOV ${camera.fov ?? "—"}°</p><p><b>场景提示词：</b>${prompt}</p>`;
+        const xyz = values => `(${values.map(v => v.toFixed(2)).join(", ")}) m`;
+        const minutes = Math.round(camera.time * 60);
+        const clock = [Math.floor(minutes / 60) % 24, minutes % 60].map(v => String(v).padStart(2, "0")).join(":");
+        const pixel = n => Math.round(n * 100) / 100;
+        const info = find("compare-info");
+        info.replaceChildren();
+        for (const [label, value] of [
+          ["地点", `${regions[point.region].name} · ${point.position}`],
+          ["游戏地图坐标", `(${pixel(point.x)}, ${pixel(point.y)}) / ${width} × ${height}`],
+          ["拍摄时刻", `${clock}　${camera.standing}`],
+          ["相机眼位", `${xyz(camera.eye)}　取景目标　${xyz(camera.aim)}`],
+          ["机位角度", `朝向 ${camera.heading.toFixed(1)}°，俯仰 ${camera.pitch.toFixed(1)}°，FOV ${camera.fov}°`],
+          ["场景提示词", camera.view]
+        ]) {
+          const line = document.createElement("p");
+          const title = document.createElement("b");
+          title.textContent = label;
+          line.append(title, "　", value);
+          info.append(line);
+        }
+        find("scene-prompt").textContent = camera.prompt;
+        find("scene-style").textContent = window.WORLD_MAP_STYLE;
         if (!dialog.open) dialog.showModal();
+        dialog.scrollTop = 0;
       }
 
       function drawNearbyPlaces(point) {
@@ -354,6 +373,13 @@
           card.addEventListener("click", () => selectPlace(exit.point, "context"));
           nearbyPlaces.append(card);
         }
+      }
+
+      // The game height grid includes the last row and column of boundary samples.
+      function drawTerrain(ctx, x, y, w, h, ...destination) {
+        const sx = terrainImage.naturalWidth / width;
+        const sy = terrainImage.naturalHeight / height;
+        ctx.drawImage(terrainImage, x * sx, y * sy, w * sx, h * sy, ...destination);
       }
 
       function drawLocationContext(point) {
@@ -379,7 +405,7 @@
         const cropY = Math.max(0, Math.min(height - cropHeight, center.y - cropHeight * .5));
         const toCanvas = position => [(position.x - cropX) / cropWidth * contextCanvas.width, (position.y - cropY) / cropHeight * contextCanvas.height];
         context.clearRect(0, 0, contextCanvas.width, contextCanvas.height);
-        context.drawImage(terrainImage, cropX, cropY, cropWidth, cropHeight, 0, 0, contextCanvas.width, contextCanvas.height);
+        drawTerrain(context, cropX, cropY, cropWidth, cropHeight, 0, 0, contextCanvas.width, contextCanvas.height);
         context.lineJoin = "round";
         context.lineCap = "round";
         for (const trace of roadTraces) {
@@ -422,10 +448,10 @@
         } else if (camera && Number.isFinite(Number(camera.heading))) {
           const heading = Number(camera.heading) * Math.PI / 180;
           const mapLength = Math.max(28, Math.min(72, cropWidth * .16));
-          const tip = mapPoint({
-            x: point.x + Math.sin(heading) * mapLength,
-            y: point.y - Math.cos(heading) * mapLength
-          });
+          const tip = {
+            x: selectedMapPoint.x + Math.sin(heading) * mapLength,
+            y: selectedMapPoint.y - Math.cos(heading) * mapLength
+          };
           const [tipX, tipY] = toCanvas(tip);
           context.beginPath();
           context.moveTo(...selectedCanvasPoint);
@@ -460,7 +486,7 @@
           context.stroke();
         }
         const selected = toCanvas(mapPoint(point));
-        context.font = "600 14px Microsoft YaHei UI, sans-serif";
+        context.font = "600 24px Microsoft YaHei UI, sans-serif";
         context.textBaseline = "bottom";
         context.fillStyle = "#102126";
         context.fillText(`${number(point.id)} ${point.name}`, selected[0] + 10, selected[1] - 10);
@@ -498,7 +524,6 @@
       function updateMapTransform() {
         mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`;
         mapLayer.style.setProperty("--marker-scale", 1 / mapZoom);
-        mapLayer.style.setProperty("--label-scale", mapZoom);
         updateOverview();
       }
 
@@ -521,13 +546,16 @@
           ? { x: imageX, y: imageY }
           : { x: (imageX - 215) / .84, y: (imageY - 119) / .82 };
         const nearest = points.reduce((best, point) => {
-          const distance = Math.hypot(point.x - pixel.x, point.y - pixel.y);
+          const pos = mapPoint(point);
+          const distance = Math.hypot(pos.x - imageX, pos.y - imageY);
           return distance < best.distance ? { point, distance } : best;
         }, { point: null, distance: Infinity });
         const inBounds = pixel.x >= 0 && pixel.x <= width && pixel.y >= 0 && pixel.y <= height;
-        const place = nearest.distance < 22 ? ` · ${nearest.point.name}` : "";
+        const hit = byId.get(Number(event.target.closest("[data-place]")?.dataset.place));
+        const place = hit || (nearest.distance < 18 ? nearest.point : null);
+        const coordinates = hit || pixel;
         cursorCoordinate.textContent = inBounds
-          ? `地图坐标：${Math.round(pixel.x)}, ${Math.round(pixel.y)}${place}`
+          ? `地图坐标：${Math.round(coordinates.x)}, ${Math.round(coordinates.y)}${place ? " · " + place.name : ""}`
           : "地图坐标：海域";
       }
 
@@ -631,7 +659,6 @@
         if (locations.length === 0) {
           mapLayer.style.transform = "translate(0px, 0px) scale(1)";
           mapLayer.style.removeProperty("--marker-scale");
-          mapLayer.style.removeProperty("--label-scale");
           updateOverview();
           return;
         }
@@ -644,20 +671,18 @@
         const rect = mapViewport.getBoundingClientRect();
         const layerWidth = mapLayer.offsetWidth;
         const layerHeight = mapLayer.offsetHeight;
-        mapZoom = Math.max(1, Math.min(3.4, rect.width / (layerWidth * (maxX - minX + 220) / width), rect.height / (layerHeight * (maxY - minY + 180) / height)));
+        const availableHeight = Math.max(1, rect.height - mapCaption.offsetHeight - 12);
+        mapZoom = Math.max(1, Math.min(3.4, rect.width / (layerWidth * (maxX - minX + 220) / width), availableHeight / (layerHeight * (maxY - minY + 180) / height)));
         const centerX = (minX + maxX) * .5 / width * layerWidth;
         const centerY = (minY + maxY) * .5 / height * layerHeight;
         panX = rect.width * .5 - centerX * mapZoom;
-        panY = rect.height * .5 - centerY * mapZoom;
-        mapLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${mapZoom})`;
-        mapLayer.style.setProperty("--marker-scale", 1 / mapZoom);
-        mapLayer.style.setProperty("--label-scale", mapZoom);
-        updateOverview();
+        panY = availableHeight * .5 - centerY * mapZoom;
+        updateMapTransform();
       }
 
       function render() {
         const term = search.value.trim().toLowerCase();
-        const overview = activeRegion === null && !term;
+        const atOverview = activeRegion === null && !term;
         const exact = term && points.find(point => point.name === term || number(point.id) === term);
         const matches = exact ? [exact] : points.filter(point => {
           if (term) {
@@ -666,16 +691,33 @@
           }
           return point.region === activeRegion;
         });
-        mapMarkers.replaceChildren(...(overview ? regions.map(regionPin) : matches.map(placePin)));
-        mapLayer.classList.toggle("show-place-index", !overview);
-        fitMap(overview ? [] : matches);
-        list.replaceChildren(...(overview ? regions.map(regionRow)
-          : matches.map(point => placeRow(point, "list", term ? regions[point.region].short : number(point.id)))));
-        results.textContent = overview ? "地区" : `${matches.length} 个地点`;
-        find("map-hint").textContent = overview ? "滚轮缩放 · 拖动浏览 · 选择地区查看地点 · Ctrl+C 截图"
+        mapMarkers.replaceChildren(...(atOverview ? regions.map(regionPin) : matches.map(placePin)));
+        // Keep a nearby fast-travel pin clickable without moving its atlas coordinates.
+        if (gameTerrain) {
+          for (const destination of travelPoints) {
+            const pin = mapMarkers.querySelector(`[data-place="${destination.id}"]`);
+            if (pin && mapMarkers.querySelector(`[data-place="${destination.near}"]`)) pin.classList.add("travel-pin");
+          }
+        }
+        list.replaceChildren(...(atOverview ? regions.map(regionRow)
+          : matches.map(point => placeRow(point, "list", point.near ? "传送点" : term ? regions[point.region].short : number(point.id)))));
+        results.textContent = atOverview ? "地区" : `${matches.length} 个地点`;
+        find("map-hint").textContent = atOverview ? "滚轮缩放 · 拖动浏览 · 选择地区查看地点 · Ctrl+C 截图"
           : activeRegion === 6 ? "虚线表示地下通道 · 滚轮缩放 · Ctrl+C 截图"
           : term ? "搜索结果已标在地图上 · 滚轮缩放 · Ctrl+C 截图"
           : `${regions[activeRegion].name} · 点击地点看详情 · 滚轮缩放 · Ctrl+C 截图`;
+        mapLayer.classList.toggle("show-place-index", !atOverview);
+        fitMap(atOverview ? [] : matches);
+        // Keep the inset away from markers such as the lighthouse on the northeast coast.
+        overview.classList.remove("on-left");
+        if (!overview.hidden) {
+          const bounds = overview.getBoundingClientRect();
+          const overlaps = [...mapMarkers.children].some(pin => {
+            const r = pin.getBoundingClientRect();
+            return r.left < bounds.right && r.right > bounds.left && r.top < bounds.bottom && r.bottom > bounds.top;
+          });
+          overview.classList.toggle("on-left", overlaps);
+        }
         drawRoutes();
       }
 
@@ -805,7 +847,7 @@
         const dw = (sourceRight - sourceLeft) / width * layerWidth * mapZoom;
         const dh = (sourceBottom - sourceTop) / height * layerHeight * mapZoom;
         if (sourceRight > sourceLeft && sourceBottom > sourceTop) {
-          ctx.drawImage(terrainImage, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop, dx, dy, dw, dh);
+          drawTerrain(ctx, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop, dx, dy, dw, dh);
           ctx.drawImage(routesElement, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop, dx, dy, dw, dh);
         }
         drawCaptureMarkers(ctx, viewportRect);
@@ -908,13 +950,6 @@
         regionInput.value = "";
         render();
       });
-      find("compare-source").addEventListener("error", event => {
-        const img = event.currentTarget;
-        const fallback = `../../artifacts/estate-map-reference-review/source/${number(activeId)}.jpg`;
-        if (!img.src.endsWith(fallback.replaceAll("../", ""))) img.src = fallback;
-        else img.alt = "原图未找到：请检查本地参考图片目录";
-      });
-      find("compare-game").addEventListener("error", event => { event.currentTarget.alt = "实机截图未找到：该地点尚未完成截图"; });
       render();
     })();
   </script>
