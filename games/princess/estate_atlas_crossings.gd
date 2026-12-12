@@ -2,6 +2,7 @@ extends RefCounted
 ## Bridge deck, rails and walking surface use one surveyed centerline.
 
 const Atlas := preload("res://games/princess/estate_atlas.gd")
+const Landmark := preload("res://games/princess/estate_landmark.gd")
 const Masonry := preload("res://games/princess/assets/atlas_ashlar_span.glb")
 const StoneRail := preload("res://games/princess/assets/atlas_stone_rail.glb")
 const TimberRail := preload("res://games/princess/assets/atlas_timber_rail.glb")
@@ -277,6 +278,8 @@ static func _batch(world,root: Node3D,asset: PackedScene,title: String,placement
 		geometry = geometry.duplicate() as Mesh
 		for surface in geometry.get_surface_count():
 			geometry.surface_set_material(surface,part.get_active_material(surface))
+	else:
+		geometry = Landmark.dress(root,asset,geometry,adjusted)
 	world.Field.batch_mesh(root,title,geometry,adjusted,reach)
 	if title!="ReedBeds":
 		var node_view := root.get_node(NodePath(title)) as MultiMeshInstance3D
