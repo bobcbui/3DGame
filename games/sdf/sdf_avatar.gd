@@ -28,6 +28,7 @@ var _knees: Array[Node3D] = []
 var _ankles: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _elbows: Array[Node3D] = []
+var _hands: Array[Node3D] = []
 var _soles: Array[MeshInstance3D] = []
 var _phase := 0.0
 var _stride := 0.0
@@ -51,6 +52,7 @@ func build(appearance: Dictionary) -> void:
 	_ankles.clear()
 	_arms.clear()
 	_elbows.clear()
+	_hands.clear()
 	_soles.clear()
 	settings = Profile.validate(appearance)
 	_male = settings.gender == "male"
@@ -300,16 +302,36 @@ func _build_leg(side: float) -> void:
 
 func _build_arm(side: float) -> void:
 	var shoulder := _pivot(_body, "LeftShoulder" if side < 0 else "RightShoulder", _shoulder_origin(side))
-	shoulder.rotation.z = side * 0.13
+	shoulder.rotation.z = side * 0.088
 	var elbow := _pivot(shoulder, "Elbow", GarmentSkin.ELBOW)
 	var hand := _pivot(elbow, "Hand", Vector3(0, -0.27, 0))
-	var fingers: Array = [_ellipsoid(Vector3(0, -0.042, 0), Vector3(0.033, 0.045, 0.021)),
-		_ellipsoid(Vector3(0, -0.002, 0), Vector3(0.025, 0.027, 0.019))]
+	hand.rotation.y = -side * 1.18
+	# Palm faces the thigh. Each finger bends gradually toward the palm,
+	# with the little finger shorter and more curled than the index.
+	var palm := _loft([
+		Vector4(-0.082, 0.024, 0.010, 0.004),
+		Vector4(-0.069, 0.036, 0.015, 0.001),
+		Vector4(-0.043, 0.037, 0.019, 0.001),
+		Vector4(-0.009, 0.027, 0.020, 0.000),
+		Vector4(0.019, 0.024, 0.018, 0.000)])
+	var fingers: Array = []
 	for i in 4:
-		var x := (float(i) - 1.5) * 0.016
-		fingers.append(_segment(Vector3(x, -0.071, -0.001), Vector3(x, -0.12 + absf(float(i) - 1.3) * 0.009, -0.009), 0.008, 0.006))
-	fingers.append(_segment(Vector3(-side * 0.034, -0.029, -0.001), Vector3(-side * 0.052, -0.071, -0.012), 0.012, 0.008))
-	_part(hand, "PalmAndFingers", {"op": "smooth_union", "smoothness": 0.007, "children": fingers}, AABB(Vector3(-0.07, -0.14, -0.042), Vector3(0.14, 0.17, 0.084)), 0.003, _skin, "skin")
+		var x := side * (i - 1.5) * 0.0173
+		var length: float = [0.064, 0.071, 0.066, 0.052][i]
+		var curl := 0.015 + 0.004 * i
+		var a := Vector3(x, -0.066 + 0.002 * i, 0)
+		var b := a + Vector3(x * 0.08, -length * 0.48, curl * 0.12)
+		var c := b + Vector3(-x * 0.035, -length * 0.30, curl * 0.45)
+		var d := c + Vector3(-x * 0.06, -length * 0.14, curl * 0.43)
+		fingers.append({"op":"smooth_union", "smoothness":0.002,
+			"children":[_segment(a,b,0.0086,0.0076), _segment(b,c,0.0077,0.0067), _segment(c,d,0.0068,0.0057)]})
+	var joint := Vector3(-side * 0.043, -0.052, 0.018)
+	var thumb := {"op":"smooth_union", "smoothness":0.007, "children":[
+		_segment(Vector3(-side * 0.018,-0.021,0.006),joint,0.016,0.011),
+		_segment(joint,Vector3(-side * 0.044,-0.078,0.035),0.011,0.0075)]}
+	var field := {"op":"smooth_union", "smoothness":0.005, "children":[palm, _union(fingers), thumb]}
+	_part(hand, "PalmAndFingers", field, AABB(Vector3(-0.063,-0.147,-0.029), Vector3(0.126,0.18,0.082)), 0.0026, _skin, "skin")
+	_hands.append(hand)
 	_arms.append(shoulder)
 	_elbows.append(elbow)
 
@@ -371,8 +393,15 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 		_legs[i].rotation.x = hip
 		_knees[i].rotation.x = knee
 		_ankles[i].rotation.x = lerpf(clampf(-hip - knee, -0.25, 0.25) * _stride, run_pose.z, running)
-		_arms[i].rotation.x = lerpf(-sin(phase) * stride * 0.85, -run_pose.x * 0.78 - 0.03, running)
-		_elbows[i].rotation.x = 0.10 + running * (0.91 - run_pose.x * 0.22) + stride * 0.18
+		# Offset the arm swing slightly from the footfall. The shoulders use
+		# opposite phases even while both thighs pass under the body.
+		var swing := -cos(phase + 0.43)
+		var side := -1.0 if i == 0 else 1.0
+		_arms[i].rotation.x = lerpf(-0.10 - sin(phase) * stride * 0.88, -0.24 + swing * 0.78, running)
+		_arms[i].rotation.z = side * (0.088 + running * 0.039)
+		_elbows[i].rotation.x = lerpf(0.26 + stride * 0.45, 1.42 + swing * 0.14, running)
+		_elbows[i].rotation.z = -side * (0.081 + 0.15 * running)
+		_hands[i].rotation = Vector3(0.05 - 0.11 * running, -side * (1.18 + running * 0.27), -side * 0.11)
 		if not grounded:
 			_legs[i].rotation.x = -0.14 if i == 0 else 0.19
 			_knees[i].rotation.x = -0.30
@@ -385,7 +414,11 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 		# share a ground contact instead of lifting both shoes on every stride.
 		hip_height = clampf(0.020 - _lowest_sole(), 0.80, 0.97)
 	_hips.position.y = hip_height
-	_body.rotation.x = -0.035 * _stride - 0.085 * running + clampf(vertical_speed * 0.0015, -0.025, 0.025)
+	var twist := lerpf(sin(_phase), cos(_phase + 0.43), running) * _stride
+	_body.rotation.y = -0.095 * twist
+	_head.rotation.y = 0.069 * twist
+	_body.rotation.x = -0.035 * _stride - 0.126 * running + clampf(vertical_speed * 0.0015, -0.025, 0.025)
+	_head.rotation.x = -_body.rotation.x * 0.65
 	# The torso leans around the hips, so the jacket stays seated on the waist.
 	var hip_anchor := Vector3(0, 0.94, 0)
 	var breath := sin(_breath * 1.8) * 0.002 * (1.0 - _stride)
@@ -406,7 +439,8 @@ static func _run_leg(step_position: float) -> Vector3:
 		var ankle := lerpf(landing, -0.32, smoothstep(0.58, 1.0, stance))
 		return Vector3(hip, knee, ankle)
 	var swing := (step_position - TOE_OFF) / (1.0 - TOE_OFF)
-	var hip := lerpf(BACK_HIP, CONTACT_HIP, smoothstep(0.0, 0.85, swing))
+	var hip := lerpf(BACK_HIP, CONTACT_HIP, smoothstep(0.0, 0.78, swing))
+	hip += 0.27 * pow(sin(swing * PI), 2.0)
 	var knee := CONTACT_KNEE - 1.31 * pow(sin(swing * PI), 0.84) * (1.0 - 0.25 * swing)
 	var ankle := lerpf(-0.32, clampf(-hip - knee, -0.38, 0.32), smoothstep(0.08, 0.82, swing))
 	return Vector3(hip, knee, ankle)
