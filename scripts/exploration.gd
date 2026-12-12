@@ -85,7 +85,7 @@ func _ready() -> void:
 	collision.position.y = 0.025 + capsule.height * 0.5
 	player.add_child(collision)
 	world.add_child(player)
-	character = RiggedAvatar.spawn_in_world(player, character_data, PI, _local_avatar_mask())
+	character = _spawn_avatar(player, character_data, PI, _local_avatar_mask())
 	if not first_person:
 		_build_foot_contacts(world)
 	camera = Camera3D.new()
@@ -110,6 +110,9 @@ func _ready() -> void:
 
 func _prepare_session() -> void:
 	pass
+
+func _spawn_avatar(parent: Node3D, data: Dictionary, facing: float, layer_mask := 1) -> RiggedAvatar:
+	return RiggedAvatar.spawn_in_world(parent, data, facing, layer_mask)
 
 func _local_avatar_mask() -> int:
 	return (1 << (LOCAL_AVATAR_LAYER - 1)) if first_person else 1

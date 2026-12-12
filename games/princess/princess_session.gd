@@ -7,6 +7,7 @@ const Wildling := preload("res://games/princess/princess_wildling.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := preload("res://games/princess/princess_map.gd")
 const Motion := preload("res://scripts/character_motion.gd")
+const HybridRig := preload("res://games/sdf/hybrid_rig.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
@@ -42,6 +43,7 @@ var outings := preload("res://games/princess/estate_outings.gd").new()
 var firearm := Firearm.new()
 var _presence_left := 0.0
 var _visitors: Dictionary[String, RiggedAvatar] = {}
+var _avatar_seed := HybridRig.DEFAULT_SEED
 var _visitor_rides: Dictionary[String, Node3D] = {}
 var _last_room_mode := Room.Mode.SOLO
 var _last_meal_ms := -8000
@@ -97,6 +99,13 @@ var _teleporting := false
 var _scenery_check_left := 0.0
 
 func _prepare_session() -> void:
+	# Exploration uses the flat profile for collision, wardrobe and room state.
+	# Invalid packets fall back to the same saved profile as an empty launch.
+	if character_data.has("version"):
+		var packet := character_data
+		character_data = HybridRig.DNA.decode(packet)
+		if not character_data.is_empty():
+			_avatar_seed = int(packet.seed)
 	journal = Journal.new(profile_path)
 	inventory = Inventory.new(profile_path)
 	armory = Armory.new(inventory)
@@ -113,6 +122,13 @@ func _prepare_session() -> void:
 	pitch = .18
 	distance = 3.75
 	_focused = DisplayServer.get_name() == "headless" or get_window().has_focus()
+
+func _spawn_avatar(parent: Node3D, data: Dictionary, facing: float, layer_mask := 1) -> RiggedAvatar:
+	var actor := HybridRig.new()
+	if parent == player:
+		actor.appearance_seed = _avatar_seed
+	actor.outdoor_fabric = true
+	return RiggedAvatar.spawn_in_world(parent, data, facing, layer_mask, actor)
 
 func _create_world() -> Node3D:
 	estate = Estate.new()
@@ -968,7 +984,7 @@ func _update_visitors(delta: float) -> void:
 		if riding == 2:
 			point.y += .39
 		if not _visitors.has(id):
-			var avatar := RiggedAvatar.spawn_in_world(estate, room.avatars[id], 0.0) as RiggedAvatar
+			var avatar := _spawn_avatar(estate, room.avatars[id], 0.0)
 			avatar.global_position = point
 			_visitors[id] = avatar
 			var label := Label3D.new()

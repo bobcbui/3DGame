@@ -59,8 +59,10 @@ static var _material_templates: Dictionary = {}
 static func defaults() -> Dictionary:
 	return Profile.defaults()
 
-static func spawn_in_world(parent: Node3D, data: Dictionary, facing := 0.0, layer_mask := 1) -> MorphAvatar:
-	var avatar := MorphAvatar.new()
+static func spawn_in_world(parent: Node3D, data: Dictionary, facing := 0.0, layer_mask := 1,
+		avatar: MorphAvatar = null) -> MorphAvatar:
+	if avatar == null:
+		avatar = MorphAvatar.new()
 	# World lighting includes sky fill as well as the sun.
 	avatar.direct_light_gain = 0.65
 	avatar.sunlit_skin_limit = 0.40
