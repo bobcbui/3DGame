@@ -101,6 +101,11 @@ func _check_workshop(hub: Control) -> Dictionary:
 			if rig_style == 0 and slot == "top":
 				assert(is_instance_valid(avatar.wardrobe_nodes.get("original")))
 		assert(not avatar.wardrobe_nodes.has("original"))
+		for look: String in Wardrobe.LOOKS:
+			studio.look_buttons[look].pressed.emit()
+			_verify_outfit(avatar, outfit.merged(Wardrobe.LOOKS[look], true))
+			studio._undo()
+			_verify_outfit(avatar, outfit)
 	_press(studio, "WardrobeItem0")
 	assert(not avatar.wardrobe_nodes.has("shoes"))
 	studio.undo_button.pressed.emit()

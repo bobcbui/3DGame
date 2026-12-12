@@ -90,6 +90,11 @@ var wardrobe_heading: Label
 var wardrobe_count: Label
 var wardrobe_reset: Button
 var base_buttons: Array[Button] = []
+var look_buttons: Dictionary[String, Button] = {}
+var _fitting_look := ""
+var _previous_view: Dictionary
+var _catalog: ScrollContainer
+var _item_grid: GridContainer
 var owned_cosmetics: Dictionary
 var wardrobe_slot := 3
 var preview_nickname: Label
@@ -484,12 +489,14 @@ func _build_wardrobe(body: VBoxContainer) -> void:
 	title_row.add_child(wardrobe_count)
 	wardrobe_tools.add_child(title_row)
 	var scroll := ScrollContainer.new()
+	_catalog = scroll
 	scroll.name = "WardrobeCatalog"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	wardrobe_tools.add_child(scroll)
 	var items := GridContainer.new()
+	_item_grid = items
 	items.columns = 2
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_theme_constant_override("h_separation", 12)
@@ -542,11 +549,81 @@ func _build_wardrobe(body: VBoxContainer) -> void:
 		workshop_place(choice, badge, Rect2(1, 0, 0, 0), Vector4(-76, 8, -8, 36))
 		wardrobe_badges.append(badge)
 		wardrobe_status.append(status)
-	wardrobe_reset = workshop_button("恢复默认装扮", "reset", _reset_wardrobe)
-	wardrobe_reset.custom_minimum_size.y = 48
-	wardrobe_reset.add_theme_font_override("font", _terrace_display)
-	wardrobe_reset.add_theme_font_size_override("font_size", 21)
-	wardrobe_tools.add_child(wardrobe_reset)
+	scroll.resized.connect(_arrange_wardrobe)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	wardrobe_tools.add_child(row)
+	for key: String in Wardrobe.LOOKS:
+		var look := workshop_button(key, "", _wear_look.bind(key))
+		look.name = "OutfitLook%d" % row.get_child_count()
+		look.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		look.add_theme_font_size_override("font_size", 16)
+		look.button_down.connect(_try_look.bind(key))
+		look.button_up.connect(_end_look)
+		look.focus_exited.connect(_end_look)
+		look_buttons[key] = look
+		row.add_child(look)
+	wardrobe_reset = workshop_button("恢复原装", "reset", _reset_wardrobe)
+	wardrobe_reset.tooltip_text = "移除全部服饰和配件，保留原装版型"
+	wardrobe_reset.custom_minimum_size.y = 46
+	wardrobe_reset.add_theme_font_size_override("font_size", 16)
+	row.add_child(wardrobe_reset)
+
+func _arrange_wardrobe() -> void:
+	var count: int = Wardrobe.ITEMS[Wardrobe.SLOTS[wardrobe_slot]].size() + 1
+	_item_grid.columns = 3 if count > 4 and _catalog.size.x > 690.0 else 2
+	var height := clampf(floorf((_catalog.size.y - 12.0) * 0.5), 142.0, 218.0)
+	for card in wardrobe_items:
+		card.custom_minimum_size.y = height
+
+func _look_requirements(key: String) -> PackedStringArray:
+	var missing := PackedStringArray()
+	for id: String in Wardrobe.LOOKS[key].values():
+		if not owned_cosmetics.has(id):
+			missing.append(Profile.Collection.source(id))
+	return missing
+
+func _try_look(key: String) -> void:
+	if _look_requirements(key).is_empty() or not wardrobe_tools.is_visible_in_tree():
+		return
+	_end_look()
+	_fitting_look = key
+	_previous_view = {"mode":view_mode, "angle":target_rotation, "zoom":target_zoom, "rotate":auto_rotate}
+	# Only the preview rig receives locked pieces. The editable draft, history
+	# and saved inventory never contain the temporary outfit.
+	var outfit: Dictionary = data.wardrobe.merged(Wardrobe.LOOKS[key], true)
+	avatar.build(data.merged({"wardrobe":outfit}, true))
+	_set_view(0.0)
+	_set_portrait(2)
+	wardrobe_count.text = "试穿中 · 松开还原"
+	_highlight_look()
+
+func _end_look() -> void:
+	if _fitting_look.is_empty(): return
+	_fitting_look = ""
+	avatar.build(data)
+	_set_view(_previous_view.angle)
+	_set_portrait(_previous_view.mode)
+	target_zoom = _previous_view.zoom
+	auto_rotate = _previous_view.rotate
+	_refresh_angles()
+	_highlight_look()
+	wardrobe_count.text = "已装扮 %d / %d" % [data.wardrobe.size(), Wardrobe.SLOTS.size()]
+
+func _highlight_look() -> void:
+	for key: String in look_buttons:
+		var selected: bool = data.wardrobe == data.wardrobe.merged(Wardrobe.LOOKS[key], true)
+		_style_choice(look_buttons[key], selected if _fitting_look.is_empty() else key == _fitting_look)
+
+func _wear_look(key: String) -> void:
+	_end_look()
+	if not _look_requirements(key).is_empty(): return
+	var outfit: Dictionary = data.wardrobe.merged(Wardrobe.LOOKS[key], true)
+	if data.wardrobe == outfit: return
+	_push_undo()
+	data.wardrobe = outfit
+	_update_avatar()
+	_select_wardrobe_slot(maxi(3, wardrobe_slot))
 
 func _set_wardrobe_mode(active: bool) -> void:
 	_end_compare()
@@ -570,7 +647,9 @@ func _set_wardrobe_mode(active: bool) -> void:
 		_set_portrait(_category_view(category))
 
 func _select_wardrobe_slot(index: int) -> void:
+	_end_look()
 	wardrobe_slot = index
+	_catalog.scroll_vertical = 0
 	_set_view(PI if index == 0 else 0.0)
 	_set_portrait([2, 1, 1, 2, 2, 2][index])
 	_refresh_wardrobe()
@@ -581,6 +660,13 @@ func _refresh_wardrobe() -> void:
 	var worn: String = outfit.get(slot, "")
 	var styles: Array = Wardrobe.ITEMS[slot]
 	var rig_style := Profile.fit_style(data)
+	_arrange_wardrobe()
+	for key: String in look_buttons:
+		var button := look_buttons[key]
+		var missing := _look_requirements(key)
+		button.text = key if missing.is_empty() else key + " · 按住试穿"
+		button.tooltip_text = "穿上整套服装，保留配件" if missing.is_empty() else "按住试穿，松开还原\n" + "\n".join(missing)
+	_highlight_look()
 	wardrobe_heading.text = Wardrobe.LABELS[wardrobe_slot]
 	wardrobe_count.text = "已装扮 %d / %d" % [outfit.size(), Wardrobe.SLOTS.size()]
 	wardrobe_reset.disabled = outfit.is_empty()
@@ -965,6 +1051,7 @@ func _restore_preview_light() -> void:
 	original_lights.clear()
 
 func finish_fitting() -> void:
+	_end_look()
 	_select_fit_action(0)
 	_restore_preview_light()
 	var popup := pose_menu.get_popup()
@@ -1014,6 +1101,7 @@ func _start_compare() -> void:
 	_style_choice(compare_button, true)
 
 func _end_compare() -> void:
+	_end_look()
 	if comparing:
 		comparing = false
 		avatar.build(data)
@@ -1025,6 +1113,7 @@ func _mark_dirty() -> void:
 	save_button.tooltip_text = "有未保存的修改  Ctrl+S"
 
 func _push_undo() -> void:
+	_end_look()
 	undo_stack.append(data.duplicate(true))
 	if undo_stack.size() > 40:
 		undo_stack.pop_front()
@@ -1040,6 +1129,7 @@ func _set_gender(gender: String) -> void:
 	_restore_state(appearance_drafts.get(gender,Profile.defaults(gender)))
 
 func _restore_state(state: Dictionary) -> void:
+	_end_look()
 	var switched_gender: bool = data.gender != state.gender
 	appearance_drafts[data.gender] = data.duplicate(true)
 	data = state.duplicate(true)

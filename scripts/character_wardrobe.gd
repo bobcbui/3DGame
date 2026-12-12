@@ -4,6 +4,12 @@ const SLOTS := ["backpack", "hat", "glasses", "top", "pants", "shoes"]
 const LABELS := ["背包", "帽子", "眼镜", "上衣", "裤子", "鞋子"]
 const MALE_DEFAULT_LABELS := {"top": "墨岩长衣", "pants": "墨灰长裤", "shoes": "深棕短靴"}
 const SHINO_JACKET := ["mint_jacket", "薄荷奶油运动夹克", Color("#45a987"), Color("#f1e3c6")]
+# A look only edits clothing. Bags, hats and eyewear remain independent.
+const LOOKS := {
+	"暖杏日常": {"top":"cream_knit", "pants":"denim", "shoes":"cream_shoes"},
+	"薄荷轻旅": {"top":"mint_jacket", "pants":"jogger", "shoes":"amber_shoes"},
+	"夜蓝工装": {"top":"night_jacket", "pants":"cargo", "shoes":"ink_shoes"},
+}
 const ITEMS := {
 	"backpack": [
 		["forest_pack", "松绿旅行包", Color("#537e6a"), Color("#e0b58a")],
