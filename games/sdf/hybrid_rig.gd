@@ -35,3 +35,23 @@ func _read_surfaces(imported: ArrayMesh) -> Array:
 		sculpted = true
 		return output
 	return original
+
+func _make_material(original: StandardMaterial3D, role: String, model_path: String) -> ShaderMaterial:
+	# Configure the per-character copy only. The material template also
+	# serves the old lobby and unrelated games.
+	var material := super._make_material(original, role, model_path)
+	if material.shader == TOON:
+		material.set_shader_parameter("illustrated", true)
+		if role.contains("Face") and role.ends_with("_SKIN"):
+			material.set_shader_parameter("normal_depth", 0.11)
+			material.next_pass = material.next_pass.duplicate()
+			material.next_pass.set_shader_parameter("width", 0.00055)
+			material.next_pass.set_shader_parameter("outline_color", Color("75434c"))
+	elif role.contains("EyeHighlight"):
+		material.set_shader_parameter("catchlight", true)
+	return material
+
+func _update_color(material: ShaderMaterial, role: String) -> void:
+	super._update_color(material, role)
+	if role.ends_with("_SKIN"):
+		material.set_shader_parameter("fringe_eye_height", eye_y)

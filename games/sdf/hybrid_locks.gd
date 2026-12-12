@@ -1,5 +1,5 @@
 extends RefCounted
-## A pair of companion locks per temple, fitted in the skinned head's axes.
+## Companion locks and a fine fringe in the animated head frame.
 ## Only the geometry is shared. Colour, motion and attachments are per actor.
 
 const Rig := preload("res://scripts/rigged_avatar.gd")
@@ -45,6 +45,7 @@ func fit(rig: Rig, seed_value: int) -> void:
 		if _cache.size() >= CACHE_LIMIT: _cache.erase(_cache.keys()[0])
 		_cache[key] = _generate(data, bounds, eye, hatted, glasses, seed_value)
 	strands.mesh = _cache[key]
+	_paint.set_shader_parameter("fringe_height", eye + 0.084)
 	_paint.set_shader_parameter("tint", Color(data.hair_color))
 	_paint.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, data.hair_sheen * 0.01))
 	_strength = 0.28 if rig.masculine else lerpf(0.42, 1.0, data.hair_length * 0.01)
@@ -98,7 +99,41 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 					var normal: Vector3 = ((p - center) / (cheek.radii * cheek.radii)).normalized()
 					lock.spine[i] = p + normal * correction
 			locks.append(lock)
+	if not hatted:
+		_fringe(locks, data, center, eye, volume, rng)
 	return Mesher.build_mesh({"op":"strand_group", "children":locks}, AABB(), 0.0027)
+
+static func _fringe(locks: Array, data: Dictionary, center: Vector3, eye: float,
+		volume: float, rng: RandomNumberGenerator) -> void:
+	# Fine clumps cross the larger authored bangs, breaking up the hairline.
+	# Each row is root X, tip X, clearance above the eyes, and half width.
+	var male: bool = data.gender == "male"
+	var part := -1.0 if male and data.bangs == 2 else 1.0
+	var short_cut: bool = male and data.bangs == 1
+	var rows := [
+		Vector4(-0.061, -0.076, 0.010, 0.006),
+		Vector4(-0.048, -0.041, 0.046, 0.005),
+		Vector4(-0.036,  0.009, 0.028, 0.010),
+		Vector4(-0.033,  0.022, 0.037, 0.003),
+		Vector4(-0.015,  0.049, 0.048, 0.007),
+		Vector4( 0.004,  0.070, 0.021, 0.004),
+	] if male else [
+		Vector4(-0.063,-0.068, 0.021, 0.004),
+		Vector4(-0.026, 0.004, 0.023, 0.003),
+		Vector4(-0.010, 0.015, 0.035, 0.002),
+		Vector4( 0.046, 0.071, 0.009, 0.004),
+	]
+	for row: Vector4 in rows:
+		var start := row.x * part * volume
+		var end := row.y * part * volume
+		var depth := (0.107 if male else 0.101) - end * end * 5.6
+		var clearance := row.z + rng.randf_range(-0.003, 0.003) + (0.031 if short_cut else 0.0)
+		var path := [
+			Vector3(start, eye + 0.121, -0.048),
+			Vector3(lerpf(start,end,0.24), eye + 0.107, -depth * 0.89),
+			Vector3(lerpf(start,end,0.76), eye + lerpf(0.107,clearance,0.55), -depth - 0.010),
+			Vector3(end, eye + clearance, -depth - 0.008)]
+		locks.append(Hair.curve_lock(path, row.w * volume, row.w * 0.46, locks.size(), center))
 
 func advance(delta: float, motion, vertical_speed: float) -> void:
 	var swing := sin(motion.phase * TAU - 0.7) * float(motion.ground_blend)

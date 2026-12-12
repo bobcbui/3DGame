@@ -10,6 +10,7 @@ uniform sampler2D strand_map : hint_default_white, filter_linear_mipmap;
 uniform sampler2D embroidery_tex : source_color, hint_default_transparent, filter_linear_mipmap, repeat_disable;
 uniform vec4 embroidery_rect = vec4(0.0);
 uniform vec4 tint : source_color = vec4(1.0);
+uniform bool illustrated = false;
 uniform bool hair_material = false;
 uniform bool hair_card = false;
 uniform bool sculpted_hair = false;
@@ -39,10 +40,21 @@ uniform bool wardrobe_hidden = false;
 uniform float fringe_eye_height = 1.48;
 varying float gloss_mask;
 varying vec3 lock_axis;
+varying float lock_height;
+varying float neck_blend;
 
 void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
+    lock_height = 0.0;
+    neck_blend = 0.0;
+    if (illustrated && skin_material && !face_skin) {
+        float h = VERTEX.y - fringe_eye_height;
+        neck_blend = smoothstep(-0.26, -0.15, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
+    }
+    if (illustrated && hair_card) {
+        lock_height = CUSTOM0.y - fringe_eye_height;
+    }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
         if (hair_card && !sculpted_hair) {
@@ -205,6 +217,71 @@ void fragment() {
         // indirect fill where overlapping geometry would otherwise turn grey.
         contact = mix(vec3(.18,.10,.075), vec3(1.0), contact);
     }
+    // Hybrid portrait palette. Preserve authored occlusion at the hairline
+    // and neck while keeping the shaded side warm under a blue sky.
+    if (illustrated) {
+        if (skin_material) {
+            float shadow = 1.0 - contact.g;
+            vec3 peach = vec3(1.0, 0.73, 0.68);
+            contact = mix(contact, peach, shadow * (face_skin ? 0.28 : 0.50));
+            base *= vec3(1.11, 1.09, 1.07);
+            if (face_skin) {
+                vec2 half_uv = vec2(abs(UV.x - 0.5), UV.y);
+                float cheek = oval(half_uv, vec2(0.171, 0.634), vec2(0.098, 0.065));
+                float lip = oval(half_uv, vec2(0.0, 0.754), vec2(0.052, 0.006));
+                float nose_tip = oval(half_uv, vec2(0.0, 0.657), vec2(0.014, 0.009));
+                base *= mix(vec3(1.0), vec3(1.0, 0.91, 0.92), cheek * blush_strength);
+                base *= mix(vec3(1.0), vec3(0.86, 0.69, 0.70), lip);
+                base += vec3(0.07, 0.047, 0.042) * nose_tip;
+            }
+            // Keep a single painted shadow under the chin. Original body
+            // textures have a darker baked collar than the face atlas.
+            vec3 neck = tint.rgb * (OUTPUT_IS_SRGB ? vec3(0.90, 0.71, 0.64) : vec3(0.79, 0.46, 0.37));
+            base = mix(base, neck, 0.61 * neck_blend);
+            contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
+            EMISSION = base * contact * vec3(0.365, 0.330, 0.320);
+        } else if (iris_material) {
+            // One dark limbal ring, a jewel-toned lower crescent and a fine
+            // broken inner halo. Keep pupils anchored as the slider changes.
+            float r = length(eye);
+            float coverage = 1.0 - smoothstep(0.82, 1.02, r);
+            float clear = smoothstep(pupil_radius - 0.06, pupil_radius + 0.03, r);
+            float angle = atan(eye.y, eye.x + 0.00001);
+            float lower = smoothstep(-0.30, 0.88, eye.y);
+            float spokes = 0.5 + 0.5 * cos(angle * 28.0 + 0.8 * sin(angle * 13.0));
+            float arc = 1.0 - smoothstep(0.0, 0.09, abs(r - pupil_radius - 0.09));
+            float detail = 1.0 - smoothstep(0.04, 0.19, fwidth(r));
+            vec3 gem = mix(tint.rgb * vec3(0.36, 0.38, 0.54), tint.rgb * 1.33, lower);
+            gem += vec3(0.09, 0.19, 0.16) * lower * lower;
+            gem *= 1.0 + (spokes - 0.5) * detail * 0.17;
+            gem += vec3(0.30, 0.22, 0.13) * arc * detail * lower;
+            vec3 ring = tint.rgb * vec3(0.14, 0.13, 0.24);
+            base = mix(base, mix(ring, gem, coverage * clear), 0.63);
+            float spark = oval(eye, vec2(0.49, 0.34), vec2(0.065, 0.08))
+                        + oval(eye, vec2(-0.38, 0.59), vec2(0.045, 0.06));
+            EMISSION = base * 0.22 + vec3(0.8, 0.97, 1.0) * spark * iris_gloss;
+        } else if (hair_material && !hair_clip) {
+            float rim = 1.0 - smoothstep(0.0, 0.77, abs(dot(NORMAL, VIEW)));
+            vec3 glaze = mix(tint.rgb, vec3(1.0, 0.80, 0.60), 0.28);
+            float silk = 0.0;
+            if (hair_card) {
+                // A broken highlight band in bind space stays put during a
+                // head turn. Its narrow streaks filter away at game distance.
+                float strand = sin(UV.x * 15.0 + UV.y * 4.0);
+                float fine = 1.0 - smoothstep(0.025, 0.16, fwidth(UV.x));
+                float height = lock_height + strand * 0.0036 + (fibre_density - 0.5) * 0.007;
+                float lobe = smoothstep(0.063, 0.100, height) * (1.0 - smoothstep(0.109, 0.141, height));
+                float shine = 1.0 - smoothstep(0.0015, 0.009, abs(height - 0.104));
+                float facets = smoothstep(-0.1, 0.72, sin(UV.x * 8.5 + UV.y * 2.8));
+                silk = (0.40 * lobe + (0.55 + 0.78 * facets) * shine * fine) * (0.56 + 0.46 * gloss_mask);
+                base *= mix(vec3(0.87, 0.80, 0.82), vec3(1.02, 0.99, 0.98), smoothstep(0.06, 0.48, UV.y));
+                base *= 1.0 + fine * 0.17 * (fibre_density - 0.5);
+            }
+            EMISSION = base * 0.113 + glaze * hair_sheen * (0.36 * rim + silk);
+        } else if (face_material) {
+            EMISSION = base * 0.30;
+        }
+    }
     ALBEDO = base * contact;
     ROUGHNESS = iris_material ? .17 : (face_skin ? .71 : (hair_card ? .52 : .88));
 }
@@ -222,6 +299,10 @@ void light() {
     }
     if (skin_material) {
         band = mix(band, smoothstep(-.55,.84,incidence), .66);
+    }
+    if (illustrated && face_skin) {
+        float cheek_band = smoothstep(-0.40, 0.03, incidence);
+        band = mix(band, 0.14 + 0.84 * cheek_band, 0.56);
     }
     float diffuse = mix(skin_material ? .23 : (face_material ? .19 : .07), .88, band);
     float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);

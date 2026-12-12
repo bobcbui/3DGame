@@ -7,6 +7,7 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
+uniform float fringe_height = 0.302;
 uniform vec3 tip_displacement = vec3(0.0);
 uniform bool rib_collar = false;
 uniform bool sole = false;
@@ -33,7 +34,8 @@ vec3 to_linear(vec3 value) {
 void vertex() {
     head_point = VERTEX;
     if (strand_material) {
-        VERTEX += tip_displacement * smoothstep(0.47, 1.0, UV.y);
+        float length_mask = 1.0 - smoothstep(fringe_height - 0.10, fringe_height - 0.05, VERTEX.y);
+        VERTEX += tip_displacement * smoothstep(0.47, 1.0, UV.y) * mix(0.20, 1.0, length_mask);
     }
     if (portrait && VERTEX.z < -0.04) {
         // Slight orbital recess around a convex lens, continuous through the cheek.
@@ -123,7 +125,7 @@ void fragment() {
         float width = UV.x + sin(UV.y * 5.0) * 0.09;
         float grooves = 0.5 + 0.5 * cos(width * 17.0);
         float detail = (1.0 - smoothstep(0.13, 0.45, fwidth(width))) * longitudinal;
-        float height = (head_point.y - 0.302 - 0.007 * UV.x) / 0.030;
+        float height = (head_point.y - fringe_height - 0.007 * UV.x) / 0.030;
         float painted_band = exp(-height * height);
         float ridge = (1.0 - smoothstep(0.13, 0.92, abs(width))) * painted_band;
         ALBEDO *= root_shade * (1.0 - (0.085 * grooves + 0.27 * pow(abs(UV.x), 2.0)) * detail);

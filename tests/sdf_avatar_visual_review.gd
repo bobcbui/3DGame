@@ -70,7 +70,9 @@ func _build() -> void:
 			var data := Profile.defaults(gender)
 			# Compare the same ordinary outfit on both renderers.
 			data.wardrobe = {"top":"mint_jacket", "pants":"denim", "shoes":"cream_shoes"}
-			if "--accessories" in OS.get_cmdline_user_args():
+			if "--original" in OS.get_cmdline_user_args():
+				data.wardrobe.clear()
+			elif "--accessories" in OS.get_cmdline_user_args():
 				data.merge(Profile.hair_choice(gender, 1), true)
 				data.wardrobe.merge({"hat":"navy_cap" if gender == "male" else "field_hat",
 					"glasses":"round_gold" if gender == "male" else "square_ink", "backpack":"sand_pack"})
