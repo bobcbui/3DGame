@@ -2,13 +2,9 @@ extends Node3D
 
 const Survey := preload("res://games/princess/estate_survey.gd")
 const Field := preload("res://games/cultivation/cultivation_field_models.gd")
+const Meadow := preload("res://games/princess/estate_meadow.gd")
 const Atlas := Survey.Atlas
 const Woodland := preload("res://games/princess/estate_woodland.gd")
-const Country := preload("res://games/princess/estate_country.gd")
-const Wetlands := preload("res://games/princess/estate_wetlands.gd")
-const Coast := preload("res://games/princess/estate_coast.gd")
-const Winter := preload("res://games/princess/estate_winter.gd")
-const Frontier := preload("res://games/princess/estate_frontier.gd")
 const TILE := 128
 const STEPS := 32
 const WATER_STEP := 8
@@ -24,6 +20,7 @@ var center := Vector2i(999,999)
 var peers := {}
 var ground_material := ShaderMaterial.new()
 var atlas_water := ShaderMaterial.new()
+var meadow: Meadow
 
 func _exit_tree() -> void:
 	Survey.clear_terrain_noise_cache()
@@ -98,6 +95,10 @@ func follow(p: Vector2, immediate := false, warm := false) -> void:
 		if Time.get_ticks_usec()>until and not ((immediate or warm) and needs_floor.has(k)): break
 		queue.pop_front()
 		_load(k)
+	if meadow == null:
+		meadow = Meadow.new()
+		add_child(meadow)
+	meadow.follow(p,tiles,TILE,STEPS)
 
 func landing_chunks_pending() -> int:
 	var remaining := 0
@@ -368,12 +369,8 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		var p := base+offset
 		if Atlas.terrain_weight(p)<.62 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
 		if Atlas.road_at(p)>.11: continue
-		var parcel := (p-Survey.Harbor.town).abs()
-		if parcel.x<96.0 and parcel.y<60.0: continue
-		if p.distance_squared_to(Survey.Harbor.shore)<28.0*28.0: continue
-		if Survey.Harbor.in_moon_windows(p): continue
+		if not Meadow.atlas_open(p): continue
 		var region := Atlas.region_at(p)
-		if Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p) or Winter.tended(p) or Frontier.tended(p) or Atlas.ruin_tree_clearance(p): continue
 		var woodland := Woodland.spring_canopy(p)
 		var h := Survey.floor_at(p)
 		var normal := Survey.floor_normal(p)

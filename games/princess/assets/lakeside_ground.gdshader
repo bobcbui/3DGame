@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode world_vertex_coords;
 
 #include "res://games/princess/assets/lakeside_flagstones.gdshaderinc"
+#include "res://games/princess/assets/meadow_palette.gdshaderinc"
 
 varying vec2 location;
 varying float altitude;
@@ -128,18 +129,24 @@ void fragment() {
 	float fine = texture(grain, location * 0.23).g;
 	float meadow = smoothstep(0.27, 0.75, broad * 0.58 + patch * 0.42);
 	vec3 base = COLOR.rgb * 0.81;
-	vec3 cool_grass = base * vec3(0.95, 0.98, 0.92);
-	vec3 sunlit_grass = base * vec3(1.00, 1.02, 0.96);
 	float atlas = COLOR.a;
 	vec2 woodland_edge = min(location - woodland_bounds.xy, woodland_bounds.zw - location);
 	float woodland = smoothstep(0.0, 112.0, min(woodland_edge.x, woodland_edge.y)) * atlas;
-	vec3 color = mix(cool_grass, sunlit_grass, meadow);
+	vec3 color = base * mix(vec3(.95,.98,.92),vec3(1.,1.02,.96),meadow);
 	float turf_cover = smoothstep(-9.0, 5.0, altitude) * (1.0 - smoothstep(205.0, 270.0, altitude));
 	vec3 illustrated_grass = painted_turf * vec3(1.01, 0.98, 1.04);
 	float grass_luma = dot(illustrated_grass, vec3(0.29, 0.57, 0.14));
 	illustrated_grass = mix(vec3(grass_luma), illustrated_grass, 0.84);
 	// Let the hand-painted grass texture break up the height-map tint at game distance.
 	color = mix(color, illustrated_grass, turf_cover * mix(0.48,0.34,atlas));
+	// Do not recolor the authored dry plateaus, riverbeds, scree or snow.
+	float grass_mask = smoothstep(.015,.10,COLOR.g - max(COLOR.r,COLOR.b))
+		* smoothstep(.71,.94,terrain_normal.y) * turf_cover;
+	float view_distance = distance(CAMERA_POSITION_WORLD, vec3(location.x, altitude, location.y));
+	float sun = .56 * pasture_light(location) + .19 * meadow + .25 * clover_patch;
+	sun = mix(sun,.35 + .25 * meadow, smoothstep(25.,125.,view_distance));
+	vec3 pasture = pasture_paint(sun + .22 * (fine - .5)) * (.94 + .15 * (grass_luma - .45));
+	color = mix(color,pasture,grass_mask * .75);
 	vec3 forest_turf = color * mix(vec3(0.70, 0.89, 0.77), vec3(0.86, 1.03, 0.81), meadow);
 	color = mix(color, forest_turf, woodland * 0.66);
 	color *= 0.96 + (fine - 0.5) * 0.12;
@@ -333,7 +340,6 @@ void fragment() {
 		color = mix(color,rock,moon_bank*max(slope*.97,shore*.88));
 	}
 	// Let the far ridges settle into the sky color instead of ending as a hard terrain wall.
-	float view_distance = distance(CAMERA_POSITION_WORLD, vec3(location.x, altitude, location.y));
 	float aerial_perspective = smoothstep(340.0, 1100.0, view_distance);
 	float ridge_detail = smoothstep(0.24, 0.72, exposed_rock) * smoothstep(72.0, 170.0, altitude);
 	vec3 mountain_haze = mix(vec3(0.48,0.63,0.71),vec3(0.58,0.63,0.77),lakeside);
