@@ -163,7 +163,28 @@ def lookout():
         for side in (-1,1):
             beam("Collar brace",(0,3.65,z),(side*1.76,4.53,z),.147,TRIM)
             beam("Notched rafter",(0,5.56,z),(side*3.45,3.53,z),.183,TRIM)
+    # The crest, pendants and flowers are visible from both trail approaches.
+    for sign in (-1,1):
+        face = sign*2.20
+        for side in (-1,1):
+            x = side*2.92
+            box("Mortised column cap",(x,3.49,sign*1.84),(.43,.19,.47),TRIM,.023)
+            box("Post shoe",(x,.51,sign*1.84),(.36,.39,.36),IRON,.019)
+            beam("Bronze lamp hanger",(side*2.17,3.66,sign*2.06),
+                 (side*2.17,3.11,sign*2.10),.042,IRON,6)
+            craft.pendant(side*2.17,2.82,sign*2.10)
+        for j in range(8):
+            a,b=math.tau*j/8,math.tau*(j+1)/8
+            beam("Compass medallion",(.56*math.cos(a),4.43+.56*math.sin(a),face),
+                 (.56*math.cos(b),4.43+.56*math.sin(b),face),.069,craft.gold,6)
+        for dx,dy in ((.27,0),(0,.41)):
+            beam("Inlaid compass",(-dx,4.43-dy,face),(dx,4.43+dy,face),.092,craft.gold,6)
     craft.finial(0,5.64,0,.82)
+    for side in (-1,1):
+        for z in (-1.84,1.84):
+            beam("Eaves corbel",(side*2.92,2.63,z),(side*2.92,3.39,z*.55),.141,TRIM)
+        # The flower boxes sit on the two end benches, clear of the centre.
+        craft.planter(side*1.75,.67,-1.55,1.43)
     for x in (-1.75,1.75):
         box("Timber bench slab",(x,.49,-1.50),(1.70,.155,.50),TRIM,.026)
         for side in (-1,1): box("Solid bench leg",(x+side*.52,.25,-1.50),(.16,.46,.46),LARCH,.021)
