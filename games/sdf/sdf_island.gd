@@ -390,6 +390,9 @@ func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AA
 		var params := {"kind": FINISHES[node_name]}
 		if node_name == "SDFDoorLeaf":
 			params["leaf_size"] = Vector2(field.size.x, field.size.y)
+		elif node_name == "SDFTiledRoof":
+			# A complete moon window fits the main attic, not the low porch or gate.
+			params["attic_window"] = field.rise >= 1.8
 		material = Surfaces.npr(Facade, params)
 	else:
 		material = Surfaces.painted()

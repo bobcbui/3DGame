@@ -5,6 +5,7 @@ render_mode cull_disabled, specular_disabled;
 // Project each finish in its own local coordinates so the door grain rotates
 // with the door, and the beams share one instanced, metre-scaled material.
 uniform int kind : hint_enum("Stone", "Plaster", "Roof", "Door", "Lantern", "Joinery") = 0;
+uniform bool attic_window = false;
 uniform vec2 leaf_size = vec2(1.45, 2.34);
 varying vec3 timber;
 varying vec3 axes;
@@ -90,12 +91,14 @@ void fragment() {
 	} else if (kind == 2) {
 		if (n.z>.68) {
 			color = plaster(p.xy);
-			vec2 dial = p.xy - vec2(0.,1.04);
-			float ring = length(dial);
-			vec2 lattice = abs(fract(dial*4.0+.5)-.5)*.25;
-			float opening = min(.519-ring,min(lattice.x,lattice.y)-.022);
-			vec3 moon = mix(vec3(.30,.17,.11),vec3(1.,.832,.55),smoothstep(-aa,aa,opening));
-			color = mix(color,moon,fill(ring-.60,aa));
+			if (attic_window) {
+				vec2 dial = p.xy - vec2(0.,1.04);
+				float ring = length(dial);
+				vec2 lattice = abs(fract(dial*4.0+.5)-.5)*.25;
+				float opening = min(.519-ring,min(lattice.x,lattice.y)-.022);
+				vec3 moon = mix(vec3(.30,.17,.11),vec3(1.,.832,.55),smoothstep(-aa,aa,opening));
+				color = mix(color,moon,fill(ring-.60,aa));
+			}
 		} else if (facing.y<0.) {
 			color = vec3(.34,.19,.114);
 		} else {
