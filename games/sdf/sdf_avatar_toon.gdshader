@@ -6,13 +6,16 @@ uniform vec4 shadow_tint : source_color = vec4(0.67, 0.65, 0.79, 1.0);
 uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool strand_material = false;
-uniform bool jacket_panel = false;
+uniform bool continuous_top = false;
+uniform int jacket_colourway = 0;
 uniform vec4 panel_tint : source_color = vec4(1.0);
-uniform float panel_height = 1.205;
-uniform bool garment_hem = false;
 uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
-varying vec3 authored_position;
+
+float stripe(float coordinate, float centre, float width) {
+    float feather = max(fwidth(coordinate) * 0.65, 0.00075);
+    return 1.0 - smoothstep(width, width + feather, abs(coordinate - centre));
+}
 
 vec3 to_linear(vec3 value) {
     return mix(value / 12.92, pow((value + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), value));
@@ -20,20 +23,32 @@ vec3 to_linear(vec3 value) {
 
 void vertex() {
     painted_colour = OUTPUT_IS_SRGB ? COLOR.rgb : to_linear(COLOR.rgb);
-    authored_position = VERTEX;
 }
 
 void fragment() {
     ALBEDO = painted_colour * tint.rgb;
-    if (jacket_panel) {
-        float seam = panel_height - abs(authored_position.x) * 0.12;
-        float feather = max(fwidth(authored_position.y) * 0.7, 0.0005);
-        float panel = 1.0 - smoothstep(seam - feather, seam + feather, authored_position.y);
-        ALBEDO = painted_colour * mix(tint.rgb, panel_tint.rgb, panel);
-    }
-    if (garment_hem) {
-        float band = smoothstep(0.916, 0.920, authored_position.y) * (1.0 - smoothstep(0.949, 0.953, authored_position.y));
-        ALBEDO = mix(ALBEDO, painted_colour * hem_tint.rgb, band);
+    if (continuous_top) {
+        // UV and UV2 carry the garment's undeformed surface measurements.
+        float sleeve = smoothstep(0.18, 0.82, UV.x);
+        float body_edge = UV2.y - (1.204 + abs(UV2.x) * 0.16);
+        float feather = max(fwidth(body_edge) * 0.72, 0.00075);
+        if (jacket_colourway != 0) {
+            float upper_panel = smoothstep(-feather, feather, body_edge);
+            float accent_panel = jacket_colourway == 1 ? mix(upper_panel, 1.0, sleeve)
+                                                        : (1.0 - upper_panel) * (1.0 - sleeve);
+            ALBEDO = mix(ALBEDO, panel_tint.rgb, accent_panel);
+            float piping = stripe(body_edge, 0.0, 0.0017) * (1.0 - sleeve);
+            piping = max(piping, stripe(UV.y, -0.25, 0.0022) * sleeve);
+            ALBEDO = mix(ALBEDO, mix(tint.rgb, panel_tint.rgb, 0.72), piping);
+        }
+        float hem = (1.0 - smoothstep(0.936, 0.943, UV2.y)) * (1.0 - sleeve);
+        float cuff = (1.0 - smoothstep(-0.523, -0.514, UV.y)) * sleeve;
+        ALBEDO = mix(ALBEDO, hem_tint.rgb, max(hem, cuff));
+        if (jacket_colourway != 0) {
+            float trim_line = max(stripe(UV2.y, 0.921, 0.0025) * hem,
+                                  stripe(UV.y, -0.536, 0.0024) * cuff);
+            ALBEDO = mix(ALBEDO, panel_tint.rgb, trim_line * 0.92);
+        }
     }
     if (strand_material) {
         float root_shade = mix(0.81, 1.0, smoothstep(0.0, 0.22, UV.y));
@@ -56,7 +71,11 @@ void light() {
     vec3 shade = mix(shadow_tint.rgb * 0.35, vec3(0.80), lit);
     shade = mix(shade, vec3(1.0), upper * 0.55);
     // Broad painted accents replace a physically glossy specular lobe.
-    float accent = smoothstep(0.86, 0.91, dot(reflect(-LIGHT, NORMAL), VIEW));
+    float accent = smoothstep(0.72, 0.96, dot(reflect(-LIGHT, NORMAL), VIEW));
+    if (continuous_top) {
+        shade = mix(shade, vec3(1.0), smoothstep(0.12, 0.82, facing) * 0.18);
+        shade += accent * 0.085;
+    }
     // Godot applies ALBEDO to accumulated irradiance. LIGHT_COLOR includes PI;
     // multiplying by albedo again or omitting PI destroys material contrast.
     DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (shade + graphic_highlight * accent) * (0.85 / PI);

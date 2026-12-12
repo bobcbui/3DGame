@@ -56,6 +56,14 @@ func _run() -> void:
 		_check(avatar._stride > 0.0, "Running must engage stride")
 		_check(avatar._knees[1].rotation.x < 0.0, "Swing knee must flex behind the -Z-facing character")
 		_check(avatar._elbows[0].rotation.x > 0.0, "Elbows must flex toward the -Z-facing character's front")
+		var garment := avatar.get_node("Torso/TailoredTop") as MeshInstance3D
+		var rig := garment.get_node(garment.skeleton) as Skeleton3D
+		_check(garment.skin.get_bind_count() == 5, "Continuous garment must bind both shoulders and elbows")
+		for i in 2:
+			var elbow_pose := rig.get_bone_global_pose(2 + i * 2)
+			var elbow_pivot := avatar._arms[i].transform * avatar._elbows[i].transform
+			_check(elbow_pose.origin.distance_to(elbow_pivot.origin) < 0.0001 and elbow_pose.basis.is_equal_approx(elbow_pivot.basis),
+				"Garment elbow and the hand pivot must share the same pose")
 		for frame in 90: avatar.animate(1.0 / 60.0, 0.0, true, 0.0)
 		_check(avatar._stride < 0.001, "Idle transition must settle")
 		var original_mesh: Mesh = meshes[0].mesh
