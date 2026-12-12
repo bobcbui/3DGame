@@ -306,6 +306,8 @@ static func _batch(world,root: Node3D,asset: PackedScene,title: String,placement
 	for placement in placements:
 		if cap > 0.0:
 			placement.basis.y = placement.basis.y.normalized() * (RAIL_HEIGHT / cap)
+		if architecture:
+			preload("res://games/princess/estate_threshold.gd").mark(root,asset.resource_path.get_file().get_basename(),placement)
 		adjusted.append(placement*offset)
 	var geometry: Mesh = part.mesh
 	if architecture:

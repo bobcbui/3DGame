@@ -41,7 +41,9 @@ static var _trees: Dictionary[Mesh, Dictionary] = {}
 static func place(parent: Node3D, asset: PackedScene, point: Vector3, yaw := 0.0, size := 1.0) -> Node3D:
 	var model := Landmark.place(parent,asset,point,yaw,size)
 	var key := asset.resource_path.get_file().get_basename()
-	if not TREES.has(key): return model
+	if not TREES.has(key):
+		preload("res://games/princess/estate_threshold.gd").mark(model,key)
+		return model
 	var parts := model.find_children("*","MeshInstance3D",true,false)
 	if model is MeshInstance3D: parts.append(model)
 	for part: MeshInstance3D in parts:

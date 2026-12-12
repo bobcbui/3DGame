@@ -99,6 +99,7 @@ var _notice := 0.0
 var _readout := 0.0
 var _resume_map_region := -1
 var _teleporting := false
+var visits := preload("res://games/princess/estate_visits.gd").new()
 
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
@@ -225,7 +226,7 @@ func _arrive(trip: Travel.Destination, destination: Vector3) -> void:
 
 
 func _teleport_map_view(view_id: int, region: int) -> void:
-	if _teleporting or is_loading(): return
+	if _teleporting or is_loading() or visits.active() or visits.crossing(): return
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
 		return
@@ -356,6 +357,7 @@ func _within_movement_bounds(position: Vector3) -> bool:
 	return underground or Estate.Geo.BOUNDS.has_point(Vector2(position.x,position.z))
 
 func _minimum_movement_height() -> float:
+	if visits.active(): return visits.ORIGIN.y-3.0
 	return Caves.origin.y-5.0 if underground else super._minimum_movement_height()
 
 func _local_avatar_mask() -> int: return 1 << (LOCAL_AVATAR_LAYER - 1)
@@ -404,6 +406,7 @@ func _movement_speed(running: bool) -> float:
 	return (6.2 if running else 3.65) * lerpf(1.0,.59,smoothstep(.09,.83,_wading_depth()))
 
 func _wading_depth() -> float:
+	if visits.active(): return 0.0
 	if underground:
 		var water := Caves.basin_surface(Caves.local_xz(player.position))
 		return clampf(Caves.origin.y+water-player.position.y,0.0,1.45)
@@ -449,7 +452,7 @@ func _notification(what: int) -> void:
 	if is_instance_valid(hud): _sync_lock()
 
 func _input(event: InputEvent) -> void:
-	if not is_instance_valid(hud) or is_loading() or not _focused: return
+	if not is_instance_valid(hud) or is_loading() or not _focused or visits.crossing(): return
 	if event is InputEventKey:
 		var physical: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
 		if _page in ["gallery","routes"] and get_viewport().gui_get_focus_owner() is LineEdit and physical!=KEY_ESCAPE: return
@@ -501,6 +504,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if visits.active() and key in [KEY_H,KEY_P,KEY_G,KEY_Y,KEY_V,KEY_T,KEY_F5]:
+			if event.pressed: _note("请先返回室外")
+			return
 		if key == KEY_ALT:
 			_alt = event.pressed
 			_sync_lock()
@@ -699,6 +705,10 @@ func _sync_lock() -> void:
 	_refresh()
 
 func _show(page: String, title := "", caption := "") -> void:
+	if visits.crossing(): return
+	if visits.active() and page in ["map","pastimes","lan","gallery","garage"]:
+		_note("请先回到室外")
+		return
 	if page.is_empty() and is_instance_valid(room) and room.mode == Room.Mode.CONNECTING:
 		return
 	if not page.is_empty() and outings.tool_active(): outings.put_away()
@@ -722,6 +732,7 @@ func _toggle_page(page: String) -> void:
 	_show("" if _page == page else page)
 
 func _toggle_build() -> void:
+	if visits.active() or visits.crossing(): return
 	if underground:
 		_note("回到地表后可以进入创建模式")
 	elif _in_transit():
@@ -869,11 +880,11 @@ func _update_visitors(delta: float) -> void:
 				if id != inventory.player_id() and room.positions[id][2] not in [Harbor.FERRY_RIDE,Gondola.RIDE] and not Caves.has_passenger(room.positions[id][0]):
 					others.append(room.positions[id][0])
 			estate.stream.remote_floors(others)
-			if not underground: estate.stream.follow(Vector2(player.position.x,player.position.z))
+			if not underground and not visits.active(): estate.stream.follow(Vector2(player.position.x,player.position.z))
 		var gear:="" if indoors or underground or mounted or activities.car or _in_transit() or building or outings.tool_active() else _gear_id()
 		var transport := Harbor.FERRY_RIDE if ferry.active() else (2 if activities.car else int(mounted))
 		if gondola.active(): transport = Gondola.RIDE
-		room.update_presence(player.global_position,character.rotation.y,transport,activities.selected_vehicle,_crouched,inventory.hunter_level(),gear,holstered,horse.tiger_cloth,armory.finish(gear))
+		room.update_presence(visits.returning if visits.active() else player.global_position,character.rotation.y,transport,activities.selected_vehicle,_crouched,inventory.hunter_level(),gear,holstered,horse.tiger_cloth,armory.finish(gear))
 	_visitor_view.step(delta, inventory.player_id())
 
 func _use_supply() -> void:
@@ -956,6 +967,17 @@ func _update_daylight(delta: float, force := false) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player): return
+	if visits.crossing():
+		visits.step(self,delta)
+		return
+	if visits.active():
+		super._physics_process(delta)
+		visits.step(self,delta)
+		if room.mode!=Room.Mode.SOLO:
+			_update_visitors(delta)
+			activities.step(self,delta)
+		_tick_readout(delta)
+		return
 	if underground:
 		_cave_tick(delta)
 		return
@@ -1112,7 +1134,7 @@ func _update_camera(delta: float) -> void:
 	camera.fov = field if changed else lerpf(camera.fov,field,1.0-exp(-9.0*delta))
 
 func _walk_to(point: Vector3, facing := 0.0) -> void:
-	if not underground and player.global_position.distance_squared_to(point)>64*64:
+	if not underground and not visits.active() and player.global_position.distance_squared_to(point)>64*64:
 		estate.prepare_scenery(Vector2(point.x, point.z))
 		estate.stream.follow(Vector2(point.x,point.z),true,true)
 	player.velocity = Vector3.ZERO
@@ -1155,7 +1177,9 @@ func _island_interaction() -> Dictionary:
 	return yunlan.nearest_interaction(yunlan.to_local(player.global_position))
 
 func _near() -> String:
-	if _in_transit(): return ""
+	if _in_transit() or visits.crossing(): return ""
+	if visits.active(): return visits.near(self)
+	if not indoors and not underground and not mounted and not activities.car and visits.closest(self): return "visit_enter"
 	if underground:
 		var exit := estate.caves.nearby(player.global_position,true)
 		return "cave_%d" % exit if exit>=0 else ""
@@ -1201,6 +1225,9 @@ func _near() -> String:
 
 func _interact() -> void:
 	var near := _near()
+	if near.begins_with("visit_"):
+		visits.interact(self,near)
+		return
 	if near == "yunlan":
 		var target := _island_interaction()
 		if target.id in ["gate", "hall"]:
@@ -1618,7 +1645,7 @@ func _note(caption: String) -> void:
 func _refresh() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player): return
 	if _camera_in_first_person != _first_person_view(): _update_camera(1.0)
-	var map_point := player.global_position
+	var map_point := visits.returning if visits.active() else player.global_position
 	var p := Vector2(map_point.x,map_point.z)
 	var upstairs := estate.on_upper_floor(map_point)
 	var inside_castle := indoors and (not Estate.castle_ground_room(Estate.castle_local(p)).is_empty() or upstairs)
@@ -1656,6 +1683,9 @@ func _refresh() -> void:
 		activity = "走近居民按 F 交谈 · M 返回湖畔城堡" if Estate.Geo.YUNLAN_COURT.has_point(p) else "沿花径前往漂游小院 · F 推开院门"
 	elif inside_castle: activity="J 查看餐厅、铁匠铺、水果店和内庭公园的位置"
 	elif Estate.Geo.ISLAND_GROUNDS.has_point(p): activity="步行区 · 进入城堡后按 J 查看导览"
+	if visits.active():
+		hud.area.text=visits.interior.title if player.position.z>-1.35 else visits.interior.back_room
+		activity="靠近居民按 F 交谈 · 前门返回街上"
 	hud.update_play_controls(activities.car,inside_castle)
 	hud.update_tools(outings.photos.viewing,outings.fish.stage,outings.fish.tension)
 	hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
@@ -1681,6 +1711,7 @@ func _refresh() -> void:
 		"enter_car":"F  驾驶车辆",
 		"leave_car":"F  下车",
 	}.get(nearest,Estate.Courtyard.PROMPTS.get(nearest,outings.PROMPTS.get(nearest,estate.port_town.prompt(nearest))))
+	if nearest.begins_with("visit_"): prompt=visits.prompt(self,nearest)
 	if nearest == "yunlan":
 		var target := _island_interaction()
 		var action := "交谈 · " if target.id == "npc" else ("查看" if target.id == "bed" else "开关")
@@ -1698,6 +1729,9 @@ func _refresh() -> void:
 
 func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()
+	if visits.active():
+		Travel.save(inventory,visits.returning,visits.facing)
+		return
 	if is_inside_tree() and is_instance_valid(inventory) and is_instance_valid(player) and player.is_inside_tree() and not indoors and not underground \
 			and not _in_transit() and not mounted and not activities.car:
 		Travel.save(inventory, player.global_position, yaw)
