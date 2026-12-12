@@ -23,6 +23,7 @@ const Puddle := preload("res://games/princess/assets/estate_woodland_puddle.gdsh
 static var _pins := _places()
 static var _bounds := Rect2(pixel(62,555),Vector2(554,344)*Atlas.METRES_PER_PIXEL)
 static var _centers: Array[Vector2] = _clearings()
+static var _beds: Array[Rect2] = _bed_bounds()
 var _boats: Array[Node3D] = []
 var _boat_levels := PackedFloat32Array()
 var _boat_clock := 0.0
@@ -52,8 +53,16 @@ static func _places() -> Dictionary:
 static func _clearings() -> Array[Vector2]:
 	var centers: Array[Vector2] = []
 	centers.assign(_places().values())
+	centers.append(Atlas.irrigation_gate)
 	for at: Array in Plan.data.plots: centers.append(_plot_center(at))
 	return centers
+
+static func _bed_bounds() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	for plot: Array in Plan.data.plots:
+		# Store centre and half extents to avoid repeated atlas lookups per blade.
+		result.append(Rect2(_plot_center(plot),Vector2(plot[4],plot[5])*Atlas.DETAIL_METRES_PER_PIXEL))
+	return result
 
 static func pins() -> Dictionary:
 	return _pins.duplicate()
@@ -72,9 +81,13 @@ static func tended(at: Vector2) -> bool:
 
 static func cultivated(at: Vector2) -> bool:
 	if not _bounds.has_point(at): return false
-	for plot: Array in Plan.data.plots:
-		var size := Vector2(plot[4],plot[5])*Atlas.DETAIL_METRES_PER_PIXEL
-		var delta := (at-_plot_center(plot)).rotated(-float(plot[6])).abs()-size
+	var gate := (at-Atlas.irrigation_gate).abs()
+	if gate.x < 18.0 and gate.y < 10.0: return true
+	for index in _beds.size():
+		var bed := _beds[index]
+		var distance := at-bed.position
+		if absf(distance.x)>34. or absf(distance.y)>34.: continue
+		var delta := distance.rotated(-float(Plan.data.plots[index][6])).abs()-bed.size
 		if maxf(delta.x,delta.y)<1.5: return true
 	return false
 
@@ -252,9 +265,31 @@ func _hillside_village(world,root: Node3D,at: Vector2) -> void:
 
 func _kitchen_gardens(world,root: Node3D,at: Vector2) -> void:
 	_house(world,root,Shed,at+Vector2(-14.6,-5.4),.76,.88)
+	_irrigation_crossing(world,root)
 	var canal := at+Vector2(5.77,-3.4)
 	_retain(world,root,canal+Vector2(-1.5,-5.8),canal+Vector2(7.5,-12.0),Vector2.UP,"GardenStoneCut")
 	_lane_lamp(world,root,at+Vector2(6.8,5.2),-.50)
+
+func _irrigation_crossing(world,root: Node3D) -> void:
+	var center := Atlas.irrigation_gate
+	var rails: Array[Transform3D] = []
+	var wet := ShaderMaterial.new()
+	wet.shader = Puddle
+	wet.set_shader_parameter("daylight",world.lighting.sky_material.get_shader_parameter("daylight"))
+	world.lighting.water_materials.append(wet)
+	var slabs: Array[Transform3D] = []
+	for i in range(-2,3):
+		var ground: Vector3 = world.ground(center+Vector2(2.,i*1.02))
+		slabs.append(Transform3D(Basis.IDENTITY,ground+Vector3.UP*.077))
+	Kit._batch(world,root,Highland.Steps,"IrrigationCrossing",slabs,160.)
+	for side in [-1.,1.]:
+		var end := center+Vector2(2.+side*15.5,-4.7)
+		_fence(world,root,rails,center+Vector2(2.+side*2.35,-4.7),end)
+		world.woodland._puddle(world,root,center+Vector2(2.+side*9.,0.),Vector2(8.7,1.85),wet)
+		for bank in [-1.,1.]:
+			var seedbed := center+Vector2(2.+side*9.3,bank*5.5)
+			_field(world,root,[37,"greens",0,0,1.57,.76,.0,0,6,8],seedbed)
+	Kit._batch(world,root,Kit.TimberRail,"IrrigationFences",rails,220.)
 
 func _apiary(world,root: Node3D,at: Vector2) -> void:
 	var yard := at+Vector2(11.4,-10.9)
@@ -333,7 +368,7 @@ func _country_dock(world,root: Node3D,at: Vector2) -> void:
 	pier.add_child(deck)
 	Kit._kit(world,pier,dock)
 	var last := dock.grade[-1]
-	world.solid(pier,last-pier.position+Vector3.UP*.41,Vector3(dock.half_width*1.96,.89,.27))
+	world.solid(pier,last-pier.position+Vector3.UP*Kit.RAIL_HEIGHT*.5,Vector3(dock.half_width*1.96,Kit.RAIL_HEIGHT,.27))
 	var railing: Array[Transform3D] = [_stance(last-pier.position,0.0,Vector3(dock.half_width*.65,1.0,1.0))]
 	Kit._batch(world,pier,Kit.TimberRail,"MooringEndRail",railing,310.0)
 	for i in 2:
@@ -345,9 +380,9 @@ func _country_dock(world,root: Node3D,at: Vector2) -> void:
 		_boat_levels.append(hull.position.y)
 	_lane_lamp(world,root,at+Vector2(2.1,-3.36),2.20)
 
-func _field(world,root: Node3D,plot: Array) -> void:
+func _field(world,root: Node3D,plot: Array,center := Vector2.INF) -> void:
 	var species: String = plot[1]
-	var at := _plot_center(plot)
+	var at := _plot_center(plot) if not center.is_finite() else center
 	var size := Vector2(plot[4],plot[5])*Atlas.DETAIL_METRES_PER_PIXEL
 	var theta: float = plot[6]
 	var rows := int(plot[8])
@@ -363,7 +398,7 @@ func _field(world,root: Node3D,plot: Array) -> void:
 			var wobble := Vector2(sin(row*13.9+index*9.4)*.14,cos(row*5.3+index*12.16)*.17)
 			var offset := Vector2(run,across) if along_x else Vector2(across,run)
 			var location := at+(offset+wobble).rotated(theta)
-			if not _clear_ground(world,location,.73): continue
+			if not _clear_ground(world,location,.73) or _near_building(world,location): continue
 			var h: Vector3 = world.ground(location)
 			var scale := .76+float((19*row+13*index)%13)*.031
 			var angle := theta+sin(float(row*3+index)*2.2)*.3 if species=="vine" else (float(row*4+index)*2.399963)

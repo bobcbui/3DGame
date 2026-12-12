@@ -9,11 +9,12 @@ const COUNTRY := preload("res://games/princess/assets/estate_country_plan.json")
 const WINTER := preload("res://games/princess/assets/estate_winter_plan.json")
 const WETLANDS := preload("res://games/princess/assets/estate_wetlands_plan.json")
 const HIGHLANDS := preload("res://games/princess/assets/estate_highland_plan.json")
+const RIVER := preload("res://games/princess/assets/estate_river_plan.json")
 const LANE_PLANS := [COUNTRY, WINTER, WETLANDS,
 	preload("res://games/princess/assets/estate_woodland_plan.json"),
 	preload("res://games/princess/assets/estate_coast_plan.json"),
 	preload("res://games/princess/assets/estate_frontier_plan.json"),
-	preload("res://games/princess/assets/estate_river_plan.json")]
+	RIVER]
 const LANE_CELL := 128.0
 const VERGE := 5.0
 static var _lanes: Dictionary[Vector2i, PackedVector4Array] = {}
@@ -67,6 +68,8 @@ static var _country_dock := PackedVector3Array()
 static var _winter_dock := PackedVector3Array()
 static var _country_dock_bounds := Rect2()
 static var _winter_dock_bounds := Rect2()
+static var irrigation_gate := to_world(Vector2(COUNTRY.data.irrigation_gate[0],COUNTRY.data.irrigation_gate[1]))
+static var river_mill := to_world(Vector2(RIVER.data.mill[0],RIVER.data.mill[1]))
 static var _peat_meadow := position_of(77)
 static var _warm_valley := position_of(90)
 static var _frontier_meadows := [position_of(93),position_of(94)]
@@ -81,7 +84,8 @@ static var sea_lookout := position_of(20)+Vector2(-46,33)
 static func upland_meadow(p: Vector2) -> float:
 	var d := p-HIGHLAND_CLEARANCE.position
 	var margin := d.min(HIGHLAND_CLEARANCE.size-d)
-	return smoothstep(0.,90.,minf(margin.x,margin.y))*smoothstep(80.,220.,p.distance_to(_warm_valley))
+	var northern_limit := smoothstep(192.,202.,to_pixel(p).y)
+	return northern_limit*smoothstep(0.,90.,minf(margin.x,margin.y))*smoothstep(80.,220.,p.distance_to(_warm_valley))
 
 static func tidal_shelf_distance(p: Vector2) -> float:
 	return ((p-_tide_pools-Vector2(34,18))/Vector2(65,46)).length()
@@ -166,10 +170,12 @@ static func region_at(point: Vector2) -> int:
 
 # The chart encodes a thick navigation line in 37.5 m pixels. Reconstruct
 # its surveyed centreline in metres for dirt, meadow cover and tree setbacks.
-static func _index_lane(trace: Array) -> void:
+static func _index_lane(trace: Array, origin := Vector2.INF) -> void:
 	for index in range(1,trace.size()):
-		var a := to_world(Vector2(trace[index-1][0],trace[index-1][1]))
-		var b := to_world(Vector2(trace[index][0],trace[index][1]))
+		var start := Vector2(trace[index-1][0],trace[index-1][1])
+		var end := Vector2(trace[index][0],trace[index][1])
+		var a := origin+start if origin.is_finite() else to_world(start)
+		var b := origin+end if origin.is_finite() else to_world(end)
 		if a.is_equal_approx(b): continue
 		var edge := Vector4(a.x,a.y,b.x,b.y)
 		# Clip the binning bounds of long diagonals to avoid indexing whole valleys.
@@ -193,15 +199,29 @@ static func road_at(point: Vector2) -> float:
 		_index_lane(COUNTRY.data.dock)
 		_index_lane(HIGHLANDS.data.main)
 		for branch: Array in HIGHLANDS.data.branches: _index_lane(branch)
+		_index_lane([[-2,-34],[1,-11],[2,0],[6,11],[7,25]],irrigation_gate)
+		_index_lane([[-21,-17],[-11,-10],[-3,-8],[1,-5]],river_mill)
 		# Paths through the glades and from the carriage routes to the doors.
 		for row in [
 			[1, [[-16,23],[-7,10],[-6,3],[-2,-6],[10,-16],[16,-30]]],
 			[5, [[0,22],[-4,9],[-10,-8],[-12,-23]]],
 			[6, [[4,20],[-1,10],[-9,1],[-12,-8],[-22,-14]]],
+			[8, [[116,122],[110,84],[99,66],[90,41],[91,20],[110,-3],[96,-27]]],
+			[16,[[-53,37],[-39,25],[-24,21],[-12,17],[-11,10],[-10,1]]],
+			[17,[[-32,22],[-21,12],[-18,3],[-9,-1],[2,-4]]],
 			[22,[[-45,16],[-18,2],[0,0],[13,-6]]],
 			[23,[[1,0],[3,7],[9,11],[11,22]]],
 			[28,[[-22,12],[-6,8],[0,3],[1,-12]]],
+			[31,[[-20,7],[-9,4],[4,1],[21,-1],[32,-4]]],
+			[32,[[-18,19],[-9,10],[3,1],[16,2],[25,6]]],
+			[33,[[19,18],[7,9],[-4,0],[-12,-4]]],
 			[34,[[-15,15],[-7,9],[-3,3],[1,-4]]],
+			[35,[[-46,-10.5],[-21,-9.5],[-6,-8.9],[3,-6],[5,3]]],
+			[37,[[0,-26],[2,-11],[2,0],[-3,7],[-9,17]]],
+			[74,[[6,52],[2,29],[-1,20],[-1,12],[-4,8]]],
+			[79,[[19,14],[9,4],[1,-5],[-5,-14],[-10,-19]]],
+			[81,[[-141,-11],[-87,-9],[-37,-6],[0,0],[65,4],[127,12]]],
+			[92,[[-3,36],[-6,23],[-9,16],[-11,11]]],
 			[93,[[-17,-15],[1,-16],[19,-14],[40,-10]]]]:
 			var origin := position_of(row[0])
 			# The summit, pasture doorway and shelter sit away from region pins.
@@ -209,11 +229,7 @@ static func road_at(point: Vector2) -> float:
 				22: origin = to_world(Vector2(806,209))
 				23: origin = to_world(Vector2(720,230))
 				28: origin = to_world(Vector2(652.4,238))
-			var trace := []
-			for pair: Array in row[1]:
-				var px := to_pixel(origin+Vector2(pair[0],pair[1]))
-				trace.append([px.x,px.y])
-			_index_lane(trace)
+			_index_lane(row[1],origin)
 	var key := Vector2i((point/LANE_CELL).floor())
 	if not _lanes.has(key): return 0.0
 	var nearest := VERGE*VERGE

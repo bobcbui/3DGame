@@ -166,6 +166,7 @@ static func atlas_open(p: Vector2, grass := false) -> bool:
 	# District clearings reserve lines of sight for buildings and canopies.
 	# Low flowers and grass may grow there, outside planted plots and paving.
 	if grass: return not Country.cultivated(p)
+	if p.distance_squared_to(Geo.Atlas.river_mill)<26.*26.: return false
 	return not (Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p)
 		or Winter.tended(p) or Frontier.tended(p) or Geo.Atlas.ruin_tree_clearance(p))
 

@@ -181,7 +181,10 @@ static func _stone_forest(world,root: Node3D,at: Vector2,rng: RandomNumberGenera
 		var y := rng.randf_range(1.83,6.40)
 		var yaw := rng.randf_range(0,TAU)
 		var path := Geometry2D.get_closest_point_to_segment(p-at,Vector2(0,34),Vector2(-13.2,7.9))
-		if (p-at).distance_to(path) < 5.0+xz: continue
+		# Preserve the forecourt out to the sign on both sides. Tall
+		# basalt columns belong to the distant rim, clear of the approach.
+		if (p-at).distance_to(path) < 11.0+xz*1.65: continue
+		if (p-at).distance_to(Vector2(-13.2,7.9)) < 21.: continue
 		stones.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3(xz,y,xz)),base-Vector3.UP*.46))
 	Kit._batch(world,root,Basalt,"WindCutStoneForest",stones,438.0)
 	var grid := root.get_node_or_null("WindCutStoneForest") as MultiMeshInstance3D
@@ -486,8 +489,10 @@ static func _oasis(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) ->
 			var radius := Vector2(pool[2],pool[3]) * Atlas.MAP_METRES_PER_PIXEL
 			p = center + axis * (radius + Vector2.ONE * rng.randf_range(3.5,11.0))
 		if Atlas.road_at(p)>.18 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
-		if p.distance_to(at+Vector2(-4.13,10.36)) < 6.0: continue
-		var scale := rng.randf_range(.76,1.54)
+		var shelter := at+Vector2(-4.13,10.36)
+		var approach := Geometry2D.get_closest_point_to_segment(p, shelter, at+Vector2(10,28))
+		if p.distance_to(approach) < 8.0: continue
+		var scale := rng.randf_range(.88,1.35)
 		trees.append(Transform3D(Basis(Vector3.UP,a).scaled(Vector3.ONE*scale),world.ground(p)))
 	Kit._batch(world,root,Palm,"OasisDatePalms",trees,320.0)
 	_house(world,root,Shed,at+Vector2(-4.13,10.36),2.66,1.16,"OasisCanopy")

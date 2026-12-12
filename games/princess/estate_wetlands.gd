@@ -104,7 +104,11 @@ static func build(world) -> void:
 					_willow(world,root,at+offset,seed.randf_range(1.1,1.48))
 				_bank_stones(world,root,at+Vector2(8.0,10.0),seed)
 			74:
-				_plant(world,root,Cypress,"RustCypressGrove",at+Vector2(4.7,9.6),Vector2(55.0,33.0),69,seed)
+				_plant(world,root,Cypress,"RustCypressGrove",at+Vector2(4.7,9.6),Vector2(55.0,33.0),39,seed)
+				for offset: Vector2 in [Vector2(8,-4), Vector2(25,-7)]:
+					var site := at+offset
+					if Atlas.water_kind(site)==Atlas.WATER_NONE and Atlas.road_at(site)<.12:
+						world.Landmark.place(root,Cypress,world.ground(site),offset.x,.93)
 				_plant(world,root,Iris,"CypressUnderstory",at,Vector2(41.0,22.0),83,seed)
 				_hut(world,root,Shed,at+Vector2(-6.0,7.5),-1.39,.84,"CypressRangerShelter")
 			75:
@@ -216,6 +220,10 @@ static func _plant(world,root: Node3D,asset: PackedScene,title: String,center: V
 	var bed: Array[Transform3D] = []
 	for i in attempts:
 		var at := center+Vector2.from_angle(rng.randf_range(0.0,TAU))*sqrt(rng.randf())*extent
+		if asset == Cypress:
+			# Preserve the ranger shelter forecourt and the lakeside vista.
+			var yard := at - Atlas.position_of(74)
+			if absf(yard.x) < 21. and yard.y > -4.: continue
 		if Atlas.road_at(at)>.13 or is_finite(Atlas.deck_at(at,2.0 if asset==Cypress else .75)): continue
 		var floor_point: Vector3 = world.ground(at)
 		var wet := Atlas.water_kind(at)!=Atlas.WATER_NONE

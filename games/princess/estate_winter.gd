@@ -276,7 +276,7 @@ static func _warm_valley_view(world,root: Node3D,at: Vector2) -> void:
 	var ledge_yaw := atan2(-.956,-.293)
 	var fall := ledge_at+Vector2(-4,-2)
 	var foot: Vector3 = world.ground(fall)
-	var cliff := foot-Vector3.BACK.rotated(Vector3.UP,ledge_yaw)*3.89
+	var cliff := foot-Vector3.BACK.rotated(Vector3.UP,ledge_yaw)*4.74
 	Outcrop.place(world,root,"WarmValleyWaterfallLedge",cliff,ledge_yaw,2.21,Color("a7a7a0"),Outcrop.Form.FALL)
 	_warm_valley_waterfall(world,root,fall,ledge_yaw)
 
@@ -295,8 +295,8 @@ static func _warm_valley_waterfall(world,root: Node3D,at: Vector2,yaw: float) ->
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rows := 18
 	for row in rows:
-		var y0 := float(row)/rows*20.0
-		var y1 := float(row+1)/rows*20.0
+		var y0 := float(row)/rows*20.15
+		var y1 := float(row+1)/rows*20.15
 		var width0 := 3.4+2.7*float(row)/rows
 		var width1 := 3.4+2.7*float(row+1)/rows
 		var left0 := -width0+sin(y0*.38)*.25
@@ -315,7 +315,7 @@ static func _warm_valley_waterfall(world,root: Node3D,at: Vector2,yaw: float) ->
 	var waterfall := MeshInstance3D.new()
 	waterfall.name = "WarmValleyCascade"
 	waterfall.mesh = surface.commit()
-	waterfall.position = base-root.position+Vector3.UP*1.0
+	waterfall.position = base-root.position
 	waterfall.rotation.y = yaw
 	var paint := ShaderMaterial.new()
 	var shader := Shader.new()
@@ -326,11 +326,11 @@ static func _warm_valley_waterfall(world,root: Node3D,at: Vector2,yaw: float) ->
 			float ripple = sin(UV.x * 64.0 + sin(UV.y * 14.0 + TIME * 1.7) * 1.7);
 			float foam = smoothstep(0.42, 0.93, sin(UV.y * 38.0 - TIME * 2.3 + UV.x * 19.0) * 0.5 + 0.5);
 			float edge = smoothstep(0.0, 0.10, UV.x) * smoothstep(0.0, 0.10, 1.0 - UV.x);
-			float falloff = smoothstep(0.0,0.055,UV.y) * (1.0-smoothstep(0.91,1.0,UV.y));
+			float falloff = smoothstep(0.0,0.028,UV.y) * (1.0-smoothstep(0.98,1.0,UV.y));
 			vec3 water = mix(vec3(0.24, 0.63, 0.72), vec3(0.78, 0.92, 0.91), foam * 0.5 + max(ripple, 0.0) * 0.08);
 			ALBEDO = water;
 			EMISSION = water * 0.12;
-			ALPHA = edge * falloff * (0.31 + foam * 0.31);
+			ALPHA = edge * falloff * (0.62 + foam * 0.31);
 		}
 	"""
 	paint.shader = shader
@@ -482,7 +482,7 @@ static func _pier(world,root: Node3D) -> void:
 	var across := axis.cross(Vector3.UP).normalized()
 	var left := tip-across*dock.half_width-pier.position
 	var right := tip+across*dock.half_width-pier.position
-	var guard: StaticBody3D = world.solid(pier,(left+right)*.5+Vector3.UP*.445,Vector3(dock.half_width*2,.89,.24))
+	var guard: StaticBody3D = world.solid(pier,(left+right)*.5+Vector3.UP*Kit.RAIL_HEIGHT*.5,Vector3(dock.half_width*2,Kit.RAIL_HEIGHT,.24))
 	guard.rotation.y = atan2(left.z-right.z,right.x-left.x)
 	var end: Array[Transform3D] = [Kit._module(left,right,3.0)]
 	Kit._batch(world,pier,Kit.TimberRail,"WinterPierCapRail",end,250.0)
