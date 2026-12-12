@@ -40,7 +40,7 @@
     {"place":49,"room":66,"surface":[8,-5],"inside":[-13,-9],"heading":0.00},
     {"place":56,"room":62,"surface":[-7,-14],"inside":[-11,7],"heading":0.84},
     {"place":58,"room":65,"surface":[-22,-8],"inside":[12,8],"heading":2.74},
-    {"place":20,"room":70,"surface":[-11,-4],"inside":[9,-7],"heading":-1.42},
+    {"place":20,"room":70,"surface":[-199,-24],"inside":[9,-7],"heading":-1.42},
     {"place":13,"room":67,"surface":[-10,-6],"inside":[6,-8],"heading":-1.58}
   ]
 }

@@ -33,6 +33,10 @@ func verify() -> void:
 				samples += 1
 	print("ATLAS_CAVE_MESH_OK ",samples," corridor samples and all 11 chamber floors")
 	for index in cave.thresholds.size():
+		var base: Vector3 = cave.thresholds[index]
+		var site := Vector2(base.x,base.z)
+		assert(Game.Estate.Geo.playable(site) and Game.Estate.Geo.wading_depth(site)==0.0,
+				"Portal %d needs a walkable landing above the waterline at %s" % [index, site])
 		assert(await enter(index),"Entrance %d" % index)
 		assert(await leave(index),"Return %d" % index)
 	print("ATLAS_CAVE_PORTALS_OK all 7 approaches and both transitions at each")
