@@ -33,7 +33,8 @@ func _init() -> void:
 	ground_material.shader=preload("res://games/princess/assets/lakeside_ground.gdshader")
 	ground_material.set_shader_parameter("grain",preload("res://games/cultivation/assets/meadow_turf.webp"))
 	ground_material.set_shader_parameter("cliff_grain",preload("res://games/cultivation/assets/yunling_limestone.webp"))
-	ground_material.set_shader_parameter("highland_bounds",Vector4(-2070.0,-1260.0,-120.0,-514.0))
+	var uplands := Atlas.HIGHLAND_CLEARANCE
+	ground_material.set_shader_parameter("highland_bounds",Vector4(uplands.position.x,uplands.position.y,uplands.end.x,uplands.end.y))
 	atlas_water.shader = preload("res://games/princess/assets/estate_atlas_water.gdshader")
 	Atlas.bind_water_field(atlas_water)
 	var legacy := Atlas.ORIGINAL_WATER
@@ -212,7 +213,7 @@ func _mesh(key: Vector2i) -> ArrayMesh:
 			vertices.append(Vector3(local.x,h,local.y))
 			var tint := Survey.plant_tint(p,h)
 			colors.append(tint)
-			roads.append(Vector2(Meadow.Country.road_weight(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
+			roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
 			normals.append(Vector3(height_samples[sample_index-1]-height_samples[sample_index+1],
 				Survey.CELL*2.0,
 				height_samples[sample_index-sample_stride]-height_samples[sample_index+sample_stride]).normalized())
@@ -405,7 +406,7 @@ static func _open_hunt(p: Vector2) -> bool:
 		and not Survey.river_surface_contains(p,5.0)
 
 static func _open_atlas(p: Vector2) -> bool:
-	return Atlas.water_kind(p)==Atlas.WATER_NONE and Meadow.Country.road_weight(p)<.08 and Meadow.atlas_open(p)
+	return Atlas.water_kind(p)==Atlas.WATER_NONE and Atlas.road_at(p)<.08 and Meadow.atlas_open(p)
 
 func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) -> void:
 	var base := Vector2(key*TILE)
@@ -417,8 +418,9 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
 		var p := base+offset
 		if Atlas.terrain_weight(p)<.62 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
-		if Meadow.Country.road_weight(p)>.11: continue
-		if not Meadow.atlas_open(p): continue
+		if Atlas.road_at(p)>.11: continue
+		if not Meadow.atlas_open(p) or Atlas.tidal_shelf_distance(p)<1.10: continue
+		if p.distance_squared_to(Atlas.position_of(1)) < 39.*39.: continue
 		var region := Atlas.region_at(p)
 		var woodland := Woodland.spring_canopy(p)
 		var h := Survey.floor_at(p)
@@ -439,7 +441,7 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		elif roll>0.93:
 			model = Field.Model.FLOWERS
 		var frame := Basis(Vector3.UP,rng.randf_range(0,TAU))
-		if model == Field.Model.PINE and region==8:
+		if model == Field.Model.PINE and region==8 and Atlas.upland_meadow(p)<.5:
 			cedars.append(Transform3D(frame.scaled(Vector3.ONE*scale),Vector3(offset.x,h-.055,offset.y)))
 			continue
 		if distant and model==Field.Model.STONES: continue

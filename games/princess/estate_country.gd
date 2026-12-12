@@ -23,7 +23,6 @@ const Puddle := preload("res://games/princess/assets/estate_woodland_puddle.gdsh
 static var _pins := _places()
 static var _bounds := Rect2(pixel(62,555),Vector2(554,344)*Atlas.METRES_PER_PIXEL)
 static var _centers: Array[Vector2] = _clearings()
-static var _lanes := {}
 var _boats: Array[Node3D] = []
 var _boat_levels := PackedFloat32Array()
 var _boat_clock := 0.0
@@ -38,6 +37,13 @@ const CLEARING_RADIUS := 35.0
 static func pixel(x: float,z: float) -> Vector2:
 	return Atlas.to_world(Vector2(x,z))
 
+# Regional anchors use atlas coordinates. The farm plan around each
+# anchor is local, so offsets and extents must share the same metre scale.
+static func _plot_center(plot: Array) -> Vector2:
+	var anchor := Atlas.position_of(int(plot[0]))
+	var offset := Vector2(plot[2],plot[3]) - Atlas.to_pixel(anchor)
+	return anchor + offset * Atlas.DETAIL_METRES_PER_PIXEL
+
 static func _places() -> Dictionary:
 	var result := {}
 	for id in range(31,41): result[Atlas.source_point(id).name] = Atlas.position_of(id)
@@ -46,7 +52,7 @@ static func _places() -> Dictionary:
 static func _clearings() -> Array[Vector2]:
 	var centers: Array[Vector2] = []
 	centers.assign(_places().values())
-	for at: Array in Plan.data.plots: centers.append(pixel(at[2],at[3]))
+	for at: Array in Plan.data.plots: centers.append(_plot_center(at))
 	return centers
 
 static func pins() -> Dictionary:
@@ -64,45 +70,11 @@ static func tended(at: Vector2) -> bool:
 		if at.distance_squared_to(center)<CLEARING_RADIUS*CLEARING_RADIUS: return true
 	return false
 
-# A single atlas pixel is wider than an entire orchard. Keep the surveyed
-# centre lines near villages so the dirt and the planting use the same verge.
-static func _index_lanes() -> void:
-	var paths := routes()
-	for route: Dictionary in Atlas.ROUTES.data:
-		var line: Array[Vector2] = []
-		for p: Array in route.trace: line.append(pixel(p[0],p[1]))
-		paths.append(line)
-	for center: Vector2 in _pins.values():
-		var edges := PackedVector2Array()
-		for line: Array in paths:
-			for i in range(1,line.size()):
-				var nearest := Geometry2D.get_closest_point_to_segment(center,line[i-1],line[i])
-				if nearest.distance_squared_to(center)>80.*80.: continue
-				edges.append(line[i-1])
-				edges.append(line[i])
-		_lanes[center] = edges
-
-static func road_weight(at: Vector2) -> float:
-	var coarse := Atlas.road_at(at)
-	if not _bounds.has_point(at): return coarse
-	if _lanes.is_empty(): _index_lanes()
-	for center: Vector2 in _lanes:
-		var radius := center.distance_squared_to(at)
-		if radius>=72.*72.: continue
-		var edges: PackedVector2Array = _lanes[center]
-		var distance := 8.0
-		for i in range(0,edges.size(),2):
-			var nearest := Geometry2D.get_closest_point_to_segment(at,edges[i],edges[i+1])
-			distance = minf(distance,at.distance_to(nearest))
-		var lane := 1.0-smoothstep(1.8,5.35,distance)
-		return lerpf(lane,coarse,smoothstep(44.0,72.0,sqrt(radius)))
-	return coarse
-
 static func cultivated(at: Vector2) -> bool:
 	if not _bounds.has_point(at): return false
 	for plot: Array in Plan.data.plots:
-		var size := Vector2(plot[4],plot[5])*Atlas.METRES_PER_PIXEL
-		var delta := (at-pixel(plot[2],plot[3])).rotated(-float(plot[6])).abs()-size
+		var size := Vector2(plot[4],plot[5])*Atlas.DETAIL_METRES_PER_PIXEL
+		var delta := (at-_plot_center(plot)).rotated(-float(plot[6])).abs()-size
 		if maxf(delta.x,delta.y)<1.5: return true
 	return false
 
@@ -141,8 +113,8 @@ func pending_near(point: Vector2) -> Array[Dictionary]:
 	for index in Plan.data.plots.size():
 		if _plots_loaded.has(index): continue
 		var plot: Array = Plan.data.plots[index]
-		var center := pixel(plot[2],plot[3])
-		var reach := Vector2(plot[4],plot[5]).length()*Atlas.METRES_PER_PIXEL
+		var center := _plot_center(plot)
+		var reach := Vector2(plot[4],plot[5]).length()*Atlas.DETAIL_METRES_PER_PIXEL
 		if point.distance_to(center) <= STREAM_DISTANCE+reach:
 			jobs.append({"plot":index})
 	return jobs
@@ -218,12 +190,12 @@ func _rice_terraces(world,root: Node3D,at: Vector2) -> void:
 	_house(world,root,Shed,at+Vector2(-11.0,-11.1),-.14,1.15)
 	for plot: Array in Plan.data.plots:
 		if int(plot[0])!=32: continue
-		var center := pixel(plot[2],plot[3])
+		var center := _plot_center(plot)
 		var angle: float = plot[6]
 		var lateral := Vector2.from_angle(angle)
 		var down := lateral.orthogonal()
-		var lower := center-lateral*(float(plot[4])*Atlas.METRES_PER_PIXEL*.73)
-		var full := float(plot[5])*Atlas.METRES_PER_PIXEL*.89
+		var lower := center-lateral*(float(plot[4])*Atlas.DETAIL_METRES_PER_PIXEL*.73)
+		var full := float(plot[5])*Atlas.DETAIL_METRES_PER_PIXEL*.89
 		_retain(world,root,lower-down*full,lower+down*full,lateral,"TerraceWall",float(plot[7])+.11)
 	var bank := pixel(366.2,662)
 	_retain(world,root,bank+Vector2(.3,-11.4),bank+Vector2(-5.2,9.2),Vector2.LEFT,"StoneIrrigationCut")
@@ -261,10 +233,10 @@ func _vine_hill(world,root: Node3D,at: Vector2) -> void:
 	_house(world,root,Shed,at+Vector2(-8.8,11.6),1.88,1.05)
 	for plot: Array in Plan.data.plots:
 		if int(plot[0])!=35: continue
-		var center := pixel(plot[2],plot[3])
+		var center := _plot_center(plot)
 		var dir := Vector2.from_angle(plot[6])
-		var edge := center+dir.orthogonal()*(float(plot[5])*Atlas.METRES_PER_PIXEL*.83)
-		var half := float(plot[4])*Atlas.METRES_PER_PIXEL*.93
+		var edge := center+dir.orthogonal()*(float(plot[5])*Atlas.DETAIL_METRES_PER_PIXEL*.83)
+		var half := float(plot[4])*Atlas.DETAIL_METRES_PER_PIXEL*.93
 		_retain(world,root,edge-dir*half,edge+dir*half,-dir.orthogonal(),"VineRetainingCourse")
 	_lane_lamp(world,root,at+Vector2(-3.3,5.5),.23)
 
@@ -375,8 +347,8 @@ func _country_dock(world,root: Node3D,at: Vector2) -> void:
 
 func _field(world,root: Node3D,plot: Array) -> void:
 	var species: String = plot[1]
-	var at := pixel(plot[2],plot[3])
-	var size := Vector2(plot[4],plot[5])*Atlas.METRES_PER_PIXEL
+	var at := _plot_center(plot)
+	var size := Vector2(plot[4],plot[5])*Atlas.DETAIL_METRES_PER_PIXEL
 	var theta: float = plot[6]
 	var rows := int(plot[8])
 	var count := int(plot[9])
@@ -470,6 +442,7 @@ func _house(world,root: Node3D,asset: PackedScene,at: Vector2,yaw: float,scale: 
 	home.name = "CountryOpenShed" if asset==Shed else "VillageCottage"
 	world._finish_stone(home,true)
 	world.lighting.register_lantern(home)
+	world.lighting.bind_windows(home)
 
 func _hedges(world,root: Node3D,id: int,at: Vector2) -> void:
 	var grass: Array[Transform3D] = []
@@ -520,4 +493,4 @@ func _stance(at: Vector3,yaw: float,scale: Vector3) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP,yaw).scaled(scale),at)
 
 func _clear_ground(world,at: Vector2,min_y: float) -> bool:
-	return road_weight(at)<.20 and Atlas.water_kind(at)==Atlas.WATER_NONE and world.Geo.floor_normal(at).y>min_y
+	return Atlas.road_at(at)<.20 and Atlas.water_kind(at)==Atlas.WATER_NONE and world.Geo.floor_normal(at).y>min_y

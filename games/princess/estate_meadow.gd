@@ -163,16 +163,20 @@ static func atlas_open(p: Vector2, grass := false) -> bool:
 	if parcel.x<96.0 and parcel.y<60.0: return false
 	if p.distance_squared_to(Geo.Harbor.shore)<28.0*28.0: return false
 	if Geo.Harbor.in_moon_windows(p): return false
-	return not (Woodland.set_glade(p) or (Country.cultivated(p) if grass else Country.tended(p)) or Wetlands.tended(p) or Coast.tended(p)
+	# District clearings reserve lines of sight for buildings and canopies.
+	# Low flowers and grass may grow there, outside planted plots and paving.
+	if grass: return not Country.cultivated(p)
+	return not (Woodland.set_glade(p) or Country.tended(p) or Wetlands.tended(p) or Coast.tended(p)
 		or Winter.tended(p) or Frontier.tended(p) or Geo.Atlas.ruin_tree_clearance(p))
 
 func _open(world: Node, p: Vector2, height: float, atlas: float) -> bool:
-	if height < Geo.LAKE_LEVEL+.7 or height > 190.0: return false
+	if height < Geo.LAKE_LEVEL+.38 or height > 222.0: return false
 	if atlas > .5:
-		if Geo.Atlas.water_kind(p) != Geo.Atlas.WATER_NONE or not atlas_open(p,true): return false
+		if Geo.Atlas.water_kind(p) != Geo.Atlas.WATER_NONE and height<Geo.Atlas.water_level(p)+.28: return false
+		if Geo.Atlas.tidal_shelf_distance(p)<.83 or not atlas_open(p,true): return false
 		for pad: Dictionary in Geo.Foundations.nearby(p):
 			var delta := (p-Vector2(pad.center)).rotated(float(pad.yaw)).abs()-Vector2(pad.half)
-			if maxf(delta.x,delta.y)<2.0: return false
+			if maxf(delta.x,delta.y)<.38: return false
 		return true
 	if Geo.hunt_contains(p):
 		return Geo.camp_at(p,26)<0 and not Geo.on_road(p,Geo.HUNT_ROAD,5.0) \

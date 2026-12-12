@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Plan := preload("res://games/princess/assets/estate_wetlands_plan.json")
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
@@ -18,8 +19,6 @@ const RiverWheel := preload("res://games/princess/assets/atlas_riverside_wheel.g
 const TimberBridge := preload("res://games/princess/assets/field_timber_bridge.glb")
 const Stones := preload("res://games/princess/assets/lakeside_limestone.glb")
 const PavilionOak := preload("res://games/princess/assets/lakeside_round_oak.glb")
-const Arch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
-const SeaArch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
 const Mist := preload("res://games/princess/assets/estate_wetlands_mist.gdshader")
 const Overflow := preload("res://games/princess/assets/estate_wetlands_overflow.gdshader")
 const Waterfall := preload("res://games/princess/assets/estate_spring_fall.gdshader")
@@ -61,7 +60,8 @@ static func name_at(point: Vector2) -> String:
 static func tended(point: Vector2) -> bool:
 	return point.distance_squared_to(Atlas.position_of(74)) < 51.0*51.0 \
 		or point.distance_squared_to(Atlas.position_of(14)) < 28.0*28.0 \
-		or point.distance_squared_to(Atlas.position_of(77)) < 29.0*29.0
+		or point.distance_squared_to(Atlas.position_of(77)) < 29.0*29.0 \
+		or point.distance_squared_to(Atlas.position_of(79)) < 32.0*32.0
 
 static func routes() -> Array[Array]:
 	var result: Array[Array] = []
@@ -78,9 +78,9 @@ static func build(world) -> void:
 	var bluffs := Node3D.new()
 	bluffs.name = "WetlandBluffs"
 	district.add_child(bluffs)
-	_rock_arch(world,bluffs,pixel(1085,650),1.03,1.51,"LotusBluffArch")
-	_rock_arch(world,bluffs,pixel(1003,690),.69,1.71,"MarshHeadlandArch")
-	_rock_arch(world,bluffs,pixel(1029,782),-.43,1.41,"PeatMeadowArch")
+	_outcrop(world,bluffs,pixel(1085,650),1.03,1.51,"LotusBluff")
+	_outcrop(world,bluffs,pixel(1003,690),.69,1.71,"MarshHeadland")
+	_outcrop(world,bluffs,pixel(1029,782),-.43,1.41,"PeatMeadowRocks")
 	for id: int in SITES:
 		var root := Node3D.new()
 		root.name = "Wetland%d" % id
@@ -125,7 +125,7 @@ static func build(world) -> void:
 				_pavilion_oak(world,root,at+Vector2(-1.0,0.0))
 				_bank_stones(world,root,at+Vector2(-8.0,-9.0),seed)
 				_plant(world,root,Iris,"PavilionBankFlowers",at+Vector2(-5.0,3.0),Vector2(32.0,21.0),64,seed)
-				_pavilion_arch(world,root,at+Vector2(-4.0,34.0))
+				_pavilion_falls(world,root,at+Vector2(-4.0,34.0))
 				_mist(root,at+Vector2(-2.0,32.0),Vector2(49.0,17.0),1.17)
 			79:
 				_spring(world,root,at)
@@ -134,7 +134,7 @@ static func build(world) -> void:
 				_plant(world,root,Iris,"SpringIrisBanks",at,Vector2(23.0,18.0),88,seed)
 				var fall_site := at+Vector2(-10.0,-25.0)
 				_pavilion_stone_approach(world,root,at+Vector2(5.0,7.0),fall_site+Vector2(0.0,8.0))
-				_pavilion_arch(world,root,fall_site,.84,10.0)
+				_pavilion_falls(world,root,fall_site,.84,10.0)
 			80:
 				_plant(world,root,Kit.Reeds,"MoonlitReedBanks",at+Vector2(8.7,-3.2),Vector2(48.0,23.0),218,seed)
 				_mist(root,at+Vector2(-3.6,-19.0),Vector2(56.0,18.0),.59)
@@ -145,7 +145,7 @@ static func build(world) -> void:
 			15:
 				_plant(world,root,Kit.Reeds,"EstuaryReedBeds",at+Vector2(1.0,9.0),Vector2(42.0,25.0),172,seed)
 				_moor(world,root,at+Vector2(4.9,12.4),1.19,"EstuarySkiff")
-				_estuary_arch(world,root,at+Vector2(62.0,15.0))
+				_estuary_rocks(world,root,at+Vector2(62.0,15.0))
 			19:
 				_plant(world,root,Kit.Reeds,"SandbarSeaGrasses",pixel(1358,790),Vector2(32.0,11.0),127,seed)
 				_moor(world,root,at+Vector2(7.0,-9.8),.63,"SandbarSkiff")
@@ -165,19 +165,9 @@ static func surface(world,at: Vector2) -> float:
 	var base: Vector3 = world.ground(at)
 	return maxf(base.y,Atlas.deck_at(at,.26))
 
-static func _rock_arch(world,district: Node3D,at: Vector2,yaw: float,scale: float,title: String) -> void:
+static func _outcrop(world,district: Node3D,at: Vector2,yaw: float,scale: float,title: String) -> void:
 	var base: Vector3 = world.ground(at)
-	var span := Vector2(cos(yaw),-sin(yaw))*(scale*6.5)
-	base.y = minf(world.ground(at-span).y,world.ground(at+span).y)+scale*.77
-	if title=="LakeFogWaterfallArch" and Atlas.water_kind(at)!=Atlas.WATER_NONE:
-		base.y = maxf(base.y,Atlas.water_level(at)-.80)
-	var arch: Node3D = world.Landmark.place(district,Arch,base,yaw,scale)
-	arch.name = title
-	var palette := [Color("999d91"),Color("808a84"),Color("8a9182"),Color("a6a98f")]
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count():
-			part.set_surface_override_material(i,Uplands._weathered_stone(palette[i%palette.size()],.63))
-		part.create_trimesh_collision()
+	Outcrop.place(world,district,title,base,yaw,scale,Color("8f9887"))
 	Uplands._slope_plants(world,district,at+Vector2(13.3,6.3),title+"Scree",24.0)
 
 static func _lily_shore(world,root: Node3D,rng: RandomNumberGenerator) -> void:
@@ -307,14 +297,24 @@ static func _pavilion(world,root: Node3D,at: Vector2) -> void:
 		base.y = maxf(base.y,Atlas.water_level(pavilion_site)+.06)
 	var hut: Node3D = world.Landmark.place(root,Pavilion,base+Vector3.DOWN*.15,0.04)
 	hut.name = "LakeFogPavilion"
-	var boardwalk_site := at+Vector2(-15.0,14.0)
+	var boardwalk_site := at+Vector2(-15.0,11.5)
 	var boardwalk_base: Vector3 = world.ground(boardwalk_site)
 	if Atlas.water_kind(boardwalk_site)!=Atlas.WATER_NONE:
 		boardwalk_base.y = maxf(boardwalk_base.y,Atlas.water_level(boardwalk_site)+.15)
-	var boardwalk: Node3D = world.Landmark.place(root,TimberBridge,boardwalk_base,0.0,.48)
+	# Shorten only the plan of the 35 m bridge. Its 1.1 m rails remain
+	# full height and the open ends connect the stone path to the pavilion.
+	var boardwalk := Node3D.new()
 	boardwalk.name = "LakeFogTimberBoardwalk"
-	world.solid(boardwalk,Vector3(0,.62,0),Vector3(9.0,.42,2.5))
-	_pavilion_stone_approach(world,root,at+Vector2(-12.0,-8.0),boardwalk_site)
+	boardwalk.position = boardwalk_base
+	boardwalk.rotation.y = PI*.5
+	root.add_child(boardwalk)
+	var plan := Vector3(.48,1.0,.60)
+	var boards: Node3D = world.Landmark.place(boardwalk,TimberBridge,Vector3.ZERO)
+	boards.scale = plan
+	world.solid(boardwalk,Vector3(0,-.09,0),Vector3(35,.18,5.52)*plan)
+	for side in [-1.0,1.0]:
+		world.solid(boardwalk,Vector3(0,.55,2.59*side)*plan,Vector3(33.9,1.1,.29)*plan)
+	_pavilion_stone_approach(world,root,at+Vector2(-12.0,-8.0),boardwalk_site-Vector2(0,8.4))
 	for x: float in [-2.43,2.43]:
 		for z: float in [-1.94,1.94]: world.solid(hut,Vector3(x,1.62,z),Vector3(.44,3.24,.44))
 	world._lamp(base+Vector3.UP*2.80,Color("ffd9a2"),1.06,13.0)
@@ -339,8 +339,7 @@ static func _pavilion_stone_approach(world,root: Node3D,first: Vector2,last: Vec
 	var path := root.get_node_or_null("LakeFogStonePath") as MultiMeshInstance3D
 	if path!=null: path.material_override = Uplands._weathered_stone(Color("786f5e"),.91)
 
-static func _pavilion_arch(world,root: Node3D,site: Vector2,arch_scale := .94,fall_height := 7.6) -> void:
-	_rock_arch(world,root,site,.61,arch_scale,"LakeFogWaterfallArch")
+static func _pavilion_falls(world,root: Node3D,site: Vector2,fall_width := .94,fall_height := 7.6) -> void:
 	var top: float = maxf(world.ground(site).y+fall_height,Atlas.water_level(site)+fall_height if Atlas.water_kind(site)!=Atlas.WATER_NONE else -INF)
 	var water_site := site+Vector2(0.0,8.0)
 	var found_water := Atlas.water_kind(water_site)!=Atlas.WATER_NONE
@@ -363,21 +362,27 @@ static func _pavilion_arch(world,root: Node3D,site: Vector2,arch_scale := .94,fa
 	var curtain := MeshInstance3D.new()
 	curtain.name = "LakeFogWaterfall"
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(5.6*arch_scale/.94,height)
+	mesh.size = Vector2(5.6*fall_width/.94,height)
 	curtain.mesh = mesh
 	var fall := ShaderMaterial.new()
 	fall.shader = Waterfall
 	curtain.material_override = fall
-	curtain.position = Vector3((site.x+water_site.x)*.5,(top+bottom)*.5,(site.y+water_site.y)*.5)
-	curtain.rotation.y = atan2(-20.0,-8.0)
+	var forward := site.direction_to(water_site)
+	var face := site.lerp(water_site,.5)
+	var scale := height/9.1
+	var cliff := face-forward*1.75*scale
+	Outcrop.place(world,root,"LakeFogWaterfallLedge",Vector3(cliff.x,bottom,cliff.y),atan2(forward.x,forward.y),
+		scale,Color("8f9887"),Outcrop.Form.FALL)
+	curtain.position = Vector3(face.x,(top+bottom)*.5,face.y)
+	curtain.rotation.y = atan2(forward.x,forward.y)
 	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(curtain)
 	var foam := MeshInstance3D.new()
 	foam.name = "LakeFogFallsPlunge"
 	var foam_mesh := PlaneMesh.new()
-	foam_mesh.size = Vector2(11.0*arch_scale/.94,5.6*arch_scale/.94)
+	foam_mesh.size = Vector2(11.0*fall_width/.94,5.6*fall_width/.94)
 	foam.mesh = foam_mesh
-	foam.position = Vector3(water_site.x,bottom-.035,water_site.y)
+	foam.position = Vector3(face.x,bottom-.035,face.y)
 	var surface := ShaderMaterial.new()
 	surface.shader = Overflow
 	foam.material_override = surface
@@ -421,16 +426,11 @@ static func _fishing_village(world,root: Node3D,at: Vector2,seed: RandomNumberGe
 	_moor(world,root,at+Vector2(4.6,19.4),1.24,"FishingVillageSkiff")
 	_plant(world,root,Kit.Reeds,"FishingCoveRushes",at+Vector2(0,13.5),Vector2(31.1,15.4),97,seed)
 
-static func _estuary_arch(world,root: Node3D,site: Vector2) -> void:
+static func _estuary_rocks(world,root: Node3D,site: Vector2) -> void:
 	var base: Vector3 = world.ground(site)
 	if Atlas.water_kind(site)!=Atlas.WATER_NONE:
 		base.y = maxf(base.y,Atlas.water_level(site)-.82)
-	var arch: Node3D = world.Landmark.place(root,SeaArch,base,.91,.58)
-	arch.name = "EstuarySandbarArch"
-	var colors := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e")]
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count():
-			part.set_surface_override_material(i,Uplands._weathered_stone(colors[i%colors.size()],.56))
+	Outcrop.place(world,root,"EstuarySandbarStacks",base,.91,1.36,Color("aea793"),Outcrop.Form.STACKS)
 
 static func _moor(world,root: Node3D,at: Vector2,yaw: float,title: String) -> void:
 	if Atlas.water_kind(at)==Atlas.WATER_NONE: return

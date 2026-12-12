@@ -58,7 +58,7 @@ func verify_locations() -> bool:
 	var district := game.estate.outside.get_node("AtlasWetlands")
 	for id: int in Wetlands.SITES:
 		if not district.has_node(NodePath("Wetland%d" % id)): return false
-	for path: String in ["Wetland71/FloatingLilyPads","Wetland74/RustCypressGrove","Wetland76/FordGravelBars",
+	for path: String in ["Wetland71/FloatingLilyPads","Wetland74/RustCypressGrove","Wetland76/FordSteppingSlabs",
 			"Wetland78/LakeFogPavilion","Wetland79/LimestoneSpringSource/SpringOverflow",
 			"Wetland80/MoonlitReedBanks","Wetland14/FishingNetRack"]:
 		if district.has_node(path): continue
