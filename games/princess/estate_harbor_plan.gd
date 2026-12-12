@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Atlas := preload("res://games/princess/estate_atlas.gd")
-const Layout := preload("res://games/princess/assets/estate_harbor_plan.json")
+const Layout := Atlas.HARBOR
 const DECK_Y := 2.35
 const WATER_Y := .40
 const PASSENGER_Y := .58
@@ -25,7 +25,7 @@ const STREETS := [
 ]
 const PLAZAS := [Rect2(-58,8,49,24.8),Rect2(31,-32.5,18.8,18.5),Rect2(35,14,23,21)]
 
-static var town := Atlas.to_world(Vector2(Layout.data.center[0],Layout.data.center[1]))
+static var town := Atlas.port_center
 static var shore := Atlas.to_world(Vector2(Layout.data.shore[0],Layout.data.shore[1]))
 static var port_pier := Rect2(shore-Vector2(.5,3.2),Vector2(23,6.4))
 static var port_board := port_pier.position+Vector2(14.5,3.2)
@@ -43,6 +43,7 @@ static func town_point(row: Array) -> Vector2:
 static func grade_ground(p: Vector2, natural: float) -> float:
 	var local := p-town
 	if Rect2(-116,-90,254,170).has_point(local):
+		if Atlas.canal_bounds.has_point(p): return Atlas.canal_level-2.2
 		return _town_ground(local,natural)
 	local = p-moon_street
 	if Rect2(-95,-84,190,140).has_point(local):
@@ -63,6 +64,11 @@ static func _town_ground(at: Vector2, natural: float) -> float:
 	var promenade := float(Layout.data.old_town.promenade[3])
 	var arcade := smoothstep(-9.0,3.0,at.y)*(1.0-smoothstep(15.0,27.0,at.y))
 	var canal_edge := lerpf(-64.0,-47.5,arcade)-4.0*smoothstep(39.0,47.0,at.y)
+	# Carry the promenade to the east bridge sill. End the slope at the
+	# first terrain vertex beneath the house on the upper street.
+	var landing := Atlas.canal_ends[-1]-town
+	var approach := 1.0-smoothstep(3.5,6.0,absf(at.y-landing.y))
+	canal_edge = lerpf(canal_edge,landing.x+8.0,approach)
 	height = lerpf(promenade,height,smoothstep(canal_edge-4.0,canal_edge,at.x))
 	if at.x>-24.0 and at.x<12.0 and at.y>-1.0 and at.y<23.0:
 		height = _market_steps(at,height,square)

@@ -113,6 +113,9 @@ func build(world) -> void:
 				[Vector2(21,12),Vector2(22,12)],[world.ARMORY,Vector2(36,7)],[world.GARAGE,Vector2(-36,7)]]:
 			_link(graph,line)
 		if vehicle==0:
+			var banks := Geo.Atlas.canal_ends
+			var lane_x := float(Geo.Harbor.Layout.data.old_town.promenade[0])
+			_link(graph,[banks[0],banks[1],Vector2(Geo.Harbor.town.x+lane_x,Geo.Harbor.town.y),Geo.Harbor.town])
 			_link(graph,Geo.FORD_ROAD)
 			_link(graph,[Geo.HUNT_ROAD[2]]+Geo.TIGER_TRAIL)
 			_link(graph,world.Lakefront.OVERLOOK_PATH)

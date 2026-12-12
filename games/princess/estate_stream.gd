@@ -292,7 +292,7 @@ func _add_water(tile: MeshInstance3D,key: Vector2i) -> void:
 	tile.add_child(water)
 
 func _detail_water(site: Rect2) -> bool:
-	return site.intersects(_quay_water_detail) or site.intersects(_headwater_detail)
+	return site.intersects(_quay_water_detail) or site.intersects(_headwater_detail) or site.intersects(Atlas.canal_bounds)
 
 func _water_sample(point: Vector2) -> Vector3:
 	var kind := Atlas.water_kind(point)

@@ -5,6 +5,7 @@ const DATA := preload("res://games/princess/assets/estate_atlas.json")
 const GROUND := preload("res://games/princess/assets/estate_atlas_ground.png")
 const WATER := preload("res://games/princess/assets/estate_atlas_water.png")
 const ROUTES := preload("res://games/princess/assets/estate_atlas_routes.json")
+const HARBOR := preload("res://games/princess/assets/estate_harbor_plan.json")
 const COUNTRY := preload("res://games/princess/assets/estate_country_plan.json")
 const WINTER := preload("res://games/princess/assets/estate_winter_plan.json")
 const WETLANDS := preload("res://games/princess/assets/estate_wetlands_plan.json")
@@ -62,6 +63,12 @@ static var _surface_bytes: PackedByteArray
 static var _water_bytes: PackedByteArray
 static var _points: Dictionary[int,Dictionary]
 static var _crossings: Array[Crossing]
+# This narrow cut belongs to the built-up port, in local metres. A single
+# atlas texel now spans more than four times the channel width.
+static var port_center := to_world(Vector2(HARBOR.data.center[0],HARBOR.data.center[1]))
+static var canal_bounds := _local_canal(HARBOR.data.old_town.canal)
+static var canal_level := float(HARBOR.data.old_town.canal[4])
+static var canal_ends := _local_crossing(HARBOR.data.old_town.crossing)
 static var _roads: Array[PackedVector2Array]
 static var _deck_cells: Dictionary[Vector2i,Array]
 static var _country_dock := PackedVector3Array()
@@ -256,6 +263,26 @@ static func road_traces() -> Array[PackedVector2Array]:
 			_roads.append(visible)
 	return _roads
 
+static func _local_canal(row: Array) -> Rect2:
+	return Rect2(port_center+Vector2(row[0]-row[1],row[2]),Vector2(2.0*row[1],row[3]-row[2]))
+
+static func _local_crossing(rows: Array) -> PackedVector2Array:
+	var ends := PackedVector2Array()
+	for row: Array in rows: ends.append(port_center+Vector2(row[0],row[1]))
+	return ends
+
+static func _canal_bridge() -> Crossing:
+	var bridge := Crossing.new()
+	bridge.title = "青渠石桥"
+	bridge.stone = true
+	bridge.half_width = 1.94
+	var bank := float(HARBOR.data.old_town.promenade[3])+.012
+	for i in 25:
+		var fraction := i/24.0
+		var p := canal_ends[0].lerp(canal_ends[1],fraction)
+		bridge.grade.append(Vector3(p.x,bank+.91*sin(PI*fraction),p.y))
+	return bridge
+
 static func crossings() -> Array[Crossing]:
 	if not _crossings.is_empty(): return _crossings
 	for route: Dictionary in ROUTES.data:
@@ -268,21 +295,29 @@ static func crossings() -> Array[Crossing]:
 			for sample: Array in raw:
 				var p := to_world(Vector2(sample[0],sample[1]))
 				bridge.grade.append(Vector3(p.x,sample[2],p.y))
-				bridge.bounds = Rect2(p,Vector2.ZERO) if bridge.grade.size()==1 else bridge.bounds.expand(p)
-			bridge.bounds = bridge.bounds.grow(bridge.half_width+1.0)
-			for i in range(1,bridge.grade.size()):
-				var a := bridge.grade[i-1]
-				var b := bridge.grade[i]
-				var range_box := Rect2(Vector2(a.x,a.z),Vector2.ZERO).expand(Vector2(b.x,b.z)).grow(bridge.half_width+4.0)
-				var first := _deck_key(range_box.position)
-				var last := _deck_key(range_box.end)
-				for x in range(first.x,last.x+1):
-					for z in range(first.y,last.y+1):
-						var key := Vector2i(x,z)
-						if not _deck_cells.has(key): _deck_cells[key] = []
-						_deck_cells[key].append([a,b,bridge.half_width])
-			_crossings.append(bridge)
+			# Keep the full-scale river crossing west of the port as well.
+			if bridge.title=="青渠石桥": bridge.title="港西河桥"
+			_register_crossing(bridge)
+	_register_crossing(_canal_bridge())
 	return _crossings
+
+static func _register_crossing(bridge: Crossing) -> void:
+	var first_point := bridge.grade[0]
+	bridge.bounds = Rect2(Vector2(first_point.x,first_point.z),Vector2.ZERO)
+	for p in bridge.grade: bridge.bounds = bridge.bounds.expand(Vector2(p.x,p.z))
+	bridge.bounds = bridge.bounds.grow(bridge.half_width+1.0)
+	for i in range(1,bridge.grade.size()):
+		var a := bridge.grade[i-1]
+		var b := bridge.grade[i]
+		var range_box := Rect2(Vector2(a.x,a.z),Vector2.ZERO).expand(Vector2(b.x,b.z)).grow(bridge.half_width+4.0)
+		var first := _deck_key(range_box.position)
+		var last := _deck_key(range_box.end)
+		for x in range(first.x,last.x+1):
+			for z in range(first.y,last.y+1):
+				var key := Vector2i(x,z)
+				if not _deck_cells.has(key): _deck_cells[key] = []
+				_deck_cells[key].append([a,b,bridge.half_width])
+	_crossings.append(bridge)
 
 static func deck_at(point: Vector2, extra := 0.0) -> float:
 	if not BOUNDS.has_point(point): return -INF
@@ -370,12 +405,14 @@ static func tint_at(point: Vector2,height: float) -> Color:
 	return look
 
 static func water_kind(point: Vector2) -> int:
+	if canal_bounds.has_point(point): return WATER_RIVER
 	if not BOUNDS.has_point(point) or ORIGINAL_WATER.has_point(point) or terrain_weight(point) < .27:
 		return WATER_NONE
 	_prepare()
 	return int(_water_bytes[_index(point)+2])
 
 static func water_level(point: Vector2) -> float:
+	if canal_bounds.has_point(point): return canal_level
 	_prepare()
 	var p := _bilinear_pixel(point)
 	var whole := Vector2i(p)

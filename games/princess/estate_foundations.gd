@@ -104,6 +104,9 @@ static func _build_grid() -> void:
 	_add_plot(Atlas.to_world(Vector2(mill[0],mill[1])),Vector2(5.4,6.2),0.0,float(mill[2])-.09)
 	# Bridge decks have authored absolute heights, independent of terrain noise.
 	for bridge: Atlas.Crossing in Atlas.crossings():
+		# The port's local bridge sits on the quay profile. A world-scale
+		# landing pad would fill the entire channel and tilt adjacent lots.
+		if bridge.title=="青渠石桥": continue
 		for end: Vector3 in [bridge.grade[0],bridge.grade[-1]]:
 			var landing := Vector2(end.x,end.z)
 			# A house right beside a landing belongs on the same terrace.
