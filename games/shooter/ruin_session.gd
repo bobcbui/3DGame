@@ -562,7 +562,7 @@ func _clear_wave() -> void:
 		if space_inventory.award_once("ruin_permit_%d" % wave, {permit: 1}):
 			_message("获得%s · 可在我的空间装备" % SpaceInventory.ITEMS[permit].title)
 			return
-	_message("通过第 %d 关 · 获得急救包 ×3、石灯 ×1" % wave if earned else "通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
+	_message("通过第 %d 关 · 获得急救包 ×3、%s ×1" % [wave, SpaceInventory.ITEMS[SpaceInventory.LAMP].title] if earned else "通过第 %d 关  ·  备弹 +40 / 生命 +20" % wave)
 
 func _use_aid_kit() -> void:
 	if phase in [Round.WON, Round.LOST]:

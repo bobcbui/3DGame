@@ -2429,7 +2429,7 @@ func _interact() -> void:
 				health = _effective_max_health()
 				qi = 100
 				_commit()
-				var hint := "村东两盏石灯之间贴着修桥告示，西侧染缸旁种着绯蓼。" if frontier.id==Way.VILLAGE else "东侧山道通往兽群出没的林地。"
+				var hint := "村东两盏六角庭灯之间贴着修桥告示，西侧染缸旁种着绯蓼。" if frontier.id==Way.VILLAGE else "东侧山道通往兽群出没的林地。"
 				journal.show_dialogue(frontier.title, "已在村驿歇脚，气血与灵力恢复。"+hint)
 			1:
 				journal.open_page("shop")

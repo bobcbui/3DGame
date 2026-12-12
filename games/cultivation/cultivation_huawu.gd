@@ -26,7 +26,7 @@ const ROBE := "huawu_robe"
 const METAL := "mountain_ore"
 const DIRECTIONS := ["鹤栖花坞东口的木匠正在等运木车。", "沿白布路桩向东，到断桥后向南走青石浅滩，查看对岸翻倒的木车。",
 	"从星渡西门沿石板街往东走，进悬着木料样板和双灯的木行核对货签。", "从木行往西回松烟秘窟，击败守窟兽取回桥钉。",
-	"回鹤栖花坞东溪，两岸任一座桥头石灯都能装回桥钉。", "花溪桥已通，车夫重新往返两岸。"]
+	"回鹤栖花坞东溪，两岸任一座桥头六角庭灯都能装回桥钉。", "花溪桥已通，车夫重新往返两岸。"]
 const TARGETS := [NOTICE,CART,LEDGER,Vector2(648,-106),EAST,Vector2.INF]
 
 static func channel(p: Vector2, original: float) -> float:

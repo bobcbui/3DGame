@@ -19,7 +19,7 @@ const LINKS := [["way_snow_inn", "yunling_pass"], ["yunling_pass", "yunling_fall
 	["yunling_falls", "yunling_peak"], ["yunling_falls", "yunling_shrine"], ["yunling_shrine", "home"],
 	["home", "yunling_star"], ["home", "yunling_pines"], ["yunling_pines", "yunling_snow"]]
 const SITES := {
-	"yunling_pass": {"title": "云岭古道", "point": Vector2(2, -106), "region": "云岭", "description": "北岸的石灯照着上山的路。沿松林往东北走，能听见悬泉落入深潭的声音。"},
+	"yunling_pass": {"title": "云岭古道", "point": Vector2(2, -106), "region": "云岭", "description": "北岸的六角庭灯照着上山的路。沿松林往东北走，能听见悬泉落入深潭的声音。"},
 	"yunling_falls": {"title": "听瀑潭", "point": Vector2(32, -172), "arrival_yaw": 0.79, "region": "云岭", "description": "雪脊的泉水越过青石崖，坠入可游泳的碧潭。东岸的山路通往望海亭。"},
 	"yunling_peak": {"title": "望海亭", "point": Vector2(87, -216), "region": "云岭", "description": "顺东坡折返登顶，可从朱柱青瓦的小亭俯瞰瀑布、旧岛与外海。"},
 	"yunling_shrine": {"title": "栖云台", "point": Vector2(-16, -259), "region": "云岭", "description": "在听瀑潭以北的岔路向西，沿泉源绕上古台。石碑西北的山道通往萝莉宗主峰。"},

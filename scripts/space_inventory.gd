@@ -32,7 +32,7 @@ const ITEMS := {
 	SETTEE: {"title": "鼠尾草布沙发", "use": "place"},
 	DESK: {"title": "胡桃木书桌", "use": "place"},
 	AID_KIT: {"title": "废墟急救包", "use": "consume"},
-	LAMP: {"title": "石灯", "use": "place"},
+	LAMP: {"title": "六角庭灯", "use": "place"},
 	PAVILION: {"title": "观景亭", "use": "place"},
 	LIGHT_GUN: {"title": "轻机枪携行证", "use": "equip"},
 	ROTARY_GUN: {"title": "便携加特林携行证", "use": "equip"},

@@ -1047,7 +1047,7 @@ func _advance_air_mail() -> void:
 	var inventory := SpaceInventory.new(profile_path)
 	var earned := progress.grant_credits(200)
 	if inventory.award_once("harbor_air_mail", {SpaceInventory.LAMP: 1}):
-		_message("海岸邮递完成 · 获得石灯，可放入我的空间%s" % (" · 港币 +200" if earned else ""))
+		_message("海岸邮递完成 · 获得%s，可放入我的空间%s" % [SpaceInventory.ITEMS[SpaceInventory.LAMP].title, " · 港币 +200" if earned else ""])
 	else:
 		_message("海岸邮递完成 · 急件已送达海滨大道%s" % (" · 港币 +200" if earned else ""))
 

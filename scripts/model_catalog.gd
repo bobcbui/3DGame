@@ -16,7 +16,7 @@ const TITLES := {
 	"staff": "法杖", "spear": "长枪", "saber": "战刀", "firearm": "灵铳", "talisman": "符箓",
 	"flying": "飞剑", "tide": "潮刃",
 	"crest_stag": "灵鹿纹章", "crest_serpent": "灵蛇纹章", "crest_crane": "仙鹤纹章", "crest_wolf": "山狼纹章",
-	"yunling_summit_shrine": "云岭山顶祠", "yunling_stone_lamp": "云岭石灯", "yunling_stele": "云岭石碑",
+	"yunling_summit_shrine": "云岭山顶祠", "yunling_stone_lamp": "六角庭灯", "yunling_stele": "云岭石碑",
 	"yunling_spring_herb": "凝露穗", "yunling_spring_rocks": "山泉叠石", "yunling_hydrangea": "云岭绣球",
 	"yunling_garden_walks": "云岭园径", "yunling_festival_gate": "云岭节庆牌楼", "yunling_crags": "云岭峭壁",
 	"yunling_cherry": "云岭樱树", "sect_silk_rack": "织衣阁绸架", "sect_garden_wall": "宗门花墙",
