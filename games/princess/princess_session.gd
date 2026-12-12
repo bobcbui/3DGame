@@ -102,6 +102,9 @@ var _resume_map_region := -1
 var _teleporting := false
 var dungeons := preload("res://games/princess/estate_dungeons.gd").new()
 var visits := preload("res://games/princess/estate_visits.gd").new()
+var _tracked_job := ""
+var _tracked_progress := -1
+var _quest_marker := Vector2.INF
 
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
@@ -1532,6 +1535,22 @@ func _switch_slot(slot: int) -> void:
 		armory.choose(id)
 		_select_firearm(id)
 
+func _sync_commission_waypoint(explicit := false) -> void:
+	var id := str(inventory.preference("tracking",""))
+	if not Quests.JOBS.has(id) or Quests.paid(id,inventory): id=""
+	if id.is_empty() and _tracked_job.is_empty(): return
+	var progress := Quests.progress(id,inventory,journal)
+	if not explicit and _tracked_job==id and _tracked_progress==progress: return
+	# Respect a map pin, race or other activity taking over navigation.
+	var took_over := not _tracked_job.is_empty() and hud._waypoints[0]!=_quest_marker
+	_tracked_job=id
+	_tracked_progress=progress
+	if took_over and not explicit: return
+	_quest_marker=Vector2.INF
+	if not id.is_empty() and progress<int(Quests.JOBS[id][2]):
+		_quest_marker=Quests.destination(self,id)
+	hud._waypoints[0]=_quest_marker
+
 func _commission(id: String) -> void:
 	if _page!="quest" or not Quests.JOBS.has(id) or Quests.paid(id,inventory): return
 	var job: Array=Quests.JOBS[id]
@@ -1539,7 +1558,7 @@ func _commission(id: String) -> void:
 		if not inventory.set_preference("tracking",id):
 			_note("无法保存任务追踪")
 			return
-		hud._waypoints[0]=Quests.destination(self,id)
+		_sync_commission_waypoint(true)
 		_show("")
 		_note("已标记 · "+job[1])
 		return
@@ -1705,11 +1724,15 @@ func _note(caption: String) -> void:
 	hud.notice.show()
 	_notice = 2.6
 
+func map_position() -> Vector3:
+	if visits.active(): return visits.returning
+	if dungeons.active(): return dungeons.origin
+	return player.global_position
+
 func _refresh() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player): return
 	if _camera_in_first_person != _first_person_view(): _update_camera(1.0)
-	var map_point := visits.returning if visits.active() else player.global_position
-	if dungeons.active(): map_point=dungeons.origin
+	var map_point := map_position()
 	var p := Vector2(map_point.x,map_point.z)
 	var upstairs := estate.on_upper_floor(map_point)
 	var inside_castle := indoors and (not Estate.castle_ground_room(Estate.castle_local(p)).is_empty() or upstairs)
@@ -1734,6 +1757,7 @@ func _refresh() -> void:
 		elif Estate.Geo.Atlas.terrain_weight(p)>.65: hud.area.text = Estate.Geo.Atlas.region_name(p)
 		else: hud.area.text = "湖心岛" if Estate.Geo.ISLAND_GROUNDS.has_point(p) else "湖畔庄园"
 	if is_instance_valid(room):
+		_sync_commission_waypoint()
 		var direction:=estate.trails.direction_at(p,hud._waypoints[0],yaw,activities.car) if not indoors and not underground else ""
 		hud.junction_readout.text=direction
 		hud.junction_readout.visible=not direction.is_empty()

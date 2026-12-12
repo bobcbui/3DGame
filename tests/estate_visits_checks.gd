@@ -58,6 +58,8 @@ func run() -> void:
 	game._show("quest")
 	game.hud.commission_requested.emit("friends")
 	assert(game._page=="" and game.hud._waypoints[0].is_finite())
+	var neighbor:=game.hud._waypoints[0]
+	assert(neighbor.distance_to(Vector2(start.x,start.z))<35)
 	game._walk_to(home.partition.global_position+Vector3.BACK*1.6)
 	assert(game._near()=="visit_inner")
 	game._interact()
@@ -73,13 +75,19 @@ func run() -> void:
 	assert(not game.visits.active() and not game.indoors)
 	assert(game.player.position.distance_to(start)<.28)
 	assert(Game.Inventory.new(file).preference("residents_met",{}).size()==1)
-	for i in [3,4,5]:
+	assert(neighbor==Game.Quests.destination(game,"friends"))
+	game._show("quest")
+	game.hud.commission_requested.emit("courier")
+	for i in 6:
 		var actor: Node3D=game.estate.port_town.staff[i]
+		if i<3: assert(game.hud._waypoints[0]==Vector2(actor.global_position.x,actor.global_position.z))
 		game._walk_to(actor.global_position+Vector3.BACK*.65)
 		assert(game._near()=="harbor_staff_%d"%i,"staff %d -> %s"%[i,game._near()])
 		game._interact()
 		assert(game._page=="talk")
 		game._show("")
+		game._refresh()
+	assert(not game.hud._waypoints[0].is_finite())
 	game._show("quest")
 	await frames(2)
 	await picture("quests")

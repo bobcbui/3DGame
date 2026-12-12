@@ -58,7 +58,8 @@ static func destination(game,id: String) -> Vector2:
 		"guest","friends":
 			var seen: Dictionary=game.inventory.preference("residents_met" if id=="friends" else "addresses_visited",{})
 			var nearest:=Vector2.INF
-			var here:=Vector2(game.player.position.x,game.player.position.z)
+			var outside: Vector3=game.map_position()
+			var here:=Vector2(outside.x,outside.z)
 			for entry in game.get_tree().get_nodes_in_group(game.visits.Sill.GROUP):
 				if seen.has(entry.address()) or not game.estate.is_ancestor_of(entry): continue
 				var at: Vector3=entry.global_position+entry.global_basis.z.normalized()*1.5
