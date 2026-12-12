@@ -47,7 +47,16 @@ void fragment() {
 		slate *= 1.-.18*cracks-.18*seam;
 		slate = mix(slate,vec3(.09,.20,.11),damp*.45);
 		ALBEDO = mix(slate,vec3(.13,.23,.059)*(.72+.6*grain.g),moss*.83);
+		ROUGHNESS = .91-.20*damp;
+		SPECULAR = .18;
+	} else {
+		// Cool damp limestone picks up amber lamplight along its seams.
+		float basin = smoothstep(.27,.76,swell*.64+ochre*.36);
+		float wet = mix(.21,.93,basin)*(1.-wall*.62);
+		float mineral = smoothstep(.77,.92,swell)*(1.-seam);
+		ALBEDO *= mix(vec3(.68,.79,.91),vec3(.32,.45,.60),wet);
+		ALBEDO += mineral*vec3(.04,.052,.073);
+		ROUGHNESS = mix(.78,.24,wet);
+		SPECULAR = mix(.25,.61,wet);
 	}
-	ROUGHNESS = 0.94 - (1.0-smoothstep(-0.1,3.4,land.y))*0.26;
-	SPECULAR = 0.18;
 }

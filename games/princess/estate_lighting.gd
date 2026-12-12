@@ -5,7 +5,7 @@ const LIGHT_REACH := 40.0
 const UPDATE_INTERVAL := 0.20
 const MOON_ORBIT_HEADING := TAU * 32.92 / 360.0
 const MOON_ORBIT_LEAD := TAU * 35.0 / (24.0 * 60.0)
-const WINDOW_GLOW := .37
+const WINDOW_GLOW := .82
 const MOONBRIDGE_WINDOW_GLOW := .84
 const MOONBRIDGE_GLASS := "Moonbridge amber glass"
 const MOONBRIDGE_LANTERN_GLASS := "Moonbridge lantern glass"
@@ -27,6 +27,7 @@ var _moon_lantern_glass := ShaderMaterial.new()
 var _facade_lights: Dictionary[Light3D,float] = {}
 var lamp_strength := 0.0
 var _update_left := 0.0
+var paving: ShaderMaterial
 var _sky_daylight := -1.0
 var _sky_twilight := -1.0
 var _sky_direction := Vector3.ZERO
@@ -85,7 +86,7 @@ func apply(hour: float, observer: Vector3) -> void:
 	var twilight := 1.0 - smoothstep(.025, .42, absf(altitude))
 	var direction := _orbit_direction(angle)
 	var moon_direction := (-_orbit_direction(angle + MOON_ORBIT_LEAD)).rotated(Vector3.UP, MOON_ORBIT_HEADING)
-	var strength := 1.0 - smoothstep(-.15, .19, altitude)
+	var strength := 1.0 - smoothstep(-.14, .25, altitude)
 	sun.basis = Basis.looking_at(-direction, Vector3.UP)
 	moon.basis = Basis.looking_at(-moon_direction, Vector3.UP)
 	sun.light_energy = .71 * smoothstep(-.27, .49, altitude)
@@ -186,12 +187,12 @@ func _bind_glass(model: Node3D, windows: bool) -> void:
 			if not windows and original.resource_name==MOONBRIDGE_LANTERN_GLASS:
 				mesh.set_surface_override_material(i,_moon_lantern_glass)
 				continue
-			if windows and original.resource_name not in ["Lake glass", MOONBRIDGE_GLASS]: continue
+			if windows and original.resource_name not in ["Lake glass", "Honeyed cased glass", "Lead glass blue", MOONBRIDGE_GLASS]: continue
 			if not windows and original.resource_name not in ["Honey lantern glass", "Landmark_lamp"]: continue
 			if not cache.has(original):
 				var mat := original.duplicate() as StandardMaterial3D
 				mat.emission_enabled = true
-				mat.emission = Color("ffab59") if windows else Color("ffab4d")
+				mat.emission = Color("ff913e") if windows else Color("ffab4d")
 				if original.resource_name==MOONBRIDGE_GLASS: mat.emission = Color("ffa052")
 				mat.emission_energy_multiplier = lamp_strength * (_window_energy(original) if windows else 1.55)
 				cache[original] = mat
@@ -202,6 +203,7 @@ func _window_energy(original: StandardMaterial3D) -> float:
 
 func _light_nearby(observer: Vector3) -> void:
 	var nearby: Array[Lantern] = []
+	var pools := PackedVector4Array()
 	if lamp_strength > .001:
 		for socket in lanterns:
 			if socket.global_position.distance_squared_to(observer) < LIGHT_REACH * LIGHT_REACH:
@@ -222,7 +224,13 @@ func _light_nearby(observer: Vector3) -> void:
 		light.global_position = socket.global_position
 		light.light_color = Color("ffc391") if socket.moonbridge else Color("ffb66c")
 		light.omni_range = (9.3 if socket.low else 11.3) if socket.moonbridge else (7.5 if socket.low else 10.5)
-		var energy := 1.35 if socket.low else 1.95
+		var energy := 1.60 if socket.low else 2.44
 		if socket.moonbridge: energy *= 1.22
 		light.light_energy = energy * fade * lamp_strength
 		light.show()
+		var point := socket.global_position
+		pools.append(Vector4(point.x,point.y,point.z,fade*lamp_strength))
+	if paving:
+		paving.set_shader_parameter("lamp_count",pools.size())
+		pools.resize(MAX_LOCAL_LIGHTS)
+		paving.set_shader_parameter("lamp_pools",pools)

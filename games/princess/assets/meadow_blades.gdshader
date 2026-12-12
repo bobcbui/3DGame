@@ -36,11 +36,11 @@ void vertex() {
 		float paving = textureLod(roads,road_uv,0.).r;
 		soil *= 1.-smoothstep(.22,.62,paving+(patch-.5)*.18);
 	}
-	float growth = (.66+.61*patch) * smoothstep(.33,.84,soil);
+	float growth = (.66+.61*patch) * smoothstep(.19,.79,soil);
 	float lightness = pasture_light(root) + (variation-.5)*.15 + (patch-.5)*.16;
 	if (flower) {
-		fade *= smoothstep(.61,.79,patch + variation*.055) * smoothstep(.73,.89,soil);
-		growth *= 1.14;
+		fade *= smoothstep(.49,.72,patch + variation*.12) * smoothstep(.53,.84,soil);
+		growth *= 1.28;
 	}
 	if (far_layer) stem.xz *= 1. + .46*smoothstep(10.,20.,reach);
 	float tip = UV.y * UV.y;
@@ -59,7 +59,7 @@ void vertex() {
 	paint += vec3(.095,.061,.018)*tip*(.65+.5*gust);
 	if (UV.x > 4.5) {
 		float group = pasture_noise(root*.165+vec2(23.45,62.83));
-		paint = group < .38 ? vec3(.75,.72,1.) : (group > .64 ? vec3(1.,.57,.49) : vec3(1.,.98,.82));
+		paint = group < .43 ? vec3(.53,.53,1.) : (group > .64 ? vec3(1.,.57,.49) : vec3(1.,.98,.82));
 		if (UV.x > 5.5) paint = vec3(1.,.66,.09);
 	}
 }

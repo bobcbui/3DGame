@@ -22,7 +22,8 @@ void fragment() {
 	float broad = trail_noise(UV * vec2(0.055, 0.38));
 	float grain = trail_noise(UV * vec2(1.7, 7.5));
 	vec3 earth = mix(vec3(0.38, 0.29, 0.20), vec3(0.57, 0.45, 0.31), broad);
-	ALBEDO = earth * (0.91 + grain * 0.16);
+	float chips = smoothstep(.74,.88,trail_noise(UV*vec2(7.,13.)));
+	ALBEDO = earth * (.83 + grain*.29 - chips*.18);
 	ROUGHNESS = 0.94;
 	SPECULAR = 0.16;
 }

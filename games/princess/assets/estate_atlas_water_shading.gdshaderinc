@@ -56,7 +56,21 @@ vec3 atlas_water_color(vec3 world_at, vec3 eye_position, float fallback_kind,
 	float moon_amount = (1.0 - sun_amount) * smoothstep(.0,.15,moon_ray.y);
 	float refraction = smoothstep(0.68, 0.97, 0.47 + 0.24 * ripple + 0.32 * fleck) * exp(-depth * 0.57);
 	float shallows = smoothstep(0.57, 0.88, fleck + ripple * 0.17) * exp(-depth * 0.70) * peat;
-	color *= 1.0 + (drift - 0.5) * 0.09;
+	// Broken sky reflection on small wind ripples. The streaks run across
+	// the line of sight and dissolve into the distance instead of aliasing.
+	vec2 axis = normalize((eye_position.xz-p)+vec2(.0001));
+	vec2 across = vec2(axis.y,-axis.x);
+	vec2 drift_uv = p+vec2(.08,-.16)*seconds+vec2(.24,.07)*swell;
+	float cap = atlas_ripple_noise(drift_uv*vec2(1.4,5.6));
+	float broken = atlas_ripple_noise(drift_uv*vec2(4.7,1.3)+vec2(3.3,7.6));
+	float speck = mix(cap,broken,smoothstep(.24,.82,abs(across.y)));
+	float near_water = 1.-smoothstep(45.,165.,distance(p,eye_position.xz));
+	float sparkle = smoothstep(.845,.993,speck+.11*(fleck-.4)+.07*ripple)*near_water;
+	float open_water = 1.-ice;
+	float lace = 1.-smoothstep(.07,.55,depth+.14*(fleck-.5));
+	color = mix(color,vec3(.03,.34,.57),sun_amount*open_water*smoothstep(.75,3.9,depth)*.61);
+	color *= 1.0 + (drift - 0.5) * .20 + (speck-.50)*near_water*.15;
+	color += vec3(.63,.84,1.)*(sparkle*.51+lace*(.09+.25*speck))*open_water;
 	color += (sun_glint * .68 * sun_amount + refraction * .091 + edge * .21 + shallows * .095) * vec3(.77,.87,.80);
 	color *= mix(vec3(.33,.48,.66),vec3(1.0),sun_amount);
 	return color + vec3(.37,.57,.92) * glint * moon_amount * (.22+.32*fleck);

@@ -95,6 +95,7 @@ func _house(world,center: Node3D,lot: Array) -> void:
 	var foot: Vector2 = HOUSE_SIZE[skin]
 	world.solid(model,Vector3(0,2.58,0),Vector3(foot.x,7.55,foot.y))
 	world._finish_stone(model)
+	world.lighting.bind_windows(model)
 	if lot.size()>5: OldPort.add_bay(world,model,foot.y,lot[5])
 	for part: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		part.visibility_range_end = 720.0

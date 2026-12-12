@@ -41,7 +41,7 @@ func build(world) -> void:
 		light.omni_range = 19.5
 		light.omni_attenuation = 1.18
 		light.light_color = Color("ffc681")
-		light.light_energy = 2.2
+		light.light_energy = 3.35
 		light.hide()
 		structure.add_child(light)
 		_lights.append(light)
@@ -52,12 +52,12 @@ func _environment(sky: Sky) -> void:
 	environment.background_color = Color("35546c")
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("9ab8d2")
+	environment.ambient_light_color = Color("93b8df")
 	environment.ambient_light_energy = .60
 	environment.ambient_light_sky_contribution = .0
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("35556d")
-	environment.fog_density = .0052
+	environment.fog_density = .0038
 	environment.fog_sky_affect = .08
 
 static func _stone(color: Color, wall: float) -> ShaderMaterial:
@@ -536,11 +536,16 @@ func _boardwalk(world) -> void:
 			tool.set_uv(Vector2((i+corner.x)*2.96,corner.y*2.9))
 			tool.add_vertex(aa.lerp(bb,corner.x)+Vector3.BACK*(corner.y*2.9-1.45))
 		span.append(Kit._module(aa+Vector3.BACK*1.42,bb+Vector3.BACK*1.42,3.0))
-		world.solid(structure,(aa+bb)*.5+Vector3(.0,.42,1.46),Vector3(2.96,.84,.17))
+		var rail: Transform3D = span[-1]
+		var body: StaticBody3D = world.solid(structure,rail.origin+rail.basis.y*Kit.RAIL_HEIGHT*.5,
+			Vector3(aa.distance_to(bb),Kit.RAIL_HEIGHT,.17))
+		body.basis = rail.basis.orthonormalized()
 	tool.generate_normals()
 	var deck := MeshInstance3D.new()
 	deck.mesh = tool.commit()
-	deck.material_override = Kit._deck_paint(false)
+	var wet_oak := Kit._deck_paint(false).duplicate() as ShaderMaterial
+	wet_oak.set_shader_parameter("damp",1.0)
+	deck.material_override = wet_oak
 	structure.add_child(deck)
 	deck.create_trimesh_collision()
 	Kit._batch(world,structure,Kit.TimberRail,"CaveRail",span,95.0)

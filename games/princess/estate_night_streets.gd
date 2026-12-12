@@ -445,6 +445,7 @@ static func _model(world,root: Node3D,asset: PackedScene,title: String,at: Vecto
 	var model: Node3D = world.Landmark.place(root,asset,at,yaw,scale)
 	model.name = title
 	world._finish_stone(model,true)
+	world.lighting.bind_windows(model)
 	for part: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		part.visibility_range_end = 368.0
 	return model

@@ -447,9 +447,11 @@ func _place_lantern(point: Vector2, low := false, deck_y := NAN) -> void:
 	_fixed_lamps.append(point)
 
 func _light_paths() -> void:
-	for site: Vector2 in [GARAGE, ARMORY]:
+	for site: Vector2 in [GARAGE, ARMORY, HORSE_SITE, RACE_SITE]:
 		_place_lantern(site + Vector2(-4.1, 8.0))
 		_place_lantern(site + Vector2(4.1, 8.0))
+	for side in [-1.0, 1.0]:
+		_place_lantern(Geo.BRIDGE + Vector2(19.0, 4.8) * side)
 	for site: Vector2 in [Vector2(-1.55,72), Vector2(1.55,80), Vector2(-1.55,88)]:
 		_place_lantern(site, false, 2.845)
 	for camp: Vector2 in Geo.CAMPS:
@@ -799,6 +801,7 @@ func _build_light() -> void:
 	lighting = Lighting.new()
 	lighting.name = "EstateLighting"
 	add_child(lighting)
+	lighting.paving = stream.ground_material
 	lighting.setup(outdoor_environment, exterior_light, [lake_material, shallows_material, stream.atlas_water])
 	lighting.apply(clock.hours(), ground(SPAWN_SITE))
 

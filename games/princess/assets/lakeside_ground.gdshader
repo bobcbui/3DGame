@@ -12,8 +12,10 @@ varying float port_paving;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D cliff_grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec4 river_cliffs;
+uniform vec2 tidal_shelf = vec2(-1e5);
 uniform vec4 coast_bounds;
 uniform vec4 winter_bounds;
+uniform vec2 winter_highland_edge = vec2(0.,1.);
 uniform vec4 winter_valley;
 uniform vec4 highland_bounds;
 uniform vec2 winter_snowline = vec2(112.0,181.0);
@@ -25,6 +27,8 @@ uniform vec4 frontier_gorge;
 uniform vec4 woodland_bounds;
 uniform vec4 market_cliffs;
 uniform vec4 garden_circle;
+uniform int lamp_count = 0;
+uniform vec4 lamp_pools[6];
 uniform vec4 workshop_paving;
 uniform vec4 garden_escarpment;
 uniform vec4 mill_escarpment;
@@ -37,9 +41,9 @@ uniform vec2 moon_west_edge[9];
 uniform vec2 moon_east_edge[12];
 
 float hash_cell(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.345);
-	return fract(p.x * p.y);
+	// Multiplying 30 km coordinates by 311.7 before fract erased the
+	// variation in the eastern and western districts on 32-bit GPUs.
+	return grain_hash(p).x;
 }
 
 float quay_distance(vec2 p,vec2 a,vec2 b) {
@@ -277,6 +281,9 @@ void fragment() {
 		* smoothstep(0.28, 0.80, terrain_normal.y);
 	vec2 winter_edge = min(location-winter_bounds.xy,winter_bounds.zw-location);
 	float winter = smoothstep(0.0,101.0,min(winter_edge.x,winter_edge.y))*atlas;
+	// Keep the northern snowfields where regional bounding rectangles overlap.
+	float upland_border = smoothstep(winter_highland_edge.x, winter_highland_edge.y, location.y);
+	winter *= 1.-highlands*upland_border*smoothstep(80.,220.,distance(location,winter_valley.xy));
 	vec2 valley = (location-winter_valley.xy)/max(winter_valley.zw,vec2(1.0));
 	float thaw = 1.0-smoothstep(0.26,1.25,length(valley));
 	float west_frost = 1.0-smoothstep(470.0,1160.0,location.x-winter_bounds.x);
@@ -286,7 +293,7 @@ void fragment() {
 	float packed_snow = clamp((1.0-thaw)*snow_patch,0.0,1.0)*winter;
 	vec3 snow = mix(vec3(0.72, 0.78, 0.77), vec3(0.91, 0.88, 0.79), broad * 0.58 + patch * 0.42);
 	color = mix(color, snow, snow_line * 0.62);
-	vec3 snowdrifts = mix(vec3(0.64,0.74,0.77),vec3(0.91,0.93,0.90),0.31+fine*0.41+meadow*0.22);
+	vec3 snowdrifts = mix(vec3(0.46,0.56,0.66),vec3(0.83,0.87,0.90),0.31+fine*0.41+meadow*0.22);
 	vec3 valley_grass = mix(vec3(0.30,0.43,0.22),vec3(0.57,0.66,0.31),0.27+patch*0.54);
 	color = mix(color,valley_grass,thaw*winter*smoothstep(0.48,0.85,terrain_normal.y)*0.84);
 	color = mix(color,snowdrifts,packed_snow*(1.0-road_cover*.46));
@@ -313,8 +320,21 @@ void fragment() {
 		float powder = smoothstep(0.53,0.93,clover_patch*0.64+grit*0.36) * packed_snow;
 		trail = mix(trail*mix(0.89,1.14,grit),snowdrifts,powder*0.79);
 	}
-	float grass_fringe = smoothstep(0.08,0.90,road_cover+(fine-0.5)*0.20);
-	color = mix(color, trail, clamp(grass_fringe * road_cover * 1.3,0.0,0.94));
+	// Break up the road edge with metre-sized islands of grass. Use the
+	// same continuous path across tile edges and at road junctions.
+	float grit = pasture_noise(location*1.23);
+	float wear = pasture_noise(location*.64+vec2(5.31,2.7));
+	float grit_fade = 1.0-smoothstep(32.,102.,view_distance);
+	float track = road_cover + (.12*(clover_patch-.5)+.26*(wear-.5)+.19*(grit-.5))*grit_fade;
+	float grass_fringe = smoothstep(.30,.84,track);
+	float soil_detail = (grit-.50)*.27 + (wear-.50)*.36 + (fine-.5)*.27;
+	float chips = smoothstep(.70,.87,pasture_noise(location*6.15)) * smoothstep(.29,.73,wear);
+	trail = mix(trail*vec3(.95,.87,.81),vec3(.57,.65,.77),packed_snow*.68);
+	trail *= 1.+grit_fade*(soil_detail-.28*chips);
+	float leaf_fleck = smoothstep(.59,.84,grit*.41 + pasture_noise(location*3.6)*.59);
+	color *= 1.+grit_fade*(soil_detail*.5+leaf_fleck*.21);
+	color += vec3(.076,.085,.035)*grass_mask*leaf_fleck*grit_fade;
+	color = mix(color, trail, clamp(grass_fringe * track * 1.3,0.0,0.94));
 	if (port_paving > 0.001) {
 		vec3 slabs = harbor_paving(location,fine);
 		float workshop = smoothstep(workshop_paving.x-1.5,workshop_paving.x+1.8,location.x)
@@ -347,8 +367,43 @@ void fragment() {
 	color = mix(color, mountain_haze, aerial_perspective * haze_amount);
 	float warm_valley_grass = thaw*winter*smoothstep(0.18,0.74,terrain_normal.y)*(1.0-road_cover*.82);
 	color = mix(color,valley_grass,warm_valley_grass*.88);
-	color = mix(color,snowdrifts,packed_snow*(1.0-road_cover*.68));
+	// Worn tracks melt first. Wind leaves warmer earth between drifts.
+	float bare_track = smoothstep(.2,.82,road_cover)*(.72+.24*patch);
+	vec3 frost = snowdrifts*(.78+.15*broad+.14*patch);
+	color = mix(color,frost,packed_snow*(1.-bare_track));
+	color = mix(color,trail*vec3(.73,.64,.55),packed_snow*bare_track*.81);
+	float reef = 1.-smoothstep(.66,1.0,length((location-tidal_shelf)/vec2(65.,46.)));
+	if (reef>.001) {
+		vec3 sand = mix(vec3(.52,.41,.27),vec3(.86,.76,.52),grit*.44+wear*.56);
+		color = mix(color,sand*(.88+.26*fine),reef*.92);
+	}
+	float paving = smoothstep(.08,.84,port_paving);
+	float slick = smoothstep(.42,.79,wear*.44+clover_patch*.43+grit*.13)*paving*grit_fade;
+	color *= 1.-.15*slick;
 	ALBEDO = paint_gate_flagstones(location,color,fine);
-	ROUGHNESS = 0.97;
+	ROUGHNESS = mix(.95,.34,slick);
+	SPECULAR = .25+.40*slick;
+	// Project the existing nearby lights into wet paving. The reflected
+	// image moves with the observer and breaks up on the individual slabs.
+	if (lamp_count>0 && view_distance<42.) {
+		vec3 eye = CAMERA_POSITION_WORLD;
+		float h = max(.1,eye.y-altitude);
+		float falloff = 1.-smoothstep(26.,42.,view_distance);
+		float light = 0.;
+		for (int i=0; i<lamp_count; i++) {
+			vec4 lamp = lamp_pools[i];
+			float rise = lamp.y-altitude;
+			if (rise<.25 || rise>6.) continue;
+			vec2 v = lamp.xz-eye.xz;
+			vec2 axis = v/max(.01,length(v));
+			vec2 delta = location-eye.xz-v*h/(h+rise);
+			vec2 stretch = vec2(dot(delta,axis)*.22,dot(delta,vec2(axis.y,-axis.x)));
+			stretch.y += .63*(grit-.5);
+			float sheen = exp(-dot(stretch,stretch)*1.63) * (.12+.78*slick);
+			float pool = exp(-dot(lamp.xz-location,lamp.xz-location)*.23);
+			light += lamp.w*(sheen*(.07+.43*paving)+pool*.115);
+		}
+		EMISSION = vec3(1.,.48,.16)*light*falloff*(.39+.66*grit);
+	}
 	SPECULAR = 0.08;
 }

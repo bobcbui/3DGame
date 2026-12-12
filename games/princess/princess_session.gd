@@ -128,6 +128,15 @@ func _create_world() -> Node3D:
 func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(36,"正在铺设湖岸、草甸与猎场地形")
 	viewport.add_child(world)
+	# Finish only this game's 3D viewport. Menus and the HUD stay ungraded.
+	var tone := ColorRect.new()
+	tone.name = "LandscapeTone"
+	tone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://games/princess/assets/estate_tone.gdshader")
+	tone.material = paint
+	viewport.add_child(tone)
+	tone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var staged := is_loading()
 	estate.build_landscape(not staged)
 	var resume := Travel.restore(inventory, yaw)
