@@ -86,7 +86,10 @@ func build(world) -> void:
 			16: _lighthouse(world,root,at)
 			17: _waterfall(world,root,at)
 			18: _steps(world,root,at)
-			20: _arch(world,root,at)
+			20:
+				var house: Vector2 = at+world.Geo.Foundations.ARCH_HOUSE
+				_arch(world,root,house)
+				at = house+Vector2(10,0)
 		var sign := _verge_point(world,at,id)
 		var stand: Vector3 = world.ground(sign)
 		world.Landmark.place(root,Uplands.Mark,stand,-.31,.78)
@@ -308,7 +311,7 @@ func _waterfall(world,root: Node3D,at: Vector2) -> void:
 	haze.visibility_range_end = 88.0
 	root.add_child(haze)
 
-func _arch(world,root: Node3D,at: Vector2) -> void:
+func _arch(world,root: Node3D,house: Vector2) -> void:
 	# Keep the navigable scene pin, the map landmark, and the built arch on one
 	# surveyed coordinate rather than leaving the image marker down the coast.
 	var anchor := Atlas.position_of(20)
@@ -326,10 +329,10 @@ func _arch(world,root: Node3D,at: Vector2) -> void:
 	world._placard(root,"海拱观景点",view+Vector3.UP*2.15,Color("fff0cb"),52.0)
 	world._place_lantern(post,false,view.y)
 	_rails(world,root,overlook+Vector2(2.82,-3.7),overlook+Vector2(3.55,4.1),"SeaArchLookoutRail")
-	var shade_at := at+Vector2(-7.4,8.1)
+	var shade_at := house+Vector2(-10,-13)
 	world.Landmark.place(root,Oak,world.ground(shade_at),.34,1.22)
-	_cottage(world,root,at+Vector2(-38.0,40.0),1.52,.62,"SeaArchCoastHouse")
-	world.Landmark.place(root,Oak,world.ground(at+Vector2(-55.0,40.0)),.31,.82)
+	_cottage(world,root,house,1.52,.62,"SeaArchCoastHouse")
+	world.Landmark.place(root,Oak,world.ground(house+Vector2(-17,0)),.31,.82)
 
 func _wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:
 	if Atlas.water_kind(at)==Atlas.WATER_NONE: return

@@ -40,6 +40,94 @@ static var moon_street := Atlas.to_world(Vector2(Layout.data.moon_street.pixels[
 static func town_point(row: Array) -> Vector2:
 	return town+Vector2(row[0],row[1])
 
+static func grade_ground(p: Vector2, natural: float) -> float:
+	var local := p-town
+	if Rect2(-116,-90,254,170).has_point(local):
+		return _town_ground(local,natural)
+	local = p-moon_street
+	if Rect2(-95,-84,190,140).has_point(local):
+		return _moon_banks(local,natural)
+	return natural
+
+# Work in local metres. The atlas stretches the hills tenfold, while the
+# houses, steps and fixed-height walkways retain their original dimensions.
+static func _town_ground(at: Vector2, natural: float) -> float:
+	var edge := (at-Vector2(2,-5)).abs()-Vector2(98,65)
+	var blend := smoothstep(0.0,20.0,edge.max(Vector2.ZERO).length())
+	var library := float(Layout.data.library.court[2])-.12
+	var square := float(Layout.data.garden.circle[3])
+	var height := lerpf(library,square,smoothstep(-1.0,7.0,at.y))
+	if at.y<0.0:
+		height = _upper_town(at,height)
+	# The arcades widen around the southernmost canal house.
+	var promenade := float(Layout.data.old_town.promenade[3])
+	var arcade := smoothstep(-9.0,3.0,at.y)*(1.0-smoothstep(15.0,27.0,at.y))
+	var canal_edge := lerpf(-64.0,-52.0,arcade)-4.0*smoothstep(39.0,47.0,at.y)
+	height = lerpf(promenade,height,smoothstep(canal_edge-4.0,canal_edge,at.x))
+	if at.x>-24.0 and at.x<12.0 and at.y>-1.0 and at.y<23.0:
+		height = _market_steps(at,height,square)
+	height = lerpf(height,natural,blend)
+	# The quay floor is an independent mesh with a fixed height.
+	var quay: Array = Layout.data.warehouse.quay
+	var loading := smoothstep(96.0,112.0,at.x)*(1.0-smoothstep(120.0,138.0,at.x))
+	loading *= 1.0-smoothstep(22.0,46.0,absf(at.y-float(quay[1])))
+	return lerpf(height,float(quay[2])-.12,loading)
+
+static func _upper_town(at: Vector2, height: float) -> float:
+	var roof := float(Layout.data.roof_walk.profile[0][1])
+	# North row and roof walk. Keep the reading court apron below its own floor.
+	var rise := smoothstep(17.0,25.0,-at.y)*(1.0-smoothstep(-28.0,-24.0,at.x))
+	height = lerpf(height,roof,rise)
+	var west_row := 1.0-smoothstep(-52.0,-48.0,at.x)
+	var west_landing := lerpf(15.25,roof,smoothstep(25.0,29.0,-at.y))
+	height = lerpf(height,west_landing,west_row*smoothstep(9.0,17.0,-at.y))
+	var crest := smoothstep(-12.0,-8.0,at.x)*(1.0-smoothstep(4.0,16.0,at.x))
+	var roof_start := lerpf(33.0,25.0,crest)
+	height = lerpf(height,roof,smoothstep(roof_start,roof_start+4.0,-at.y))
+	# The old lane rises between the houses. The two stair flights need their
+	# own grade even though the adjacent rows have horizontal foundations.
+	var lane := (1.0-smoothstep(2.0,6.0,absf(at.x+46.0)))*(1.0-smoothstep(37.0,41.0,-at.y))
+	lane *= smoothstep(0.0,1.0,-at.y)
+	var steps := lerpf(12.45,15.25,smoothstep(5.0,19.0,-at.y))
+	steps = lerpf(steps,16.65,smoothstep(25.0,37.0,-at.y))
+	return lerpf(height,steps,lane)
+
+static func _market_steps(at: Vector2, height: float, square: float) -> float:
+	# The night market and the well share the upper landing of the market steps.
+	var terrace: Array = Layout.data.market.terrace
+	var market := square+float(terrace[2])
+	var ramp := smoothstep(float(terrace[0])-3.8,float(terrace[0])+4.2,at.x)
+	var east := smoothstep(-24.0,-16.0,at.x)*(1.0-smoothstep(4.0,8.0,at.x))
+	var plateau := lerpf(square,market,ramp*(1.0-smoothstep(19.0,23.0,at.y)))
+	height = lerpf(height,plateau,smoothstep(11.0,19.0,at.y)*east)
+	var stalls := smoothstep(-16.0,-12.0,at.x)*east*smoothstep(-1.0,3.0,at.y)
+	height = lerpf(height,market,stalls*(1.0-smoothstep(15.0,19.0,at.y)))
+	# The garden stairs rise behind the shops. The eastern landing shares
+	# a grid cell with the shop wall, so keep the rise on its garden side.
+	var landing := smoothstep(0.0,4.0,at.x)*(1.0-smoothstep(4.0,12.0,at.x))
+	landing *= smoothstep(7.0,11.0,at.y)*(1.0-smoothstep(15.0,19.0,at.y))
+	return height+landing*2.0
+
+static func _moon_banks(at: Vector2, natural: float) -> float:
+	# The channel stays open between two level streets. Extend the back of
+	# each street into the actual banks of the expanded atlas.
+	var plan: Dictionary = Layout.data.moon_street
+	var west := at.x<0.0
+	var level := float(plan.bridge[0][2])-.08 if west else float(plan.east_steps[0][2])-.1
+	var reach := -at.x if west else at.x
+	var bank: float
+	if west:
+		bank = smoothstep(2.0,11.0,reach)
+		bank *= 1.0-smoothstep(0.0,18.0,at.y-.6*(reach-17.0))
+	else:
+		var bend := 4.0*sin(at.y*.14)+1.1*sin(at.y*.40)
+		var rim := lerpf(11.3+bend,15.9,smoothstep(0.0,16.0,at.y))
+		bank = smoothstep(maxf(1.0,rim-10.0),rim,reach)
+		bank *= 1.0-smoothstep(35.0,55.0,at.y)
+	var shoulder := smoothstep(28.0,75.0,-at.y+8.0*sin(reach*.16)*smoothstep(24.0,40.0,-at.y))
+	var outer := smoothstep(50.0,95.0,reach)
+	return lerpf(natural,level,bank*(1.0-shoulder)*(1.0-outer))
+
 static func market_site(name: String) -> Vector2:
 	return town_point(Layout.data.market[name])
 

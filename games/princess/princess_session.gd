@@ -1,6 +1,7 @@
 extends "res://scripts/exploration.gd"
 
 const Estate := preload("res://games/princess/princess_world.gd")
+const Travel := preload("res://games/princess/estate_travel.gd")
 const Journal := preload("res://games/princess/princess_progress.gd")
 const Horse := preload("res://games/princess/princess_mount.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
@@ -142,7 +143,8 @@ func _attach_initial_world(world: Node3D) -> void:
 	viewport.add_child(world)
 	var staged := is_loading()
 	estate.build_landscape(not staged)
-	var initial := _initial_stream_position()
+	var resume := Travel.restore(inventory, yaw)
+	var initial := resume.site() if resume else Estate.SPAWN_SITE
 	if staged:
 		if not await estate.stream.prepare_landing(initial, _landing_progress.bind(36.0, 46.0, "出生地")):
 			estate.stream.follow(initial, true, true)
@@ -183,124 +185,55 @@ func _scenery_progress(fraction: float, start: float, finish: float) -> void:
 		await get_tree().process_frame
 
 
-func _initial_stream_position() -> Vector2:
-	var saved: Variant = inventory.preference("last_map_teleport",{})
-	if saved is Dictionary and not saved.is_empty():
-		var point := Vector2(float(saved.get("x",INF)),float(saved.get("z",INF)))
-		if _safe_map_point(point): return point
-	return Estate.SPAWN_SITE
-
 func _spawn_position() -> Vector3:
-	var saved: Variant = inventory.preference("last_map_teleport",{})
-	if saved is Dictionary and not saved.is_empty():
-		var point := Vector2(float(saved.get("x",INF)),float(saved.get("z",INF)))
-		if _safe_map_point(point):
-			indoors=false
-			underground=false
-			_resume_map_region=int(saved.get("region",_region_for_map_point(point)))
-			if _resume_map_region<0 or _resume_map_region>=Estate.Geo.Atlas.DATA.data.regions.size():
-				_resume_map_region=_region_for_map_point(point)
-			yaw=float(saved.get("yaw",yaw))
-			estate.stream.follow(point,true,true)
-			var floor := estate.ground(point).y
-			var saved_height := float(saved.get("y",floor+.10))
-			var height := saved_height if saved_height>=floor and saved_height-floor<=4.5 else floor+.10
-			return Vector3(point.x,height,point.y)
-	return estate.castle_point(Vector3(12,.12,-1) if journal.rested else Vector3(0,.12,3.8))
+	var resume := Travel.restore(inventory, yaw)
+	if not resume:
+		return estate.castle_point(Vector3(12,.12,-1) if journal.rested else Vector3(0,.12,3.8))
+	indoors = false
+	underground = false
+	_resume_map_region = resume.region
+	yaw = resume.yaw
+	estate.stream.follow(resume.site(), true, true)
+	return resume.position
 
-func _safe_map_point(point: Vector2) -> bool:
-	return point.is_finite() and Estate.Geo.Atlas.BOUNDS.has_point(point) \
-		and Estate.Geo.playable(point) and Estate.Geo.wading_depth(point)<.18
 
-func _region_for_map_point(point: Vector2) -> int:
-	var nearest := INF
-	var result := -1
-	for region: Dictionary in Estate.Geo.Atlas.DATA.data.regions:
-		var anchor := Estate.Geo.Atlas.to_world(Vector2(region.x,region.y))
-		var gap := point.distance_squared_to(anchor)
-		if gap>=nearest: continue
-		nearest=gap
-		result=int(region.id)
-	return result
-
-func _store_map_return_point(point: Vector3, region: int, facing: float) -> void:
-	if not _safe_map_point(Vector2(point.x,point.z)): return
-	if region<0 or region>=Estate.Geo.Atlas.DATA.data.regions.size():
-		region=_region_for_map_point(Vector2(point.x,point.z))
-	inventory.set_preference("last_map_teleport",{
-		"x":point.x,"y":point.y,"z":point.z,"yaw":facing,"region":region})
-
-func _map_destination(view: Dictionary) -> Vector3:
-	var point: Vector2
-	var height := 0.0
-	if view.below:
-		point=view.entry
-		height=Estate.Geo.floor_at(point)
-	else:
-		point=Vector2(view.stand.x,view.stand.z)
-		height=view.stand.y
-	if not _safe_map_point(point): return Vector3.INF
-	var ground := estate.ground(point).y
-	if height<ground or height-ground>4.5: height=ground
-	return Vector3(point.x,height+.10,point.y)
-
-func _map_landing_clear(position: Vector3) -> bool:
-	var collision := player.get_child(0) as CollisionShape3D
-	if collision==null or collision.shape==null: return false
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape=collision.shape
-	query.transform=Transform3D(Basis.IDENTITY,position+collision.position)
-	query.exclude=[player.get_rid()]
-	query.collision_mask=player.collision_mask
-	query.margin=.02
-	return player.get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
-
-func _safe_map_landing(destination: Vector3) -> Vector3:
-	var origin := Vector2(destination.x,destination.z)
-	if player.global_position.distance_squared_to(destination)>64.0*64.0:
-		estate.stream.follow(origin,true,true)
+func _prepare_trip(trip: Travel.Destination, cover: LoadingScreen) -> Vector3:
+	await cover.stage(0, "正在准备传送")
+	var ready := await estate.stream.prepare_landing(trip.site(), _landing_progress.bind(10.0, 65.0, "目的地"))
+	if not ready: return Vector3.INF
+	await estate.prepare_scenery(trip.site(), _scenery_progress.bind(65.0, 85.0))
+	await cover.stage(90, "正在确认安全落点")
+	if player.global_position.distance_squared_to(trip.position) > 64.0 * 64.0:
+		estate.stream.follow(trip.site(), true, true)
 	await get_tree().physics_frame
-	var offsets: Array[Vector2]=[Vector2.ZERO]
-	for ring in range(1,9):
-		var radius := float(ring)*.65
-		for spoke in 12:
-			offsets.append(Vector2.from_angle(TAU*float(spoke)/12.0)*radius)
-	for offset in offsets:
-		var point := origin+offset
-		if not _safe_map_point(point): continue
-		var height := destination.y if offset.is_zero_approx() else estate.ground(point).y+.10
-		var candidate := Vector3(point.x,height,point.y)
-		if _map_landing_clear(candidate): return candidate
-	return Vector3.INF
+	return Travel.find_landing(player, trip)
+
+
+func _arrive(trip: Travel.Destination, destination: Vector3) -> void:
+	indoors = false
+	if underground:
+		estate.caves.structure.hide()
+		camera.environment = null
+		camera.far = 1450.0
+	underground = false
+	estate.update_gate_signs(false)
+	combat.clear()
+	_clear_weapon_input()
+	if is_instance_valid(weapon_hand): weapon_hand.visible = true
+	_show("")
+	_walk_to(destination, trip.yaw)
+	_last_safe = destination
+	_update_daylight(0.0, true)
+	_resume_map_region = trip.region
+
 
 func _teleport_map_view(view_id: int, region: int) -> void:
 	if _teleporting or is_loading(): return
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
 		return
-	var entries := Map.Views.travel_entries()
-	var selected: Dictionary = entries.get(view_id,{})
-	if not selected.is_empty() and region>=0 and int(selected.region)!=region:
-		selected={}
-	var destination := _map_destination(selected) if not selected.is_empty() else Vector3.INF
-	if not destination.is_finite():
-		var nearest := INF
-		var anchor := Vector2.ZERO
-		if not selected.is_empty():
-			anchor=Vector2(selected.entry.x,selected.entry.y) if selected.below else Vector2(selected.stand.x,selected.stand.z)
-		elif region>=0 and region<Estate.Geo.Atlas.DATA.data.regions.size():
-			var row: Dictionary=Estate.Geo.Atlas.DATA.data.regions[region]
-			anchor=Estate.Geo.Atlas.to_world(Vector2(row.x,row.y))
-		for candidate: Dictionary in entries.values():
-			if region>=0 and int(candidate.region)!=region: continue
-			var target := _map_destination(candidate)
-			if not target.is_finite(): continue
-			var gap := Vector2(target.x,target.z).distance_squared_to(anchor)
-			if gap>=nearest: continue
-			nearest=gap
-			selected=candidate
-			destination=target
-	if not destination.is_finite():
+	var trip := Travel.resolve(view_id, region, yaw)
+	if not trip:
 		_note("这个区域暂时没有安全传送点")
 		return
 	if activities.car: activities.leave_car(self)
@@ -319,51 +252,22 @@ func _teleport_map_view(view_id: int, region: int) -> void:
 	add_child(cover)
 	loading_screen = cover
 	_sync_lock()
-	await cover.stage(0,"正在准备传送")
-	var target := Vector2(destination.x,destination.z)
-	var ready := await estate.stream.prepare_landing(target, _landing_progress.bind(10.0, 65.0, "目的地"))
-	if ready:
-		await estate.prepare_scenery(target, _scenery_progress.bind(65.0, 85.0))
-	await cover.stage(90,"正在确认安全落点")
-	if not ready:
-		destination = Vector3.INF
+	var destination := await _prepare_trip(trip, cover)
+	var message := "附近没有空旷的安全落点，请换一个传送点"
+	if destination.is_finite():
+		_arrive(trip, destination)
+		var saved := Travel.save(inventory, destination, trip.yaw, trip.region)
+		message = "已抵达%s · " % trip.title + ("下次进入会从此处继续" if saved else "暂时无法保存位置")
+		await cover.stage(100, "传送完成")
 	else:
-		destination=await _safe_map_landing(destination)
-	if not destination.is_finite():
-		estate.stream.follow(previous,true,true)
-		loading_screen = null
-		cover.queue_free()
-		set_physics_process(was_physics_processing)
-		_teleporting = false
-		_sync_lock()
-		_note("附近没有空旷的安全落点，请换一个传送点")
-		return
-	region=int(selected.region)
-	indoors=false
-	if underground:
-		estate.caves.structure.hide()
-		camera.environment = null
-		camera.far = 1450.0
-	underground=false
-	estate.update_gate_signs(false)
-	combat.clear()
-	_clear_weapon_input()
-	if is_instance_valid(weapon_hand): weapon_hand.visible=true
-	var facing := deg_to_rad(float(selected.yaw)) if not selected.below else yaw
-	_show("")
-	_walk_to(destination,facing)
-	_last_safe = destination
-	_update_daylight(0.0,true)
-	_resume_map_region=region
-	_store_map_return_point(destination,region,facing)
-	await cover.stage(100,"传送完成")
+		estate.stream.follow(previous, true, true)
 	loading_screen = null
 	cover.queue_free()
 	set_physics_process(was_physics_processing)
 	_teleporting = false
 	_sync_lock()
-	_refresh()
-	_note("已抵达%s · 下次进入会从此处继续" % str(selected.name))
+	_note(message)
+
 
 func _finish_session_setup() -> void:
 	camera.fov = 59.0
@@ -1892,8 +1796,7 @@ func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()
 	if is_inside_tree() and is_instance_valid(inventory) and is_instance_valid(player) and player.is_inside_tree() and not indoors and not underground \
 			and not _in_transit() and not mounted and not activities.car:
-		var point := Vector2(player.global_position.x,player.global_position.z)
-		if _safe_map_point(point): _store_map_return_point(player.global_position,_region_for_map_point(point),yaw)
+		Travel.save(inventory, player.global_position, yaw)
 	_mouse_look.set_released(true)
 
 func _display_trophy() -> void:

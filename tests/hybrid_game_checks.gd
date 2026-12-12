@@ -27,6 +27,7 @@ func _run() -> void:
 	while not game.initial_content_built: await process_frame
 	assert(game.indoors)
 	var original = game.character
+	await _blocked_trip(game)
 	game._show("map")
 	assert(game.hud._yunlan_trip.is_visible_in_tree())
 	game.hud._yunlan_trip.pressed.emit()
@@ -126,3 +127,30 @@ func _run() -> void:
 	await process_frame
 	print("HYBRID_GAME_OK")
 	quit()
+
+
+func _blocked_trip(game) -> void:
+	var trip = game.Travel.resolve(game.Map.Views.YUNLAN_ID, -1, game.yaw)
+	assert(trip != null and game.Travel.resolve(-1, 9999, 0.0) == null)
+	var blocker := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(14, 32, 14)
+	collision.shape = shape
+	blocker.add_child(collision)
+	game.estate.add_child(blocker)
+	blocker.global_position = trip.position
+	await physics_frame
+	game._show("map")
+	var previous: Vector3 = game.player.global_position
+	var saved: Variant = game.inventory.preference("last_map_teleport", {})
+	await game._teleport_map_view(game.Map.Views.YUNLAN_ID, trip.region)
+	assert(game.indoors and game.player.global_position.is_equal_approx(previous))
+	assert(game.inventory.preference("last_map_teleport", {}) == saved)
+	assert(not game._teleporting and not game.is_loading() and game.is_physics_processing())
+	assert(game._page == "map" and not game._locked)
+	game._show("")
+	assert(game._locked)
+	blocker.free()
+	await physics_frame
+	print("BLOCKED_TRIP_OK")

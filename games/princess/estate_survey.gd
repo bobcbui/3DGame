@@ -27,7 +27,7 @@ const NAMES := ["风铃草原", "深林河谷", "赤岩峡谷", "群峰巢穴"]
 const LEVELS := [Vector2i(1,8),Vector2i(9,18),Vector2i(19,30),Vector2i(31,45)]
 const WHITE_CRAG := Vector2(-218,-990)
 const TIGER_TRAIL := [Vector2(78,-790),Vector2(-15,-846),Vector2(-121,-932),WHITE_CRAG]
-const CELL := 4.0
+const CELL := Foundations.TERRAIN_CELL
 const LAKE_LEVEL := .4
 const YUNLAN_CENTER := Vector2(55,190)
 const YUNLAN_GATE := YUNLAN_CENTER + Vector2(0,YunlanTerrain.GATE_Z)
@@ -201,31 +201,46 @@ static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
 	return offset>=-bounds.x-margin and offset<=bounds.y+margin
 
 static func elevation(p: Vector2) -> float:
-	var height := _ungraded_elevation(p)
+	var height := Harbor.grade_ground(p,_ungraded_elevation(p))
 	var total := 0.0
-	var weighted_height := 0.0
+	var target := 0.0
+	var blend := 0.0
 	for pad: Dictionary in Foundations.nearby(p):
 		var center: Vector2 = pad.center
-		var local := (p-center).rotated(float(pad.yaw)).abs()-(pad.half as Vector2)
-		var distance := Vector2(maxf(0.0,local.x),maxf(0.0,local.y)).length()
+		var distance := Foundations.distance_to_plot(p,pad)-Foundations.VERGE
 		if distance >= Foundations.BLEND: continue
+		var grade := float(pad.grade)
+		if is_nan(grade):
+			if not _foundation_heights.has(center):
+				var base := _ungraded_elevation(center)
+				if Atlas.water_kind(center)!=Atlas.WATER_NONE:
+					base = maxf(base,Atlas.water_level(center)+.65)
+				_foundation_heights[center] = base
+			grade = _foundation_heights[center]
+		if pad.wheel_channel and p.x-center.x>5.0:
+			# The wheel overhangs the bank. Leave the channel below the water
+			# surface while keeping the entire mill and porch on dry ground.
+			var offset := p-center
+			var race := 1.0-smoothstep(3.0,9.0,absf(offset.y))
+			var bed := minf(height,grade-3.85*race)
+			grade = lerpf(bed,height,smoothstep(9.0,15.0,offset.x))
+		if distance <= 0.0: return grade
 		var weight := 1.0-smoothstep(0.0,Foundations.BLEND,distance)
-		var reference: Vector2 = pad.reference
-		if not _foundation_heights.has(reference): _foundation_heights[reference] = _ungraded_elevation(reference)
-		weighted_height += float(_foundation_heights[reference])*weight
-		total += weight
-	return lerpf(height,weighted_height/total,minf(1.0,total)) if total>0.0 else height
+		# At intersecting shoulders, approach each protected plot continuously.
+		blend = maxf(blend,weight)
+		var influence := weight / maxf(1.0-weight,.00001)
+		target += grade*influence
+		total += influence
+	return lerpf(height,target/total,blend) if total>0.0 else height
 
 static func _ungraded_elevation(p: Vector2) -> float:
 	var weight := Atlas.terrain_weight(p)
-	var height := _estate_elevation(p)
-	if weight >= .999:
-		height = Atlas.height_at(p)
-	elif weight > .001:
+	var height := Atlas.height_at(p) if weight>=.999 else _estate_elevation(p)
+	if weight>.001 and weight<.999:
 		height = lerpf(height,Atlas.height_at(p),weight)
 	if weight > .001:
 		# Restore metre-scale surface detail after the atlas expands tenfold in world space.
-		height += ((_terrain_noise(p,.032)-.5)*5.2+(_terrain_noise(p,.11)-.5)*1.1)*weight
+		height += ((_terrain_noise(p,.032)-.5)*1.65+(_terrain_noise(p,.11)-.5)*.28)*weight
 	return _ruin_court_terrace(p,height)
 
 
@@ -266,7 +281,7 @@ static func _estate_elevation(p: Vector2) -> float:
 	var broad_noise := _terrain_noise(terrain_point,.0032)
 	var middle_noise := _terrain_noise(terrain_point,.012)
 	var fine_noise := _terrain_noise(terrain_point,.038)
-	var surface_detail := (broad_noise-.5)*28.0+(middle_noise-.5)*12.0+(fine_noise-.5)*4.0
+	var surface_detail := (broad_noise-.5)*20.0+(middle_noise-.5)*6.0+(fine_noise-.5)*1.5
 	# Break the broad, rounded hill silhouettes into long, seeded mountain ridges.
 	# The ridged profiles stay continuous so collision, water and map share this same heightfield.
 	var mountain_belt := smoothstep(1220.0,1840.0,-z)*(1.0-smoothstep(4320.0,5010.0,-z))
@@ -408,7 +423,7 @@ static func _estate_undulation(p: Vector2) -> float:
 	for knoll: Vector4 in [Vector4(-122,-134,8.0,100),Vector4(108,-156,10.0,110),Vector4(-178,-24,7.0,88),Vector4(128,52,5.0,78)]:
 		var contour := Vector2((p.x-knoll.x)/knoll.w,(p.y-knoll.y)/(knoll.w*.84))
 		rolling += knoll.z*exp(-contour.length_squared()*1.45)
-	return rolling*outer_meadow*edge_fade*platform
+	return rolling*outer_meadow*edge_fade*platform*lerpf(.47,1.0,smoothstep(12.0,46.0,p.y))
 
 static func _terrain_noise(p: Vector2, frequency: float) -> float:
 	var key := snappedf(frequency,0.000001)

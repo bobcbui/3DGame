@@ -275,18 +275,15 @@ static func _watermill(world,root: Node3D,at: Vector2) -> void:
 	# The reference for the shallow crossing includes a timber mill and wheel on
 	# the west bank. Keep them beside the ford so the camera sees both shore and
 	# stepping stones without narrowing the traversable crossing.
-	var site := at+Vector2(-21.0,0.0)
-	for candidate: Vector2 in [site,at+Vector2(-25.0,6.0),at+Vector2(-18.0,-9.0)]:
-		if Atlas.water_kind(candidate)==Atlas.WATER_NONE and world.Geo.floor_normal(candidate).y>.72:
-			site = candidate
-			break
+	var site: Vector2 = at+world.Geo.Foundations.IRIS_MILL
 	var base: Vector3 = world.ground(site)
-	var mill: Node3D = world.Landmark.place(root,RiverMill,base-Vector3.UP*.08,-.18,.94)
+	var mill: Node3D = world.Landmark.place(root,RiverMill,base-Vector3.UP*.08,PI,.94)
 	mill.name = "IrisFordWatermill"
 	world.lighting.bind_windows(mill)
 	var rotor := Node3D.new()
 	rotor.name = "IrisFordWheelAxis"
-	rotor.position = base+Vector3(-5.9,.52,2.5)
+	rotor.position = base+Vector3(7.53,.48,.4)
+	rotor.rotation.y = PI
 	root.add_child(rotor)
 	var wheel: Node3D = world.Landmark.place(rotor,RiverWheel,Vector3.ZERO,0.0,.94)
 	wheel.name = "IrisFordWaterwheel"
