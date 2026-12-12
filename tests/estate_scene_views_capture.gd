@@ -1,4 +1,6 @@
 extends SceneTree
+## Pass -- <output-directory> [ids] album to repeat the published comparison views.
+## Without "album", preserve the original 100 walkable survey points and PNG format.
 
 const Game := preload("res://games/princess/princess_session.gd")
 const Views := preload("res://games/princess/estate_scene_views.gd")
@@ -6,12 +8,14 @@ const Atlas := Views.Atlas
 
 
 func _initialize() -> void:
-	create_timer(420.0).timeout.connect(func(): quit(1))
+	create_timer(3600.0 if OS.get_cmdline_user_args().has("album") else 420.0).timeout.connect(func(): quit(1))
 	run.call_deferred()
 
 
 func run() -> void:
 	var arguments := OS.get_cmdline_user_args()
+	var album := not arguments.is_empty() and arguments[-1]=="album"
+	if album: arguments.resize(arguments.size()-1)
 	if arguments.is_empty() or DisplayServer.get_name()=="headless":
 		push_error("Run with a renderer and pass the screenshot directory after --")
 		quit(1)
@@ -30,13 +34,14 @@ func run() -> void:
 	game.set_physics_process(false)
 	game.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	(game.viewport.get_parent() as SubViewportContainer).stretch = false
-	game.viewport.size = Vector2i(800,600)
+	game.viewport.size = Vector2i(1152,864) if album else Vector2i(800,600)
+	if album: game.camera.set_cull_mask_value(game.Estate.PLACE_LABEL_LAYER,false)
 	game.character.hide()
 	game.player.hide()
 	if is_instance_valid(game.weapon_hand): game.weapon_hand.hide()
 	if is_instance_valid(game.weapon_view): game.weapon_view.hide()
-	var entries := Views.entries()
-	assert(entries.size()==100)
+	var entries := _album_views() if album else Views.entries()
+	assert(entries.size()==(107 if album else 100))
 	var results: Array[Dictionary] = []
 	var ids: Array[int] = []
 	if arguments.size()>2:
@@ -45,7 +50,7 @@ func run() -> void:
 		for token: String in str(arguments[1]).split(","):
 			if token.is_valid_int(): ids.append(int(token))
 	else:
-		for id in range(1,101): ids.append(id)
+		for id in entries: ids.append(id)
 	for id in ids:
 		var view: Dictionary = entries[id]
 		if bool(view.below)!=game.underground:
@@ -58,10 +63,14 @@ func run() -> void:
 		var aim: Vector3 = view.aim
 		var terrain := Vector2(stand.x,stand.z)
 		if not view.below:
-			game.estate.stream.follow(terrain,true,true)
-			while not game.estate.stream.queue.is_empty():
-				game.estate.stream.follow(terrain)
-				await process_frame
+			var stream := game.estate.stream
+			stream.follow(terrain,true,true)
+			if album:
+				_warm_view(game,terrain,Vector2(aim.x-eye.x,aim.z-eye.z).normalized())
+			else:
+				while not stream.queue.is_empty():
+					stream.follow(terrain)
+					await process_frame
 		game._walk_to(stand+Vector3.UP*.05,deg_to_rad(-view.yaw))
 		game.player.hide()
 		game.character.hide()
@@ -84,15 +93,22 @@ func run() -> void:
 		game.camera.global_position = eye
 		game.camera.look_at(aim)
 		for frame in 3: await RenderingServer.frame_post_draw
-		var filename := "%03d.png" % id
-		assert(game.viewport.get_texture().get_image().save_png(folder.path_join(filename))==OK)
+		var filename := ("%03d.jpg" if album else "%03d.png") % id
+		var image := game.viewport.get_texture().get_image()
+		var path := folder.path_join(filename)
+		var result := image.save_jpg(path,.96) if album else image.save_png(path)
+		if result!=OK:
+			push_error("Could not save " + path)
+			quit(1)
+			return
 		var hit_height: Variant = floor_hit.position.y if not floor_hit.is_empty() else null
 		var water: Variant = null
 		if not view.below and Atlas.water_kind(terrain)!=Atlas.WATER_NONE:
 			water = Atlas.water_level(terrain)
-		if hit_height==null:
+		# Published cameras can be over water. They are not spawn points.
+		if not album and hit_height==null:
 			push_error("Scene view %03d did not land on a walkable surface" % id)
-		elif water!=null and float(hit_height)<float(water)-.33:
+		elif not album and water!=null and float(hit_height)<float(water)-.33:
 			push_error("Scene view %03d camera foot is under water" % id)
 		results.append({
 			"id":id,"name":view.name,"region":view.region,"source":view.source,"file":filename,
@@ -114,3 +130,39 @@ func run() -> void:
 
 func _coordinates(value: Vector3) -> Array[float]:
 	return [value.x,value.y,value.z]
+
+
+func _warm_view(game: Game, terrain: Vector2, ahead: Vector2) -> void:
+	var stream := game.estate.stream
+	var points: Array[Vector2] = []
+	for tile: Vector2i in stream.queue:
+		var center := (Vector2(tile)+Vector2(.5,.5))*stream.TILE
+		var distance := terrain.distance_to(center)
+		if distance<290.0 or (distance<580.0 and terrain.direction_to(center).dot(ahead)>.51):
+			points.append(center)
+	stream.warm_landmarks(points)
+	stream.follow(terrain)
+
+
+func _album_views() -> Dictionary:
+	# Read only the published data. No JS evaluation or dependencies on local recordings.
+	var js := FileAccess.get_file_as_string("res://games/princess/world-map/cameras.js")
+	var raw := js.trim_prefix("window.WORLD_CAMERAS = ").get_slice("];",0)+"]"
+	var records: Array = JSON.parse_string(raw)
+	var entries := {}
+	for row: Dictionary in records:
+		var id := int(row.id)
+		var eye := Vector3(row.eye[0],row.eye[1],row.eye[2])
+		var site := Vector2(eye.x,eye.z)
+		var point := Atlas.source_point(id)
+		var below := Views.Caves.rooms.has(id)
+		var name := str(point.get("name","漂游岛"))
+		var landmark := Atlas.position_of(id) if not point.is_empty() else Game.Estate.PINS[name] as Vector2
+		entries[id] = {
+			"id":id,"name":name,"region":point.get("region",1),"below":below,
+			"source":point.get("src",""),"note":row.view,"context":row.prompt,
+			"landmark":landmark,"entry":site,"stand":Views._floor(site,below),
+			"eye":eye,"aim":Vector3(row.aim[0],row.aim[1],row.aim[2]),
+			"time":row.time,"yaw":row.heading,"fov":row.fov,
+		}
+	return entries
