@@ -3,6 +3,7 @@ extends Node3D
 
 const Trails := preload("res://games/princess/estate_trails.gd")
 const Geo := preload("res://games/princess/estate_survey.gd")
+const Scenery := preload("res://games/princess/estate_scenery.gd")
 const Stream := preload("res://games/princess/estate_stream.gd")
 const Lakefront := preload("res://games/princess/estate_lakefront.gd")
 const Field := preload("res://games/princess/estate_field.gd")
@@ -122,8 +123,7 @@ var lake_material: ShaderMaterial
 var shallows_material: ShaderMaterial
 var _road_paint: ShaderMaterial
 var _stone_finishes: Dictionary[Material,ShaderMaterial]
-var _scenery_jobs: Array[Dictionary] = []
-var _scenery_done := {}
+var _scenery := Scenery.new(country)
 
 func build_landscape(warm := true) -> void:
 	add_child(outside)
@@ -251,19 +251,7 @@ func build_estate(lazy := false) -> void:
 	Lakefront.build(self)
 	AtlasCrossings.build(self)
 	woodland.prepare(self)
-	if lazy:
-		_plan_scenery()
-	else:
-		Highlands.build(self)
-		Ruins.build(self)
-		riverside.build(self)
-		woodland.build(self)
-	country.build(self,lazy)
-	if not lazy:
-		Wetlands.build(self)
-		coast.build(self)
-		Winter.build(self)
-		Frontier.build(self)
+	_prepare_districts(lazy)
 	port_town.build(self)
 	caves.build(self)
 	trails.build(self)
@@ -294,45 +282,54 @@ func build_estate(lazy := false) -> void:
 		_placard(outside,place[1],ground(place[0])+Vector3(0,1.45,-.60),Color("ffe9bc"),10)
 	_gate_sign = _placard(outside,"湖畔城堡",castle_point(Vector3(0,3.83,6.6)),Color("fff0c9"),32.0)
 
-func _plan_scenery() -> void:
-	_scenery_jobs.clear()
-	_scenery_done.clear()
-	_register_scenery("woodland",range(1,11),func(): woodland.build(self))
-	_register_scenery("riverside",[11,12,101],func(): riverside.build(self))
-	_register_scenery("highlands",[21,22,23,24,25,26,27,28,29,30,102,103],func(): Highlands.build(self))
-	_register_scenery("ruins",range(51,61),func(): Ruins.build(self))
-	_register_scenery("wetlands",Wetlands.SITES,func(): Wetlands.build(self))
-	_register_scenery("coast",Coast.SITES,func(): coast.build(self))
-	_register_scenery("winter",range(81,91),func(): Winter.build(self))
-	_register_scenery("frontier",range(91,101),func(): Frontier.build(self))
+func _prepare_districts(lazy: bool) -> void:
+	# One registration per builder, in construction order for a fully loaded world.
+	_district(lazy, "highlands", [21,22,23,24,25,26,27,28,29,30,102,103], Highlands.build)
+	_district(lazy, "ruins", range(51,61), Ruins.build)
+	_district(lazy, "riverside", [11,12,101], riverside.build)
+	_district(lazy, "woodland", range(1,11), woodland.build)
+	country.build(self, lazy)
+	_district(lazy, "wetlands", Wetlands.SITES, Wetlands.build)
+	_district(lazy, "coast", Coast.SITES, coast.build)
+	_district(lazy, "winter", range(81,91), Winter.build)
+	_district(lazy, "frontier", range(91,101), Frontier.build, Frontier.Gondola.map_stations())
 
-func _register_scenery(key: String, ids: Array, build: Callable) -> void:
-	var points: Array[Vector2] = []
-	for id: int in ids:
-		var point := Geo.Atlas.position_of(id)
-		if point.is_finite(): points.append(point)
-	if key == "frontier":
-		for station: Vector2 in Frontier.Gondola.map_stations(): points.append(station)
-	_scenery_jobs.append({"key":key,"points":points,"build":build})
+
+func _district(lazy: bool, key: String, ids: Array, build: Callable, extra := PackedVector2Array()) -> void:
+	if lazy:
+		_scenery.register(key, ids, build, extra)
+	else:
+		build.call(self)
+
 
 func pending_scenery(point: Vector2) -> Array[Dictionary]:
-	var pending: Array[Dictionary] = []
-	for job: Dictionary in _scenery_jobs:
-		if _scenery_done.has(job.key): continue
-		for anchor: Vector2 in job.points:
-			if point.distance_squared_to(anchor) <= 1600.0*1600.0:
-				pending.append(job)
-				break
-	for job: Dictionary in country.pending_near(point):
-		pending.append({"country":job})
-	return pending
+	return _scenery.pending_near(point)
+
 
 func load_scenery(job: Dictionary) -> void:
-	if job.has("country"):
-		country.load_job(self,job.country)
-	elif not _scenery_done.has(job.key):
-		_scenery_done[job.key] = true
-		(job.build as Callable).call()
+	_scenery.load_job(self, job)
+
+
+func prepare_scenery(point: Vector2, progress := Callable()) -> void:
+	var jobs := pending_scenery(point)
+	for index in jobs.size():
+		load_scenery(jobs[index])
+		if progress.is_valid():
+			await progress.call(float(index + 1) / jobs.size())
+
+
+func stream_scenery(point: Vector2, delta: float) -> void:
+	_scenery.step(self, point, delta)
+
+
+func step_scenery(delta: float, observer: Vector3) -> void:
+	courtyard.step(delta, observer)
+	riverside.step(delta, observer)
+	woodland.step(delta, observer, clock.hours())
+	country.step(delta, observer)
+	coast.step(delta, observer, lighting.lamp_strength)
+	port_town.step(delta, observer)
+
 
 func _fountain_water() -> void:
 	var surface := SurfaceTool.new()

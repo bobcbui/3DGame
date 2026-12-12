@@ -10,6 +10,8 @@ const STEPS := 32
 const WATER_STEP := 8
 const QUAY_WATER_STEP := 2
 const RADIUS := 9
+const FLOOR_RADIUS := 1
+const LANDING_TILES := (2 * FLOOR_RADIUS + 1) * (2 * FLOOR_RADIUS + 1)
 const DECOR_RADIUS := 6
 const DETAIL_RADIUS := 2
 static var _quay_water_detail := Rect2(Survey.Harbor.moon_street+Vector2(-38,-25),Vector2(78,89))
@@ -67,10 +69,10 @@ func plan(p: Vector2) -> void:
 			for z in range(-RADIUS,RADIUS+1):
 				var k := at+Vector2i(x,z)
 				desired[k] = true
-				if maxi(absi(x),absi(z)) <= 1: needs_floor[k] = true
+				if maxi(absi(x),absi(z)) <= FLOOR_RADIUS: needs_floor[k] = true
 		for remote: Vector2i in peers:
-			for x in range(-1,2):
-				for z in range(-1,2):
+			for x in range(-FLOOR_RADIUS, FLOOR_RADIUS + 1):
+				for z in range(-FLOOR_RADIUS, FLOOR_RADIUS + 1):
 					var k := remote+Vector2i(x,z)
 					desired[k] = true
 					needs_floor[k] = true
@@ -110,10 +112,21 @@ func follow(p: Vector2, immediate := false, warm := false) -> void:
 	meadow.follow(p,tiles,TILE,STEPS)
 	cover.set_shader_parameter("footsteps",Vector3(p.x,0,p.y))
 
+func prepare_landing(point: Vector2, progress: Callable) -> bool:
+	plan(point)
+	var remaining := landing_chunks_pending()
+	while remaining > 0:
+		if not load_landing_chunk():
+			return false
+		remaining = landing_chunks_pending()
+		await progress.call(LANDING_TILES - remaining, LANDING_TILES)
+	return center == key_for(point) and landing_chunks_pending() == 0
+
+
 func landing_chunks_pending() -> int:
 	var remaining := 0
-	for x in range(-1,2):
-		for z in range(-1,2):
+	for x in range(-FLOOR_RADIUS, FLOOR_RADIUS + 1):
+		for z in range(-FLOOR_RADIUS, FLOOR_RADIUS + 1):
 			var tile: MeshInstance3D = tiles.get(center+Vector2i(x,z))
 			if not is_instance_valid(tile) or not tile.has_node("Floor"):
 				remaining += 1
@@ -123,7 +136,7 @@ func load_landing_chunk() -> bool:
 	# Load the nearest missing collision tile only. The rest of the view is
 	# streamed normally after the player arrives.
 	for key: Vector2i in queue:
-		if maxi(absi(key.x-center.x),absi(key.y-center.y)) > 1: continue
+		if maxi(absi(key.x-center.x),absi(key.y-center.y)) > FLOOR_RADIUS: continue
 		var tile: MeshInstance3D = tiles.get(key)
 		if is_instance_valid(tile) and tile.has_node("Floor"): continue
 		queue.erase(key)
