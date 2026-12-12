@@ -121,7 +121,7 @@ func apply(hour: float, observer: Vector3) -> void:
 		for mat: StandardMaterial3D in _glass.values():
 			mat.emission_energy_multiplier = strength * 1.55
 		for original: StandardMaterial3D in _windows:
-			_windows[original].emission_energy_multiplier = strength * _window_energy(original)
+			_windows[original].emission_energy_multiplier = _window_energy(original)
 		for light: Light3D in _facade_lights:
 			light.light_energy = strength * _facade_lights[light]
 			light.visible = light.light_energy > .001
@@ -195,12 +195,15 @@ func _bind_glass(model: Node3D, windows: bool) -> void:
 				mat.emission_enabled = true
 				mat.emission = Color("ff913e") if windows else Color("ffab4d")
 				if original.resource_name==MOONBRIDGE_GLASS: mat.emission = Color("ffa052")
-				mat.emission_energy_multiplier = lamp_strength * (_window_energy(original) if windows else 1.55)
+				mat.emission_energy_multiplier = _window_energy(original) if windows else lamp_strength * 1.55
 				cache[original] = mat
 			mesh.set_surface_override_material(i, cache[original])
 
 func _window_energy(original: StandardMaterial3D) -> float:
-	return MOONBRIDGE_WINDOW_GLOW if original.resource_name == MOONBRIDGE_GLASS else WINDOW_GLOW
+	if original.resource_name == "Honeyed cased glass":
+		# Paper screens diffuse some warm interior light even under a deep eave at noon.
+		return lerpf(.25, WINDOW_GLOW, lamp_strength)
+	return lamp_strength * (MOONBRIDGE_WINDOW_GLOW if original.resource_name == MOONBRIDGE_GLASS else WINDOW_GLOW)
 
 func _light_nearby(observer: Vector3) -> void:
 	var nearby: Array[Lantern] = []

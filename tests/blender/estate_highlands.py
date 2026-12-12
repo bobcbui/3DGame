@@ -9,17 +9,15 @@ from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import box, beam, finish, loft, mat, mesh, point
 
 RNG = random.Random(79321)
 SLATE = [mat("Highland slate " + str(i), p, .91) for i, p in enumerate(
     ("87969b", "9fa9a3", "77858b", "b5afa0", "657881"))]
-GRASS = [mat("Sod " + str(i), p, .91) for i, p in enumerate(("728752", "768e54", "687e4a", "7b8f53"))]
 LARCH = mat("Weathered larch", "704b36", .82)
 TRIM = mat("Adzed larch end grain", "91694a", .81)
 IRON = mat("Blackened straps", "4c5759", .54, .4)
-GLASS = mat("Honeyed cased glass", "dfb674", .35, .09, .19)
-SHADE = mat("Shaded doorway", "473c32", .96)
 
 
 def stone_course(name, start, end, y, length=1.12, thickness=.37, height=.27):
@@ -37,60 +35,58 @@ def stone_course(name, start, end, y, length=1.12, thickness=.37, height=.27):
 
 
 def hut():
-    for level in range(12):
-        y = .12 + level*.255
-        stone_course("Rough dressed back wall",(-4.55,-3.0),(4.55,-3.0),y)
-        for x in (-4.55,4.55):
-            stone_course("Rough dressed return",(x,-3.03),(x,2.99),y)
-        for x1,x2 in [(-4.57,-1.04),(1.03,4.57)] if level < 10 else [(-4.57,4.57)]:
-            stone_course("Staggered front ashlar",(x1,3.0),(x2,3.0),y,.95)
-    box("Recessed plank door",(0,1.16,2.83),(1.95,2.27,.14),SHADE,.06)
-    for i in range(7):
-        x=(i-3)*.259
-        box("Tongue and groove door board",(x,1.19,2.948),(.239,2.22,.081),TRIM if i%3==0 else LARCH,.012)
-    for y in (.59,1.78):
-        box("Forged door strap",(0,y,3.014),(1.71,.084,.033),IRON,.008)
-    for x in (-1.04,1.04):
-        box("Door jamb",(x,1.32,3.06),(.19,2.60,.25),TRIM,.031)
-    box("Door lintel",(0,2.70,3.08),(2.32,.24,.38),TRIM,.04)
-    for x in (-2.92,2.81):
-        box("Deep repaired window case",(x,1.89,3.196),(1.46,1.08,.19),LARCH,.034)
-        box("Small glowing window",(x,1.91,3.303),(1.15,.83,.045),GLASS,.025)
-        for k in (-1,0,1): box("Window muntin",(x+k*.395,1.91,3.346),(.045,.86,.044),TRIM,.008)
-        box("Window crosspiece",(x,1.94,3.356),(1.19,.065,.045),TRIM,.009)
-        box("Limestone window sill",(x,1.36,3.293),(1.51,.19,.46),SLATE[1],.04)
+    # The windward side is a closed wall. The door and windows face local +Z.
+    box("Deep rubble footing",(0,-.046,0),(9.25,.72,6.18),SLATE[2],.037)
+    box("Lime infill",(0,1.74,0),(9.12,2.94,6.0),craft.LIME,.044)
     for side in (-1,1):
-        for i in range(14):
-            x=(i-6.5)*.715
-            for band in range(6):
-                z=side*(.03+.60*band)
-                depth=side*.64
-                y=4.47-band*.227+RNG.uniform(-.033,.033)
-                edge_y=y-.256
-                verts=[point(x+dx,h,p) for h,p in [(y,z),(edge_y,z+depth)] for dx in (-.367,.367)]
-                mesh("Curled sod roofing",verts,[(0,1,3,2) if side>0 else (2,3,1,0)],RNG.choice(GRASS))
-                for _ in range(7):
-                    across=RNG.uniform(-.345,.345)
-                    run=RNG.random()
-                    xx,yy,zz=x+across,y-.256*run,z+depth*run
-                    h=RNG.uniform(.072,.213)
-                    lean=RNG.uniform(-.09,.1)
-                    blade=[point(xx-.032,yy-.012,zz),point(xx+.034,yy-.013,zz+.014),
-                           point(xx+.027,yy+h*.67,zz+lean*.58),point(xx+.009,yy+h,zz+lean)]
-                    mesh("Rooted coarse grass strand",blade,[(0,1,2),(0,2,3)],RNG.choice(GRASS))
-        for x in (-5.04,-2.54,0,2.54,5.04):
-            beam("Notched roof rafter",(x,4.48,0),(x,3.00,side*3.73),.19,LARCH)
-        beam("Larch barge board",(-5.10,3.01,side*3.72),(5.10,3.01,side*3.72),.21,TRIM)
+        stone_course("Foundation",(-4.57,side*3.0),(4.57,side*3.0),.15,.84,.38,.52)
+        stone_course("Foundation",(side*4.52,-3),(side*4.52,3),.15,.84,.38,.52)
+        box("Tie beam",(side*4.55,3.07,0),(.23,.24,6.30),craft.DARK)
+        box("Cedar boarding",(side*4.55,.72,0),(.13,.81,6.1),LARCH)
+        for z in (3.04,-3.04):
+            for y in (.45,1.12,2.65,3.065):
+                box("Chestnut beam",(0,y,z),(9.31,.14,.23),craft.DARK)
+            for x in (-4.48,-1.24,1.24,4.48):
+                box("House post",(x,1.74,z),(.20,3.10,.25),craft.OAK)
+                box("Post cap",(x,2.98,z),(.29,.22,.52),craft.DARK)
+        for j in range(16):
+            box("Vertical boards",(side*(1.28+.199*j),.77,3.05),(.194,.64,.099),TRIM if j%3 else LARCH,.009)
+        x=side*2.86
+        box("Deep window recess",(x,1.88,3.12),(1.96,1.44,.15),craft.DARK,.024)
+        box("Frosted paper",(x,1.88,3.21),(1.79,1.25,.036),craft.PANE)
+        for k in range(-3,4):
+            box("Sash",(x+k*.222,1.88,3.246),(.053 if k%2==0 else .028,1.27,.047),TRIM,.006)
+        for k in range(-2,3):
+            box("Lattice",(x,1.88+k*.21,3.25),(1.80,.037,.037),TRIM,.005)
+        box("Drip sill",(x,1.16,3.21),(2.08,.105,.436),LARCH)
+        craft.planter(x,1.15,3.41,1.73)
+    box("Twin sliding doors",(0,1.43,3.13),(2.26,2.28,.17),craft.DARK,.04)
     for side in (-1,1):
-        x=side*4.62
+        for i in range(6):
+            x=side*(.113+.173*i)
+            box("Sugi door leaf",(x,1.44,3.231),(.166,2.22,.061),LARCH,.006)
+            box("Paper screen",(x,1.81,3.27),(.117,1.22,.028),craft.PANE,.004)
+        for y in (1.26,1.76,2.27):
+            box("Shoji rail",(side*.58,y,3.299),(1.05,.072,.053),TRIM,.006)
+    for i in range(2):
+        box("Worn entry stone",(0,.076+.14*i,3.73-.34*i),(2.58-.22*i,.19,.61),SLATE[1+i],.046)
+    for x in (-3.92,0,3.92):
+        craft.pendant(x,2.78 if x else 2.85,3.53)
+    craft.valance(0,2.62,3.39,2.29,craft.pigment("Marigold linen","eaa239"))
+    craft.valance(1.57,2.62,3.33,.46,panels=1)
+    craft.roof(0,3.20,0,10.68,3.88,1.79,craft.MOSS,infill=craft.LIME)
+    for x in (-2.63,0,2.63):
+        craft.dormer(x,3.82,2.67,1.56,1.58,craft.MOSS)
+    # Dry logs below a board shelf, away from both the entrance and the lamp.
+    box("Drying shed",(3.81,.91,3.52),(1.46,.11,.84),LARCH,.021)
+    for x in (3.16,4.46):
+        box("Side support",(x,.43,3.52),(.097,.86,.65),TRIM)
+    for j in range(3):
         for i in range(5):
-            yy=3.04+.285*i
-            wid=5.9-i*.98
-            box("Sawn loft end",(x,yy,0),(.20,.266,wid),LARCH if i%2 else TRIM,.016)
-    for i in range(9):
-        y=.22+i*.305
-        stone_course("Tapered hearth chimney",(2.77,-1.84),(3.69,-1.84),y+1.94,.49,.89,.271)
-    box("Chimney cap",(3.23,4.89,-1.84),(1.21,.21,1.12),SLATE[2],.052)
+            x = 3.34+i*.234
+            y = .204+j*.221
+            beam("Split log",(x,y,3.13),(x,y,3.90),.239,craft.DARK)
+            beam("End grain",(x,y,3.90),(x,y,3.92),.197,craft.LIGHT)
     finish("atlas_highland_pasture_hut")
 
 
@@ -160,19 +156,14 @@ def lookout():
             box("Notched stone footing",(x,.16,z),(.81,.32,.80),SLATE[2],.063)
             box("Shelter post",(x,1.95,z),(.25,3.75,.25),LARCH,.041)
             beam("Gable knee angle",(x,2.67,z),(x*.69,3.57,z),.15,TRIM)
-    for z in (-2.39,2.39):
-        beam("Gabled edge timber",(0,5.01,z),(-3.55,3.61,z),.22,TRIM)
-        beam("Gabled edge timber",(0,5.01,z),(3.55,3.61,z),.22,TRIM)
-    tiles=SLATE[:3]
-    for side in (-1,1):
-        for slope in range(8):
-            for board in range(11):
-                x=side*(.23+slope*.441)
-                y=4.94-slope*.17
-                z=(board-5)*.441
-                roof=box("Lapped slate shingles",(x,y,z),(.56,.078,.465),RNG.choice(tiles),.023)
-                roof.rotation_euler.y=side*.368
-    beam("Capped ridge timber",(0,5.01,-2.55),(0,5.01,2.55),.15,LARCH)
+    craft.roof(0,3.64,0,4.93,3.64,1.99,craft.SEA,across=True)
+    for z in (-2.07,2.07):
+        box("Truss",(0,3.62,z),(6.52,.20,.21),LARCH)
+        box("King post",(0,4.56,z),(.195,1.87,.205),LARCH)
+        for side in (-1,1):
+            beam("Collar brace",(0,3.65,z),(side*1.76,4.53,z),.147,TRIM)
+            beam("Notched rafter",(0,5.56,z),(side*3.45,3.53,z),.183,TRIM)
+    craft.finial(0,5.64,0,.82)
     for x in (-1.75,1.75):
         box("Timber bench slab",(x,.49,-1.50),(1.70,.155,.50),TRIM,.026)
         for side in (-1,1): box("Solid bench leg",(x+side*.52,.25,-1.50),(.16,.46,.46),LARCH,.021)

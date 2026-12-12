@@ -76,7 +76,7 @@ static func _hut(world,root: Node3D) -> void:
 	building.name = "PastureHut"
 	world.lighting.bind_windows(building)
 	world._placard(root,"高原牧屋",base+Vector3(0,2.74,4.7),Color("ffe7b0"),32.0)
-	world._place_lantern(at+Vector2(-3.68,5.5),true)
+	world._place_lantern(at+Vector2(-5.12,5.82),true)
 	var fences: Array[Transform3D] = []
 	_fence(world,root,fences,at+Vector2(-12,3.3),at+Vector2(-7.5,11),3)
 	_fence(world,root,fences,at+Vector2(8.5,-.7),at+Vector2(13.5,6.3),3)
