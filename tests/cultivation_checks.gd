@@ -1454,7 +1454,7 @@ func _check_shared_cast() -> bool:
 		rigs[actor.skeleton] = true
 		var expected := Profile.seeded_character(id, member.appearance)
 		assert(actor.settings == expected and Profile.validate(actor.settings) == actor.settings, id)
-		assert(actor.current_style == expected.bangs, id)
+		assert(actor.current_style == Profile.fit_style(expected), id)
 		assert(Vector2(actor.global_position.x, actor.global_position.z).is_equal_approx(member.point), id)
 		var shape := _face_shape(expected)
 		assert(not faces.has(shape), id)

@@ -89,6 +89,7 @@ var wardrobe_swatches: Array[HBoxContainer] = []
 var wardrobe_heading: Label
 var wardrobe_count: Label
 var wardrobe_reset: Button
+var base_buttons: Array[Button] = []
 var owned_cosmetics: Dictionary
 var wardrobe_slot := 3
 var preview_nickname: Label
@@ -470,6 +471,14 @@ func _build_wardrobe(body: VBoxContainer) -> void:
 	wardrobe_heading = workshop_title("", 30)
 	title_row.add_child(wardrobe_heading)
 	spacer(title_row)
+	for i in 2:
+		var base := workshop_button(["花语原装", "学院原装"][i], "", _select_outfit_base.bind(i))
+		base.name = "OutfitBase%d" % i
+		base.tooltip_text = "切换原装与服装版型，保留发型和已穿戴的单品"
+		base.add_theme_font_size_override("font_size", 16)
+		title_row.add_child(base)
+		base_buttons.append(base)
+	spacer(title_row)
 	wardrobe_count = label("", 16, SOFT)
 	wardrobe_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_row.add_child(wardrobe_count)
@@ -575,6 +584,9 @@ func _refresh_wardrobe() -> void:
 	wardrobe_heading.text = Wardrobe.LABELS[wardrobe_slot]
 	wardrobe_count.text = "已装扮 %d / %d" % [outfit.size(), Wardrobe.SLOTS.size()]
 	wardrobe_reset.disabled = outfit.is_empty()
+	for i in base_buttons.size():
+		base_buttons[i].visible = data.gender == "female"
+		_style_choice(base_buttons[i], i == rig_style)
 	for i in wardrobe_slots.size():
 		var chosen := i == wardrobe_slot
 		var tab := wardrobe_slots[i]
@@ -627,6 +639,14 @@ func _refresh_wardrobe() -> void:
 		wardrobe_status[i].text = "待解锁" if locked else ("已选择" if i == 0 else "已穿戴")
 		wardrobe_badges[i].visible = selected or locked
 
+
+func _select_outfit_base(index: int) -> void:
+	if data.gender != "female" or index not in [0, 1] or Profile.fit_style(data) == index:
+		return
+	_push_undo()
+	data.outfit_base = index
+	_update_avatar()
+	_refresh_wardrobe()
 
 func _equip_wardrobe_index(index: int) -> void:
 	var slot: String = Wardrobe.SLOTS[wardrobe_slot]
@@ -1055,6 +1075,7 @@ func _apply_preset(index: int) -> void:
 	var outfit: Dictionary = data.get("wardrobe", {})
 	var previous := data
 	data = Profile.defaults(previous.gender)
+	data.outfit_base = previous.outfit_base
 	for key in Profile.BODY_FEATURES:
 		data[key] = previous[key]
 	if data.gender == "male":
@@ -1120,6 +1141,7 @@ func _reset_all() -> void:
 	_push_undo()
 	var initial := Profile.defaults(data.gender)
 	initial.name = data.name
+	initial.outfit_base = data.outfit_base
 	initial.wardrobe = data.get("wardrobe", {})
 	_restore_state(initial)
 	_set_view(0.0)

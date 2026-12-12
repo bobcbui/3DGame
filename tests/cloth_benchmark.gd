@@ -22,6 +22,7 @@ func _run() -> void:
 			root.add_child(avatar)
 			avatar.scale = Vector3.ONE * 0.55
 			var data := Avatar.defaults()
+			data.outfit_base = style
 			data.bangs = style
 			avatar.build(data)
 			var times := PackedInt64Array()

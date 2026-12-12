@@ -33,7 +33,7 @@ func _run() -> void:
 	for size_value: float in [0.0, 50.0, 100.0]:
 		for style in [0, 1, 2]:
 			for id: String in studio.avatar.headwear.HATS:
-				var profile := Profile.defaults().merged({"bangs": style, "face_width": size_value, "face_length": size_value, "hair_volume": size_value, "hair_length": 100.0}, true)
+				var profile := Profile.defaults().merged({"outfit_base": int(style == 1), "bangs": style, "face_width": size_value, "face_length": size_value, "hair_volume": size_value, "hair_length": 100.0}, true)
 				var dresser := Dresser.new()
 				var avatar := studio.avatar
 				var shared := id in ["field_hat", "navy_cap", "berry_beanie"]

@@ -116,7 +116,7 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 		material.set_shader_parameter("fringe_eye_height", eye_y)
 		if "Face" in role and sculpted:
 			var cut := "MasculineHair" + str(masculine_hair) if masculine else (
-				"Sendagaya_Shino" if current_style == 1 else "Victoria_Rubin")
+				"Sendagaya_Shino" if int(settings.bangs) == 1 else "Victoria_Rubin")
 			if not _profiles.has(cut):
 				var samples: PackedByteArray = PORTRAITS.get_meta("profiles")[cut]
 				var row := Image.create_from_data(samples.size(), 1, false, Image.FORMAT_R8, samples)

@@ -10,7 +10,7 @@ func _initialize() -> void:
 func _check() -> void:
 	var rig_cap_scales: Array[Vector3] = []
 	for style in [0, 1, 2]:
-		var profile := Profile.defaults().merged({"bangs": style, "hair_volume": 100.0, "hair_length": 100.0}, true)
+		var profile := Profile.defaults().merged({"outfit_base": int(style == 1), "bangs": style, "hair_volume": 100.0, "hair_length": 100.0}, true)
 		var avatar := MorphAvatar.new()
 		var neighbor := MorphAvatar.new()
 		root.add_child(avatar)

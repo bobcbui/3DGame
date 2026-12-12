@@ -16,6 +16,8 @@ func _check() -> void:
 	root.add_child(studio)
 	await process_frame
 	var original := studio.data.duplicate(true)
+	_check_hair_binds(studio.avatar)
+	studio.avatar.build(original)
 	assert(studio.view_mode == 1 and studio.reference_face == original)
 	assert(original.cheek_fullness == 50.0 and original.nose_width == 50.0 and original.lip_fullness == 50.0)
 	assert(not studio.parameters.find_child("face_width", true, false))
@@ -49,8 +51,10 @@ func _check() -> void:
 	studio._reset_category()
 	assert(studio.data.hair_style == 0 and studio.data.wardrobe == original.wardrobe)
 	var hair := studio.parameters.find_child("HairChoice1", true, false) as Button
+	var original_skeleton: Skeleton3D = studio.avatar.skeleton
 	hair.pressed.emit()
-	assert(studio.avatar.current_style == 1 and studio.data.hair_length == Profile.hair_choice("female",1).hair_length)
+	assert(studio.avatar.skeleton == original_skeleton and studio.avatar.current_style == original.outfit_base)
+	assert(studio.data.bangs == 1 and studio.data.hair_length == Profile.hair_choice("female",1).hair_length)
 	assert(studio.data.cheek_fullness == shape.cheek_fullness and studio.data.hair_color == original.hair_color)
 	studio._undo()
 	assert(studio.data.bangs == original.bangs and studio.data.cheek_fullness == shape.cheek_fullness)
@@ -76,6 +80,7 @@ func _check() -> void:
 	assert(studio.data == studio.reference_face and not studio.avatar.masculine)
 	for style in [0, 1]:
 		var profile := Profile.defaults()
+		profile.outfit_base = style
 		profile.bangs = style
 		_check_landmarks(studio.avatar, profile)
 		_check_expressions(studio.avatar, profile)
@@ -188,6 +193,7 @@ func _check_expressions(avatar: MorphAvatar, profile: Dictionary) -> void:
 
 func _check_body(avatar: MorphAvatar, style: int) -> void:
 	var data := Profile.defaults()
+	data.outfit_base = style
 	data.bangs = style
 	data.wardrobe = {"top": "cream_knit", "pants": "cargo"}
 	avatar.build(data)
@@ -224,9 +230,47 @@ func _check_body(avatar: MorphAvatar, style: int) -> void:
 		assert(fitted.get_bind_pose(neutral[bone][0]).is_equal_approx(neutral[bone][1]), bone)
 	var other := MorphAvatar.new()
 	root.add_child(other)
-	other.build(Profile.defaults().merged({"bangs": style, "wardrobe": data.wardrobe}, true))
+	other.build(Profile.defaults().merged({"outfit_base": style, "bangs": style, "wardrobe": data.wardrobe}, true))
 	var independent: Skin = other.wardrobe_nodes.top.skin
 	assert(independent != fitted)
 	var hip: Array = neutral["J_Bip_C_Hips"]
 	assert(independent.get_bind_pose(hip[0]).is_equal_approx(hip[1]))
 	other.free()
+
+# Compare the authored and transferred fringe in the same head-local frame.
+func _check_hair_binds(avatar: MorphAvatar) -> void:
+	var native := {}
+	for foreign in [false, true]:
+		for cut in [0, 1]:
+			var data := Profile.defaults()
+			data.outfit_base = 1 - cut if foreign else cut
+			data.merge(Profile.hair_choice("female", cut), true)
+			data.wardrobe = {"hat":"field_hat", "top":"cream_knit", "pants":"denim"}
+			avatar.build(data)
+			var rig := avatar.skeleton
+			var head := rig.find_bone("J_Bip_C_Head")
+			var space := rig.get_bone_global_rest(head).affine_inverse()
+			var visible := 0
+			for source in avatar.sources:
+				if not source.has("hair_variant") or not source.node.visible:
+					continue
+				visible += 1
+				assert(source.hair_variant == cut)
+				var points: PackedVector3Array = space * source.arrays[0][Mesh.ARRAY_VERTEX]
+				if foreign:
+					assert(source.node.skin.get_bind_count() == 1)
+					assert(source.node.skin.get_bind_bone(0) == head)
+					assert(source.node.skin.get_bind_pose(0).is_equal_approx(space))
+					assert(points.size() == native[cut].size())
+					for k in range(0, points.size(), 19):
+						assert(points[k].distance_to(native[cut][k]) < 0.00001)
+				else:
+					native[cut] = points
+			assert(visible == 1)
+			var top: Node3D = avatar.wardrobe_nodes.top
+			for style in Profile.FEMALE_HAIR_STYLES.size():
+				data.merge(Profile.hair_choice("female", style), true)
+				avatar.build(data)
+				assert(avatar.skeleton == rig and avatar.wardrobe_nodes.top == top)
+				assert(avatar.current_style == data.outfit_base)
+				avatar.animate(0.016, 4.5, true, 0.0, 0.5)

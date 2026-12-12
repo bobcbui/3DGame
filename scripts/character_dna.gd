@@ -23,7 +23,7 @@ static func encode(appearance: Dictionary, seed_value := 10248) -> Dictionary:
 	return packet
 
 static func _group(key: String) -> String:
-	if key in Profile.BODY_FEATURES: return "body"
+	if key == "outfit_base" or key in Profile.BODY_FEATURES: return "body"
 	return "hair" if key in HAIR else "face"
 
 static func decode(packet: Dictionary) -> Dictionary:
@@ -40,6 +40,8 @@ static func decode(packet: Dictionary) -> Dictionary:
 	for key: String in data:
 		if key not in IDENTITY:
 			data[key] = packet[_group(key)].get(key, data[key])
+	if not packet.body.has("outfit_base"):
+		data.erase("outfit_base")
 	data.name = packet.get("name", data.name)
 	data.preset = packet.get("preset", data.preset)
 	data.outfit_color = packet.clothing.get("outfit_color", data.outfit_color)

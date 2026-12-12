@@ -25,6 +25,7 @@ func _run() -> void:
 		root.add_child(avatar)
 		avatar.scale = Vector3.ONE * 0.55
 		var settings := Avatar.defaults()
+		settings.outfit_base = style
 		settings.bangs = style
 		avatar.build(settings)
 		for hz in [30, 60]:

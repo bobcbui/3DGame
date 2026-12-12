@@ -56,6 +56,7 @@ func _run() -> void:
 	for style in 2:
 		var avatar := Avatar.new()
 		var profile := Avatar.defaults()
+		profile.outfit_base = style
 		profile.bangs = style
 		root.add_child(avatar)
 		avatar.build(profile)

@@ -42,6 +42,7 @@ func run() -> void:
 		var avatar := MorphAvatar.new()
 		root.add_child(avatar)
 		var look := MorphAvatar.defaults()
+		look.outfit_base = style
 		look.bangs = style
 		look.wardrobe = {"top": "mint_jacket", "pants": "cargo", "shoes": "cream_shoes"}
 		avatar.build(look)

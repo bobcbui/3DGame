@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 func _check() -> void:
 	for style in [0, 1]:
-		var data := Profile.defaults().merged({"bangs":style, "wardrobe":{"top":"mint_jacket","pants":"cargo","shoes":"cream_shoes"}}, true)
+		var data := Profile.defaults().merged({"outfit_base": int(style == 1), "bangs":style, "wardrobe":{"top":"mint_jacket","pants":"cargo","shoes":"cream_shoes"}}, true)
 		var lean := MorphAvatar.new()
 		var broad := MorphAvatar.new()
 		root.add_child(lean)

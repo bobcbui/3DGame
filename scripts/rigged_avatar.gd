@@ -32,6 +32,8 @@ var sources: Array[Dictionary] = []
 var current_style := -1
 var masculine := false
 var masculine_hair := -1
+var _active_cut := -1
+var _alternate_loaded := false
 var direct_light_gain := 1.0
 var outdoor_fabric := false
 var sunlit_skin_limit := INF
@@ -56,6 +58,7 @@ var _wardrobe_overlays: Array[String] = []
 static var model_scenes: Dictionary[String, PackedScene] = {}
 static var _imported_surfaces: Dictionary[Mesh, Array] = {}
 static var _material_templates: Dictionary = {}
+static var _hair_templates := {}
 
 static func defaults() -> Dictionary:
 	return Profile.defaults()
@@ -80,26 +83,28 @@ func build(data: Dictionary) -> void:
 	var style := Profile.fit_style(data)
 	if style != current_style or male != masculine or not is_instance_valid(model):
 		_setup_model(style,male)
-	var haircut := int(data.bangs) if male else -1
-	var haircut_changed := haircut != masculine_hair
-	masculine_hair = haircut
+	var haircut := int(data.bangs) if male else int(data.bangs == 1)
+	var haircut_changed := haircut != _active_cut
+	_active_cut = haircut
+	masculine_hair = haircut if male else -1
+	if not male and haircut != current_style and not _alternate_loaded:
+		_add_alternate_hair(haircut)
 	model.scale = Vector3.ONE * 2.35 * Profile.height_factor(data)
 	body_shape.apply(data)
 	var coefficients := _morph_coefficients()
 	var shape_changed := coefficients != last_coefficients or haircut_changed
 	var streamed_vertices := false
-	var palette := [data.hair_color, data.eye_color, data.skin_color, data.outfit_color, data.blush,
+	var palette := [_wearing_pack(), data.hair_color, data.eye_color, data.skin_color, data.outfit_color, data.blush,
 		data.get("hair_sheen", 48.0), data.get("pupil_size", 50.0), data.get("lip_color", "#bb747e"), data.get("lip_tint", 42.0), data.get("freckles", 0.0),
 		data.get("brow_density", 50.0), data.get("iris_gloss", 50.0)]
-	var recolor := palette != last_palette
+	var recolor := palette != last_palette or haircut_changed
 	for source in sources:
 		var instance: MeshInstance3D = source.node
 		var hair_variant: int = source.get("hair_variant", -1)
 		if hair_variant >= 0:
-			instance.visible = hair_variant == masculine_hair
-			if not instance.visible: continue
+			instance.visible = hair_variant == haircut
 		# A palette edit only changes the materials on an already fitted mesh.
-		if not shape_changed and source.get("fitted_mesh") == instance.mesh:
+		if (hair_variant >= 0 and not instance.visible) or (not shape_changed and source.get("fitted_mesh") == instance.mesh):
 			if recolor:
 				for i in source.roles.size():
 					_update_color(source.materials[i], source.roles[i])
@@ -211,6 +216,8 @@ func _setup_model(style: int,male := false) -> void:
 	expression_face = null
 	wardrobe_nodes.clear()
 	_wardrobe_signature.clear()
+	_active_cut = -1
+	_alternate_loaded = false
 	current_style = style
 	masculine = male
 	var model_path := "res://assets/characters/" + ("Sendagaya_Shino" if style == 1 else "Victoria_Rubin")
@@ -337,6 +344,7 @@ func _fit_clothing(equipped: Dictionary) -> void:
 			for i in piece.mesh.get_surface_count():
 				var paint:= piece.get_active_material(i) as ShaderMaterial
 				paint.set_shader_parameter("outdoor_fabric", outdoor_fabric)
+				paint.set_shader_parameter("masculine", masculine)
 				WardrobeFitted.apply_fit(paint, shape, waistband)
 
 func _update_base_clothes(body: Dictionary, equipped: Dictionary) -> void:
@@ -383,6 +391,47 @@ func _show_shared_slots() -> void:
 	for slot: String in wardrobe_nodes:
 		wardrobe_nodes[slot].visible = slot not in _wardrobe_overlays
 
+# HairJoint names are unique to each imported model. The foreign cap follows
+# the active head without importing a second skeleton or changing bind poses
+# on the shared resource. The original scalp remains part of the body.
+func _add_alternate_hair(cut: int) -> void:
+	var path := "res://assets/characters/" + ("Sendagaya_Shino" if cut == 1 else "Victoria_Rubin")
+	var scene := path + ".glb"
+	if not _hair_templates.has(cut):
+		if not model_scenes.has(scene):
+			model_scenes[scene] = load(scene)
+		var donor := model_scenes[scene].instantiate()
+		var hair := donor.find_child("Hair001", true, false) as MeshInstance3D
+		var origin := hair.get_node(hair.skeleton) as Skeleton3D
+		_hair_templates[cut] = {"mesh":hair.mesh,
+			"head":origin.get_bone_global_rest(origin.find_bone("J_Bip_C_Head"))}
+		donor.free()
+	var template: Dictionary = _hair_templates[cut]
+	var head := skeleton.find_bone("J_Bip_C_Head")
+	var target := skeleton.get_bone_global_rest(head)
+	var align: Transform3D = target * template.head.affine_inverse()
+	var alternate := MeshInstance3D.new()
+	alternate.name = "Hair001Alternate"
+	alternate.mesh = template.mesh
+	alternate.skin = Skin.new()
+	alternate.skin.add_bind(head, target.affine_inverse())
+	alternate.skeleton = NodePath("..")
+	skeleton.add_child(alternate)
+	_collect(alternate, path, {})
+	var source: Dictionary = sources.back()
+	for i in source.arrays.size():
+		var buffer: Array = source.arrays[i].duplicate()
+		var rest: PackedVector3Array = align * buffer[Mesh.ARRAY_VERTEX]
+		buffer[Mesh.ARRAY_VERTEX] = rest
+		buffer[Mesh.ARRAY_CUSTOM0] = rest.to_byte_array().to_float32_array()
+		var indices := PackedInt32Array()
+		indices.resize(buffer[Mesh.ARRAY_BONES].size())
+		buffer[Mesh.ARRAY_BONES] = indices
+		buffer.make_read_only()
+		source.arrays[i] = buffer
+	_alternate_loaded = true
+	headwear.bind(skeleton, sources)
+
 func _collect(node: Node, model_path: String, material_cache: Dictionary) -> void:
 	if node is Skeleton3D:
 		skeleton = node
@@ -390,7 +439,9 @@ func _collect(node: Node, model_path: String, material_cache: Dictionary) -> voi
 		node.layers = render_layer
 		var source := {"node": node, "arrays": [], "roles": [], "materials": [], "poses": [], "pose_names": [], "lods": []}
 		var part_name := String(node.name)
-		if part_name.begins_with("MasculineHair"):
+		if part_name.begins_with("Hair001"):
+			source.hair_variant = int(model_path.ends_with("Sendagaya_Shino"))
+		elif part_name.begins_with("MasculineHair"):
 			source.hair_variant = int(part_name.trim_prefix("MasculineHair"))
 		var mesh := node.mesh as ArrayMesh
 		if mesh.get_blend_shape_count() == 4 and mesh.get_blend_shape_name(0) == &"Blink":
@@ -467,7 +518,7 @@ func _make_material_template(original: StandardMaterial3D, role: String, model_p
 		material.set_meta(&"authored_tint", original.albedo_color)
 		material.set_shader_parameter("satin_material", role.contains("Leather") or role.contains("Piping"))
 
-	var clip:= not masculine and current_style == 1 and role.ends_with("_HAIR_02")
+	var clip:= not masculine and model_path.ends_with("Sendagaya_Shino") and role.ends_with("_HAIR_02")
 	var card:= hair and not role.contains("HairBack") and not clip
 	material.set_shader_parameter("face_material", skin or role.contains("Face") or role.contains("Eye"))
 	material.set_shader_parameter("skin_material", skin)
@@ -506,6 +557,9 @@ func _make_material_template(original: StandardMaterial3D, role: String, model_p
 		material.next_pass = outline
 	return material
 
+func _wearing_pack() -> bool:
+	return settings.get("wardrobe", {}).get("backpack", "") in ["forest_pack", "sand_pack", "violet_pack"]
+
 func _update_color(material: ShaderMaterial, role: String) -> void:
 	if material.shader == FACE_INK:
 		if role.contains("FaceBrow"):
@@ -523,6 +577,7 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 	var tint := Color.WHITE
 	if role.contains("HAIR"):
 		tint = Color(settings.hair_color)
+		material.set_shader_parameter("wearing_pack", _wearing_pack() and not masculine and settings.bangs == 1)
 		material.set_shader_parameter("fringe_eye_height", eye_y)
 		material.set_shader_parameter("hair_sheen", float(settings.get("hair_sheen", 48.0)) / 100.0)
 	elif role.contains("EyeIris"):
@@ -549,7 +604,7 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 func _morph_coefficients() -> PackedFloat64Array:
 	return PackedFloat64Array([
 		lerpf(0.90, 1.12, settings.hair_volume / 100.0),
-		lerpf(0.62, 1.20, settings.hair_length / 100.0) * (0.52 if current_style == 2 else 1.0),
+		lerpf(0.62, 1.20, settings.hair_length / 100.0) * (0.52 if not masculine and settings.bangs == 2 else 1.0),
 		head_y, eye_y, eye_x, mouth_y,
 		(settings.eye_size - 55) * 0.004, (settings.eye_space - 50) * 0.00015,
 		(settings.eye_height - 50) * 0.00014, (settings.eye_tilt - 55) * 0.003,
@@ -570,7 +625,7 @@ func _deform(original: Vector3, role: String) -> Vector3:
 		var anchor := eye_y + 0.07
 		if p.y < anchor:
 			var length_scale := lerpf(0.62, 1.20, settings.hair_length / 100.0)
-			if current_style == 2:
+			if not masculine and settings.bangs == 2:
 				length_scale *= 0.52
 			p.y = anchor + (p.y - anchor) * length_scale
 	if p.y < head_y - 0.03 or absf(p.x) > 0.25:
@@ -617,7 +672,7 @@ func animate(delta: float, speed: float = 0.0, grounded := true, vertical_speed 
 func animate_swim(delta: float, speed: float, depth: float) -> void:
 	_advance_blink(delta)
 	motion.swim(delta, speed, depth)
-	hair_accessory.advance(delta, motion, 0.0)
+	hair_accessory.advance(delta, motion, 0.0, depth)
 
 func play_combat_pose(kind: String, remaining := -1.0, heading := 0.0) -> void:
 	motion.combat.play(kind, remaining, heading)

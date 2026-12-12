@@ -78,7 +78,10 @@ func _check_workshop(hub: Control) -> Dictionary:
 	var outfit := {}
 	var avatar: Avatar = studio.avatar
 	for rig_style: int in [0, 1]:
-		studio._set_bangs(rig_style)
+		_press(studio, "OutfitBase%d" % rig_style)
+		var body_rig := avatar.skeleton
+		studio._set_bangs(1 - rig_style)
+		assert(avatar.skeleton == body_rig)
 		assert(avatar.current_style == rig_style)
 		for slot_index in Wardrobe.SLOTS.size():
 			var slot: String = Wardrobe.SLOTS[slot_index]

@@ -61,6 +61,7 @@ func _run() -> void:
 			avatar.motion.outfit.use_native_binding = native
 			root.add_child(avatar)
 			var data := Avatar.defaults()
+			data.outfit_base = int(style == 1)
 			data.bangs = style
 			avatar.build(data)
 			avatars.append(avatar)

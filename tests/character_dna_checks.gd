@@ -23,6 +23,8 @@ func _initialize() -> void:
 					assert(restored[key] == expected[key])
 			assert(packet.hair.hair_style == cut and data.bangs in [0, 1, 2])
 			var legacy := packet.duplicate(true)
+			legacy.body.erase("outfit_base")
+			assert(DNA.decode(legacy).outfit_base == int(gender == "male" or data.bangs == 1))
 			legacy.hair.erase("hair_style")
 			assert(DNA.decode(legacy).hair_style == data.bangs)
 			for invalid_id in [-1, 2.5, 8.4, "9", 20, INF, NAN]:

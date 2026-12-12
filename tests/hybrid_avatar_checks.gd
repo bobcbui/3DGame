@@ -25,6 +25,7 @@ func _run() -> void:
 	for gender: String in Profile.GENDERS:
 		for cut in 3:
 			var data := Profile.defaults(gender)
+			data.outfit_base = int(gender == "male" or cut == 1)
 			data.merge(Profile.hair_choice(gender, cut), true)
 			data.body_build = float(cut * 50)
 			data.face_width = float(100 - cut * 50)

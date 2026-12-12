@@ -28,7 +28,7 @@ func _bake() -> void:
 	for style in 2:
 		var avatar := MorphAvatar.new()
 		root.add_child(avatar)
-		avatar.build(avatar.defaults().merged({"bangs":style}, true))
+		avatar.build(avatar.defaults().merged({"outfit_base": int(style == 1), "bangs":style}, true))
 		_prepare(avatar)
 		var library := MeshLibrary.new()
 		for id: String in Fit.Fabric:

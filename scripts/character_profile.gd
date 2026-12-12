@@ -105,7 +105,7 @@ static func defaults(gender := "female") -> Dictionary:
 		"eyelid_open": 50.0, "brow_arch": 50.0, "pupil_size": 50.0, "brow_density": 50.0, "iris_gloss": 50.0,
 		"lip_color": "#bb747e", "lip_tint": 42.0, "hair_sheen": 48.0, "freckles": 0.0,
 		"skin_color": "#f9dacb", "hair_color": "#e7d3a7", "eye_color": "#729dce",
-		"outfit_color": "#596b91", "name": "晴岚", "preset": 0, "wardrobe": {},
+		"outfit_base": 0, "outfit_color": "#596b91", "name": "晴岚", "preset": 0, "wardrobe": {},
 		"body_height": 50.0, "chest_size": CHEST_CUPS.C, "hip_size": 50.0, "body_build": 50.0,
 		"cheek_fullness": 50.0, "nose_width": 50.0, "lip_fullness": 50.0
 	}
@@ -114,7 +114,7 @@ static func defaults(gender := "female") -> Dictionary:
 			"gender":"male", "name":MALE_PRESETS[0][0], "preset":0,
 			"blush":8.0, "lip_tint":14.0, "lip_color":"#ad7b70", "iris_gloss":48.0, "pupil_size":46.0,
 			"body_height":70.0, "chest_size":13.0, "hip_size":42.0,
-			"body_build":55.0, "outfit_color":"#414650", "male_outfit_version":1,
+			"body_build":55.0, "outfit_base":1, "outfit_color":"#414650", "male_outfit_version":1,
 		}, true)
 		data.merge(MALE_PRESETS[0][1], true)
 	return data
@@ -156,7 +156,14 @@ static func build_choice(gender: String, index: int) -> Dictionary:
 	return {"chest_size":float(shape[0]), "hip_size":float(shape[1]), "body_build":float(shape[2])}
 
 static func fit_style(character: Dictionary) -> int:
-	return 1 if character.get("gender") == "male" else int(character.get("bangs",0))
+	# Old profiles tied the uniform to the straight fringe. Resolve that once
+	# when loading, so later hair edits cannot replace the whole rig.
+	if character.get("gender") == "male":
+		return 1
+	var value: Variant = character.get("outfit_base")
+	if (value is int or value is float) and (value == 0 or value == 1):
+		return int(value)
+	return 1 if character.get("bangs") == 1 else 0
 
 static func height_factor(character: Dictionary) -> float:
 	return 1.0 + (float(character.get("body_height", 50.0)) - 50.0) * 0.003
@@ -198,6 +205,7 @@ static func validate(character: Dictionary) -> Dictionary:
 		profile.hair_style = profile.bangs
 	else:
 		profile.bangs = hair_choice(profile.gender, profile.hair_style).bangs
+	profile.outfit_base = fit_style({"gender":profile.gender, "bangs":profile.bangs, "outfit_base":character.get("outfit_base")})
 	if profile.gender == "male" and not character.has("male_outfit_version"):
 		if profile.wardrobe.get("top") == "cream_knit" and profile.wardrobe.get("pants") == "denim":
 			profile.wardrobe.erase("top")
@@ -240,7 +248,9 @@ static func seeded_character(id: String, overrides: Dictionary) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	# Stable actor IDs keep the generated features independent of scene load order.
 	rng.seed = id.hash()
-	return validate(randomize_appearance(defaults(str(overrides.get("gender", "female"))), rng).merged(overrides, true))
+	var npc := randomize_appearance(defaults(str(overrides.get("gender", "female"))), rng)
+	npc.erase("outfit_base") # Preserve seeded actors' original clothing unless explicitly overridden.
+	return validate(npc.merged(overrides, true))
 
 static func read(path: String = SAVE_PATH) -> Dictionary:
 	var record := read_record(path)
