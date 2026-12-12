@@ -495,7 +495,7 @@ static func _oasis(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) ->
 		var scale := rng.randf_range(.88,1.35)
 		trees.append(Transform3D(Basis(Vector3.UP,a).scaled(Vector3.ONE*scale),world.ground(p)))
 	Kit._batch(world,root,Palm,"OasisDatePalms",trees,320.0)
-	_house(world,root,Shed,at+Vector2(-4.13,10.36),2.66,1.16,"OasisCanopy")
+	_house(world,root,Shed,at+Vector2(-4.13,10.36),1.25,1.16,"OasisCanopy")
 	_garden(world,root,at,rng,39.0)
 
 static func _garden(world,root: Node3D,center: Vector2,rng: RandomNumberGenerator,reach: float,count := 236) -> void:

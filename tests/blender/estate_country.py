@@ -155,6 +155,18 @@ def shed():
         beam("Hand-hewn shed columns",(x,.28,2.15),(x,2.97,2.15),.23,OAK)
         beam("Shed pegged knee",(x,2.25,2.17),(x+.39,2.92,2.17),.139,OAK_CUT[1])
     beam("Open lean-to sill beam",(-3.81,2.83,2.17),(3.80,2.83,2.17),.22,OAK)
+    # Tie the two stone walls into the eaves. Keep the other two sides open.
+    for side in (-1,1):
+        box("Plated wall head",(side*3.59,2.75,0),(.24,.47,4.56),OAK,.028)
+        beam("Carved knee",(side*3.59,2.03,2.15),(side*3.59,2.62,1.47),.121,OAK_CUT[0])
+    box("Rear plate",(0,2.75,-2.17),(7.41,.47,.31),OAK,.028)
+    for angle, face, panes in ((-math.pi*.5,3.81,(0.,)),(math.pi,2.38,(-1.72,1.72))):
+        before = set(bpy.context.scene.objects)
+        for x in panes:
+            window(x,1.45,face,1.32)
+            craft.planter(x,.77,face+.31,1.55)
+            craft.awning(x,2.57,face+.08,2.36)
+        craft.turn_since(before,angle)
     craft.roof(0,2.97,0,8.04,2.65,1.67,craft.TERRA,infill=craft.LIME)
     craft.dormer(0,3.38,1.90,2.12,1.60,craft.TERRA)
     craft.valance(-.02,2.81,2.32,2.06)
