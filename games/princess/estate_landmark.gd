@@ -76,7 +76,8 @@ static func waymarker(world, parent: Node3D, ground: Vector3, yaw: float, title:
 	# Arrow underside 2.21 m, crown 2.85 m. Anchor the label to the post
 	# so its clearance stays the same in every district, including ruins.
 	var post := place(parent, WAYMARKER, ground - Vector3.UP * .03, yaw, 1.10)
-	world.solid(post, Vector3.UP * 1.16, Vector3(.20,2.32,.20))
+	world.solid(post, Vector3.UP * .217, Vector3(.62,.44,.53))
+	world.solid(post, Vector3.UP * 1.51, Vector3(.18,2.18,.16))
 	return world._placard(parent, title, post.position + Vector3.UP * (2.62 * post.scale.y + .32), tint, reach)
 
 static func dress(parent: Node3D, asset: PackedScene, mesh: Mesh, frames: Array[Transform3D]) -> Mesh:

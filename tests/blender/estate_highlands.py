@@ -126,16 +126,31 @@ def trailworks():
         row.rotation_euler.z=RNG.uniform(-.022,.022)
     finish("atlas_highland_stair_tread")
 
-    for i in range(7):
-        y=.12+i*.215
-        stone_course("Dry-laid trail cairn",(-.27-i*.006,-.22),(.34,.23),y,.39,.69-i*.067,.205)
-    box("Waymarker shoulder",(0,1.31,.058),(.65,.16,.48),SLATE[2],.05)
-    beam("Waymarker cedar spine",(0,1.22,0),(0,2.59,0),.114,TRIM)
+    waymarker()
+
+
+def waymarker():
+    # Keep the arrows above head height without a chest-high stone plinth.
+    box("Buried slate footing",(0,.072,0),(.64,.18,.54),SLATE[2],.036)
+    for side in (-1,1):
+        box("Split foundation stone",(side*.132,.236,0),(.257,.162,.42),
+            SLATE[1 if side<0 else 0],.024)
+    box("Coping with a drip edge",(0,.374,0),(.60,.129,.49),SLATE[3],.027)
+    box("Waymarker cedar spine",(0,1.496,0),(.166,2.184,.146),LARCH,.017)
+    box("Iron foot socket",(0,.503,0),(.20,.142,.18),IRON,.012)
+    box("Carved post cap",(0,2.581,0),(.206,.078,.192),TRIM,.019)
+    for y in (.60,1.97,2.325):
+        box("Iron binding",(0,y,0),(.183,.044,.163),IRON,.006)
     for i,side in enumerate((1,-1)):
-        box("Hewn direction arrow",(side*.31,2.48-i*.31,0),(.69,.20,.105),LARCH,.026)
-        at=side*.80
-        mesh("Point of arrow",[point(side*.62,2.35-i*.31,.055),point(at,2.48-i*.31,.055),
-             point(side*.62,2.62-i*.31,.055)],[(0,1,2)],TRIM)
+        y=2.48-i*.31
+        box("Hewn direction arrow",(side*.26,y,.104),(.756,.201,.081),TRIM,.015)
+        tri=[(.62,-.13),(.819,0),(.62,.13)]
+        verts=[point(side*x,y+v,z) for z in (.052,.155) for x,v in tri]
+        faces=[(2,1,0),(3,4,5),(0,1,4,3),(1,2,5,4),(2,0,3,5)]
+        mesh("Carved arrowhead",verts,faces if side>0 else [tuple(reversed(f)) for f in faces],TRIM)
+        for sign in (-1,1):
+            box("Recessed line",(side*.357,y+sign*.068,.145),(.483,.012,.006),LARCH,.002)
+            box("Forged stud",(sign*.046,y,.151),(.03,.03,.019),IRON,.006)
     finish("atlas_highland_waymarker")
 
 
