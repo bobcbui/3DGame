@@ -100,6 +100,7 @@ var _notice := 0.0
 var _readout := 0.0
 var _resume_map_region := -1
 var _teleporting := false
+var dungeons := preload("res://games/princess/estate_dungeons.gd").new()
 var visits := preload("res://games/princess/estate_visits.gd").new()
 
 func _prepare_session() -> void:
@@ -227,6 +228,7 @@ func _arrive(trip: Travel.Destination, destination: Vector3) -> void:
 
 
 func _teleport_map_view(view_id: int, region: int) -> void:
+	if dungeons.active(): return
 	if _teleporting or is_loading() or visits.active() or visits.crossing(): return
 	if _in_transit():
 		_note("请先下船或离开索道，再使用区域传送")
@@ -306,6 +308,7 @@ func _finish_session_setup() -> void:
 func _hud() -> void:
 	hud = HUD.new()
 	hud.armory=armory
+	hud.dungeons=dungeons
 	add_child(hud)
 	hud.build(str(character_data.get("name","旅人")))
 	var tracks:=clampi(int(inventory.preference("white_crag_track",0)),0,Estate.Geo.TIGER_TRAIL.size()-1)
@@ -319,6 +322,10 @@ func _hud() -> void:
 	hud.weapon_requested.connect(_switch_slot)
 	hud.armory_action.connect(_armory_action)
 	hud.commission_requested.connect(_commission)
+	hud.dungeon_requested.connect(func(id: int):
+		if _page!="quest": return
+		if id==-1: dungeons.leave(self)
+		else: dungeons.start(self,id))
 	hud.weapon_action_requested.connect(func():
 		_weapon_action()
 		_refresh())
@@ -359,7 +366,7 @@ func _within_movement_bounds(position: Vector3) -> bool:
 	return underground or Estate.Geo.BOUNDS.has_point(Vector2(position.x,position.z))
 
 func _minimum_movement_height() -> float:
-	if visits.active(): return visits.ORIGIN.y-3.0
+	if _private_scene(): return visits.ORIGIN.y-3.0
 	return Caves.origin.y-5.0 if underground else super._minimum_movement_height()
 
 func _local_avatar_mask() -> int: return 1 << (LOCAL_AVATAR_LAYER - 1)
@@ -408,7 +415,7 @@ func _movement_speed(running: bool) -> float:
 	return (6.2 if running else 3.65) * lerpf(1.0,.59,smoothstep(.09,.83,_wading_depth()))
 
 func _wading_depth() -> float:
-	if visits.active(): return 0.0
+	if _private_scene(): return 0.0
 	if underground:
 		var water := Caves.basin_surface(Caves.local_xz(player.position))
 		return clampf(Caves.origin.y+water-player.position.y,0.0,1.45)
@@ -506,7 +513,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-		if visits.active() and key in [KEY_H,KEY_P,KEY_G,KEY_Y,KEY_V,KEY_T,KEY_F5]:
+		if _private_scene() and key in [KEY_H,KEY_P,KEY_G,KEY_Y,KEY_V,KEY_T,KEY_F5]:
 			if event.pressed: _note("请先返回室外")
 			return
 		if key == KEY_ALT:
@@ -708,7 +715,7 @@ func _sync_lock() -> void:
 
 func _show(page: String, title := "", caption := "") -> void:
 	if visits.crossing(): return
-	if visits.active() and page in ["map","pastimes","lan","gallery","garage"]:
+	if _private_scene() and page in ["map","pastimes","lan","gallery","garage"]:
 		_note("请先回到室外")
 		return
 	if page.is_empty() and is_instance_valid(room) and room.mode == Room.Mode.CONNECTING:
@@ -734,7 +741,7 @@ func _toggle_page(page: String) -> void:
 	_show("" if _page == page else page)
 
 func _toggle_build() -> void:
-	if visits.active() or visits.crossing(): return
+	if _private_scene() or visits.crossing(): return
 	if underground:
 		_note("回到地表后可以进入创建模式")
 	elif _in_transit():
@@ -967,6 +974,9 @@ func _update_daylight(delta: float, force := false) -> void:
 		return
 	hud.update_clock(hour)
 
+func _private_scene() -> bool:
+	return visits.active() or dungeons.active()
+
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player): return
 	if visits.crossing():
@@ -987,6 +997,14 @@ func _physics_process(delta: float) -> void:
 		_transit_tick(delta)
 		return
 	if _charge_held: _charge_time = minf(CHARGE_SECONDS,_charge_time+delta)
+	if dungeons.active():
+		super._physics_process(delta)
+		_update_combat_pose()
+		if _page.is_empty():
+			_tick_combat(delta)
+			dungeons.step(self,delta)
+		_tick_readout(delta)
+		return
 	var previous := player.position
 	super._physics_process(delta)
 	if is_loading(): return
@@ -1000,10 +1018,7 @@ func _physics_process(delta: float) -> void:
 	yunlan.follow_player(delta, player.global_position)
 	_update_visitors(delta)
 	_update_location()
-	if _first_person_view() and not mounted and not activities.car:
-		character.rotation.y = yaw+PI
-	if not holstered and combat.equipped==Weapon.GUN and not indoors and not mounted and not activities.car and not building and not outings.tool_active():
-		character.motion.carry_firearm(weapon_view,Vector3(-sin(yaw),-sin(pitch)*.30,-cos(yaw)),_sprinting())
+	_update_combat_pose()
 	_update_mirror()
 	_step_landmarks()
 	if not indoors:
@@ -1025,10 +1040,7 @@ func _physics_process(delta: float) -> void:
 		elif not outings.school.calling:
 			horse.idle(delta)
 	if not _page.is_empty(): return
-	combat.tick(self,delta)
-	if _trigger_held and _locked and combat.equipped == Weapon.GUN and not outings.tool_active():
-		combat.cast(self, Skill.NORMAL, true)
-	firearm.tick(self, delta, not holstered and not outings.tool_active() and combat.equipped == Weapon.GUN and not indoors and not mounted and not activities.car and not building)
+	_tick_combat(delta)
 	if not indoors:
 		if health <= 0:
 			health = 100
@@ -1036,6 +1048,18 @@ func _physics_process(delta: float) -> void:
 			_note("已返回湖畔庄园安全点")
 	_tick_readout(delta)
 
+
+func _update_combat_pose() -> void:
+	if _first_person_view() and not mounted and not activities.car:
+		character.rotation.y = yaw+PI
+	if not holstered and combat.equipped==Weapon.GUN and not indoors and not mounted and not activities.car and not building and not outings.tool_active():
+		character.motion.carry_firearm(weapon_view,Vector3(-sin(yaw),-sin(pitch)*.30,-cos(yaw)),_sprinting())
+
+func _tick_combat(delta: float) -> void:
+	combat.tick(self,delta)
+	if _trigger_held and _locked and combat.equipped == Weapon.GUN and not outings.tool_active():
+		combat.cast(self, Skill.NORMAL, true)
+	firearm.tick(self, delta, not holstered and not outings.tool_active() and combat.equipped == Weapon.GUN and not indoors and not mounted and not activities.car and not building)
 
 func _transit_tick(delta: float) -> void:
 	if ferry.active(): ferry.step(self, delta)
@@ -1136,7 +1160,7 @@ func _update_camera(delta: float) -> void:
 	camera.fov = field if changed else lerpf(camera.fov,field,1.0-exp(-9.0*delta))
 
 func _walk_to(point: Vector3, facing := 0.0) -> void:
-	if not underground and not visits.active() and player.global_position.distance_squared_to(point)>64*64:
+	if not underground and not _private_scene() and player.global_position.distance_squared_to(point)>64*64:
 		estate.prepare_scenery(Vector2(point.x, point.z))
 		estate.stream.follow(Vector2(point.x,point.z),true,true)
 	player.velocity = Vector3.ZERO
@@ -1180,6 +1204,7 @@ func _island_interaction() -> Dictionary:
 
 func _near() -> String:
 	if _in_transit() or visits.crossing(): return ""
+	if dungeons.active(): return "vault_exit" if dungeons.can_exit(player.position) else ""
 	if visits.active(): return visits.near(self)
 	if not indoors and not underground and not mounted and not activities.car:
 		var entrance:=visits.closest(self)
@@ -1235,6 +1260,9 @@ func _near() -> String:
 
 func _interact() -> void:
 	var near := _near()
+	if near=="vault_exit":
+		dungeons.leave(self)
+		return
 	if near.begins_with("visit_"):
 		visits.interact(self,near)
 		return
@@ -1591,6 +1619,9 @@ func _hit(hit: Dictionary, damage: int, reward := true) -> void:
 		return
 	var animal := hit.collider as Wildling
 	if is_instance_valid(animal):
+		if dungeons.active():
+			dungeons.hit(self,animal,damage,reward)
+			return
 		if outings.runes.blocked(int(animal.get_meta("space_wolf"))):
 			_note("岩盾挡住了攻击 · 激活两侧符石")
 			return
@@ -1678,6 +1709,7 @@ func _refresh() -> void:
 	if not is_instance_valid(hud) or not is_instance_valid(player): return
 	if _camera_in_first_person != _first_person_view(): _update_camera(1.0)
 	var map_point := visits.returning if visits.active() else player.global_position
+	if dungeons.active(): map_point=dungeons.origin
 	var p := Vector2(map_point.x,map_point.z)
 	var upstairs := estate.on_upper_floor(map_point)
 	var inside_castle := indoors and (not Estate.castle_ground_room(Estate.castle_local(p)).is_empty() or upstairs)
@@ -1715,13 +1747,16 @@ func _refresh() -> void:
 		activity = "走近居民按 F 交谈 · M 返回湖畔城堡" if Estate.Geo.YUNLAN_COURT.has_point(p) else "沿花径前往漂游小院 · F 推开院门"
 	elif inside_castle: activity="J 查看餐厅、铁匠铺、水果店和内庭公园的位置"
 	elif Estate.Geo.ISLAND_GROUNDS.has_point(p): activity="步行区 · 进入城堡后按 J 查看导览"
-	if visits.active():
+	if dungeons.active():
+		hud.area.text=dungeons.RUNS[dungeons.index].name
+		activity=dungeons.description()
+	elif visits.active():
 		hud.area.text=visits.interior.title if player.position.z>-1.35 else visits.interior.back_room
 		activity="靠近居民按 F 交谈 · 前门返回街上"
 	hud.update_play_controls(activities.car,inside_castle)
 	hud.update_tools(outings.photos.viewing,outings.fish.stage,outings.fish.tension)
 	hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
-	if not underground and not _in_transit() and not outings.tool_active() and not activities.hunt_active:
+	if not dungeons.active() and not underground and not _in_transit() and not outings.tool_active() and not activities.hunt_active:
 		var hint:=Quests.hint(inventory,journal)
 		if not hint.is_empty(): hud.task.text+="\n"+hint
 	hud.firearm_caption = firearm.caption()+(" · 试用" if not _trial.is_empty() else "")
@@ -1734,7 +1769,8 @@ func _refresh() -> void:
 		target_ring.visible = not indoors and not mounted and is_instance_valid(combat.target)
 		if target_ring.visible:
 			var point: Vector3 = combat.target.global_position
-			target_ring.global_position = Vector3(point.x,estate.ground(Vector2(point.x,point.z)).y+.08,point.z)
+			var floor_y:=dungeons.Vault.BASE.y if dungeons.active() else estate.ground(Vector2(point.x,point.z)).y
+			target_ring.global_position = Vector3(point.x,floor_y+.08,point.z)
 	var nearest:=_near()
 	var prompt: String = {
 		"door_gate":"F  推开城堡大门","door_balcony":"F  推开阳台门","door_bedroom":"F  推开卧室门","door_study":"F  推开书房门","door_dressing":"F  推开衣帽间门",
@@ -1746,6 +1782,7 @@ func _refresh() -> void:
 		"enter_car":"F  驾驶车辆",
 		"leave_car":"F  下车",
 	}.get(nearest,Estate.Courtyard.PROMPTS.get(nearest,outings.PROMPTS.get(nearest,estate.port_town.prompt(nearest))))
+	if nearest=="vault_exit": prompt="F  返回出发点" if dungeons.cleared else "F  放弃挑战并返回"
 	if nearest.begins_with("visit_"): prompt=visits.prompt(self,nearest)
 	if nearest == "yunlan":
 		var target := _island_interaction()
@@ -1761,9 +1798,23 @@ func _refresh() -> void:
 		prompt = "松开左键释放" if _charge_time >= CHARGE_SECONDS else "蓄力中…"
 	hud.update_prompt(prompt if _page.is_empty() and not building else "",_charge_held)
 	hud.update_map(map_point,inside_castle,yaw,upstairs,underground)
+	var spots:=PackedVector2Array()
+	if dungeons.active():
+		for beast in dungeons.roster:
+			spots.append(Vector2(beast.position.x,beast.position.z))
+		hud.mini.show_interior("vault",player.position,spots)
+	elif visits.active():
+		var host:=visits.interior.host.position
+		spots.append(Vector2(host.x,host.z))
+		hud.mini.show_interior("room",player.position,spots)
+	else:
+		hud.mini.show_interior("",Vector3.ZERO,spots)
 
 func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()
+	if dungeons.active():
+		if not dungeons.was_inside: Travel.save(inventory,dungeons.origin,dungeons.heading)
+		return
 	if visits.active():
 		Travel.save(inventory,visits.returning,visits.facing)
 		return

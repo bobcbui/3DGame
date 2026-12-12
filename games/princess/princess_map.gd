@@ -46,6 +46,16 @@ var _drag := false
 var _drag_distance := 0.0
 var view_region := -1
 var selected_view := 0
+var interior_map := ""
+var local_position := Vector2.ZERO
+var local_marks := PackedVector2Array()
+
+func show_interior(kind: String, foot: Vector3, marks: PackedVector2Array) -> void:
+	if interior_map==kind and kind.is_empty(): return
+	interior_map=kind
+	local_position=Vector2(foot.x,foot.z)
+	local_marks=marks
+	queue_redraw()
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP if overview else MOUSE_FILTER_IGNORE
@@ -147,6 +157,9 @@ func _world_point(pixel: Vector2) -> Vector2:
 func _draw() -> void:
 	var frame := _frame()
 	if frame.size.x < 20.0 or frame.size.y < 20.0:
+		return
+	if not interior_map.is_empty():
+		_draw_interior(frame)
 		return
 	if underground:
 		_draw_underground(frame)
@@ -561,6 +574,34 @@ func _draw_pin(frame: Rect2, spot: Vector2, caption: String) -> void:
 		if overview:
 			draw_rect(Rect2(x - 3, baseline - points + 2, width + 6, points + 3), Color("263a30d9"))
 		_draw_text(Vector2(x, baseline), caption, Style.PAPER, points)
+
+func _draw_interior(frame: Rect2) -> void:
+	var combat:=interior_map=="vault"
+	var middle:=frame.get_center()
+	var bounds:=Vector2(29,29) if combat else Vector2(10,14)
+	var scale_px:=minf((frame.size.y-18)/bounds.y,(frame.size.x-78)/bounds.x)
+	var floor_plan:=Rect2(middle-bounds*scale_px*.5,bounds*scale_px)
+	draw_rect(frame,Color("18353a"))
+	draw_rect(floor_plan,Color("465566") if combat else Color("827159"))
+	draw_rect(floor_plan,Style.HUD_LIGHT,false,1.4)
+	if combat:
+		for radius: float in [6.1,11.55]:
+			draw_arc(middle,radius*scale_px,0,TAU,48,Color("9ebab4"),1,true)
+	else:
+		for sign_x: float in [-1,1]:
+			var axis:=Vector2.RIGHT*sign_x*scale_px
+			var offset:=middle+Vector2.UP*1.35*scale_px
+			draw_line(offset+axis,offset+axis*5,Style.PAPER,2)
+		_draw_text(floor_plan.position+Vector2(-33,20),"里间",Style.PAPER,12)
+	for mark in local_marks:
+		draw_circle(middle+mark*scale_px,4.8,SHADOW)
+		draw_circle(middle+mark*scale_px,3.6,Color("ff836d") if combat else Style.HUD_LIGHT)
+	var gate:=middle+Vector2.DOWN*(12.0 if combat else 6.73)*scale_px
+	draw_line(gate-Vector2(8,0),gate+Vector2(8,0),Style.JADE,4.0)
+	_draw_text(Vector2(floor_plan.end.x+6,gate.y+3),"出口",Style.JADE,12)
+	_draw_text(frame.position+Vector2(7,17),"北",Style.PAPER,13)
+	_draw_player(middle+local_position*scale_px)
+	draw_rect(frame,Color("c9bc888f"),false,1)
 
 func _draw_player(p: Vector2) -> void:
 	draw_circle(p, 9, SHADOW, true, -1, true)

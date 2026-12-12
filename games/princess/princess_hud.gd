@@ -3,6 +3,8 @@ extends "res://scripts/interface.gd"
 const Combat := preload("res://games/princess/princess_combat.gd")
 const Armory := preload("res://games/princess/estate_armory.gd")
 var armory: Armory
+const Dungeons := preload("res://games/princess/estate_dungeons.gd")
+var dungeons: Dungeons
 var active_slot := 0
 var browse_slot := 0
 var browse_id := "carbine"
@@ -55,6 +57,7 @@ signal join_requested(endpoint: String)
 signal leave_room_requested
 signal room_permission_requested(id: String, value: bool)
 signal commission_requested(id: String)
+signal dungeon_requested(index: int)
 signal armory_action(action: String,id: String,finish: String)
 signal vehicle_requested(id: String)
 signal outfit_requested(slot: String, id: String)
@@ -849,6 +852,7 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 				_page_body.add_child(_shortcut(BINDINGS[action][1],"按键…" if binding_wait==action else OS.get_keycode_string(code),"",option_changed.emit.bind("bind",action)))
 		"quest":
 			_page_title.text = "冒险委托与庄园手记"
+			if dungeons: dungeons.panel(self)
 			preload("res://games/princess/estate_quest_log.gd").render(self,armory.inventory,journal)
 			_page_body.add_child(_heading(journal.task(indoors),"journal",16))
 			for entry: Array in [[journal.ridden,"在马场骑乘栗子"],[journal.fed,"给栗子喂草料"],

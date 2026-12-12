@@ -272,7 +272,7 @@ class Joinery:
 		frames.append(Transform3D(Basis(Vector3.BACK,roll).scaled_local(size),center))
 		colors.append(tint)
 
-	func finish(parent: Node3D, level: float, pipeline: Models) -> void:
+	func finish(parent: Node3D, level: float, pipeline: Models) -> MultiMeshInstance3D:
 		fence.position.y = level
 		fence.name = "GardenRailings"
 		parent.add_child(fence)
@@ -291,6 +291,7 @@ class Joinery:
 		node.multimesh = batch
 		node.material_override = Surfaces.npr(Facade, {"kind": Finish.JOINERY})
 		parent.add_child(node)
+		return node
 
 # Use the floor as the datum for furniture, including its collision.
 func _furnish(origin: Vector3) -> void:

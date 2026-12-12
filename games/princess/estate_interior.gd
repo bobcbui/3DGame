@@ -108,11 +108,11 @@ func build(game, entrance: Sill) -> void:
 		trim.beam(Vector3(0,.022,2.7+2.63*side),Vector3(2.93,.009,.048),GOLD)
 	_furnish(world,kind,accent)
 	trim.finish(self,0,game.models)
-	walls.finish(self,0,game.models)
+	var surface:=walls.finish(self,0,game.models)
 	var plaster:=StandardMaterial3D.new()
 	plaster.albedo_color=PLASTER
 	plaster.roughness=.95
-	(get_child(-1) as MultiMeshInstance3D).material_override=plaster
+	surface.material_override=plaster
 	var index:=posmod(address.hash(),NAMES.size())
 	speaker=HOSTS[kind][0]+" · "+NAMES[index]
 	dialogue="欢迎来到"+title+"。"+HOSTS[kind][1]

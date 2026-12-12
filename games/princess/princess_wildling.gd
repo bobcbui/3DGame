@@ -18,6 +18,7 @@ const SPECIES := [
 	["霜羽鹤",preload("res://games/cultivation/assets/models/crest_crane.glb"),98,1.06,5.1],
 ]
 var resident := false
+var in_vault := false
 var kind := 1
 var level := 1
 var tiger_move:=TigerMove.STALK
@@ -142,7 +143,7 @@ func step(delta: float, hero: Vector3) -> int:
 	var offset := hero - position
 	enraged = kind==6 and health*2<=maximum
 	if telegraph: telegraph.visible = warmup>0
-	var disturbed := absf(offset.y)<9 and offset.length_squared()<900 and hero.distance_squared_to(home)<1600 and Geo.hunt_contains(Vector2(hero.x,hero.z))
+	var disturbed := in_vault or (absf(offset.y)<9 and offset.length_squared()<900 and hero.distance_squared_to(home)<1600 and Geo.hunt_contains(Vector2(hero.x,hero.z)))
 	observation_clock+=delta
 	var patrol:=home+Vector3(sin(phase*.08)*2,0,cos(phase*.06)*2)
 	if resident:
@@ -192,7 +193,7 @@ func step(delta: float, hero: Vector3) -> int:
 	velocity.y = maxf(-17,velocity.y-delta*25)
 	if route.length_squared() > .08:
 		rotation.y = lerp_angle(rotation.y,atan2(direction.x,direction.z),1.0-exp(-delta*9.0))
-	if not Geo.hunt_contains(Vector2(position.x+velocity.x*delta,position.z+velocity.z*delta)):
+	if not in_vault and not Geo.hunt_contains(Vector2(position.x+velocity.x*delta,position.z+velocity.z*delta)):
 		velocity.x=0
 		velocity.z=0
 	move_and_slide()
@@ -246,7 +247,7 @@ func _warn_tiger(hero: Vector3, seconds: float) -> void:
 
 func _step_tiger(delta: float, hero: Vector3) -> int:
 	var to_hero:=(hero-position).slide(Vector3.UP)
-	var near:=hero.distance_to(home)<48 and absf(hero.y-position.y)<8 and to_hero.length()<32
+	var near:=in_vault or (hero.distance_to(home)<48 and absf(hero.y-position.y)<8 and to_hero.length()<32)
 	var direction:=Vector3.ZERO
 	var speed:=0.0
 	var hit:=0
@@ -307,7 +308,7 @@ func pose_tiger(speed: float) -> void:
 		leg.rotation.x=walk + leap*(-.71 if i<2 else .60)+crouch*(.68 if i<2 else -.49)
 		if leap<=0 and speed<2:
 			var sole:=leg.to_global(Vector3(0,-tiger_rest[i].y,.14))
-			var floor_y:=Geo.floor_at(Vector2(sole.x,sole.z))
+			var floor_y:=position.y if in_vault else Geo.floor_at(Vector2(sole.x,sole.z))
 			leg.position.y+=clampf((floor_y-sole.y)/visual.scale.y,-.15,.16)
 	telegraph.visible=tiger_move==TigerMove.WARN
 	telegraph.scale.z=maxf(1,tiger_speed*.46)
