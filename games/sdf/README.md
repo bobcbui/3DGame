@@ -1,5 +1,7 @@
 # 我的空间 · 云岚岛与混合人物
 
+岛屿配方、庭院、植被与居民行为留在本目录。[共享引擎](../../engine/README.md) 提供距离场提取、曲线、角色、材质与原生扩展。下文的 `hybrid_avatar.gd` 是本岛的角色适配器，`hybrid_rig.gd`、`hybrid_locks.gd`、`hybrid_eyewear.gd`、`sdf_avatar.gd` 和 `portrait_sculpt.res` 位于 `res://engine/character/`。
+
 大厅只保留一个《我的空间》入口，使用 `games/princess/game.tscn`、同一份角色档案、庄园进度和背包。按 M 打开地图，选择「传送至云岚岛」。登岛后地图上可选择「返回湖畔城堡」。再次进入游戏时从最近的安全传送点继续。
 
 ## 岛屿地形与草甸
@@ -25,7 +27,7 @@
 - `Godot --headless --path . --script res://tests/hybrid_game_checks.gd` 在完整庄园检查玩家档案、双向传送、脚部定位、起跳落地、城门通行、居民交互和技能栏。
 - `Godot --path . --script res://tests/sdf_avatar_visual_review.gd` 同机位对照大厅与混合角色。追加 `-- --original` 检查原装，`-- --accessories` 检查眼镜、帽子和背包，或 `-- --pure-sdf` 切换为纯 SDF 对照。对照使用相同的身高目标和场景灯光，不能代替实机运动与穿模检查。
 
-原生生成检查：`Godot --headless --path . --script res://tests/sdf_native_checks.gd`，直接检查扩展返回值，再将八类配方（含曲线发束、戴帽裁切和杏仁形眼部）与 GDScript 参考提取器逐顶点比较，并检查局部亚毫米细节采样。输出的小样本耗时不代表游戏帧率或完整人物加载耗时。
+执行 `Godot --headless --path . --script res://tests/sdf_native_checks.gd` 可检查原生扩展返回值，将九组配方（含地形开洞、曲线发束、戴帽裁切和杏仁形眼部）与 GDScript 参考提取器逐顶点比较，并检查局部亚毫米细节采样。输出的小样本耗时不代表游戏帧率或完整人物加载耗时。
 
 操作：WASD 移动，Shift 奔跑，空格跳跃，鼠标移动转动镜头，按住 Alt 显示鼠标，滚轮缩放，F 推开城堡门或与角色交谈。M 地图、L 手记、B 背包、K 术法、F1 帮助，Esc 打开菜单。底部技能栏、装备和战斗功能沿用庄园玩法。
 
