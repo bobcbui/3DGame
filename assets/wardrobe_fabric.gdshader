@@ -12,6 +12,7 @@ uniform float neck;
 uniform float foot;
 uniform float sleeve;
 uniform bool outdoor_fabric = false;
+uniform bool illustrated = false;
 
 varying vec3 rest_position;
 
@@ -204,6 +205,21 @@ void fragment() {
         base *= 1.0 + .016*thread + .026*fold_ridge;
         roughness = clamp(roughness+.035*thread-.045*fold_ridge,.3,1.0);
         NORMAL = fabric_normal(VERTEX, NORMAL, relief * length(MODEL_MATRIX[1].xyz));
+    }
+    if (illustrated) {
+        if (design == 0) {
+            float panel = p.y - neck + 0.125 + 0.20 * min(x, 0.22);
+            float tape = stripe(x - 0.005, 0.0015) * smoothstep(0.032, 0.070, -p.z);
+            float sleeve_band = stripe(x - 0.317, 0.004) + stripe(x - 0.330, 0.0015);
+            float seam = stripe(x - 0.090 - 0.48 * (neck - p.y), 0.0018) * smoothstep(-0.013, 0.012, panel);
+            base = mix(base, dye.rgb * vec3(0.50, 0.70, 0.71), 0.62 * seam);
+            base = mix(base, vec3(1.0, 0.92, 0.78), 0.79 * sleeve_band);
+            base = mix(base, vec3(0.64, 0.42, 0.20), tape * 0.79);
+            base *= 1.0 - 0.17 * stripe(panel + 0.004, 0.0014);
+        }
+        float rim = 1.0 - smoothstep(0.0, 0.57, abs(dot(NORMAL, VIEW)));
+        base *= 1.0 - rim * 0.19;
+        EMISSION = base * (0.135 + 0.12 * metal);
     }
     ALBEDO = base;
     METALLIC = metal;

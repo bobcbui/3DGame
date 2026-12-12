@@ -42,6 +42,9 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 	var material := super._make_material(original, role, model_path)
 	if material.shader == TOON:
 		material.set_shader_parameter("illustrated", true)
+		if role.begins_with("Rosewatch_Wear_Tops_"):
+			var panel := 1 if "_Wool_" in role else 2 if "_Vest_" in role else 3 if "_Lapel_" in role else 4
+			material.set_shader_parameter("coat_panel", panel)
 		if role.contains("Face") and role.ends_with("_SKIN"):
 			material.set_shader_parameter("normal_depth", 0.11)
 			material.next_pass = material.next_pass.duplicate()
@@ -55,3 +58,11 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 	super._update_color(material, role)
 	if role.ends_with("_SKIN"):
 		material.set_shader_parameter("fringe_eye_height", eye_y)
+
+func _fit_clothing(equipped: Dictionary) -> void:
+	super._fit_clothing(equipped)
+	for slot: String in ["top", "pants", "shoes"]:
+		var piece := wardrobe_nodes.get(slot) as MeshInstance3D
+		if is_instance_valid(piece):
+			var fabric := piece.material_override as ShaderMaterial
+			if fabric: fabric.set_shader_parameter("illustrated", true)

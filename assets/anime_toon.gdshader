@@ -11,6 +11,7 @@ uniform sampler2D embroidery_tex : source_color, hint_default_transparent, filte
 uniform vec4 embroidery_rect = vec4(0.0);
 uniform vec4 tint : source_color = vec4(1.0);
 uniform bool illustrated = false;
+uniform int coat_panel = 0;
 uniform bool hair_material = false;
 uniform bool hair_card = false;
 uniform bool sculpted_hair = false;
@@ -42,10 +43,12 @@ varying float gloss_mask;
 varying vec3 lock_axis;
 varying float lock_height;
 varying float neck_blend;
+varying vec3 garment_bind;
 
 void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
+    garment_bind = coat_panel > 0 ? CUSTOM0.xyz : vec3(0.0);
     lock_height = 0.0;
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
@@ -76,6 +79,53 @@ void vertex() {
 float oval(vec2 uv, vec2 center, vec2 radius) {
     vec2 d = (uv - center) / radius;
     return exp(-dot(d, d) * 1.8);
+}
+
+// Tailoring follows bind-space landmarks, including the moving coat tails.
+float braid(float d, float width) {
+    float edge = max(0.00055, 0.50 * fwidth(d));
+    return 1.0 - smoothstep(width, width + edge, abs(d));
+}
+
+vec3 coat_colour(vec3 cloth, vec3 p) {
+    vec3 thread = vec3(0.94, 0.69, 0.37);
+    vec3 jade = vec3(0.20, 0.67, 0.62);
+    if (!OUTPUT_IS_SRGB) {
+        thread = pow(thread, vec3(2.2));
+        jade = pow(jade, vec3(2.2));
+    }
+    float x = abs(p.x);
+    if (coat_panel == 1) {
+        float along = clamp((p.y - 0.58) / 0.76, 0.0, 1.0);
+        cloth *= mix(vec3(0.68, 0.72, 0.83), vec3(1.09, 1.10, 1.19), along);
+        float inset = max(braid(x - 0.280, 0.011), braid(x - 0.447, 0.032));
+        cloth = mix(cloth, cloth * vec3(0.58, 0.82, 0.88), inset);
+        float sleeve = braid(abs(x - 0.280) - 0.011, 0.0011) + braid(x - 0.448, 0.0016);
+        float seam = braid(p.y - 1.215 + x * 0.55, 0.0015) * (1.0 - smoothstep(0.14, 0.175, x));
+        cloth = mix(cloth, thread, 0.64 * sleeve + 0.43 * seam);
+        if (p.z > 0.03) {
+            // A split compass rose sits between the shoulder blades.
+            float d = x * 1.48 + abs(p.y - 1.195);
+            float emblem = braid(d - 0.053, 0.0025) + braid(d - 0.034, 0.0016);
+            float rays = braid(abs(p.y - 1.195) - 0.009 + x * 0.60, 0.0017);
+            float edge = braid(p.y - 0.617 + 0.31 * x, 0.002);
+            cloth = mix(cloth, jade, 0.82 * (1.0 - smoothstep(0.013, 0.017, d)));
+            cloth = mix(cloth, thread, clamp(emblem + rays + edge, 0.0, 1.0));
+        }
+    } else if (coat_panel == 2) {
+        float d = abs(p.y - 1.266) + x * 1.26;
+        float piping = max(braid(d - 0.026, 0.0025), braid(p.y - 1.14 + x * 1.4, 0.0015));
+        cloth *= vec3(0.78, 1.04, 1.15) * (0.68 + 0.45 * smoothstep(0.68, 1.28, p.y));
+        cloth = mix(cloth, jade, 1.0 - smoothstep(0.009, 0.014, d));
+        cloth = mix(cloth, thread, piping);
+    } else if (coat_panel == 3) {
+        float edge = braid(abs(p.y - 0.9715) - 0.011, 0.0009) * step(x, 0.15);
+        float trim = braid(x - 0.507, 0.0017);
+        cloth = mix(cloth * vec3(0.78, 0.78, 0.93), thread, 0.72 * max(edge, trim));
+    } else {
+        cloth *= 1.17 + 0.12 * cos(p.y * 65.0);
+    }
+    return cloth;
 }
 
 void fragment() {
@@ -280,6 +330,16 @@ void fragment() {
             EMISSION = base * 0.113 + glaze * hair_sheen * (0.36 * rim + silk);
         } else if (face_material) {
             EMISSION = base * 0.30;
+        } else if (cloth_material || coat_panel > 0) {
+            float edge = 1.0 - smoothstep(0.0, 0.65, abs(dot(NORMAL, VIEW)));
+            if (coat_panel > 0) {
+                base = coat_colour(base, garment_bind);
+            } else {
+                base *= vec3(1.04, 0.99, 1.01);
+            }
+            base *= 1.0 - 0.15 * edge;
+            EMISSION = base * contact * (coat_panel == 4 ? 0.28 : 0.135);
+
         }
     }
     ALBEDO = base * contact;
@@ -299,6 +359,9 @@ void light() {
     }
     if (skin_material) {
         band = mix(band, smoothstep(-.55,.84,incidence), .66);
+    }
+    if (illustrated && (coat_panel > 0 || cloth_material)) {
+        band = 0.25 * smoothstep(-0.6, 0.82, incidence) + 0.75 * smoothstep(-0.16, 0.14, incidence);
     }
     if (illustrated && face_skin) {
         float cheek_band = smoothstep(-0.40, 0.03, incidence);

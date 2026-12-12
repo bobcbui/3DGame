@@ -9,6 +9,7 @@ uniform float hip;
 uniform float neck;
 uniform float foot;
 uniform bool outdoor_fabric = false;
+uniform bool illustrated = false;
 varying vec3 pattern;
 varying flat int piece;
 
@@ -110,6 +111,11 @@ void fragment() {
 	}
 	// Bind-space folds keep their direction as the skinned sleeves bend.
 	NORMAL = fabric_normal(VERTEX, NORMAL, relief * length(MODEL_MATRIX[1].xyz));
+	if (illustrated) {
+		float rim = 1.0 - smoothstep(0.0, 0.57, abs(dot(NORMAL, VIEW)));
+		base *= 1.0 - rim * 0.18;
+		EMISSION = base * (0.072 + 0.22 * metal);
+	}
 	ALBEDO = base;
 	METALLIC = metal;
 	ROUGHNESS = mix(rough,.35,metal);
