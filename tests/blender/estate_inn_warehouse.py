@@ -9,6 +9,7 @@ import bpy
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from estate_garden_workshops import garden_stone, plants, pot
 from estate_harbor_town import brass, cedar, endgrain, export, glass, iron, lime, oak, on_side
 from estate_harbor_town import roof, rope, shade, timber, window, window_box
@@ -84,6 +85,26 @@ def inn():
     box("Inn chimney built in alternating courses",(3.34,7.80,-.96),(.97,3.17,1.10),chalk[2],.048)
     box("Stepped weathered chimney cap",(3.34,9.41,-.96),(1.19,.23,1.28),chalk[1],.049)
     cloth_flag(1.94,3.96,4.20,.46,1.62,indigo,.08)
+    # The market approach sees both the rear and the gable. The entrance
+    # remains on the courtyard, with recessed sashes and fabric on the lane.
+    for angle, outer, bays in [(math.pi, depth*.5, (-3.71,-1.25,1.25,3.71)),
+                               (-math.pi*.5, width*.5, (-2.56,0,2.56)),
+                               (math.pi*.5, width*.5, (-2.56,0,2.56))]:
+        before = set(bpy.context.scene.objects)
+        for x in bays:
+            window(x,4.91,outer+.24,1.29,1.59,False)
+            craft.planter(x,3.93,outer+.56,1.50)
+            window(x,1.56,outer+.083,1.06,1.41,False)
+            craft.awning(x,2.76,outer+.19,1.91)
+        if angle != math.pi:
+            for x in (-3.81,-1.28,1.28,3.81):
+                box("Inn gable stud",(x,4.84,outer+.20),(.19,3.22,.18),oak,.016)
+            for y in (3.32,3.61,6.33):
+                box("Gable sill",(0,y,outer+.19),(depth+.23,.18,.21),cedar,.019)
+            for side in (-1,1):
+                timber("Loft brace",(side*3.49,6.56,outer+.47),(side*.63,8.29,outer+.47),.135,.124,oak)
+            window(0,7.22,outer+.50,.80,1.01,False)
+        craft.turn_since(before,angle)
     export("atlas_inn_courtyard_house")
 
 
