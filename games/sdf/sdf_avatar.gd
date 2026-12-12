@@ -30,6 +30,7 @@ var _arms: Array[Node3D] = []
 var _elbows: Array[Node3D] = []
 var _hands: Array[Node3D] = []
 var _soles: Array[MeshInstance3D] = []
+var _support_outline := PackedVector2Array()
 var _phase := 0.0
 var _stride := 0.0
 var _breath := 0.0
@@ -54,6 +55,7 @@ func build(appearance: Dictionary) -> void:
 	_elbows.clear()
 	_hands.clear()
 	_soles.clear()
+	_support_outline.clear()
 	settings = Profile.validate(appearance)
 	_male = settings.gender == "male"
 	_skin = Color(settings.skin_color)
@@ -289,24 +291,46 @@ func _build_leg(side: float) -> void:
 	if low_shoe:
 		_part(knee, "Ankle", _ellipsoid(Vector3(0, -0.398, 0.004), Vector3(0.044, 0.055, 0.047)),
 			AABB(Vector3(-0.06, -0.47, -0.06), Vector3(0.12, 0.14, 0.13)), 0.015, _skin, "skin")
-	var boot := _loft([Vector4(-0.51, 0.055, 0.115, -0.033), Vector4(-0.47, 0.060, 0.119, -0.037), Vector4(-0.44 if low_shoe else -0.42, 0.053, 0.087, -0.008), Vector4(-0.425 if low_shoe else -0.34, 0.053, 0.063, 0.006)])
-	_part(foot, "ShoeUpper", boot, AABB(Vector3(-0.075, -0.53, -0.175), Vector3(0.15, 0.22, 0.27)), 0.006, _shoes, "leather")
+	var boot := _loft([
+		Vector4(-0.507, 0.055, 0.111, -0.036),
+		Vector4(-0.494, 0.058, 0.119, -0.039),
+		Vector4(-0.478, 0.057, 0.117, -0.039),
+		Vector4(-0.467, 0.056, 0.105, -0.029),
+		Vector4(-0.448, 0.051, 0.084, -0.012),
+		Vector4(-0.422, 0.051, 0.065, 0.005)])
+	if not low_shoe:
+		boot.sections.append(Vector4(-0.370, 0.054, 0.061, 0.007))
+		boot.sections.append(Vector4(-0.349, 0.057, 0.068, 0.008))
+	_part(foot, "ShoeUpper", boot, AABB(Vector3(-0.075,-0.53,-0.175),Vector3(0.15,0.22,0.27)),0.005,_shoes,"shoe")
 	if low_shoe:
 		var laces: Array = []
 		for i in 4:
-			var y := -0.434 - float(i) * 0.010
+			var y := -0.429 - float(i) * 0.009
 			for diagonal in [-1.0,1.0]:
 				for segment in 4:
 					var t0 := float(segment)/4.0
 					var t1 := float(segment+1)/4.0
 					var a := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t0)*diagonal,y-t0*0.006)
 					var b := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t1)*diagonal,y-t1*0.006)
-					laces.append(_segment(a,b,0.002))
-		_part(foot,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.002,_shoes.lightened(0.25),"cloth")
-	if low_shoe:
+					laces.append(_segment(a,b,0.0028))
+		_part(foot,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.002,_shoes.darkened(0.32) if _male else _shoes.darkened(0.19),"cloth")
 		var shoe_rim := {"op":"torus", "offset":Vector3(0, -0.423, 0.006), "major_radius":0.052, "minor_radius":0.004, "scale":Vector3(1, 1, 1.18)}
 		_part(foot, "ShoeOpeningTrim", shoe_rim, AABB(Vector3(-0.065, -0.435, -0.065), Vector3(0.13, 0.025, 0.145)), 0.005, _shoes.darkened(0.25), "leather")
-	var sole := _part(foot, "Sole", _box(Vector3(0, -0.518, -0.035), Vector3(0.124, 0.026, 0.25), 0.012), AABB(Vector3(-0.08, -0.54, -0.18), Vector3(0.16, 0.05, 0.29)), 0.010, _shoes.darkened(0.36), "leather")
+	var outsole := _loft([
+		Vector4(-0.531, 0.053, 0.108, -0.034),
+		Vector4(-0.527, 0.059, 0.116, -0.036),
+		Vector4(-0.514, 0.061, 0.122, -0.038),
+		Vector4(-0.502, 0.061, 0.123, -0.038),
+		Vector4(-0.497, 0.058, 0.119, -0.038)])
+	var sole := _part(foot, "Sole", outsole, AABB(Vector3(-0.08,-0.54,-0.18),Vector3(0.16,0.06,0.29)),0.004,
+		_shoes.darkened(0.32),"sole")
+	if _support_outline.is_empty():
+		# Both soles share a profile. All three leg pivots bend around X, so
+		# only the convex outline in the sagittal plane can touch the ground.
+		var outline := PackedVector2Array()
+		var points: PackedVector3Array = sole.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for p: Vector3 in points: outline.append(Vector2(p.z,p.y))
+		_support_outline = Geometry2D.convex_hull(outline)
 	_soles.append(sole)
 	_legs.append(hip)
 	_knees.append(knee)
@@ -460,10 +484,9 @@ static func _run_leg(step_position: float) -> Vector3:
 func _lowest_sole() -> float:
 	var lowest := INF
 	for i in _soles.size():
-		var bounds := _soles[i].mesh.get_aabb()
 		var limb := _legs[i].transform * _knees[i].transform * _ankles[i].transform * (_soles[i].get_parent() as Node3D).transform
-		for corner in 8:
-			lowest = minf(lowest, (limb * bounds.get_endpoint(corner)).y)
+		for point: Vector2 in _support_outline:
+			lowest = minf(lowest, limb.origin.y + limb.basis.y.y * point.y + limb.basis.z.y * point.x)
 	return lowest
 
 func _part(parent: Node3D, part_name: String, field: Dictionary, bounds: AABB, step: float, color: Color, material_kind: String) -> MeshInstance3D:
@@ -501,6 +524,8 @@ static func _material(kind: String, sheen: float, tint: Color, colourway: int, p
 	material.set_shader_parameter("neck", kind == "neck")
 	material.set_shader_parameter("strand_material", kind == "strand")
 	material.set_shader_parameter("continuous_top", kind == "top")
+	material.set_shader_parameter("sole", kind == "sole")
+	material.set_shader_parameter("shoe", kind == "shoe")
 	material.set_shader_parameter("rib_collar", kind == "rib_collar")
 	material.set_shader_parameter("zipper", kind == "zipper")
 	material.set_shader_parameter("trousers", kind in ["trousers", "denim"])

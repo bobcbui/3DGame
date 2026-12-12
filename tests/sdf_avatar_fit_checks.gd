@@ -54,6 +54,13 @@ func _run() -> void:
 				avatar.animate(1.0 / 60.0, 7.0, true, 0.0)
 				var contact: float = avatar._hips.position.y + avatar._lowest_sole()
 				_check(contact >= -0.005 and contact <= 0.035, "%s %s: running loses supporting foot contact: %.4f" % [gender, extreme, contact])
+				if frame % 30 == 0:
+					var bottom := INF
+					for sole: MeshInstance3D in avatar._soles:
+						var leg: Transform3D = avatar.global_transform.affine_inverse() * sole.global_transform
+						var surface: PackedVector3Array = sole.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+						for v in surface: bottom = minf(bottom, (leg * v).y)
+					_check(absf(contact - bottom) < 0.0001, "Support outline must match the lowest rendered sole vertex")
 				var waist: Vector3 = avatar._body.transform * Vector3(0,0.94,0)
 				_check(waist.distance_to(avatar._hips.position)<0.003, "The jacket waist must stay at the hips when leaning")
 				deepest_knee = minf(deepest_knee, avatar._knees[0].rotation.x)

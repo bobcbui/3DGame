@@ -8,6 +8,8 @@ uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
 uniform bool rib_collar = false;
+uniform bool sole = false;
+uniform bool shoe = false;
 uniform bool zipper = false;
 uniform bool trousers = false;
 uniform bool denim = false;
@@ -45,6 +47,17 @@ void fragment() {
     } else if (neck) {
         float occlusion = 0.38 + 0.62 * smoothstep(1.517, 1.57, head_point.y);
         ALBEDO *= mix(vec3(1.0), vec3(0.69, 0.55, 0.56), occlusion);
+    }
+    if (sole) {
+        float rubber = 1.0 - smoothstep(-0.518, -0.516, head_point.y);
+        ALBEDO *= 1.18 - 0.40 * rubber;
+        ALBEDO *= 1.0 - 0.33 * stripe(head_point.y, -0.503, 0.002);
+    } else if (shoe) {
+        float front = 1.0 - smoothstep(-0.126, -0.071, head_point.z);
+        float facing = head_point.z - abs(head_point.x) * 0.43 + 0.122;
+        float seam = stripe(facing, 0.0, 0.0025);
+        float heel = stripe(head_point.z, 0.040, 0.0025);
+        ALBEDO *= 1.0 - 0.38 * max(seam, heel) + 0.12 * front;
     }
     if (rib_collar) {
         float across = atan(head_point.z - 0.007, head_point.x);
@@ -116,7 +129,7 @@ void fragment() {
     // A broad transition keeps shapes readable under flat ambient fill.
     float facing_view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
     float contour = 1.0 - smoothstep(0.0, 0.84, facing_view);
-    if (continuous_top || trousers || rib_collar) {
+    if (continuous_top || trousers || rib_collar || shoe || sole) {
         ALBEDO *= vec3(1.065) - contour * vec3(0.30, 0.29, 0.25);
     } else if (portrait || strand_material) {
         ALBEDO *= 1.0 - contour * 0.12;
