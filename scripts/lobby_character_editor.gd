@@ -66,7 +66,7 @@ func _set_portrait(index: int) -> void:
 func _refresh_selection() -> void:
 	super._refresh_selection()
 	if is_instance_valid(embedded_presets):
-		embedded_presets.visible = data.gender == "male"
+		embedded_presets.visible = category == Pane.FACE
 
 func workshop_button_style(control: Button, primary: bool, _glass := false) -> void:
 	Album.button_skin(control, primary, Vector2(10, 6), 12)

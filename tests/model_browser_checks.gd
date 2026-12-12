@@ -22,10 +22,8 @@ func _check() -> void:
 	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
 	tabs.current_tab = 3
 	var editor = hub._room_editor
-	editor._select_category(1)
-	var slider := editor.find_child("iris_gloss", true, false) as HSlider
-	slider.value = 83
-	(editor.find_child("brow_density", true, false) as HSlider).value = 28
+	editor._select_category(editor.Pane.FACE)
+	(editor.parameters.find_child("FaceChoice4", true, false) as Button).pressed.emit()
 	editor._process(0.016)
 	for source: Dictionary in editor.avatar.sources:
 		for i in source.roles.size():

@@ -15,7 +15,7 @@ const CATEGORIES := [
 	["脸型预设", "脸型"],
 	["发型预设", "发型"],
 	["角色配色", "配色"],
-	["体型比例", "体型"],
+	["体型搭配", "体型"],
 ]
 const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
@@ -27,6 +27,16 @@ const CATEGORY_KEYS := [
 const SKIN_COLORS := ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b"]
 const EYE_COLORS := ["#549dca", "#8a9e80", "#a87645", "#a285bf", "#677f9e", "#574438"]
 const HAIR_COLORS := ["#e7d3a7", "#8b685d", "#392c2b", "#514e68", "#d3a0ad", "#b4bbbe"]
+
+const HAIR_PAGE_SIZE := 10
+const HAIR_PORTRAITS := {
+	"female": preload("res://assets/characters/hairstyles/female.png"),
+	"male": preload("res://assets/characters/hairstyles/male.png"),
+}
+const FACE_PORTRAITS := {
+	"female": preload("res://assets/characters/hairstyles/faces_female.png"),
+	"male": preload("res://assets/characters/hairstyles/faces_male.png"),
+}
 
 @export var movement_preview: PackedScene
 
@@ -87,7 +97,9 @@ var redo_stack: Array[Dictionary] = []
 var reference_face: Dictionary
 var comparing := false
 var compare_button: Button
-var preview_pending := false
+var hair_pages: HBoxContainer
+var hair_page := 0
+var displayed_cut := -1
 var dragging := false
 var target_rotation := 0.0
 var target_zoom := 3.62
@@ -367,6 +379,17 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	category_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_row.add_child(category_heading)
 	spacer(title_row)
+	hair_pages = HBoxContainer.new()
+	hair_pages.name = "HairPages"
+	hair_pages.add_theme_constant_override("separation", 5)
+	for i in 2:
+		var page := workshop_button(["01–10", "11–20"][i], "", _show_hair_page.bind(i))
+		page.name = "HairPage%d" % i
+		page.custom_minimum_size = Vector2(66, 40)
+		page.add_theme_font_size_override("font_size", 16)
+		hair_pages.add_child(page)
+	hair_pages.hide()
+	title_row.add_child(hair_pages)
 	var reset_part := workshop_button("重置本组", "reset", _reset_category)
 	reset_part.add_theme_font_size_override("font_size", 16)
 	reset_part.custom_minimum_size.y = 40
@@ -660,7 +683,13 @@ func _build_world() -> void:
 	avatar.rotation.y = target_rotation
 
 func _rebuild_parameters() -> void:
+	hair_pages.visible = category == Pane.HAIR
 	category_heading.text = CATEGORIES[category][0]
+	if category == Pane.HAIR:
+		category_heading.text = "发型 · " + Profile.hair_styles(data.gender)[data.hair_style]
+		if displayed_cut != data.hair_style:
+			displayed_cut = data.hair_style
+			hair_page = floori(displayed_cut / float(HAIR_PAGE_SIZE))
 	if parameters:
 		parameters.hide()
 	var values := [data.gender]
@@ -670,6 +699,7 @@ func _rebuild_parameters() -> void:
 		parameters = category_panels[category]
 		if panel_values.get(category) == values:
 			parameters.show()
+			if category == Pane.HAIR: _show_hair_page(hair_page)
 			_refresh_selection()
 			return
 		panel_host.remove_child(parameters)
@@ -681,141 +711,94 @@ func _rebuild_parameters() -> void:
 	panel_values[category] = values
 	match category:
 		Pane.FACE:
-			var choices := GridContainer.new()
-			choices.columns = 2
-			choices.add_theme_constant_override("h_separation", 8)
-			choices.add_theme_constant_override("v_separation", 8)
-			for i in Profile.face_styles(data.gender).size():
-				var settings := Profile.face_choice(data.gender, i)
-				var selected := true
-				for key: String in settings:
-					if not is_equal_approx(float(data[key]), float(settings[key])):
-						selected = false
-						break
-				var choice := workshop_button(Profile.face_styles(data.gender)[i][0], "", _set_face_style.bind(i))
-				choice.name = "FaceChoice%d" % i
-				choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				choice.custom_minimum_size.y = 54
-				_style_choice(choice, selected)
-				choices.add_child(choice)
-			parameters.add_child(choices)
+			var grid := _choice_grid(3)
+			var faces := Profile.face_styles(data.gender)
+			for i in faces.size():
+				var selected := _matches(Profile.face_choice(data.gender, i))
+				var card := _portrait_card(faces[i][0], _set_face_style.bind(i), selected, i, true)
+				card.name = "FaceChoice%d" % i
+				grid.add_child(card)
 		Pane.HAIR:
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 7)
+			_swatches("hair_color", HAIR_COLORS, "发色")
+			var grid := _choice_grid(5)
+			grid.name = "HairGrid"
 			var cuts := Profile.hair_styles(data.gender)
 			for i in cuts.size():
-				var choice := workshop_button(cuts[i], "", _set_bangs.bind(i))
-				choice.name = "HairChoice%d" % i
-				choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				choice.custom_minimum_size.y = 54
-				_style_choice(choice, int(data.bangs) == i)
-				row.add_child(choice)
-			parameters.add_child(row)
-			parameters.add_child(rule())
-			_swatches("hair_color", HAIR_COLORS, "发色")
+				var card := _portrait_card(cuts[i], _set_bangs.bind(i), data.hair_style == i, i, false)
+				card.name = "HairChoice%d" % i
+				grid.add_child(card)
+			_show_hair_page(hair_page)
 		Pane.COLORS:
 			_swatches("skin_color", SKIN_COLORS, "肤色")
 			_swatches("eye_color", EYE_COLORS, "瞳色")
 		Pane.BODY:
-			_slider("身高", "body_height", "矮", "高")
-			if data.gender == "male":
-				_slider("胸廓", "chest_size", "平直", "宽厚")
-			else:
-				var chest := _slider("胸围（A–E 罩杯）", "chest_size", "A 罩杯", "E 罩杯")
-				_cup_buttons(chest)
-			_slider("臀围", "hip_size", "窄", "宽")
-			_slider("胖瘦", "body_build", "瘦", "胖")
+			parameters.add_child(workshop_title("身高", 19))
+			var heights := _choice_grid(Profile.HEIGHT_STYLES.size())
+			for i in Profile.HEIGHT_STYLES.size():
+				_add_body_choice(heights, "HeightChoice%d" % i, Profile.HEIGHT_STYLES[i],
+					{"body_height":Profile.HEIGHT_VALUES[i]})
+			parameters.add_child(workshop_title("体型", 19))
+			var builds := _choice_grid(Profile.BUILD_STYLES.size())
+			for i in Profile.BUILD_STYLES.size():
+				_add_body_choice(builds, "BuildChoice%d" % i, Profile.BUILD_STYLES[i],
+					Profile.build_choice(data.gender, i))
 	panel_host.add_child(parameters)
 	_refresh_selection()
 
-func _slider(title: String, key: String, low: String, high: String) -> HSlider:
-	var group := VBoxContainer.new()
-	group.add_theme_constant_override("separation", 1)
-	var row := HBoxContainer.new()
-	row.add_child(label(title, 19, PAPER))
-	spacer(row)
-	var number := SpinBox.new()
-	number.name = key + "Number"
-	number.min_value = 0
-	number.max_value = 100
-	number.step = 1
-	number.value = data[key]
-	number.custom_minimum_size = Vector2(76, 31)
-	number.tooltip_text = title + " · 输入 0–100，回车确认"
-	number.get_line_edit().select_all_on_focus = true
-	number.get_line_edit().alignment = HORIZONTAL_ALIGNMENT_CENTER
-	number.get_line_edit().add_theme_font_size_override("font_size", 16)
-	number.get_line_edit().add_theme_stylebox_override("normal", workshop_box(Color("#fff9ee"), 7, EDGE, 4))
-	number.get_line_edit().add_theme_stylebox_override("focus", workshop_box(Color("#fff9ee"), 7, GOLD, 4))
-	number.add_theme_color_override("up_icon_modulate", PAPER)
-	number.add_theme_color_override("down_icon_modulate", PAPER)
-	row.add_child(number)
-	var reset := workshop_button("", "reset")
-	reset.name = key + "Reset"
-	reset.custom_minimum_size = Vector2(32, 31)
-	reset.add_theme_constant_override("icon_max_width", 15)
-	var default_value := float(Profile.defaults(data.gender)[key])
-	reset.tooltip_text = "恢复%s默认值 %d" % [title, default_value]
-	reset.disabled = is_equal_approx(data[key], default_value)
-	row.add_child(reset)
-	group.add_child(row)
-	var slider := HSlider.new()
-	slider.name = key
-	slider.min_value = 0
-	slider.max_value = 100
-	slider.step = 1
-	slider.scrollable = false
-	slider.value = float(data[key])
-	slider.custom_minimum_size.y = 24
-	slider.tooltip_text = "%s – %s" % [low, high]
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	number.value_changed.connect(func(value: float): slider.value = value)
-	reset.pressed.connect(func(): slider.value = default_value)
-	slider.drag_started.connect(func(): slider.set_meta("drag_edit", true))
-	slider.drag_ended.connect(func(_changed: bool):
-		slider.remove_meta("drag_edit")
-	)
-	slider.value_changed.connect(func(value: float):
-		if not slider.has_meta("drag_edit") or slider.get_meta("drag_edit"):
-			_push_undo()
-			if slider.has_meta("drag_edit"):
-				slider.set_meta("drag_edit", false)
-		data[key] = value
-		panel_values.erase(category)
-		number.set_value_no_signal(value)
-		reset.disabled = is_equal_approx(value, default_value)
-		_queue_preview()
-	)
-	group.add_child(slider)
-	parameters.add_child(group)
-	return slider
+func _matches(choice: Dictionary) -> bool:
+	for key: String in choice:
+		if not is_equal_approx(data[key], choice[key]): return false
+	return true
 
-func _cup_buttons(slider: HSlider) -> void:
-	slider.min_value = Profile.CHEST_CUPS.A
-	slider.max_value = Profile.CHEST_CUPS.E
-	slider.tick_count = Profile.CHEST_CUPS.size()
-	var row := HBoxContainer.new()
-	var choices := ButtonGroup.new()
-	for cup: String in Profile.CHEST_CUPS:
-		var anchor: float = Profile.CHEST_CUPS[cup]
-		var choice := workshop_button(cup, "", slider.set_value.bind(anchor))
-		choice.name = "Cup" + cup
-		choice.tooltip_text = cup + " 罩杯"
-		choice.custom_minimum_size.y = 29
-		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choice.toggle_mode = true
-		choice.button_group = choices
-		var active := workshop_box(JADE, 10, GOLD, 8)
-		for state in ["pressed", "hover_pressed"]:
-			choice.add_theme_stylebox_override(state, active)
-			choice.add_theme_color_override("font_" + state + "_color", CREAM)
-		choice.set_pressed_no_signal(is_equal_approx(slider.value, anchor))
-		slider.value_changed.connect(func(value: float):
-			choice.set_pressed_no_signal(is_equal_approx(value, anchor))
-		)
-		row.add_child(choice)
-	slider.get_parent().add_child(row)
+func _choice_grid(columns: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", 7)
+	grid.add_theme_constant_override("v_separation", 7)
+	parameters.add_child(grid)
+	return grid
+
+func _add_body_choice(grid: GridContainer, id: String, caption: String, choice: Dictionary) -> void:
+	var item := workshop_button(caption, "", _apply_appearance_choice.bind(choice))
+	item.name = id
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.custom_minimum_size.y = 56
+	_style_choice(item, _matches(choice))
+	grid.add_child(item)
+
+func _portrait_card(caption: String, action: Callable, selected: bool, index: int, face: bool) -> Button:
+	var item := workshop_button(caption, "", action)
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.custom_minimum_size.y = 94 if face else 102
+	item.add_theme_font_size_override("font_size", 19 if face else 16)
+	item.add_theme_constant_override("h_separation", 4)
+	item.add_theme_constant_override("v_separation", 0)
+	item.expand_icon = true
+	# The standalone workshop has a narrower panel than the room editor.
+	var stack := not face and parameter_scroll.size.x < 860
+	item.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stack else HORIZONTAL_ALIGNMENT_LEFT
+	item.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stack else VERTICAL_ALIGNMENT_CENTER
+	item.clip_text = true
+	item.tooltip_text = caption
+	_style_choice(item, selected, "catalog")
+	var atlas := AtlasTexture.new()
+	atlas.atlas = (FACE_PORTRAITS if face else HAIR_PORTRAITS)[data.gender]
+	var columns := 3 if face else 5
+	atlas.region = Rect2(index % columns * 160, floori(index / float(columns)) * 160, 160, 160)
+	atlas.filter_clip = true
+	item.icon = atlas
+	for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+		item.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
+	return item
+
+func _show_hair_page(page: int) -> void:
+	hair_page = page
+	var grid := parameters.get_node("HairGrid")
+	for i in grid.get_child_count():
+		grid.get_child(i).visible = i >= page * HAIR_PAGE_SIZE and i < (page + 1) * HAIR_PAGE_SIZE
+	for i in hair_pages.get_child_count():
+		_style_choice(hair_pages.get_child(i), i == page)
+	parameter_scroll.scroll_vertical = 0
 
 func _swatches(key: String, colors: Array, caption: String) -> void:
 	var row := HBoxContainer.new()
@@ -837,10 +820,7 @@ func _swatches(key: String, colors: Array, caption: String) -> void:
 		b.pressed.connect(func():
 			if Color(data[key]).is_equal_approx(Color(hex)):
 				return
-			_push_undo()
-			data[key] = hex
-			_update_avatar()
-			_rebuild_parameters()
+			_apply_appearance_choice({key:hex})
 		)
 		row.add_child(b)
 	var color_row := HBoxContainer.new()
@@ -857,8 +837,13 @@ func _category_view(index: int) -> int:
 
 func _select_category(index: int) -> void:
 	if category != index:
+		displayed_cut = -1
 		parameter_scroll.scroll_vertical = 0
 		_set_portrait(_category_view(index))
+		if index == Pane.HAIR:
+			_set_view(-2.32)
+		elif category == Pane.HAIR:
+			_set_view(0.0)
 	category = index
 	_rebuild_parameters()
 
@@ -994,15 +979,9 @@ func _refresh_history() -> void:
 	redo_button.disabled = redo_stack.is_empty()
 
 func _update_avatar() -> void:
-	preview_pending = false
 	if not comparing:
 		avatar.build(data)
 		_focus_avatar()
-	_mark_dirty()
-
-# A mouse can deliver several drag samples before the next frame is displayed.
-func _queue_preview() -> void:
-	preview_pending = true
 	_mark_dirty()
 
 func _start_compare() -> void:
@@ -1018,7 +997,6 @@ func _end_compare() -> void:
 	if comparing:
 		comparing = false
 		avatar.build(data)
-		preview_pending = false
 		compare_button.text = "按住看原貌"
 		_style_choice(compare_button, false)
 		_focus_avatar()
@@ -1037,6 +1015,7 @@ func _set_gender(gender: String) -> void:
 	if data.gender == gender:
 		return
 	_end_compare()
+	displayed_cut = -1
 	_push_undo()
 	_restore_state(appearance_drafts.get(gender,Profile.defaults(gender)))
 
@@ -1088,6 +1067,7 @@ func _apply_preset(index: int) -> void:
 		data.bangs = 1 if index in [0, 4] else 0
 		data.hair_length = [82.0, 85.0, 35.0, 50.0, 90.0][index]
 		data.eye_tilt = [55.0, 40.0, 65.0, 70.0, 60.0][index]
+	data.hair_style = data.bangs
 	data.name = nickname
 	data.wardrobe = outfit
 	data.preset = index
@@ -1117,6 +1097,8 @@ func _apply_appearance_choice(choice: Dictionary) -> void:
 func _randomize_character() -> void:
 	var look := Profile.face_choice(data.gender, rng.randi_range(0, Profile.face_styles(data.gender).size() - 1))
 	look.merge(Profile.hair_choice(data.gender, rng.randi_range(0, Profile.hair_styles(data.gender).size() - 1)))
+	look.merge(Profile.build_choice(data.gender, rng.randi_range(0, Profile.BUILD_STYLES.size() - 1)))
+	look.body_height = Profile.HEIGHT_VALUES[rng.randi_range(0, Profile.HEIGHT_VALUES.size() - 1)]
 	look.hair_color = HAIR_COLORS[rng.randi_range(0, HAIR_COLORS.size() - 1)]
 	look.skin_color = SKIN_COLORS[rng.randi_range(0, SKIN_COLORS.size() - 1)]
 	look.eye_color = EYE_COLORS[rng.randi_range(0, EYE_COLORS.size() - 1)]
@@ -1129,6 +1111,7 @@ func _reset_category() -> void:
 	var defaults := Profile.defaults(data.gender)
 	for key in keys:
 		data[key] = defaults[key]
+	data.preset = -1
 	_update_avatar()
 	_rebuild_parameters()
 	_toast("已重置当前部位")
@@ -1214,8 +1197,6 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(avatar) or viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED:
 		return
-	if preview_pending and not comparing:
-		_update_avatar()
 	if auto_rotate and not comparing:
 		target_rotation += delta * 0.35
 	if not comparing:
@@ -1254,11 +1235,6 @@ func _finish_character() -> void:
 
 func _save_character() -> bool:
 	_end_compare()
-	var focused := get_viewport().gui_get_focus_owner()
-	if focused is LineEdit and focused.get_parent() is SpinBox:
-		(focused.get_parent() as SpinBox).apply()
-	if preview_pending:
-		_update_avatar()
 	var nickname := Profile.clean_name(name_field.text)
 	if nickname.is_empty():
 		_toast("请输入角色昵称")

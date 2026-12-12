@@ -49,13 +49,12 @@ func _check_flow() -> void:
 	assert(_hover_cursor(studio.viewport.get_parent(), Input.CURSOR_DRAG, native_mouse))
 	studio._apply_preset(1)
 	assert(studio.data.name == "测试旅人")
-	var face_width := studio.parameters.find_child("face_width", true, false) as HSlider
-	face_width.value = 74.0
+	(studio.parameters.find_child("FaceChoice2", true, false) as Button).pressed.emit()
 	studio.save_button.pressed.emit()
 	tabs.current_tab = hub.LobbyTab.GAMES
 	assert(hub.screen.name == "Lobby")
 	var saved := Profile.read(save_path)
-	assert(saved.name == "测试旅人" and saved.face_width == 74.0 and saved.preset == 1)
+	assert(saved.name == "测试旅人" and saved.face_width == Profile.face_choice("female", 2).face_width and saved.preset == -1)
 	assert(hub.lobby_avatar.settings == saved)
 	await process_frame
 	var lobby_preview := hub.lobby_avatar.get_viewport().get_parent() as SubViewportContainer
@@ -72,7 +71,7 @@ func _check_flow() -> void:
 		if i==0 and legacy_cultivation:
 			hub._launch(preload("res://games/cultivation/game.tres"))
 		elif i==1 and legacy_deck:
-			var training := (hub.GAMES[1] as Resource).duplicate() as EntryResource
+			var training := (hub.GAMES[2] as Resource).duplicate() as EntryResource
 			training.scene_path="res://games/shooter/game.tscn"
 			hub._launch(training)
 		else: play.pressed.emit()
@@ -777,15 +776,20 @@ func _check_lobby_navigation(lobby: Control, native_mouse: bool) -> void:
 	var previous := lobby.find_child("PreviousGames", true, false) as Button
 	var next := lobby.find_child("MoreGames", true, false) as Button
 	var page := lobby.find_child("GamePage", true, false) as Label
-	assert(previous.disabled and not next.disabled and page.text == "1 / 2")
+	assert(previous.disabled and not next.disabled and page.text == "1 / 3")
 	next.pressed.emit()
 	await process_frame
-	assert(not previous.disabled and next.disabled and page.text == "2 / 2")
+	assert(not previous.disabled and not next.disabled and page.text == "2 / 3")
+	next.pressed.emit()
+	await process_frame
+	assert(not previous.disabled and next.disabled)
 	var courier := lobby.find_child("PlayCourier", true, false) as Button
 	assert(_hover_cursor(courier, Input.CURSOR_POINTING_HAND, native_mouse))
 	previous.pressed.emit()
 	await process_frame
-	assert(previous.disabled and not next.disabled and page.text == "1 / 2")
+	previous.pressed.emit()
+	await process_frame
+	assert(previous.disabled and not next.disabled and page.text == "1 / 3")
 	var settings := lobby.find_child("DisplaySettings", true, false) as Button
 	settings.pressed.emit()
 	var dialog := lobby.find_child("LobbySettings", true, false) as AcceptDialog

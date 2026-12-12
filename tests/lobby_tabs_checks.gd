@@ -39,7 +39,7 @@ func _check() -> void:
 	var page := hub.screen.find_child("GamePage", true, false) as Label
 	hub.screen.find_child("MoreGames", true, false).pressed.emit()
 	await process_frame
-	assert(page.text == "2 / 2")
+	assert(page.text == "2 / 3")
 	_click_tab(tabs, 1)
 	var bag := hub.screen.find_child("Inventory", true, false) as Inventory
 	var pieces := bag.find_children("BagItem_*", "Button", true, false)
@@ -75,8 +75,11 @@ func _check() -> void:
 	assert(editor.incline.visible and editor.avatar.motion.ground_normal.z != 0.0)
 	poses.id_pressed.emit(editor.SHADE_ID)
 	assert(not editor.original_lights.is_empty() and editor.data == before)
-	var width := editor.find_child("face_width", true, false) as HSlider
-	width.value = 73
+	editor._select_category(editor.Pane.FACE)
+	(editor.parameters.find_child("FaceChoice1", true, false) as Button).pressed.emit()
+	editor._select_category(editor.Pane.HAIR)
+	editor.hair_pages.get_child(1).pressed.emit()
+	(editor.parameters.find_child("HairChoice17",true,false) as Button).pressed.emit()
 	editor.name_field.text = ""
 	editor.name_field.text_changed.emit("")
 	_click_tab(tabs, 0)
@@ -84,11 +87,11 @@ func _check() -> void:
 	editor.name_field.text = "小莓"
 	editor.name_field.text_changed.emit("小莓")
 	_click_tab(tabs, 0)
-	assert(catalog.visible and not editor.visible and page.text == "2 / 2")
+	assert(catalog.visible and not editor.visible and page.text == "2 / 3")
 	assert(editor.original_lights.is_empty() and not editor.incline.visible and editor.fit_action==0)
 	var saved := Profile.read(path)
 	assert(saved.name == "小莓" and saved.wardrobe.hat == hat)
-	assert(is_equal_approx(saved.face_width, width.value))
+	assert(saved.face_width == Profile.face_choice("female",1).face_width and saved.hair_style == 17)
 	assert(hub.lobby_avatar.settings == saved and hub.profile == saved)
 	_click_tab(tabs, 2)
 	assert(editor.wardrobe_tools.visible and editor.data == saved)

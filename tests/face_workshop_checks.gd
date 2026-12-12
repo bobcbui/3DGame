@@ -32,6 +32,22 @@ func _check() -> void:
 	assert(studio.avatar.settings == studio.data)
 	studio._select_category(Studio.Pane.HAIR)
 	assert(not studio.parameters.find_child("hair_length", true, false))
+	assert(studio.parameters.find_children("HairChoice*", "Button", true, false).size() == 20)
+	assert(studio.parameters.find_child("HairChoice1", true, false).icon is AtlasTexture)
+	var first_page := studio.data.duplicate(true)
+	studio.hair_pages.get_child(1).pressed.emit()
+	assert(studio.data == first_page and not studio.parameters.find_child("HairChoice1",true,false).visible)
+	var last := studio.parameters.find_child("HairChoice19",true,false) as Button
+	assert(last.visible and last.icon is AtlasTexture)
+	last.pressed.emit()
+	assert(studio.hair_page == 1 and studio.data.hair_style == 19)
+	assert(studio.avatar.hair_accessory.strands.mesh.get_surface_count() == 1)
+	studio._undo()
+	assert(studio.hair_page == 0 and studio.data == first_page)
+	studio._redo()
+	assert(studio.hair_page == 1 and studio.data.hair_style == 19)
+	studio._reset_category()
+	assert(studio.data.hair_style == 0 and studio.data.wardrobe == original.wardrobe)
 	var hair := studio.parameters.find_child("HairChoice1", true, false) as Button
 	hair.pressed.emit()
 	assert(studio.avatar.current_style == 1 and studio.data.hair_length == Profile.hair_choice("female",1).hair_length)
@@ -65,37 +81,32 @@ func _check() -> void:
 		_check_expressions(studio.avatar, profile)
 	studio._select_category(Studio.Pane.BODY)
 	assert(studio.view_mode == 2)
-	var chest := studio.parameters.find_child("chest_size", true, false) as HSlider
-	assert(chest.max_value == Profile.CHEST_CUPS.E and chest.tick_count == 5)
-	for cup: String in Profile.CHEST_CUPS:
-		var choice := studio.parameters.find_child("Cup" + cup, true, false) as Button
-		choice.pressed.emit()
-		assert(choice.button_pressed and studio.data.chest_size == Profile.CHEST_CUPS[cup])
-	assert(Profile.write(studio.data, studio.save_path) == OK)
-	assert(Profile.read(studio.save_path).chest_size == 100.0)
-	var chest_number := studio.parameters.find_child("chest_sizeNumber", true, false) as SpinBox
-	chest_number.value = 101
-	assert(chest.value == 100.0)
-	chest_number.value = 83
-	assert(chest.value == 83 and not studio.parameters.find_child("CupE", true, false).button_pressed)
+	assert(studio.parameters.find_children("*", "HSlider", true, false).is_empty())
+	assert(studio.parameters.find_children("*", "SpinBox", true, false).is_empty())
+	for i in Profile.BUILD_STYLES.size():
+		(studio.parameters.find_child("BuildChoice%d" % i, true, false) as Button).pressed.emit()
+		assert(studio._matches(Profile.build_choice("female", i)))
+		assert(studio.data.body_height == original.body_height)
+	var chosen := studio.data.duplicate(true)
+	(studio.parameters.find_child("HeightChoice3",true,false) as Button).pressed.emit()
+	assert(studio.data.body_height == 85.0 and studio.data.hip_size == chosen.hip_size)
 	studio._undo()
-	assert(studio.data.chest_size == 100 and studio.parameters.find_child("CupE", true, false).button_pressed)
+	assert(studio.data == chosen)
+	studio._redo()
+	assert(studio.data.body_height == 85.0)
+	# Retain support for hand-edited and old continuous values on load.
 	assert(Profile.validate({"chest_size": 101}).chest_size == 100)
 	assert(Profile.validate({"chest_size": -7}).chest_size == 0)
 	assert(Profile.validate({"chest_size": 37.5}).chest_size == 37.5)
 	assert(Profile.validate({"chest_size": NAN}).chest_size == 50)
-	for key in Profile.BODY_FEATURES:
-		assert(original[key] == 50.0)
-		var control := studio.parameters.find_child(key + "Number", true, false) as SpinBox
-		control.value = 85
 	studio._process(0.016)
 	assert(is_equal_approx(studio.avatar.model.scale.y, 2.35 * 1.105))
 	studio._apply_preset(4)
-	assert(studio.data.hip_size == 85 and studio.data.body_height == 85)
+	assert(studio.data.hip_size == chosen.hip_size and studio.data.body_height == 85)
 	studio._reset_category()
 	assert(studio.data.body_build == 50 and studio.data.chest_size == 50)
 	studio._undo()
-	assert(studio.data.body_build == 85 and studio.data.chest_size == 85)
+	assert(studio.data.body_build == chosen.body_build and studio.data.chest_size == chosen.chest_size)
 	assert(Profile.write(studio.data, studio.save_path) == OK)
 	assert(Profile.read(studio.save_path) == studio.data)
 	for style in [0, 1]:

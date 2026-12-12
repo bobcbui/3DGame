@@ -362,7 +362,7 @@ func _change_lobby_tab(index: int, tabs: TabBar, pages: Control, catalog: VBoxCo
 		preview: Preview, nickname: Label, frame_preview: Callable) -> void:
 	var editing := index in [LobbyTab.WARDROBE, LobbyTab.FACE]
 	if is_instance_valid(_room_editor) and _room_editor.visible and not editing:
-		if _room_editor.data != profile or _room_editor.preview_pending:
+		if _room_editor.data != profile:
 			if not _room_editor._save_character():
 				tabs.set_block_signals(true)
 				tabs.current_tab = LobbyTab.WARDROBE if _room_editor.wardrobe_tools.visible else LobbyTab.FACE
@@ -465,7 +465,7 @@ func _show_settings() -> void:
 	options.add_child(save_error)
 	exit_game.pressed.connect(func():
 		if not save_error.visible and is_instance_valid(_room_editor) and _room_editor.visible:
-			if _room_editor.data != profile or _room_editor.preview_pending:
+			if _room_editor.data != profile:
 				if not _room_editor._save_character():
 					save_error.text = _room_editor.toast_label.text
 					save_error.show()
