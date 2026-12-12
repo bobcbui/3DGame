@@ -8,36 +8,45 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 	var style := int(settings.bangs)
 	var volume := lerpf(0.96, 1.06, float(settings.hair_volume) / 100.0)
 	var short := style == 1 if male else style == 2
+	var part := 0.44 if style == 2 and male else -0.46 if male else -0.17
 	# Overlapping crown layers radiate from a side part, not a horizontal fringe.
 	for i in 26:
 		var angle := -PI + (float(i) + 0.4) * TAU / 26.0
-		var end := 1.23 + 0.88 * smoothstep(0.3, 2.6, absf(angle))
-		var sweep := (0.23 if style != 2 else -0.20) * signf(angle)
+		var end := 1.15 + 0.94 * smoothstep(0.3, 2.6, absf(angle))
 		var path: Array[Vector3] = []
 		for s: float in [0.13, 0.58, 0.81, 1.0]:
-			path.append(_scalp(angle - sweep * (1.0 - s), end * s, 0.006 + 0.004 * sin(s * PI), volume))
-		locks.append(_lock(path, (0.026 if short else 0.030) * volume, 0.0075, i, wardrobe))
-	# Front locks have different roots, curved ridges and tapered ends.
-	for i in 9:
-		var f := float(i) / 8.0
-		var flip := -1.0 if style == 2 and male else 1.0
-		var root := Vector3(flip * lerpf(-0.065, 0.055, f), 0.348 - f * 0.024, lerpf(-0.018, 0.012, f))
-		var tip := Vector3(flip * lerpf(-0.132, 0.143, f), 0.167 + sin(f * PI) * (0.035 if short else 0.011), -0.137 + absf(f - 0.5) * 0.075)
-		if not male:
-			root.x = lerpf(-0.10, 0.10, f)
-			tip.y = 0.166 + 0.022 * cos(f * TAU + 0.3)
-			tip.z = -0.146 + absf(f - 0.5) * 0.050
-		var middle := root.lerp(tip, 0.42) + Vector3(flip * 0.016, 0.016, -0.045)
-		var bend := root.lerp(tip, 0.77) + Vector3(flip * 0.007, 0.013, -0.022)
-		locks.append(_lock([root, middle, bend, tip], 0.024 if male else 0.019, 0.007, i + 31, wardrobe))
-	# Thin accent locks separate the fringe without exposing a bald horizontal rim.
-	for i in 7:
-		var f := float(i) / 6.0
-		var root := Vector3(lerpf(-0.071, 0.044, f), 0.352, -0.033)
-		var tip := Vector3(lerpf(-0.101, 0.109, f), 0.232 + 0.015 * sin(f * 7.0), -0.139 + absf(f - 0.5) * 0.032)
-		locks.append(_lock([root, root.lerp(tip, 0.5) + Vector3(0.014, 0.021, -0.036), tip], 0.009, 0.004, i + 47, wardrobe))
+			var direction := lerp_angle(part, angle, smoothstep(0.0, 1.0, s))
+			path.append(_scalp(direction, end * s, 0.002 + 0.006 * sin(s * PI), volume))
+		locks.append(_lock(path, (0.024 if short else 0.029) * volume, 0.008, i, wardrobe))
+	# Diverging fringe paths sculpt a single hairline. Heights vary independently
+	# of spacing so a style reads clearly without rows of equal triangular tips.
+	var fringe_count := 8 if male else 12
+	for i in fringe_count:
+		var f := float(i) / float(fringe_count - 1)
+		var variation := sin(float(i) * 2.37 + float(style) * 0.9)
+		var angle := lerpf(-1.18, 1.18, f)
+		var side_sweep := clampf((angle - part) * 0.045, -0.042, 0.042)
+		var root := _scalp(lerpf(part, angle, 0.28), 0.26 + f * 0.10, 0.002, volume)
+		var middle := _scalp(lerpf(part, angle, 0.75), 0.88, 0.010, volume)
+		var end_height := (0.184 if short else 0.179) + 0.012 * variation
+		if male:
+			end_height += 0.034 * exp(-pow((f - (0.6 if style == 2 else 0.4)) / 0.19, 2))
+		var tip := Vector3(lerpf(-0.131, 0.131, f) + side_sweep * 0.16,
+			end_height, -0.139 + absf(f - 0.5) * 0.083)
+		var bend := middle.lerp(tip, 0.55) + Vector3(side_sweep * 0.4, 0.003, -0.021)
+		var width := lerpf(0.018, 0.025, 0.5 + 0.5 * variation)
+		if male: width *= 1.35
+		locks.append(_lock([root, middle, bend, tip], width, 0.010, i + 31, wardrobe))
 	for side in [-1.0, 1.0]:
 		locks.append(_lock([Vector3(side * 0.11, 0.29, -0.04), Vector3(side * 0.151, 0.20, -0.07), Vector3(side * 0.151, 0.07 if male else 0.018, -0.024)], 0.018, 0.006, 57 + int(side), wardrobe))
+		if not male and not short:
+			var end := -0.082 - float(settings.hair_length) * 0.0014
+			for layer in 2:
+				var depth := -0.066 + 0.025 * float(layer)
+				var stem := Vector3(side * 0.137, 0.233, depth)
+				var bend := Vector3(side * 0.159, 0.011, depth - 0.035)
+				var tip := Vector3(side * (0.164 + float(layer) * 0.011), end + 0.037 * float(layer), -0.172 + float(layer) * 0.014)
+				locks.append(_lock([stem, Vector3(side * 0.158, 0.139, depth), bend, tip], 0.019, 0.008, 78 + layer + int(side), wardrobe))
 		for layer in 2:
 			var z := 0.045 + float(layer) * 0.035
 			locks.append(_lock([Vector3(side*0.115,0.27,z),Vector3(side*0.153,0.16,z+0.012),Vector3(side*0.155,0.065,z+0.022),Vector3(side*0.141,0.03 if male else -0.10,0.13 if male else 0.19)],0.025,0.008,61+layer+int(side),wardrobe))
@@ -49,11 +58,11 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 	for i in 15:
 		var f := float(i) / 14.0
 		var x := lerpf(-0.132, 0.132, f)
-		var wave := sin(f * TAU * 2.2 + 0.4) * (0.022 if style == 0 else 0.004)
+		var wave := sin(f * TAU * 2.2 + 0.4) * (0.028 if style == 0 else 0.004)
 		var tip := Vector3(x * 1.13 + wave, 0.18 - length + 0.025 * cos(f * 11.0), (0.38 if pack else 0.205 if long_back else 0.125) + 0.009 * sin(f * 7.0))
 		var root := Vector3(x * 0.64, 0.326 - absf(x) * 0.32, 0.10)
 		var middle := Vector3(x, 0.17, 0.15)
-		var lower := Vector3(x * 1.11 + wave * 0.5, lerpf(0.17,tip.y,0.66), 0.32 if pack else 0.205 if long_back else 0.145)
+		var lower := Vector3(x * 1.11 - wave * 0.32, lerpf(0.17,tip.y,0.66), 0.32 if pack else 0.205 if long_back else 0.145)
 		locks.append(_lock([root, middle, lower, tip], 0.020, 0.0075, i + 67, wardrobe))
 	return locks
 

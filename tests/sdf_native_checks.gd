@@ -41,11 +41,16 @@ func _run() -> void:
 			failures+=1
 			push_error("Native ABI returned no geometry for field %d" % i)
 			continue
+		var transverse_extent := 0.0
 		for coord: Vector2 in output[2]:
-			if not coord.is_finite() or coord.y < -0.00001 or coord.y > 1.00001:
+			transverse_extent = maxf(transverse_extent, absf(coord.x))
+			if not coord.is_finite() or absf(coord.x) > 1.00001 or coord.y < -0.00001 or coord.y > 1.00001:
 				failures+=1
 				push_error("Generated curve coordinates must be finite and bounded")
 				break
+		if i >= fields.size() - 2 and transverse_extent < 0.30:
+			failures += 1
+			push_error("The hair shader needs transverse coordinates on both free and clipped locks")
 		var started := Time.get_ticks_usec()
 		var native := Mesher.build_mesh(fields[i],bounds,0.022)
 		var native_us := Time.get_ticks_usec()-started

@@ -46,7 +46,10 @@ fn sweep(p: []const f32, q: V) Sweep {
         const y = b.dot(delta, depth);
         const z = b.dot(delta, tangent);
         const d = ellipsoid(.{ x, y, z }, .{ rx, rz, @min(rx, rz) });
-        if (d < best.d) best = .{ .d = d, .uv = .{ .x = 0, .y = (@as(f32, @floatFromInt(i)) + t) / @as(f32, @floatFromInt(count - 1)) } };
+        if (d < best.d) best = .{
+            .d = d,
+            .uv = .{ .x = clamp(x / rx, -1, 1), .y = (@as(f32, @floatFromInt(i)) + t) / @as(f32, @floatFromInt(count - 1)) },
+        };
     }
     return best;
 }
@@ -211,7 +214,6 @@ const Grid = struct {
     origin: V,
     step: V,
     values: []f32,
-    coords: []f32,
     fn idx(g: Grid, x: usize, y: usize, z: usize) usize {
         return (z * g.ny + y) * g.nx + x;
     }
@@ -228,13 +230,17 @@ const Grid = struct {
         return b.unit(.{ (g.values[g.idx(xp, y, z)] - g.values[g.idx(xm, y, z)]) / (@as(f32, @floatFromInt(xp - xm)) * g.step[0]), (g.values[g.idx(x, yp, z)] - g.values[g.idx(x, ym, z)]) / (@as(f32, @floatFromInt(yp - ym)) * g.step[1]), (g.values[g.idx(x, y, zp)] - g.values[g.idx(x, y, zm)]) / (@as(f32, @floatFromInt(zp - zm)) * g.step[2]) });
     }
 };
-const Edge = struct { p: V, n: V, uv: f32 };
-fn edge(a: usize, c: usize, ps: [8]V, ns: [8]V, vs: [8]f32, coords: [8]f32) Edge {
+const Edge = struct { p: V, n: V, uv: P2 };
+fn edge(a: usize, c: usize, ps: [8]V, ns: [8]V, vs: [8]f32, coords: [8]P2) Edge {
     const t = clamp(vs[a] / (vs[a] - vs[c]), 0, 1);
-    return .{ .p = ps[a] + b.scaled(ps[c] - ps[a], t), .n = b.unit(ns[a] + b.scaled(ns[c] - ns[a], t)), .uv = mix(coords[a], coords[c], t) };
+    return .{
+        .p = ps[a] + b.scaled(ps[c] - ps[a], t),
+        .n = b.unit(ns[a] + b.scaled(ns[c] - ns[a], t)),
+        .uv = .{ .x = mix(coords[a].x, coords[c].x, t), .y = mix(coords[a].y, coords[c].y, t) },
+    };
 }
 const Tri = struct { edges: [3]Edge };
-fn cell(ps: [8]V, ns: [8]V, vs: [8]f32, coords: [8]f32, tris: *[12]Tri) usize {
+fn cell(ps: [8]V, ns: [8]V, vs: [8]f32, coords: [8]P2, tris: *[12]Tri) usize {
     var used: usize = 0;
     for (tets) |tet| {
         var inside: [4]usize = undefined;
@@ -286,9 +292,9 @@ export fn sdf_surface(args: [*]const b.Buffer, out: *b.Output) c_int {
     const values = allocator.alloc(f32, nx * ny * nz) catch return 0;
     defer allocator.free(values);
     const sweep_node: ?usize = if (nodes[0] == 11) 0 else if (nodes[0] == 10 and nodes.len >= 6 and nodes[3] == 11) 1 else null;
-    const coords = allocator.alloc(f32, if (sweep_node != null) values.len else 0) catch return 0;
+    const coords = allocator.alloc(P2, if (sweep_node != null) values.len else 0) catch return 0;
     defer allocator.free(coords);
-    const g: Grid = .{ .nx = nx, .ny = ny, .nz = nz, .origin = read(space), .step = read(space[3..]) / V{ @floatFromInt(nx - 1), @floatFromInt(ny - 1), @floatFromInt(nz - 1) }, .values = values, .coords = coords };
+    const g: Grid = .{ .nx = nx, .ny = ny, .nz = nz, .origin = read(space), .step = read(space[3..]) / V{ @floatFromInt(nx - 1), @floatFromInt(ny - 1), @floatFromInt(nz - 1) }, .values = values };
     for (0..nz) |z| for (0..ny) |y| for (0..nx) |x| {
         const index = g.idx(x, y, z);
         if (sweep_node) |sn| {
@@ -305,7 +311,7 @@ export fn sdf_surface(args: [*]const b.Buffer, out: *b.Output) c_int {
                 }
             }
             values[index] = d;
-            coords[index] = sample.uv.y;
+            coords[index] = sample.uv;
         } else values[index] = field.distance(0, g.pos(x, y, z));
     };
     // Count before allocating Godot-owned outputs. No arbitrary over-allocation.
@@ -329,7 +335,7 @@ export fn sdf_surface(args: [*]const b.Buffer, out: *b.Output) c_int {
         var vs: [8]f32 = undefined;
         var ps: [8]V = undefined;
         var ns: [8]V = undefined;
-        var cs: [8]f32 = @splat(0);
+        var cs: [8]P2 = @splat(.{ .x = 0, .y = 0 });
         var low: f32 = 1e6;
         var high: f32 = -1e6;
         for (corners, 0..) |o, i| {
@@ -353,7 +359,7 @@ export fn sdf_surface(args: [*]const b.Buffer, out: *b.Output) c_int {
             for (tri.edges) |e| {
                 verts[used] = b.xyz(e.p);
                 norms[used] = b.xyz(e.n);
-                uvs[used] = .{ .x = 0, .y = e.uv };
+                uvs[used] = e.uv;
                 used += 1;
             }
         }

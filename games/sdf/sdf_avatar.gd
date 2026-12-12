@@ -287,7 +287,7 @@ func _build_hair(wardrobe: Dictionary) -> void:
 	var hatted := wardrobe.has("hat")
 	var volume := lerpf(0.95, 1.06, float(settings.hair_volume) / 100.0)
 	var crown := _ellipsoid(Vector3(0, 0.217, 0.022), Vector3(0.151 * volume, 0.146, 0.151))
-	var cap := {"op": "difference", "children": [crown, _ellipsoid(Vector3(0, 0.209, 0.022), Vector3(0.141 * volume, 0.139, 0.141)), _ellipsoid(Vector3(0, 0.13, -0.12), Vector3(0.17, 0.16, 0.14))]}
+	var cap := {"op": "difference", "children": [crown, _ellipsoid(Vector3(0, 0.209, 0.022), Vector3(0.141 * volume, 0.139, 0.141)), _ellipsoid(Vector3(0, 0.102, -0.12), Vector3(0.165, 0.149, 0.14))]}
 	if hatted: cap = {"op": "intersection", "children": [cap, {"op": "plane", "height": 0.29}]}
 	_part(_head, "HairCrown", cap, AABB(Vector3(-0.18, 0.06, -0.145), Vector3(0.36, 0.32, 0.34)), 0.005, _hair.darkened(0.12), "hair")
 	var locks := {"op":"strand_group", "children":HairRecipe.create(_male, settings, wardrobe)}

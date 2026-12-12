@@ -71,7 +71,9 @@ func _check_loose_hair() -> void:
 	var overlap := 0
 	for vertex: Vector3 in vertices:
 		var point: Vector3 = avatar._head.transform * vertex
-		if point.y > 1.34 and point.y < 1.49 and point.z < 0.133:
+		# Face-framing locks hang in front of the shoulders. This clearance
+		# applies to rear locks where they descend along the upper back.
+		if point.y > 1.34 and point.y < 1.49 and point.z > 0.025 and point.z < 0.133:
 			overlap += 1
 	_check(overlap == 0, "Loose long hair must clear the upper back")
 	print("Loose long hair upper-back overlap=", overlap)
