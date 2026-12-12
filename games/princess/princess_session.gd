@@ -1473,6 +1473,9 @@ func _armory_action(action: String,id: String,finish: String) -> void:
 	match action:
 		"equip":
 			if armory.choose(id): _switch_slot(slot)
+		"refine":
+			if armory.refine(id): _note("%s 精炼 +%d　战力 %d"%[Armory.title(id),armory.refinement(id),armory.power(id)])
+			else: _note("精炼未完成，请检查等级、星晶和存档")
 		"upgrade":
 			if armory.upgrade(id): _note("%s已升至 Lv.%d"%[Armory.title(id),armory.level(id)])
 		"paint":
@@ -1535,7 +1538,7 @@ func _hit(hit: Dictionary, damage: int, reward := true) -> void:
 		combat.target=animal
 		_shake_time=.18
 		if reward: combat.energy = minf(100.0,combat.energy+28.0)
-		activities.request(self, "hunt_hit", {"id":animal.get_meta("space_wolf"),"weapon":Combat.WIRE_WEAPONS[combat.equipped],"skill":combat.active_skill,"model":_gear_id(),"level":armory.level(_gear_id())})
+		activities.request(self, "hunt_hit", {"id":animal.get_meta("space_wolf"),"weapon":Combat.WIRE_WEAPONS[combat.equipped],"skill":combat.active_skill,"model":_gear_id(),"level":armory.level(_gear_id()),"refinement":armory.refinement(_gear_id())})
 
 func _line(start: Vector3, end: Vector3, tint: Color, width: float) -> MeshInstance3D:
 	var size := BoxMesh.new()
@@ -1658,6 +1661,7 @@ func _refresh() -> void:
 	hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
 	hud.firearm_caption = firearm.caption()+(" · 试用" if not _trial.is_empty() else "")
 	hud.active_slot=Armory.slot_for(_gear_id())
+	hud.growth.text="Lv.%d  ·  %s  ·  战力 %d"%[inventory.hunter_level(),inventory.experience_caption(),armory.power(_gear_id())]
 	hud.update_combat(combat,firearm.reload_left > 0.0,_page.is_empty() and not indoors and not underground and not mounted and not activities.car and not _in_transit(),health,mounted)
 	hud.aim_mark.visible = _locked and _ranged_ready() and not _aim
 	if holstered and not mounted: hud.weapon.text="已收起 · X 拔出"

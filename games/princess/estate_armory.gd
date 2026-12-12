@@ -66,6 +66,39 @@ func upgrade(id: String) -> bool:
 static func boosted(base: int, rank: int) -> int:
 	return roundi(base*(1.0+.10*(clampi(rank,1,MAX_LEVEL)-1)))
 
+const MAX_REFINEMENT := 10
+
+func refinement(id: String) -> int:
+	if inventory.hunter_level() < Inventory.LEVEL_CAP: return 0
+	return clampi(int(inventory.preference("refinement_"+id,0)),0,MAX_REFINEMENT)
+
+func crystals() -> int:
+	return maxi(0,int(inventory.preference("star_crystals",0)))
+
+func refine_cost(id: String) -> int:
+	return 2 + refinement(id)
+
+func refine(id: String) -> bool:
+	if slot_for(id)<0 or inventory.hunter_level()<Inventory.LEVEL_CAP: return false
+	var cost := refine_cost(id)
+	if refinement(id)>=MAX_REFINEMENT or crystals()<cost: return false
+	var next := inventory.snapshot()
+	next.settings.star_crystals = crystals()-cost
+	next.settings["refinement_"+id] = refinement(id)+1
+	return inventory.commit(next)==OK
+
+static func multiplier(rank: int, bonus: int) -> float:
+	var hero := clampi(rank,1,Inventory.LEVEL_CAP)
+	var stars := clampi(bonus,0,MAX_REFINEMENT) if hero==Inventory.LEVEL_CAP else 0
+	return (1.0+.03*(hero-1))*(1.0+.12*stars)
+
+func power(id: String) -> int:
+	# Compare progression independently of attack cadence.
+	return roundi(boosted(100,level(id))*multiplier(inventory.hunter_level(),refinement(id)))
+
+func pve_damage(id: String, trained: int) -> int:
+	return roundi(trained*multiplier(inventory.hunter_level(),refinement(id)))
+
 func finish(id: String) -> String:
 	var key:=str(inventory.preference("gear_finish_"+id,"original"))
 	return key if FINISHES.has(key) else "original"

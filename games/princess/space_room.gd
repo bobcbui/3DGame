@@ -442,7 +442,7 @@ func _report_position(point: Vector3, heading: float, mount: int, vehicle: Strin
 	const Armory=preload("res://games/princess/estate_armory.gd")
 	if Armory.slot_for(gear)<0: gear=""
 	if not Armory.FINISHES.has(finish): finish="original"
-	positions[id] = [point,wrapf(heading,-PI,PI),mount,vehicle,crouched and mount==0,clampi(rank,1,45),gear,stowed,tiger_cloth,finish]
+	positions[id] = [point,wrapf(heading,-PI,PI),mount,vehicle,crouched and mount==0,clampi(rank,1,Inventory.LEVEL_CAP),gear,stowed,tiger_cloth,finish]
 	positions_changed.emit()
 
 static func _position_allowed(point: Vector3,mount: int) -> bool:

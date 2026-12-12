@@ -76,6 +76,7 @@ var menu: PanelContainer
 var map_panel: PanelContainer
 var location_card: PanelContainer
 var clock_label: Label
+var growth: Label
 var _clock_minute := -1
 var tracker_card: PanelContainer
 var tracker_stack: VBoxContainer
@@ -187,6 +188,9 @@ func _build_location(nickname: String) -> void:
 	clock_label.tooltip_text = "庄园当地时间"
 	identity.add_child(clock_label)
 	column.add_child(identity)
+	growth = label("",14,Style.HUD_LIGHT)
+	growth.tooltip_text = "角色等级 · 当前经验 · 手持装备战力　按 L 查看委托与副本"
+	column.add_child(growth)
 	var activities := _shortcut("庄园活动","J","journal",page_requested.emit.bind("pastimes"))
 	_activities_caption = activities.find_child("Caption", true, false) as Label
 	column.add_child(activities)
@@ -985,7 +989,7 @@ func _build_armory_page() -> void:
 	var rank:=armory.level(browse_id)
 	var blade:=browse_slot==2
 	var stats: Dictionary=Armory.BLADES[browse_id] if blade else Armory.Guns.PROFILES[browse_id]
-	var damage:=Armory.boosted(int(stats.damage if blade else Armory.FIELD_DAMAGE[browse_id]),rank)
+	var damage:=armory.pve_damage(browse_id,Armory.boosted(int(stats.damage if blade else Armory.FIELD_DAMAGE[browse_id]),rank))
 	var reach:=float(stats.reach if blade else Armory.REACH[browse_id])
 	var summary:="Lv.%d　伤害 %d　距离 %.1f 米　间隔 %.2f 秒"%[rank,damage,reach,stats.interval]
 	if not blade: summary+="　弹量 %d"%int(stats.capacity)
@@ -997,6 +1001,18 @@ func _build_armory_page() -> void:
 	upgrade.disabled=rank>=Armory.MAX_LEVEL or armory.credits()<rank*2
 	actions.add_child(upgrade)
 	_page_body.add_child(_paragraph("训练点 %d　·　命中靶盘或近战木桩可获得训练点"%armory.credits(),13))
+	var stars:=armory.refinement(browse_id)
+	var cost:=armory.refine_cost(browse_id)
+	var forge_title:="战力 %d　精炼 +%d　·　"%[armory.power(browse_id),stars]
+	if armory.inventory.hunter_level()<Armory.Inventory.LEVEL_CAP:
+		forge_title+="Lv.20 开放副本精炼"
+	elif stars>=Armory.MAX_REFINEMENT:
+		forge_title+="精炼已满"
+	else:
+		forge_title+="精炼一次　星晶 %d / %d"%[armory.crystals(),cost]
+	var forge:=_shortcut(forge_title,"","weapon",armory_action.emit.bind("refine",browse_id,""))
+	forge.disabled=armory.inventory.hunter_level()<Armory.Inventory.LEVEL_CAP or stars>=Armory.MAX_REFINEMENT or armory.crystals()<cost
+	_page_body.add_child(forge)
 	_page_body.add_child(_heading("武器涂装","weapon",15))
 	for key: String in Armory.FINISHES:
 		var item: Array=Armory.FINISHES[key]

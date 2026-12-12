@@ -324,6 +324,12 @@ func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 		if skill==Combat.Skill.NORMAL: interval=float(game.Firearm.Arsenal.PROFILES[model].interval)
 		amount=mini(66,roundi(damage*([1.,2.,4.,1.55][skill] as float)))
 	amount=game.Armory.boosted(amount,int(values.get("level",1)))
+	if actor==game.inventory.player_id():
+		amount=game.armory.pve_damage(model,amount)
+	else:
+		var presence: Array=game.room.positions.get(actor,[])
+		var rank:=int(presence[5]) if presence.size()>5 else 1
+		amount=roundi(amount*game.Armory.multiplier(rank,int(values.get("refinement",0))))
 	if _hunt_clock-float(shots.get(key,-20.0))<interval*.85: return
 	shots[key]=_hunt_clock
 	_last_hunt_hit[id]=shots

@@ -246,8 +246,25 @@ func receive_refund(host: String, id: String, item: String, piece := {}) -> bool
 	next.received[key] = true
 	return commit(next) == OK
 
+# Keep the original hunting curve and save key for returning characters.
+const LEVEL_CAP := 20
+
+static func xp_for(rank: int) -> int:
+	var step := clampi(rank,1,LEVEL_CAP)-1
+	return 16*step*step
+
+static func add_experience(settings: Dictionary, amount: int) -> void:
+	var current := maxi(0,int(settings.get("hunter_xp",0)))
+	if current < xp_for(LEVEL_CAP):
+		settings.hunter_xp = mini(xp_for(LEVEL_CAP),current+maxi(0,amount))
+
 func hunter_level() -> int:
-	return clampi(1+floori(sqrt(maxf(0.0,float(preference("hunter_xp",0)))/16.0)),1,45)
+	return clampi(1+floori(sqrt(maxf(0.0,float(preference("hunter_xp",0)))/16.0)),1,LEVEL_CAP)
+
+func experience_caption() -> String:
+	var rank := hunter_level()
+	if rank == LEVEL_CAP: return "满级"
+	return "%d/%d" % [int(preference("hunter_xp",0))-xp_for(rank),xp_for(rank+1)-xp_for(rank)]
 
 func record_hunt(encounter: String, participants: Dictionary, boss: bool, region := -1, species := -1, roles: Dictionary={}, level := 1, resident_id := 0, returns_at := 0.0) -> bool:
 	var next := snapshot()
@@ -284,7 +301,9 @@ func claim_hunt(key: String, slip: Dictionary) -> bool:
 		if hat_result not in [OK,ERR_ALREADY_EXISTS]: return false
 	var next := snapshot()
 	var xp:=maxi(1,int(slip.get("level",1)))*3+(60 if boss else 12)
-	next.settings.hunter_xp=int(next.settings.get("hunter_xp",0))+xp
+	add_experience(next.settings,xp)
+	next.settings.hunt_count=int(next.settings.get("hunt_count",0))+1
+	if boss: next.settings.boss_count=int(next.settings.get("boss_count",0))+1
 	if not adjust(next,AID_KIT,1): return false
 	var items: Array=["废墟急救包"]
 	if hat_result==OK: items.append("水纹松枝斗笠")
