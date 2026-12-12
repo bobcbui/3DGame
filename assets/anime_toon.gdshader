@@ -308,9 +308,14 @@ void fragment() {
             vec3 neck = tint.rgb * (OUTPUT_IS_SRGB ? vec3(0.90, 0.71, 0.64) : vec3(0.79, 0.46, 0.37));
             base = mix(base, neck, 0.61 * neck_blend);
             contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
-            // The lobby already has a key, fill and rim. Reserve the stronger
-            // warm fill for the island to avoid washing out pale portraits.
-            vec3 fill = outdoor_fabric ? vec3(0.365, 0.330, 0.320) : vec3(0.255, 0.245, 0.250);
+            // Keep some warm fill in the shadows. Compress the palest tones
+            // before the outdoor skylight washes out lips and cheek colour.
+            vec3 fill = vec3(0.255, 0.245, 0.250);
+            if (outdoor_fabric) {
+                float pale = smoothstep(0.48, 0.84, dot(base, vec3(0.21, 0.72, 0.07)));
+                base *= 1.0 - pale * 0.12;
+                fill = mix(vec3(0.365, 0.330, 0.320), vec3(0.292, 0.245, 0.238), pale);
+            }
             EMISSION = base * contact * fill;
         } else if (iris_material) {
             // One dark limbal ring, a jewel-toned lower crescent and a fine
@@ -406,7 +411,14 @@ void light() {
         rim *= 1.0-.65*pale;
     }
     if (skin_material && LIGHT_IS_DIRECTIONAL) {
-        gain = mix(gain, sunlit_skin_gain, smoothstep(0.20, 0.82, band * ATTENUATION));
+        float sun = smoothstep(0.20, 0.82, band * ATTENUATION);
+        gain = mix(gain, sunlit_skin_gain, sun);
+        if (illustrated && outdoor_fabric) {
+            // Leave colour headroom for the sky and warm fill under midday sun.
+            // Keep the same light response in shade and under moonlight.
+            float bright = smoothstep(0.38, 0.95, dot(LIGHT_COLOR, vec3(.21,.72,.07)) / PI);
+            gain *= 1.0 - 0.46 * bright * sun;
+        }
     }
     vec3 light_energy = LIGHT_COLOR * ATTENUATION * gain / PI;
     vec3 bounce = mix(vec3(0.91, 0.88, 0.98), vec3(1.0), band);
