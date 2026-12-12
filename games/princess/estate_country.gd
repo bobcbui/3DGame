@@ -23,6 +23,7 @@ const Puddle := preload("res://games/princess/assets/estate_woodland_puddle.gdsh
 static var _pins := _places()
 static var _bounds := Rect2(pixel(62,555),Vector2(554,344)*Atlas.METRES_PER_PIXEL)
 static var _centers: Array[Vector2] = _clearings()
+static var _lanes := {}
 var _boats: Array[Node3D] = []
 var _boat_levels := PackedFloat32Array()
 var _boat_clock := 0.0
@@ -32,6 +33,7 @@ var _district: Node3D
 var _locations_loaded := {}
 var _plots_loaded := {}
 const STREAM_DISTANCE := 600.0
+const CLEARING_RADIUS := 35.0
 
 static func pixel(x: float,z: float) -> Vector2:
 	return Atlas.to_world(Vector2(x,z))
@@ -59,7 +61,49 @@ static func name_at(at: Vector2) -> String:
 static func tended(at: Vector2) -> bool:
 	if not _bounds.has_point(at): return false
 	for center in _centers:
-		if at.distance_squared_to(center)<35.0*35.0: return true
+		if at.distance_squared_to(center)<CLEARING_RADIUS*CLEARING_RADIUS: return true
+	return false
+
+# A single atlas pixel is wider than an entire orchard. Keep the surveyed
+# centre lines near villages so the dirt and the planting use the same verge.
+static func _index_lanes() -> void:
+	var paths := routes()
+	for route: Dictionary in Atlas.ROUTES.data:
+		var line: Array[Vector2] = []
+		for p: Array in route.trace: line.append(pixel(p[0],p[1]))
+		paths.append(line)
+	for center: Vector2 in _pins.values():
+		var edges := PackedVector2Array()
+		for line: Array in paths:
+			for i in range(1,line.size()):
+				var nearest := Geometry2D.get_closest_point_to_segment(center,line[i-1],line[i])
+				if nearest.distance_squared_to(center)>80.*80.: continue
+				edges.append(line[i-1])
+				edges.append(line[i])
+		_lanes[center] = edges
+
+static func road_weight(at: Vector2) -> float:
+	var coarse := Atlas.road_at(at)
+	if not _bounds.has_point(at): return coarse
+	if _lanes.is_empty(): _index_lanes()
+	for center: Vector2 in _lanes:
+		var radius := center.distance_squared_to(at)
+		if radius>=72.*72.: continue
+		var edges: PackedVector2Array = _lanes[center]
+		var distance := 8.0
+		for i in range(0,edges.size(),2):
+			var nearest := Geometry2D.get_closest_point_to_segment(at,edges[i],edges[i+1])
+			distance = minf(distance,at.distance_to(nearest))
+		var lane := 1.0-smoothstep(1.8,5.35,distance)
+		return lerpf(lane,coarse,smoothstep(44.0,72.0,sqrt(radius)))
+	return coarse
+
+static func cultivated(at: Vector2) -> bool:
+	if not _bounds.has_point(at): return false
+	for plot: Array in Plan.data.plots:
+		var size := Vector2(plot[4],plot[5])*Atlas.METRES_PER_PIXEL
+		var delta := (at-pixel(plot[2],plot[3])).rotated(-float(plot[6])).abs()-size
+		if maxf(delta.x,delta.y)<1.5: return true
 	return false
 
 static func routes() -> Array[Array]:
@@ -195,7 +239,7 @@ func _orchard(world,root: Node3D,at: Vector2) -> void:
 			var arrival := Geometry2D.get_closest_point_to_segment(point,at,pixel(207,817))
 			var lane := Geometry2D.get_closest_point_to_segment(point,at,pixel(213,828))
 			if minf(point.distance_squared_to(arrival),point.distance_squared_to(lane))<5.6*5.6: continue
-			if not _clear_ground(world,point,.72): continue
+			if not _clear_ground(world,point,.72) or _near_building(world,point): continue
 			var base: Vector3 = world.ground(point)
 			var size := .84+float((col*7+row)%8)*.076
 			pears.append(_stance(base-Vector3.UP*.07,float(col)+float(row)*1.1,Vector3.ONE*size))
@@ -303,14 +347,15 @@ func _country_dock(world,root: Node3D,at: Vector2) -> void:
 	pier.position = dock.grade[0]
 	root.add_child(pier)
 	var boards := MeshInstance3D.new()
-	boards.mesh = Kit._deck_mesh(pier.position,dock,false)
+	var span := Kit._field_approaches(world,dock,true)
+	boards.mesh = Kit._deck_mesh(pier.position,span,false)
 	boards.material_override = Kit._deck_paint(false)
 	boards.position.y = .086
 	pier.add_child(boards)
 	var deck := StaticBody3D.new()
 	deck.name = "CountryPierDeck"
 	var collision := CollisionShape3D.new()
-	var shape := Kit._deck_mesh(pier.position,dock,true).create_trimesh_shape()
+	var shape := Kit._deck_mesh(pier.position,span,true).create_trimesh_shape()
 	shape.backface_collision = true
 	collision.shape = shape
 	deck.add_child(collision)
@@ -440,13 +485,19 @@ func _hedges(world,root: Node3D,id: int,at: Vector2) -> void:
 	var rocks: Array[Transform3D] = []
 	var seedling := RandomNumberGenerator.new()
 	seedling.seed = 89199+id*3331
-	for i in 250:
+	# Keep the existing seeded planting, then fill the verge up to the first
+	# streamed meadow cells at the same density as the inner 31 m.
+	const INNER := 31.0
+	const INNER_COUNT := 250
+	var count := ceili(INNER_COUNT*CLEARING_RADIUS*CLEARING_RADIUS/(INNER*INNER))
+	for i in count:
 		var theta := seedling.randf_range(0,TAU)
-		var radius := sqrt(seedling.randf())*31.0
+		var radius := sqrt(seedling.randf())*INNER if i<INNER_COUNT else sqrt(seedling.randf_range(INNER*INNER,CLEARING_RADIUS*CLEARING_RADIUS))
 		var point := at+Vector2.from_angle(theta)*radius
 		if not _clear_ground(world,point,.67): continue
-		var base: Vector3 = world.ground(point)
 		var scale := .67+seedling.randf()*.79
+		if _near_building(world,point): continue
+		var base: Vector3 = world.ground(point)
 		if i%29==0:
 			rocks.append(_stance(base-Vector3.UP*.08,theta,Vector3(1.19,.53,1.0)*scale))
 		elif i%3==0:
@@ -456,6 +507,12 @@ func _hedges(world,root: Node3D,id: int,at: Vector2) -> void:
 	world.Field.batch(root,world.Field.Model.GRASS,grass,id%3,144.0)
 	world.Field.batch(root,world.Field.Model.FLOWERS,blooms,2 if id==39 else 0,153.0)
 	world.Field.batch(root,world.Field.Model.STONES,rocks,1,168.0)
+
+func _near_building(world,point: Vector2) -> bool:
+	for pad: Dictionary in world.Geo.Foundations.nearby(point):
+		var local := (point-Vector2(pad.center)).rotated(float(pad.yaw)).abs()-Vector2(pad.half)
+		if maxf(local.x,local.y)<.65: return true
+	return false
 
 func _fence(world,root: Node3D,rails: Array[Transform3D],a: Vector2,b: Vector2,height: float) -> void:
 	Highland._fence(world,root,rails,a,b,maxi(2,roundi(a.distance_to(b)/3.02)),height)
@@ -471,4 +528,4 @@ func _stance(at: Vector3,yaw: float,scale: Vector3) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP,yaw).scaled(scale),at)
 
 func _clear_ground(world,at: Vector2,min_y: float) -> bool:
-	return Atlas.road_at(at)<.20 and Atlas.water_kind(at)==Atlas.WATER_NONE and world.Geo.floor_normal(at).y>min_y
+	return road_weight(at)<.20 and Atlas.water_kind(at)==Atlas.WATER_NONE and world.Geo.floor_normal(at).y>min_y

@@ -2,6 +2,11 @@ extends "res://tests/estate_woodland_checks.gd"
 
 const Country := Game.Estate.Country
 
+func _initialize() -> void:
+	# The irrigation span and quay alone now cover almost a kilometre.
+	create_timer(480.0).timeout.connect(func(): quit(1))
+	verify.call_deferred()
+
 func verify() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty(): folder = args[0]
@@ -13,11 +18,17 @@ func verify() -> void:
 	assert(Game.Profile.write(Game.Profile.defaults("male"),game.profile_path)==OK)
 	root.add_child(game)
 	while not game.initial_content_built or game.is_loading(): await process_frame
+	# Visit the ten streaming neighbourhoods before inspecting the full district.
+	for id in range(31,41):
+		for job: Dictionary in game.estate.pending_scenery(Atlas.position_of(id)):
+			game.estate.load_scenery(job)
 	var district := game.estate.outside.get_node("AtlasCountryside")
 	assert(district.get_child_count()==10)
 	for route: String in ["Country31/CultivatedFurrows","Country33/FloweringPearRows","Country36/VillageCottage",
 		"Country38/CountryPier/CountryPierDeck","Country38/MooringSkiff0","Country39/ApiaryGardenWall","Country40/VillageGateFlagstones"]:
 		assert(district.has_node(route),route)
+	var orchard := district.get_node("Country33/FloweringPearRows") as MultiMeshInstance3D
+	assert(orchard.multimesh.instance_count>10)
 	await approach(Atlas.position_of(40))
 	game._refresh()
 	assert(game.hud.area.text=="雨檐村口")

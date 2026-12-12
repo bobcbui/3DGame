@@ -26,7 +26,8 @@ static func build(world) -> void:
 		root.position = bridge.grade[0]
 		routes.add_child(root)
 		var skin := MeshInstance3D.new()
-		skin.mesh = _deck_mesh(root.position,bridge,false)
+		var span := _field_approaches(world,bridge) if bridge.title=="麦田与水渠菜圃" else bridge
+		skin.mesh = _deck_mesh(root.position,span,false)
 		skin.material_override = _deck_paint(bridge.stone)
 		if bridge.title=="月下街桥":
 			var stone := moon_flagstones()
@@ -36,7 +37,7 @@ static func build(world) -> void:
 		root.add_child(skin)
 		var floor := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
-		var surface := _deck_mesh(root.position,bridge,true).create_trimesh_shape()
+		var surface := _deck_mesh(root.position,span,true).create_trimesh_shape()
 		surface.backface_collision = true
 		shape.shape = surface
 		floor.add_child(shape)
@@ -50,6 +51,25 @@ static func build(world) -> void:
 			sign -= (bridge.grade[1]-head).normalized()*11.8
 		sign.y = maxf(head.y,world.ground(Vector2(sign.x,sign.z)).y)+2.25
 		world._placard(routes,bridge.title,sign,Color("ffecd1"),70.0)
+
+# The grass bank falls below the irrigation bridge lip and the pier entrance.
+# Extend only its rendered and collision surfaces into the graded terrain.
+# The surveyed route, railings and water crossing stay at their original anchors.
+static func _field_approaches(world,bridge: Atlas.Crossing, quay := false) -> Atlas.Crossing:
+	var span := Atlas.Crossing.new()
+	span.grade = bridge.grade.duplicate()
+	span.half_width = bridge.half_width
+	for end: int in ([0] if quay else [0,-1]):
+		var foot := bridge.grade[end]
+		var neighbor := bridge.grade[1 if end==0 else -2]
+		var bank := Vector2(foot.x,foot.z)
+		var outward := Vector2(foot.x-neighbor.x,foot.z-neighbor.z).normalized()
+		if foot.y-world.Geo.floor_at(bank)<.08: continue
+		var approach: Vector3 = world.ground(bank+outward*3.2)
+		approach.y = minf(foot.y,approach.y-.16)
+		if end==0: span.grade.insert(0,approach)
+		else: span.grade.append(approach)
+	return span
 
 static func _deck_paint(stone: bool) -> ShaderMaterial:
 	if not _deck_material.has(stone):

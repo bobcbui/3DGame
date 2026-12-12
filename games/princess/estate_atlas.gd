@@ -54,6 +54,8 @@ static var _roads: Array[PackedVector2Array]
 static var _deck_cells: Dictionary[Vector2i,Array]
 static var _country_dock := PackedVector3Array()
 static var _winter_dock := PackedVector3Array()
+static var _country_dock_bounds := Rect2()
+static var _winter_dock_bounds := Rect2()
 static var _peat_meadow := position_of(77)
 
 class Crossing extends RefCounted:
@@ -195,25 +197,28 @@ static func country_dock_grade() -> PackedVector3Array:
 	if _country_dock.is_empty():
 		for row: Array in COUNTRY.data.dock:
 			var p := to_world(Vector2(row[0],row[1]))
+			_country_dock_bounds = Rect2(p,Vector2.ZERO) if _country_dock.is_empty() else _country_dock_bounds.expand(p)
 			_country_dock.append(Vector3(p.x,row[2],p.y))
 	return _country_dock
 
 static func country_dock_at(point: Vector2,extra := 0.0) -> float:
-	return _dock_at(point,country_dock_grade(),COUNTRY_DOCK_WIDTH+extra)
+	var grade := country_dock_grade()
+	return _dock_at(point,grade,COUNTRY_DOCK_WIDTH+extra,_country_dock_bounds)
 
 static func winter_dock_grade() -> PackedVector3Array:
 	if _winter_dock.is_empty():
 		for row: Array in WINTER.data.pier:
 			var p := to_world(Vector2(row[0],row[1]))
+			_winter_dock_bounds = Rect2(p,Vector2.ZERO) if _winter_dock.is_empty() else _winter_dock_bounds.expand(p)
 			_winter_dock.append(Vector3(p.x,row[2],p.y))
 	return _winter_dock
 
 static func winter_dock_at(point: Vector2,extra := 0.0) -> float:
-	return _dock_at(point,winter_dock_grade(),WINTER_DOCK_WIDTH+extra)
+	var grade := winter_dock_grade()
+	return _dock_at(point,grade,WINTER_DOCK_WIDTH+extra,_winter_dock_bounds)
 
-static func _dock_at(point: Vector2,grade: PackedVector3Array,width: float) -> float:
-	var first := Vector2(grade[0].x,grade[0].z)
-	if first.distance_squared_to(point)>66.0*66.0: return -INF
+static func _dock_at(point: Vector2,grade: PackedVector3Array,width: float,bounds: Rect2) -> float:
+	if not bounds.grow(width+.01).has_point(point): return -INF
 	var reach_squared := width*width
 	var closest := INF
 	var height := -INF
