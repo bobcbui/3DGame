@@ -50,7 +50,7 @@ varying vec3 detail_bind;
 void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
-    detail_bind = (coat_panel > 0 || (illustrated && face_skin)) ? CUSTOM0.xyz : vec3(0.0);
+    detail_bind = (coat_panel > 0 || (illustrated && (face_skin || hair_card))) ? CUSTOM0.xyz : vec3(0.0);
     lock_height = 0.0;
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
@@ -58,7 +58,8 @@ void vertex() {
         neck_blend = smoothstep(-0.26, -0.15, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
     }
     if (illustrated && hair_card) {
-        lock_height = CUSTOM0.y - fringe_eye_height;
+        // Follow the skull instead of projecting a straight line across the fringe.
+        lock_height = CUSTOM0.y - fringe_eye_height + 1.38 * CUSTOM0.x * CUSTOM0.x;
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
@@ -198,8 +199,10 @@ void fragment() {
         base *= 1.0 - .22*edge;
         base *= mix(.84, 1.0, smoothstep(pupil_radius-.06, pupil_radius+.02, r));
         base *= mix(vec3(.78,.84,.94),vec3(1.0),smoothstep(-.64,.28,eye.y));
-        float spokes = cos(atan(eye.y, eye.x + 0.00001) * 21.0 + r * 6.0);
-        base *= 1.0 + 0.026 * spokes * iris * (1.0 - smoothstep(0.035, 0.13, fwidth(r)));
+        if (!illustrated) {
+            float spokes = cos(atan(eye.y, eye.x + 0.00001) * 21.0 + r * 6.0);
+            base *= 1.0 + 0.026 * spokes * iris * (1.0 - smoothstep(0.035, 0.13, fwidth(r)));
+        }
     } else if (masculine_mouth) {
         // Keep the closed lip line matte and the tooth layer recessed in shadow.
         float enamel = (1.0 - smoothstep(.42,.5,UV.x)) * (1.0 - smoothstep(.44,.50,UV.y));
@@ -236,7 +239,7 @@ void fragment() {
                 float eyelid = oval(mirrored,vec2(.144,.553),vec2(.094,.059));
                 base.gb += vec2(.31,.25)*warmth*eyelid;
                 float lip_highlight = oval(UV,vec2(.5,.769),vec2(.030,.012))*smoothstep(.70,.95,value);
-                base = mix(base,lip_color.rgb*tint.rgb,lip_highlight*.52);
+                base = mix(base,lip_color.rgb*tint.rgb,lip_highlight*(illustrated ? .35 : .52));
             }
             float nose = oval(UV, vec2(0.5, 0.665), vec2(0.032, 0.034));
             base *= mix(vec3(1.0), vec3(1.015, 0.956, 0.95), nose * blush_strength);
@@ -287,59 +290,73 @@ void fragment() {
                 float blur = clamp(0.002 + fwidth(h) + fwidth(edge) * 0.38, 0.002, 0.009);
                 float projected = smoothstep(edge - 0.007 - blur, edge - 0.007 + blur, h);
                 projected *= smoothstep(0.022, 0.065, -detail_bind.z) * smoothstep(-0.008, 0.011, h);
-                contact *= mix(vec3(1.0), vec3(0.935, 0.84, 0.83), projected);
+                contact *= mix(vec3(1.0), vec3(0.93, 0.81, 0.80), projected);
                 vec2 half_uv = vec2(abs(UV.x - 0.5), UV.y);
-                float cheek = oval(half_uv, vec2(0.171, 0.634), vec2(0.098, 0.065));
-                float lip = oval(half_uv, vec2(0.0, 0.754), vec2(0.052, 0.006));
-                float nose_tip = oval(half_uv, vec2(0.0, 0.657), vec2(0.014, 0.009));
-                base *= mix(vec3(1.0), vec3(1.0, 0.91, 0.92), cheek * blush_strength);
-                base *= mix(vec3(1.0), vec3(0.86, 0.69, 0.70), lip);
-                base += vec3(0.07, 0.047, 0.042) * nose_tip;
+                float cheek = oval(half_uv, vec2(0.174, 0.637), vec2(0.132, 0.085));
+                base.gb += vec2(0.22, 0.15) * max(0.0, tex.r - tex.g) * cheek * tint.gb;
+                // Keep the smile corners and soften the atlas' vertical nose ink.
+                float lip = oval(half_uv, vec2(0.0, 0.756), vec2(0.051, 0.007));
+                float nose = oval(half_uv, vec2(0.0, 0.667), vec2(0.009, 0.023));
+                float nose_tip = oval(half_uv, vec2(0.0, 0.659), vec2(0.011, 0.007));
+                vec3 bridge = texture(albedo_tex, vec2(0.518, UV.y)).rgb * tint.rgb;
+                base = mix(base, bridge, 0.83 * nose);
+                base *= mix(vec3(1.0), vec3(0.79, 0.64, 0.70), lip);
+                base += vec3(0.075, 0.054, 0.041) * nose_tip * tint.rgb;
             }
             // Keep a single painted shadow under the chin. Original body
             // textures have a darker baked collar than the face atlas.
             vec3 neck = tint.rgb * (OUTPUT_IS_SRGB ? vec3(0.90, 0.71, 0.64) : vec3(0.79, 0.46, 0.37));
             base = mix(base, neck, 0.61 * neck_blend);
             contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
-            EMISSION = base * contact * vec3(0.365, 0.330, 0.320);
+            // The lobby already has a key, fill and rim. Reserve the stronger
+            // warm fill for the island to avoid washing out pale portraits.
+            vec3 fill = outdoor_fabric ? vec3(0.365, 0.330, 0.320) : vec3(0.255, 0.245, 0.250);
+            EMISSION = base * contact * fill;
         } else if (iris_material) {
             // One dark limbal ring, a jewel-toned lower crescent and a fine
             // broken inner halo. Keep pupils anchored as the slider changes.
             float r = length(eye);
-            float coverage = 1.0 - smoothstep(0.82, 1.02, r);
-            float clear = smoothstep(pupil_radius - 0.06, pupil_radius + 0.03, r);
+            float aa = clamp(fwidth(r), 0.025, 0.14);
+            float coverage = 1.0 - smoothstep(0.83 - aa, 0.90 + aa, r);
+            float clear = smoothstep(pupil_radius - aa, pupil_radius + aa, r);
             float angle = atan(eye.y, eye.x + 0.00001);
-            float lower = smoothstep(-0.30, 0.88, eye.y);
-            float spokes = 0.5 + 0.5 * cos(angle * 28.0 + 0.8 * sin(angle * 13.0));
-            float arc = 1.0 - smoothstep(0.0, 0.09, abs(r - pupil_radius - 0.09));
+            float lower = smoothstep(-0.15, 0.72, eye.y);
+            float spokes = 0.5 + 0.5 * cos(angle * 22.0 + 0.8 * sin(angle * 13.0));
+            float arc = 1.0 - smoothstep(0.0, 0.09 + aa, abs(r - pupil_radius - 0.065));
             float detail = 1.0 - smoothstep(0.04, 0.19, fwidth(r));
-            vec3 gem = mix(tint.rgb * vec3(0.36, 0.38, 0.54), tint.rgb * 1.33, lower);
-            gem += vec3(0.09, 0.19, 0.16) * lower * lower;
-            gem *= 1.0 + (spokes - 0.5) * detail * 0.17;
-            gem += vec3(0.30, 0.22, 0.13) * arc * detail * lower;
-            vec3 ring = tint.rgb * vec3(0.14, 0.13, 0.24);
-            base = mix(base, mix(ring, gem, coverage * clear), 0.63);
-            float spark = oval(eye, vec2(0.49, 0.34), vec2(0.065, 0.08))
-                        + oval(eye, vec2(-0.38, 0.59), vec2(0.045, 0.06));
-            EMISSION = base * 0.22 + vec3(0.8, 0.97, 1.0) * spark * iris_gloss;
+            vec3 gem = mix(tint.rgb * vec3(0.36, 0.38, 0.58), tint.rgb * 1.39, lower);
+            gem += vec3(0.08, 0.15, 0.12) * lower * lower;
+            gem *= 1.0 + (spokes - 0.5) * detail * 0.16;
+            gem += vec3(0.32, 0.23, 0.15) * arc * detail * lower;
+            vec3 ring = tint.rgb * vec3(0.10, 0.10, 0.21);
+            base = mix(base, mix(ring, gem, coverage * clear), 0.75);
+            // Small reflected sky arc sits inside the upper iris, behind the
+            // main painted catchlight. Fine pinpoints fade at game distance.
+            float sky = oval(eye, vec2(-0.14, -0.35), vec2(0.65, 0.23)) * coverage;
+            float spark = oval(eye, vec2(0.46, 0.26), vec2(0.090, 0.105))
+                        + oval(eye, vec2(-0.36, 0.56), vec2(0.070, 0.085));
+            EMISSION = base * 0.24 + (vec3(0.14, 0.20, 0.32) * sky
+                     + vec3(0.93, 0.99, 1.0) * spark * detail) * iris_gloss;
         } else if (hair_material && !hair_clip) {
             float rim = 1.0 - smoothstep(0.0, 0.77, abs(dot(NORMAL, VIEW)));
-            vec3 glaze = mix(tint.rgb, vec3(1.0, 0.80, 0.60), 0.28);
+            float dark = 1.0 - smoothstep(0.10, 0.66, dot(tint.rgb, vec3(0.24, 0.66, 0.10)));
+            vec3 glaze = mix(tint.rgb, mix(vec3(1.0, 0.82, 0.64), vec3(0.68, 0.55, 0.55), dark), 0.34);
             float silk = 0.0;
             if (hair_card) {
                 // A broken highlight band in bind space stays put during a
                 // head turn. Its narrow streaks filter away at game distance.
                 float strand = sin(UV.x * 15.0 + UV.y * 4.0);
                 float fine = 1.0 - smoothstep(0.025, 0.16, fwidth(UV.x));
-                float height = lock_height + strand * 0.0036 + (fibre_density - 0.5) * 0.007;
-                float lobe = smoothstep(0.063, 0.100, height) * (1.0 - smoothstep(0.109, 0.141, height));
-                float shine = 1.0 - smoothstep(0.0015, 0.009, abs(height - 0.104));
-                float facets = smoothstep(-0.1, 0.72, sin(UV.x * 8.5 + UV.y * 2.8));
-                silk = (0.40 * lobe + (0.55 + 0.78 * facets) * shine * fine) * (0.56 + 0.46 * gloss_mask);
-                base *= mix(vec3(0.87, 0.80, 0.82), vec3(1.02, 0.99, 0.98), smoothstep(0.06, 0.48, UV.y));
-                base *= 1.0 + fine * 0.17 * (fibre_density - 0.5);
+                float flow = dot(detail_bind.xz, vec2(55.0, 36.0));
+                float height = lock_height + 0.006 * sin(flow) + strand * 0.005 + (fibre_density - 0.5) * 0.009;
+                float lobe = smoothstep(0.062, 0.108, height) * (1.0 - smoothstep(0.115, 0.148, height));
+                float facets = smoothstep(-0.28, 0.50, sin(UV.x * 8.5 + UV.y * 2.8 + flow));
+                float shine = 1.0 - smoothstep(0.001, 0.005 + 0.007 * facets, abs(height - 0.109));
+                silk = (0.37 * lobe + (0.28 + 1.00 * facets) * shine * fine) * (0.56 + 0.46 * gloss_mask);
+                base *= mix(vec3(0.83, 0.74, 0.78), vec3(1.02, 0.99, 0.98), smoothstep(0.06, 0.48, UV.y));
+                base *= 1.0 + fine * 0.27 * (fibre_density - 0.5);
             }
-            EMISSION = base * 0.113 + glaze * hair_sheen * (0.36 * rim + silk);
+            EMISSION = base * 0.113 + glaze * hair_sheen * (0.31 * rim + silk * (0.90 + dark * 0.36));
         } else if (face_material) {
             EMISSION = base * 0.30;
         } else if (cloth_material || coat_panel > 0) {
