@@ -32,6 +32,11 @@ BLOSSOM = [mat("Pear petal " + str(i), c, .75, 0, .021) for i,c in enumerate(("f
 def clay_roof(cx,cz,length,half,eaves,rise):
     ridge=eaves+rise
     for side in (-1,1):
+        # The curved tile courses leave hairline gaps at their ends. Add a
+        # continuous backing just beneath the clay on both pitches.
+        backing=box("Oak roof decking",(cx,eaves+rise*.5-.065,cz+side*half*.5),
+                    (length-.038,.094,math.hypot(half,rise)),OAK,.009)
+        backing.rotation_euler.x=side*math.atan2(rise,half)
         for band in range(math.ceil(half/.44)):
             d0=band*.44
             d1=min(d0+.51,half)
@@ -307,6 +312,9 @@ def skiff():
 
 
 if __name__ == "__main__":
+    import bpy
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
     cottage(False)
     cottage(True)
     shed()
