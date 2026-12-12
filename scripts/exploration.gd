@@ -39,6 +39,7 @@ var jump_held := false
 var stamina_bar: ProgressBar
 var contact_marks: Array[MeshInstance3D] = []
 var foot_bones: Array[int] = []
+var _contact_skeleton: Skeleton3D
 var _mouse_look := WindowMouseLook.new()
 
 func _ready() -> void:
@@ -168,8 +169,7 @@ func _within_movement_bounds(position: Vector3) -> bool:
 func _build_foot_contacts(world: Node3D) -> void:
 	var footprint := PlaneMesh.new()
 	footprint.size = Vector2(0.32, 0.40)
-	for side in ["L", "R"]:
-		foot_bones.append(character.skeleton.find_bone("J_Bip_%s_Foot" % side))
+	for i in 2:
 		var mark := MeshInstance3D.new()
 		mark.mesh = footprint
 		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -384,6 +384,10 @@ func _movement_acceleration(directed: bool) -> float:
 
 func _update_foot_contacts() -> void:
 	var bones: Skeleton3D = character.skeleton
+	# A new body or hair base may replace the rig without replacing the player.
+	if bones != _contact_skeleton:
+		_contact_skeleton = bones
+		foot_bones.assign([bones.find_bone("J_Bip_L_Foot"), bones.find_bone("J_Bip_R_Foot")])
 	var space := player.get_world_3d().direct_space_state
 	for i in contact_marks.size():
 		var shoe := bones.global_transform * bones.get_bone_global_pose(foot_bones[i])

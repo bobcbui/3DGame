@@ -46,14 +46,17 @@ func check() -> void:
 	studio._set_bangs(2)
 	assert(active_male_hair(studio.avatar) == 2)
 	studio._select_category(studio.Pane.BODY)
-	assert(has_caption(studio.parameters,"胸廓") and not has_caption(studio.parameters,"罩杯"))
+	assert(has_caption(studio.parameters,"体型") and studio.parameters.find_children("*","HSlider",true,false).is_empty())
 	studio.gender_buttons.female.pressed.emit()
 	assert(studio.data.name == "澄月" and studio.data.jaw == 45.0)
 	assert(not studio.avatar.masculine and studio.avatar.model.scene_file_path == original_path)
 	assert(not studio.embedded_presets.visible)
-	assert(has_caption(studio.parameters,"罩杯"))
+	assert(has_caption(studio.parameters,"身高") and studio.parameters.find_child("BuildChoice4",true,false))
 	studio.gender_buttons.male.pressed.emit()
 	assert(studio.data.name == "远舟试演" and studio.data.jaw == 63.0 and studio.data.bangs == 2)
+	studio._select_category(studio.Pane.HAIR)
+	studio._set_bangs(18)
+	assert(studio.data.hair_style == 18 and studio.hair_page == 1)
 	studio.save_button.pressed.emit()
 	var recorded := Profile.appearances(path)
 	assert(recorded.male.name == "远舟试演" and recorded.female.name == "澄月")
@@ -64,14 +67,24 @@ func check() -> void:
 	await hub.game_entered
 	var play := hub.screen as Game
 	assert(is_instance_valid(play) and play.character.masculine and play.character.settings.name == "远舟试演")
-	assert(active_male_hair(play.character) == 2)
+	assert(active_male_hair(play.character) == 1 and play.character.settings.hair_style == 18)
+	assert(is_instance_valid(play.character.hair_accessory.strands))
+	assert(play.character.hair_accessory.strands.layers == play.character.render_layer)
 	var guest:=Game.Inventory.make_id()
-	play.room.avatars[guest]=Profile.validate(recorded.female)
+	play.room.avatars[guest]=Profile.validate(recorded.female.merged(Profile.hair_choice("female",9),true))
 	play.room.members[guest]={"name":"澄月","build":false}
 	play.room.positions[guest]=[play.player.global_position+Vector3.RIGHT*2.0,0.0,0,"rose"]
 	play._update_visitors(.016)
 	assert(not play._visitors[guest].masculine and play._visitors[guest].model.scene_file_path==original_path)
 	assert(play._visitors[guest].settings.name=="澄月" and play.character.settings.gender=="male")
+	assert(play._visitors[guest].settings.hair_style == 9 and is_instance_valid(play._visitors[guest].hair_accessory.strands))
+	for appearance: Dictionary in [play.room.avatars[guest], recorded.male]:
+		play.character.build(appearance)
+		await physics_frame
+		play._update_foot_contacts()
+		for index in play.foot_bones.size():
+			var side := "L" if index == 0 else "R"
+			assert(play.foot_bones[index] == play.character.skeleton.find_bone("J_Bip_%s_Foot" % side))
 	play._exit()
 	hub.queue_free()
 	await process_frame
