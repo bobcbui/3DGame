@@ -155,7 +155,7 @@ func _lighthouse(world,root: Node3D,at: Vector2) -> void:
 	_ray.shadow_enabled = false
 	_ray.hide()
 	_lantern.add_child(_ray)
-	_cottage(world,root,at+Vector2(-17.26,9.3),1.18,.78,"LightkeeperHouse")
+	_cottage(world,root,at+Vector2(-17.26,9.3),-.36,.78,"LightkeeperHouse")
 	for under: Vector2 in [at+Vector2(-5.4,23.1),at+Vector2(13.35,-10.6)]:
 		world.Landmark.place(root,Oak,world.ground(under),.53,1.09)
 	var crest := at+Vector2(16.1,-7.0)
@@ -378,6 +378,15 @@ func _wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:
 static func _cottage(world,root: Node3D,at: Vector2,yaw: float,size: float,title: String) -> void:
 	var cottage: Node3D = world.Landmark.building(world,root,Shed,world.ground(at),yaw,size)
 	cottage.name = title
+	# Retain the same structure and collisions, with local blue-glazed tiles at the shore.
+	for mesh: MeshInstance3D in cottage.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.mesh.get_surface_count():
+			var tile := mesh.get_active_material(i) as StandardMaterial3D
+			if tile and tile.resource_name.begins_with("Sun-baked pantile"):
+				var glaze := tile.duplicate() as StandardMaterial3D
+				glaze.albedo_color = Color("254463").lerp(Color("5997ad"),clampf((tile.albedo_color.r-.59)*3.5,0,1))
+				glaze.roughness = .56
+				mesh.set_surface_override_material(i, glaze)
 	world.lighting.bind_windows(cottage)
 
 static func _verge_point(world,center: Vector2,id: int) -> Vector2:

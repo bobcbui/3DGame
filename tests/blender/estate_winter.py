@@ -9,6 +9,7 @@ import bpy
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import beam, box, finish, loft, mat, mesh, point
 from estate_country import door, hung_lantern, window
 from estate_riverside import GRANITE, OAK, OAK_CUT
@@ -114,7 +115,10 @@ def cottage(watch=False):
     door(0,depth*.5+.094,.22)
     for x in (-width*.28,width*.28):
         window(x,2.99,depth*.5+.09,.98,watch or x<0)
-    window(-width*.29,1.46,depth*.5+.089,.79,False)
+    for x in (-width*.29,width*.29):
+        window(x,1.46,depth*.5+.129,.89,False)
+        craft.planter(x,.89,depth*.5+.39,1.19)
+    craft.pendant(0,2.67,depth*.5+.63)
     for x in (-width*.48,width*.48):
         box("Corner stone footing",(x,.31,depth*.5+.08),(.41,.58,.40),GRANITE[1],.044)
     box("Battered doorstep",(0,.145,depth*.5+.57),(1.95,.21,.80),GRANITE[1],.039)
@@ -122,13 +126,47 @@ def cottage(watch=False):
     roof(width+.87,depth*.54+.47,eave,1.81 if watch else 1.48)
     box("Snow edged chimney",(width*.29,eave+1.52,-.8),(.70,1.45,.75),GRANITE[2],.053)
     box("Weatherproof chimney cap",(width*.29,eave+2.22,-.8),(.83,.16,.88),SNOW[2],.043)
+    # Snow hangs beyond the glazing of the oriel, clear of the entry below.
+    for x in (-width*.28,width*.28):
+        craft.planter(x,2.40,depth*.5+.43,1.12)
+        if watch:
+            craft.dormer(x,eave+.78,2.51,1.66,1.58,craft.FROST)
+    craft.roof(0,2.81,depth*.5+.48,1.64,1.32,.77,craft.FROST,across=True,infill=craft.LIME)
+    for sign in (-1,1):
+        a=sign*width*.5
+        for side in (-1,1):
+            pz=side*(depth*.5-.06)
+            box("Return post",(a,eave*.5,pz),(.21,eave,.18),craft.DARK)
+            beam("Timber wind brace",(a,.58,pz),(a,2.40,side*.92),.166,OAK)
+        for h in (.55,1.85,3.75):
+            box("End tie",(a,h,0),(.167,.157,depth),OAK)
+        box("Cross gable panel",(a,eave-.037,0),(.19,.39,depth+.20),OAK)
+        box("Loft side transom",(a,2.69,0),(.20,1.52,1.89),OAK)
+        box("Light on snow",(a+sign*.129,2.69,0),(.07,1.34,1.65),craft.PANE)
+        for k in (-1,0,1):
+            box("Mullion",(a+sign*.18,2.69,k*.37),(.06,1.4,.046),OAK,.006)
+        box("Rail",(a+sign*.18,2.66,0),(.06,.055,1.65),OAK,.006)
+        peak = eave+(1.81 if watch else 1.48)
+        wall = [point(a,h,t) for t,h in [(-depth*.55,eave),(depth*.55,eave),(0,peak)]]
+        mesh("End gable",wall,[(0,1,2),(2,1,0)],PLASTER)
+        for edge in (-1,1):
+            beam("A-frame brace",(a,eave,edge*depth*.55),(a,peak,0),.18,OAK)
+        beam("A-frame ridge support",(a,eave,0),(a,peak,0),.176,OAK)
     if watch:
-        for x in (-.83,.83):
+        for x in (-1.40,1.40):
             for z in (-.65,.65):
                 beam("Watch bell turret post",(x,5.23,z),(x,7.08,z),.147,OAK)
-        loft("Old brass warning bell",[(0,6.38,0,.40,.40),(0,6.46,0,.31,.31),
+        loft("Old brass warning bell",[(0,6.41,0,.40,.40),(0,6.46,0,.31,.31),
              (0,6.85,0,.18,.18),(0,6.93,0,.08,.08)],DOOR_IRON,16)
-        roof(2.06,1.14,7.03,.92)
+        for z in (-.73,.73):
+            for side in (-1,1):
+                beam("Turret brace",(side*1.4,6.06,z),(side*.81,7.03,z),.16,craft.DARK)
+        craft.observatory(7.04)
+        for x in (-1.77,1.77):
+            for z in (-.9,.9):
+                beam("Stepped corbel",(x*.78,6.54,z*.7),(x,7.05,z),.16,OAK)
+    else:
+        craft.dormer(0,eave+.76,1.89,2.17,1.75,craft.FROST)
     finish("atlas_winter_watchhouse" if watch else "atlas_winter_cottage")
 
 

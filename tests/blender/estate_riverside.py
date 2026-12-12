@@ -1,12 +1,14 @@
 """Build the original riverside mill, detachable undershot wheel and lookout."""
 
 import math
+import bpy
 import random
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import beam, box, finish, loft, mat, mesh, point
 
 RNG = random.Random(412489)
@@ -99,7 +101,29 @@ def mill():
         for z in (-2.55,-1.29,0.,1.29,2.55):
             beam("Oak gable stud",(x,3.44,z),(x,5.80-abs(z)*.68,z),.16,OAK)
         beam("Sill tie beam",(x,3.43,-3.15),(x,3.43,3.15),.231,OAK)
-    roof(0,0,11.55,3.65,3.54,2.64)
+    craft.roof(0,3.54,0,11.95,3.83,2.64,craft.MOSS)
+    # The mill faces -Z. The wheel, shaft and porch remain in their original local frame.
+    before=set(bpy.context.scene.objects)
+    for x in (-2.87,2.87):
+        craft.dormer(x,4.20,2.70,2.07,2.14,craft.MOSS)
+        craft.planter(x,1.22,3.56,1.73)
+    craft.roof(0,2.93,3.83,1.86,1.73,.89,craft.MOSS,across=True,infill=craft.LIME)
+    craft.turn_since(before)
+    for side in (-1,1):
+        for y in (.61,3.25):
+            box("Shore plate",(0,y,side*3.27),(10.92,.193,.22),craft.DARK)
+        for x in (-5.15,-1.37,1.37,5.15):
+            box("Jettied oak frame",(x,1.94,side*3.28),(.22,3.22,.25),OAK)
+        for x in (-3.26,3.28):
+            beam("Oak knee",(x*1.5,2.24,side*3.31),(x*1.18,3.32,side*3.31),.199,craft.DARK)
+    for x in (-3.21,0,3.21):
+        box("Mill casement",(x,1.91,3.29),(1.94,1.47,.188),OAK)
+        box("Stream reflection",(x,1.91,3.40),(1.79,1.32,.045),craft.PANE)
+        for k in (-1,0,1):
+            box("Rebated muntin",(x+k*.413,1.91,3.43),(.053,1.38,.04),OAK,0)
+        box("Glazing transom",(x,1.88,3.43),(1.94,.061,.04),OAK,0)
+        craft.planter(x,1.19,3.55,1.61)
+    craft.dormer(0,4.14,2.83,2.13,2.04,craft.MOSS)
     box("Dark plank door backing",(-.035,1.26,-3.08),(2.15,2.63,.21),DOOR,.053)
     for j in range(8):
         x=-.96+j*.269
@@ -167,7 +191,8 @@ def lookout():
             beam("Tenoned longitudinal brace",(x,2.12,z),(x*.78,2.80,z),.163,OAK_CUT[2])
             beam("Tenoned transverse brace",(x,2.12,z),(x,2.80,z*.68),.153,OAK_CUT[2])
     for z in (-1.94,1.94): beam("Upper lintel",(-3.12,2.79,z),(3.12,2.79,z),.263,OAK)
-    roof(0,0,6.66,2.36,2.92,1.53)
+    craft.roof(0,2.92,0,6.66,2.36,1.53,craft.SEA)
+    craft.finial(0,4.51,0,.64)
     for x in (-2.7,2.7):
         beam("Copper pendant arm",(x,2.61,-1.94),(x,2.44,-2.28),.047,BRASS)
         loft("Frosted candle case",[(x,2.00,-2.29,.09,.09),(x,2.06,-2.29,.125,.125),

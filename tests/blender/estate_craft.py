@@ -233,4 +233,4 @@ def observatory(y):
             beam("Gilt meridian",(x+a*math.cos(angle),y+.93+b,a*math.sin(angle)),
                  (x+c*math.cos(angle),y+.93+d,c*math.sin(angle)),.052,gold,5)
     finial(x,y+1.9,0,.38)
-    armillary(1.18,y+.115,0,.68)
+    armillary(1.18,y+.115,.23,.82)

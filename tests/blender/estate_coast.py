@@ -9,18 +9,17 @@ import bpy
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import beam, box, finish, loft, mat, mesh, point
 
 
 RNG = random.Random(162431)
 CHALK = [mat("Salt weathered limestone " + str(i), color, .85) for i, color in enumerate(
-    ("b8af95", "dbcca8", "b6a380", "a79c82", "918776", "c7c0a8"))]
+    ("e0ded3", "f5eada", "e9e3d6", "d6d0c3", "c3c1bb", "f1eedc"))]
 BED = [mat("Reef sediment " + str(i), color, .84) for i,color in enumerate(
     ("9d8c74", "aa936e", "c5aa84", "d1ba96", "80786c"))]
 BRONZE = mat("Aged copper fittings", "8f6840", .47, .52)
 METAL = mat("Dark forged balcony iron", "354951", .49, .49)
-SLATE = [mat("Oxide red slate " + str(i), color, .77) for i, color in enumerate(
-    ("a05243", "a75a48", "bf7053", "91504a"))]
 WINDOW = mat("Lake glass", "526775", .36, .08, .12)
 LENS = mat("Ribbed amber lens", "fbb66f", .37, .04, .19)
 OAK = mat("Sealed harbour oak", "7a533a", .89)
@@ -138,7 +137,7 @@ def lighthouse():
             mesh("Lantern glazing",[point(u[0],foot,u[1]),point(v[0],foot,v[1]),
                   point(v[0],foot+.58,v[1]),point(u[0],foot+.58,u[1])],[(0,3,2,1)],WINDOW)
     for y in (16.08,17.34,18.68): ring("Lantern frame band",y,1.53,1.76,.074,METAL)
-    ring("Lantern copper roof plate",18.76,0,2.18,.14,SLATE[3])
+    ring("Lantern copper roof plate",18.76,0,2.18,.14,craft.SEA[1])
     for row in range(6):
         h=18.81+row*.349
         for i in range(24):
@@ -148,9 +147,13 @@ def lighthouse():
             for t in (row/6,(row+1.15)/6):
                 r=max(.12,2.20*(1-t)**1.13) if t<1 else .12
                 verts.extend(point(r*math.cos(q),h+(t-row/6)*2.094,r*math.sin(q)) for q in (a,(a+b)*.5,b))
-            mesh("Overlapping roof slates",verts,[(3,4,1,0),(4,5,2,1)],SLATE[i%4])
+            mesh("Overlapping roof slates",verts,[(3,4,1,0),(4,5,2,1)],craft.SEA[i%4])
     loft("Finial",[(0,20.82,0,.27,.27),(0,21.02,0,.17,.17),(0,21.71,0,.033,.033)],BRONZE,18)
     ring("Refracting hourglass lens",17.34,.92,1.35,.56,LENS,32)
+    craft.finial(0,21.29,0,1.54)
+    for level,radius in [(4.93,2.86),(10.70,2.55),(14.74,2.37)]:
+        ring("Harbor blue navigation band",level,radius-.30,radius,.38,craft.SEA[1])
+        ring("Copper drip edge",level+.21,radius-.13,radius+.045,.085,BRONZE)
     finish("atlas_coast_lighthouse")
 
 
