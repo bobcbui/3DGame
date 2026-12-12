@@ -19,6 +19,7 @@ var rig: Skeleton3D
 var _head := -1
 var _head_origin := Vector3.ZERO
 var _face := PackedVector3Array()
+var _face_bounds := AABB()
 var _scalp := PackedVector3Array()
 var _cranium := AABB()
 var _needs_measurement := true
@@ -43,15 +44,22 @@ func bind(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
 	_rest_axes = rest.basis
 	_head_origin = rest.origin
 	_face = PackedVector3Array()
+	_face_bounds = AABB()
 	_scalp = PackedVector3Array()
 	_needs_measurement = true
 	_opening = Vector4.ZERO
 	_hair.clear()
 	for source in sources:
-		for i in source.roles.size():
-			var paint: ShaderMaterial = source.materials[i]
-			if "HAIR" in String(source.roles[i]) and paint not in _hair:
-				_hair.append(paint)
+		include_hair(source)
+
+func include_hair(source: Dictionary) -> void:
+	for i in source.roles.size():
+		var paint: ShaderMaterial = source.materials[i]
+		if "HAIR" in String(source.roles[i]) and paint not in _hair:
+			_hair.append(paint)
+			if _opening != Vector4.ZERO:
+				paint.set_shader_parameter("hat_opening", _opening)
+				paint.set_shader_parameter("head_from_mesh", _last_frame)
 
 # These are the fitted CPU buffers already produced for rendering, including
 # live vertex updates. Long hair cards, ears below the forehead and accessories
@@ -59,6 +67,7 @@ func bind(skeleton: Skeleton3D, sources: Array[Dictionary]) -> void:
 func observe_surface(role: String, vertices: PackedVector3Array) -> void:
 	if "Face" in role and role.ends_with("_SKIN"):
 		_face = vertices
+		_face_bounds = AABB()
 	elif "HairBack" in role and role.ends_with("_HAIR"):
 		_scalp = vertices
 	else:
@@ -68,11 +77,11 @@ func observe_surface(role: String, vertices: PackedVector3Array) -> void:
 # Rest-space envelope of the already morphed face. GPU streaming means
 # reading the original resource bounds would miss live width and jaw edits.
 func face_bounds() -> AABB:
-	if _face.is_empty(): return AABB()
-	var bounds := AABB(_face[0], Vector3.ZERO)
-	for vertex in _face:
-		bounds = bounds.expand(vertex)
-	return bounds
+	if not _face.is_empty() and not _face_bounds.has_volume():
+		_face_bounds = AABB(_face[0], Vector3.ZERO)
+		for vertex in _face:
+			_face_bounds = _face_bounds.expand(vertex)
+	return _face_bounds
 
 func _measure(eye_y: float) -> void:
 	var top := eye_y

@@ -69,6 +69,11 @@ func _check() -> void:
 			assert(_opening(villager).x > 0.0 and not villager.wardrobe_nodes.hat.visible)
 			assert(villager._overlay_hat.get_parent().bone_name == "J_Bip_C_Head")
 			villager.free()
+		# Introduce the second cap on the same frame as removing a hat.
+		profile.wardrobe = {}
+		profile.merge(Profile.hair_choice("female", 1 - profile.outfit_base), true)
+		avatar.build(profile)
+		assert(_opening(avatar) == Vector4.ZERO)
 		avatar.free()
 		neighbor.free()
 	# Identical slider values on differing head meshes must yield different dimensions.

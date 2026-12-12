@@ -372,7 +372,10 @@ func set_wardrobe_overlays(slots: Array[String], hat_id := "", hat: MeshInstance
 	_overlay_hat = hat
 	_overlay_hair = hair
 	_show_shared_slots()
+	var previous := headwear.hair_opening()
 	_fit_headwear()
+	if previous != headwear.hair_opening():
+		hair_accessory.fit(self)
 
 func _fit_headwear() -> void:
 	var id := _overlay_hat_id
@@ -430,7 +433,7 @@ func _add_alternate_hair(cut: int) -> void:
 		buffer.make_read_only()
 		source.arrays[i] = buffer
 	_alternate_loaded = true
-	headwear.bind(skeleton, sources)
+	headwear.include_hair(source)
 
 func _collect(node: Node, model_path: String, material_cache: Dictionary) -> void:
 	if node is Skeleton3D:
