@@ -303,12 +303,12 @@ func _sync_shared_wardrobe() -> void:
 	_fit_headwear()
 	var backpack := wardrobe_nodes.get("backpack") as BoneAttachment3D
 	if is_instance_valid(backpack):
-		var convert := skeleton.get_bone_global_rest(backpack.bone_idx).basis.inverse()
-		var depth := body_shape.last_shape.z * 0.016
-		var offset := Vector3.BACK * depth
-		if backpack.get_meta("item_id") in ["herb_lilac", "herb_mugwort"]:
-			offset = Vector3(.146 + body_shape.last_shape.y*.012, -.012, -.085-depth)
-		(backpack.get_child(0) as Node3D).position = convert * offset
+		if _wearing_pack():
+			WardrobeAccessories.fit_pack(backpack, body_shape.last_shape, current_style, masculine, equipped.get("top", ""))
+		else:
+			var convert := skeleton.get_bone_global_rest(backpack.bone_idx).basis.inverse()
+			var offset := Vector3(.146 + body_shape.last_shape.y*.012, -.012, -.085-body_shape.last_shape.z*.016)
+			(backpack.get_child(0) as Node3D).position = convert * offset
 	var glasses: Node3D = wardrobe_nodes.get("glasses")
 	if is_instance_valid(glasses):
 		var holder := glasses as BoneAttachment3D

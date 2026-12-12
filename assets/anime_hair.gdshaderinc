@@ -1,3 +1,19 @@
+// The original long cuts are skinned to the head. Keep bangs and temples
+// free, then arc the back over the carry handle before releasing the tips.
+void drape_over_pack(inout vec3 p, vec3 rest, float eye, float skinned_z) {
+    float drop = eye - rest.y;
+    float back = smoothstep(0.006, 0.094, rest.z);
+    float around = smoothstep(-0.030, 0.252, drop);
+    // The pack rotates forward with the chest during a run. The skinned
+    // displacement gives us the lean without uploading another bone matrix.
+    float lean = clamp(rest.z - skinned_z, 0.0, 0.095);
+    float rise = 0.098 * smoothstep(-0.064, 0.288, drop);
+    float reach = 0.152 + 0.67 * (0.155 - rest.z) + 0.25 * lean;
+    p.z += back * reach * around;
+    p.y += back * (rise + 0.565 * lean * smoothstep(-0.047, 0.259, drop));
+    p.x += rest.x * (0.27 * around * (1.0 - back) * smoothstep(-0.024, 0.020, rest.z));
+}
+
 // Both the skinned cards and swept locks supply an eye-relative rest position.
 // Broad colour and the broken ribbon of reflected light span several locks.
 void painted_hair(vec3 dye, vec3 p, float across, float along, float variation,

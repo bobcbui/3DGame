@@ -15,6 +15,7 @@ uniform bool illustrated = false;
 uniform int coat_panel = 0;
 uniform bool hair_material = false;
 uniform bool hair_card = false;
+uniform bool wearing_pack = false;
 uniform bool sculpted_hair = false;
 uniform bool hair_clip = false;
 uniform bool skin_material = false;
@@ -69,7 +70,14 @@ void vertex() {
             // Seat the crossed barrettes on the outside of the swept temple lock.
             VERTEX += vec3(.012,.001,-.010);
         }
+        vec3 skinned = VERTEX;
         band_distance = fit_under_hat(VERTEX);
+        if (wearing_pack && hair_card && !sculpted_hair) {
+            // Let the lower locks leave the hat band before meeting the pack.
+            VERTEX = mix(skinned, VERTEX, smoothstep(-0.180, 0.090, CUSTOM0.y - fringe_eye_height));
+            VERTEX.y = mix(skinned.y, VERTEX.y, smoothstep(-0.012, 0.108, CUSTOM0.y - fringe_eye_height));
+            drape_over_pack(VERTEX, CUSTOM0.xyz, fringe_eye_height, skinned.z);
+        }
     }
 }
 
