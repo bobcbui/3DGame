@@ -129,11 +129,11 @@ func _build_torso(wardrobe: Dictionary) -> void:
 	if jacket:
 		top_field.colourway = 2 if Profile.fit_style(settings) == 1 else 1
 		top_field.accent_color = _trim if top_field.colourway == 2 else _trim.lerp(Color("f8ffeb"), 0.57)
-	_top = _part(_body, "TailoredTop", top_field, AABB(Vector3(-0.44, 0.82, -0.20), Vector3(0.88, 0.70, 0.40)), 0.006, _cloth, "top")
+	_top = _part(_body, "TailoredTop", top_field, AABB(Vector3(-0.44, 0.82, -0.20), Vector3(0.88, 0.70, 0.40)), 0.010, _cloth, "top")
 	_part(_body, "Neck", _loft([
 		Vector4(1.456, 0.067, 0.064, 0.009), Vector4(1.507, 0.044, 0.045, 0.009),
 		Vector4(1.553, 0.041, 0.044, 0.009), Vector4(1.613, 0.050, 0.052, 0.006)]),
-		AABB(Vector3(-0.08, 1.44, -0.07), Vector3(0.16, 0.19, 0.16)), 0.005, _skin, "neck")
+		AABB(Vector3(-0.08, 1.44, -0.07), Vector3(0.16, 0.19, 0.16)), 0.009, _skin, "neck")
 	var collar := {"op":"torus", "offset":Vector3(0, 1.475, 0.008), "major_radius":0.069, "minor_radius":0.012, "scale":Vector3(1,1,0.9)}
 	if jacket:
 		var outer := _loft([
@@ -142,7 +142,7 @@ func _build_torso(wardrobe: Dictionary) -> void:
 		var inner := {"op":"cylinder", "offset":Vector3(0,1.49,0.007), "radius":0.057,"half_height":0.052}
 		var notch := _box(Vector3(0,1.498,-0.067),Vector3(0.011,0.082,0.046),0.003)
 		collar = {"op":"difference", "children":[outer,inner,notch]}
-	_part(_body, "Collar", collar, AABB(Vector3(-0.11,1.445,-0.094),Vector3(0.22,0.092,0.21)),0.0027,
+	_part(_body, "Collar", collar, AABB(Vector3(-0.11,1.445,-0.094),Vector3(0.22,0.092,0.21)),0.0042,
 		_cloth.darkened(0.23) if jacket else _trim, "rib_collar" if jacket else "cloth")
 	if top_id == "cream_knit": return
 	# Follow the changing front surface instead of laying a floating straight zipper.
@@ -154,7 +154,7 @@ func _build_torso(wardrobe: Dictionary) -> void:
 		last = next
 	if jacket: seam.append(_segment(last,Vector3(0,1.522,-0.059),0.0042))
 	_part(_body, "FrontFastening", _union(seam), AABB(Vector3(-0.012,0.91,-0.21),Vector3(0.024,0.624,0.17)),
-		0.0025, Color("b38755"), "zipper")
+		0.0034, Color("b38755"), "zipper")
 	var pull_position := _front_of_torso(torso.sections, 0.0, 1.458) + Vector3(0,0,-0.004)
 	var pull := _union([
 		{"op":"torus", "major_radius":0.007,"minor_radius":0.0023,"rotation_x":PI*0.5},
@@ -208,7 +208,7 @@ func _build_head(wardrobe: Dictionary) -> void:
 		0.70 * lerpf(0.94, 1.06, settings.face_length * 0.01), 0.82)
 	var features := FaceRecipe.landmarks(settings)
 	var face := _part(_head, "FaceAndEars", FaceRecipe.head_field(settings, features),
-		AABB(Vector3(-0.15,-0.056,-0.16),Vector3(0.30,0.415,0.32)), 0.004, _skin, "skin")
+		AABB(Vector3(-0.15,-0.056,-0.16),Vector3(0.30,0.415,0.32)), 0.0055, _skin, "skin")
 	# Each face owns its expression. Sharing it would synchronise all NPC blinks.
 	_portrait = face.material_override.duplicate() as ShaderMaterial
 	face.material_override = _portrait
@@ -218,8 +218,8 @@ func _build_head(wardrobe: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		var y := FaceRecipe.EAR_HEIGHT
 		var ear_bounds := AABB(Vector3(side*0.139-0.023,y-0.035,-0.022),Vector3(0.046,0.070,0.044))
-		_part(_head,"EarPinna",FaceRecipe.ear(side,y),ear_bounds,0.001,_skin,"skin")
-		_part(_head,"EarInnerRidge",FaceRecipe.ear_ridge(side,y),ear_bounds,0.001,_skin.lerp(Color(settings.lip_color),0.25),"skin")
+		_part(_head,"EarPinna",FaceRecipe.ear(side,y),ear_bounds,0.0018,_skin,"skin")
+		_part(_head,"EarInnerRidge",FaceRecipe.ear_ridge(side,y),ear_bounds,0.0018,_skin.lerp(Color(settings.lip_color),0.25),"skin")
 		var eye := _pivot(_head, "EyeLeft" if side < 0 else "EyeRight", Vector3(side * eyes.x, eyes.y, -0.117))
 		eye.rotation.z = side * features.lashes.x
 		eye.scale = Vector3.ONE * lerpf(0.96, 1.13, settings.eye_size * 0.01)
@@ -231,7 +231,7 @@ func _build_hair(wardrobe: Dictionary) -> void:
 	var crown := _ellipsoid(Vector3(0, 0.217, 0.022), Vector3(0.151 * volume, 0.146, 0.151))
 	var cap := {"op": "difference", "children": [crown, _ellipsoid(Vector3(0, 0.209, 0.022), Vector3(0.141 * volume, 0.139, 0.141)), _ellipsoid(Vector3(0, 0.102, -0.12), Vector3(0.165, 0.149, 0.14))]}
 	if hatted: cap = {"op": "intersection", "children": [cap, {"op": "plane", "height": 0.29}]}
-	_part(_head, "HairCrown", cap, AABB(Vector3(-0.18, 0.06, -0.145), Vector3(0.36, 0.32, 0.34)), 0.005, _hair.darkened(0.12), "hair")
+	_part(_head, "HairCrown", cap, AABB(Vector3(-0.18, 0.06, -0.145), Vector3(0.36, 0.32, 0.34)), 0.007, _hair.darkened(0.12), "hair")
 	var locks := {"op":"strand_group", "children":HairRecipe.create(_male, settings, wardrobe)}
 	if hatted: locks.clip = 0.291
 	_part(_head, "LayeredHairLocks", locks, AABB(), 0.0025, _hair, "strand")
@@ -268,7 +268,7 @@ func _build_trousers() -> void:
 	var trouser_field := {"op":"smooth_union", "smoothness":0.023, "children":panels}
 	var style := "denim" if settings.wardrobe.get("pants", "") == "denim" else "trousers"
 	var trousers := _part(_hips, "TailoredTrousers", trouser_field,
-		AABB(Vector3(-0.25,-0.82,-0.15), Vector3(0.50,0.90,0.30)), 0.0075, _pants, style)
+		AABB(Vector3(-0.25,-0.82,-0.15), Vector3(0.50,0.90,0.30)), 0.011, _pants, style)
 	_pants_rig = GarmentSkin.new()
 	_pants_rig.name = "TrouserSkeleton"
 	_hips.add_child(_pants_rig)
@@ -301,7 +301,7 @@ func _build_leg(side: float) -> void:
 	if not low_shoe:
 		boot.sections.append(Vector4(-0.370, 0.054, 0.061, 0.007))
 		boot.sections.append(Vector4(-0.349, 0.057, 0.068, 0.008))
-	_part(foot, "ShoeUpper", boot, AABB(Vector3(-0.075,-0.53,-0.175),Vector3(0.15,0.22,0.27)),0.005,_shoes,"shoe")
+	_part(foot, "ShoeUpper", boot, AABB(Vector3(-0.075,-0.53,-0.175),Vector3(0.15,0.22,0.27)),0.007,_shoes,"shoe")
 	if low_shoe:
 		var laces: Array = []
 		for i in 4:
@@ -313,7 +313,7 @@ func _build_leg(side: float) -> void:
 					var a := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t0)*diagonal,y-t0*0.006)
 					var b := _front_of_torso(boot.sections,lerpf(-0.034,0.034,t1)*diagonal,y-t1*0.006)
 					laces.append(_segment(a,b,0.0028))
-		_part(foot,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.002,_shoes.darkened(0.32) if _male else _shoes.darkened(0.19),"cloth")
+		_part(foot,"CrossedLaces",_union(laces),AABB(Vector3(-0.04,-0.48,-0.16),Vector3(0.08,0.055,0.14)),0.0026,_shoes.darkened(0.32) if _male else _shoes.darkened(0.19),"cloth")
 		var shoe_rim := {"op":"torus", "offset":Vector3(0, -0.423, 0.006), "major_radius":0.052, "minor_radius":0.004, "scale":Vector3(1, 1, 1.18)}
 		_part(foot, "ShoeOpeningTrim", shoe_rim, AABB(Vector3(-0.065, -0.435, -0.065), Vector3(0.13, 0.025, 0.145)), 0.005, _shoes.darkened(0.25), "leather")
 	var outsole := _loft([
@@ -322,7 +322,7 @@ func _build_leg(side: float) -> void:
 		Vector4(-0.514, 0.061, 0.122, -0.038),
 		Vector4(-0.502, 0.061, 0.123, -0.038),
 		Vector4(-0.497, 0.058, 0.119, -0.038)])
-	var sole := _part(foot, "Sole", outsole, AABB(Vector3(-0.08,-0.54,-0.18),Vector3(0.16,0.06,0.29)),0.004,
+	var sole := _part(foot, "Sole", outsole, AABB(Vector3(-0.08,-0.54,-0.18),Vector3(0.16,0.06,0.29)),0.0065,
 		_shoes.darkened(0.32),"sole")
 	if _support_outline.is_empty():
 		# Both soles share a profile. All three leg pivots bend around X, so
@@ -366,7 +366,7 @@ func _build_arm(side: float) -> void:
 		_segment(Vector3(-side * 0.018,-0.021,0.006),joint,0.016,0.011),
 		_segment(joint,Vector3(-side * 0.044,-0.078,0.035),0.011,0.0075)]}
 	var field := {"op":"smooth_union", "smoothness":0.005, "children":[palm, _union(fingers), thumb]}
-	_part(hand, "PalmAndFingers", field, AABB(Vector3(-0.063,-0.147,-0.029), Vector3(0.126,0.18,0.082)), 0.0026, _skin, "skin")
+	_part(hand, "PalmAndFingers", field, AABB(Vector3(-0.063,-0.147,-0.029), Vector3(0.126,0.18,0.082)), 0.0034, _skin, "skin")
 	_hands.append(hand)
 	_arms.append(shoulder)
 	_elbows.append(elbow)

@@ -300,9 +300,10 @@ static func _build_strands(group: Dictionary, step: float, use_native: bool) -> 
 	# Sample a straight SDF in strand coordinates, then transport its zero
 	# surface along each spine. World-space sampling used to lose the last
 	# few millimetres of every tapered tip between adjacent grid planes.
-	var field := {"op":"cylinder", "radius":1.0, "half_height":6.0}
-	var box := AABB(Vector3(-1.48,-6.48,-1.48),Vector3(2.96,12.96,2.96))
-	var shape := build_mesh(field, box, clampf(step * 152.0, 0.24, 0.56), use_native)
+	const HALF_LENGTH := 4.75
+	var field := {"op":"cylinder", "radius":1.0, "half_height":HALF_LENGTH}
+	var box := AABB(Vector3(-1.5,-5.25,-1.5),Vector3(3.0,10.5,3.0))
+	var shape := build_mesh(field, box, clampf(step * 211.0, 0.25, 0.57), use_native)
 	var source: PackedVector3Array = shape.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var remap := PackedInt32Array()
 	var indices := {}
@@ -312,8 +313,8 @@ static func _build_strands(group: Dictionary, step: float, use_native: bool) -> 
 			indices[p] = coords.size()
 			# Project the cylinder wall back onto the exact circular cross-section.
 			var v := Vector2(p.x, p.z)
-			if absf(p.y) < 5.99 or v.length_squared() > 0.88: v = v.normalized()
-			coords.append(Vector3(v.x, clampf((p.y + 6.0) / 12.0, 0.0, 1.0), v.y))
+			if absf(p.y) < HALF_LENGTH - 0.01 or v.length_squared() > 0.88: v = v.normalized()
+			coords.append(Vector3(v.x, clampf((p.y + HALF_LENGTH) / (2.0 * HALF_LENGTH), 0.0, 1.0), v.y))
 		remap.append(indices[p])
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
