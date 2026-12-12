@@ -104,8 +104,44 @@ func _check() -> void:
 							used[robe.skin.get_bind_name(joints[j + k])] = true
 					assert(absf(total - 1.0) < 0.0002)
 			assert(used.has(&"J_Bip_C_Hips") and used.has(&"J_Bip_C_UpperChest"), layered.get_item_name(item))
+		_check_equipment_updates(lean, style)
 		lean.animate(0.016, 4.0)
 		lean.free()
 		broad.free()
 	print("MORPH_GARMENT_FIT_OK: per-wearer cloth, live waist anchors, both rigs, layered costumes and first-person sleeves")
 	quit()
+
+func _check_equipment_updates(actor: MorphAvatar, style: int) -> void:
+	var data := Profile.defaults()
+	data.outfit_base = style
+	data.merge(Profile.hair_choice("female", 1), true)
+	data.wardrobe = {"top":"cream_knit", "backpack":"forest_pack", "hat":"navy_cap"}
+	actor.build(data)
+	var before := actor.wardrobe_nodes.duplicate()
+	var holder: BoneAttachment3D = before.backpack
+	var pack := holder.get_child(0) as MeshInstance3D
+	var original := pack.mesh
+	data.wardrobe.shoes = "cream_shoes"
+	actor.build(data)
+	for slot in before:
+		assert(actor.wardrobe_nodes[slot] == before[slot])
+	assert(pack.mesh == original)
+	data.wardrobe.top = "night_jacket"
+	actor.build(data)
+	assert(actor.wardrobe_nodes.top != before.top and actor.wardrobe_nodes.backpack == holder)
+	assert(pack.mesh != original)
+	data.wardrobe.top = "cream_knit"
+	actor.build(data)
+	assert(pack.mesh == original)
+	data.wardrobe.pants = "denim"
+	actor.build(data)
+	assert(not actor.wardrobe_nodes.has("original"))
+	assert(is_equal_approx(actor.wardrobe_nodes.top.get_active_material(0).get_shader_parameter("waistband_room"), 0.008))
+	for id in ["forest_pack", "violet_pack", "sand_pack", "herb_mugwort"]:
+		data.wardrobe.backpack = id
+		actor.build(data)
+		var item: MeshInstance3D = actor.wardrobe_nodes.backpack.get_child(0)
+		assert(item.mesh.get_aabb().has_volume() and item.transform.is_finite())
+		for source in actor.sources:
+			if not source.node.visible or not source.has("hair_variant"): continue
+			assert(source.materials[0].get_shader_parameter("wearing_pack") == (id != "herb_mugwort"))

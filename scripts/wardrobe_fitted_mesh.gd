@@ -18,7 +18,10 @@ static func fitted(rig: Skeleton3D, data: Dictionary, style: int, slot: String, 
 	if piece:
 		# Each baked item has a single fabric across its surfaces. Only the fit
 		# parameters belong to the wearer; the skinned mesh remains shared.
-		piece.material_override = piece.mesh.surface_get_material(0).duplicate()
+		var cloth := piece.mesh.surface_get_material(0).duplicate() as ShaderMaterial
+		if cloth.next_pass:
+			cloth.next_pass = cloth.next_pass.duplicate()
+		piece.material_override = cloth
 	return piece
 
 static func original_cut(role: String, style: int) -> int:

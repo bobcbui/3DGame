@@ -51,7 +51,7 @@ var _next_blink := -1.0
 var _blink_amount := 0.0
 var _blink_random := RandomNumberGenerator.new()
 var wardrobe_nodes: Dictionary[String, Node3D] = {}
-var _wardrobe_signature := []
+var _wardrobe_signature := {}
 var _last_clothing_shape := Vector3(INF, INF, INF)
 var _wardrobe_overlays: Array[String] = []
 # Keep the two imported scenes available across creator and exploration instances.
@@ -266,32 +266,42 @@ func _setup_model(style: int,male := false) -> void:
 
 func _sync_shared_wardrobe() -> void:
 	var equipped := Wardrobe.clean(settings.get("wardrobe"))
-	var signature := [equipped, settings.outfit_color if current_style != 1 and equipped.has("top") != equipped.has("pants") else ""]
+	# Keep independent slots mounted. Victoria's one-piece dress has a split
+	# section only when exactly one half is replaced. Its tint belongs to it.
+	var signature := equipped.duplicate()
+	if current_style == 0 and equipped.has("top") != equipped.has("pants"):
+		signature.original = [equipped.has("top"), settings.outfit_color]
 	var outfit_changed := signature != _wardrobe_signature
+	var pack_changed: bool = _last_clothing_shape != body_shape.last_shape or (
+		signature.get("backpack") != _wardrobe_signature.get("backpack") or
+		signature.get("top") != _wardrobe_signature.get("top"))
 	if outfit_changed:
 		var body := {}
 		for source: Dictionary in sources:
 			if String(source.node.name).begins_with("Body"):
 				body = source
 				break
-		for old in wardrobe_nodes.values():
+		for slot: String in wardrobe_nodes.keys():
+			if signature.get(slot) == _wardrobe_signature.get(slot):
+				continue
+			var old := wardrobe_nodes[slot]
 			if is_instance_valid(old):
 				old.hide()
 				old.queue_free()
-		wardrobe_nodes.clear()
+			wardrobe_nodes.erase(slot)
 		if not body.is_empty():
 			_update_base_clothes(body, equipped)
-			if current_style != 1 and equipped.has("top") != equipped.has("pants"):
-				var skirt := WardrobeFitted.original_dress(skeleton, body, equipped.has("top"), render_layer)
-				if skirt:
-					wardrobe_nodes["original"] = skirt
-		for slot: String in equipped:
-			var id: String = equipped[slot]
+		for slot: String in signature:
+			if wardrobe_nodes.has(slot):
+				continue
 			var piece: Node3D
 			if WardrobeAccessories.BONES.has(slot):
-				piece = WardrobeAccessories.mount(skeleton, slot, id, render_layer)
+				piece = WardrobeAccessories.mount(skeleton, slot, equipped[slot], render_layer)
 			elif not body.is_empty():
-				piece = WardrobeFitted.fitted(skeleton, body, current_style, slot, id, render_layer)
+				if slot == "original":
+					piece = WardrobeFitted.original_dress(skeleton, body, equipped.has("top"), render_layer)
+				else:
+					piece = WardrobeFitted.fitted(skeleton, body, current_style, slot, equipped[slot], render_layer)
 			if piece:
 				wardrobe_nodes[slot] = piece
 		_wardrobe_signature = signature
@@ -302,7 +312,7 @@ func _sync_shared_wardrobe() -> void:
 		clothing_fit_changed.emit()
 	_fit_headwear()
 	var backpack := wardrobe_nodes.get("backpack") as BoneAttachment3D
-	if is_instance_valid(backpack):
+	if pack_changed and is_instance_valid(backpack):
 		if _wearing_pack():
 			WardrobeAccessories.fit_pack(backpack, body_shape.last_shape, current_style, masculine, equipped.get("top", ""))
 		else:
