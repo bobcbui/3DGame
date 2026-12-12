@@ -7,6 +7,7 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
+uniform vec3 tip_displacement = vec3(0.0);
 uniform bool rib_collar = false;
 uniform bool sole = false;
 uniform bool shoe = false;
@@ -31,6 +32,9 @@ vec3 to_linear(vec3 value) {
 
 void vertex() {
     head_point = VERTEX;
+    if (strand_material) {
+        VERTEX += tip_displacement * smoothstep(0.47, 1.0, UV.y);
+    }
     if (portrait && VERTEX.z < -0.04) {
         // Slight orbital recess around a convex lens, continuous through the cheek.
         vec2 p = (vec2(abs(VERTEX.x), VERTEX.y) - eyes.xy) / eyes.zw;

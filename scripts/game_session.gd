@@ -1,7 +1,6 @@
 extends "res://scripts/interface.gd"
 ## Minimal contract shared by all lobby-launched games.
-## Keeping this layer free of avatar/model dependencies lets model-free game
-## variants (such as the SDF prototype) enter through the same lobby flow.
+## Each game chooses its own scene and character dependencies.
 
 signal cosmetic_earned(id: String)
 signal exit_requested

@@ -1,7 +1,5 @@
 extends RefCounted
-## Small, bounded SDF-to-mesh pipeline for the model-free game variant.
-## Every visible 3D asset in this variant is sampled from a signed-distance
-## field and polygonized at runtime; no imported mesh asset is referenced.
+## Bounded SDF extraction for island scenery and procedural character parts.
 
 const Native := preload("res://games/sdf/sdf_native_mesher.gd")
 

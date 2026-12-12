@@ -1,11 +1,11 @@
 extends Node3D
 ## Compact, walkable SDF-built island. The field descriptions below are the
-## source geometry for the land, water, paths, castle, furnishings and NPCs.
+## source geometry for the land, water, paths, castle and furnishings.
 
 signal progress_changed(percent: float, detail: String)
 
 const Mesher := preload("res://games/sdf/sdf_mesher.gd")
-const Avatar := preload("res://games/sdf/sdf_avatar.gd")
+const Avatar := preload("res://games/sdf/hybrid_avatar.gd")
 
 const STONE := Color("#8e9daa")
 const LIGHT_STONE := Color("#c0b8a5")
@@ -140,6 +140,15 @@ func _build_lighting() -> void:
 	fill.light_energy = 0.13
 	fill.shadow_enabled = false
 	add_child(fill)
+	# A broad, warm sky bounce for the shaded side of characters. The shore
+	# and white stone already receive enough fill from the environment.
+	var bounce := DirectionalLight3D.new()
+	bounce.name = "CharacterBounce"
+	bounce.light_cull_mask = Avatar.CHARACTER_LAYER
+	bounce.rotation_degrees = Vector3(-8, 162, 0)
+	bounce.light_color = Color("#ffecda")
+	bounce.light_energy = 0.32
+	add_child(bounce)
 
 func _build_castle(show_progress: bool) -> void:
 	var castle_origin := Vector3(0, base_height, -4.0)
@@ -330,7 +339,7 @@ func _build_people_and_furnishings(show_progress: bool) -> void:
 		var avatar := Avatar.new()
 		avatar.name = str(person.name)
 		avatar.position = person.position
-		avatar.rotation.y = 0.0
+		avatar.rotation.y = atan2(person.position.x, person.position.z - 3.1)
 		add_child(avatar)
 		avatar.build(person)
 		people.append(person)

@@ -1,5 +1,5 @@
 extends "res://scripts/game_session.gd"
-## Playable, model-free SDF variant of the island personal-space game.
+## Playable SDF variant of the island personal-space game.
 
 signal jumped
 
@@ -10,7 +10,7 @@ const UiStyle := preload("res://games/cultivation/cultivation_ui_style.gd")
 const Glyphs := preload("res://games/cultivation/cultivation_ui_glyphs.gd")
 const HotbarSlot := preload("res://games/cultivation/cultivation_hud_slot.gd")
 const Island := preload("res://games/sdf/sdf_island.gd")
-const SdfAvatar := preload("res://games/sdf/sdf_avatar.gd")
+const HybridAvatar := preload("res://games/sdf/hybrid_avatar.gd")
 
 const WALK_SPEED := 4.35
 const RUN_SPEED := 7.15
@@ -24,7 +24,7 @@ const SIDE_WIDTH := 240.0
 
 var world: Island
 var player: CharacterBody3D
-var avatar: SdfAvatar
+var avatar: HybridAvatar
 var camera: Camera3D
 var viewport: SubViewport
 var _world_surface: SubViewportContainer
@@ -100,10 +100,6 @@ func _ready() -> void:
 	set_physics_process(false)
 	set_process_input(false)
 	_mouse_look.set_released(true)
-	if character_data.is_empty():
-		character_data = Profile.defaults()
-	else:
-		character_data = Profile.validate(character_data)
 	if is_loading():
 		await _stage(3.0, "正在创建独立的 SDF 游戏场景")
 	_build_theme()
@@ -117,7 +113,7 @@ func _ready() -> void:
 	else:
 		world.build(false)
 	if is_loading():
-		await _stage(89.0, "正在创建 SDF 人物与碰撞体")
+		await _stage(89.0, "正在装配人物、服装与碰撞体")
 	_build_player()
 	_build_camera()
 	_build_hud()
@@ -188,6 +184,14 @@ func _build_player() -> void:
 	player.name = "SdfPlayer"
 	player.position = world.player_spawn()
 	player.floor_snap_length = 0.26
+	world.add_child(player)
+	avatar = HybridAvatar.new()
+	avatar.name = "SdfUnifiedAvatar"
+	player.add_child(avatar)
+	if not avatar.build(character_data):
+		push_warning("Unsupported character DNA, using the lobby default")
+		avatar.build(Profile.defaults())
+	character_data = avatar.settings
 	var collider := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	var height_factor := Profile.height_factor(character_data)
@@ -196,11 +200,7 @@ func _build_player() -> void:
 	collider.shape = capsule
 	collider.position.y = capsule.height * 0.5
 	player.add_child(collider)
-	world.add_child(player)
-	avatar = SdfAvatar.new()
-	avatar.name = "SdfUnifiedAvatar"
-	avatar.build(character_data)
-	player.add_child(avatar)
+	avatar.rig.motion.follow_ground(player)
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
@@ -642,9 +642,13 @@ func _physics_process(delta: float) -> void:
 	if player.position.y < -2.0 or absf(player.position.x) > 33.0 or absf(player.position.z) > 33.0:
 		player.position = world.player_spawn()
 		player.velocity = Vector3.ZERO
-	if velocity.length() > 0.15:
+	var previous_yaw := avatar.rotation.y
+	if not direction.is_zero_approx():
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-12.0 * delta))
-	avatar.animate(delta, velocity.length(), player.is_on_floor(), player.velocity.y)
+	var turn_rate := angle_difference(previous_yaw, avatar.rotation.y) / maxf(delta, 0.0001)
+	var normal := player.get_floor_normal() if player.is_on_floor() else Vector3.UP
+	var actual_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	avatar.animate(delta, actual_speed, player.is_on_floor(), player.velocity.y, turn_rate, normal)
 	world.animate_residents(delta)
 	_update_camera(delta)
 	_update_prompt()

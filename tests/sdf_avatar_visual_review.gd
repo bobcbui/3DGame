@@ -1,10 +1,11 @@
 extends SceneTree
-## Manual quality gate only. Imported lobby avatars are reference subjects;
-## the production SDF scene does not depend on this script or their meshes.
+## Compare the shared lobby baseline with the island runtime or its pure
+## SDF reference. Append -- --pure-sdf to check the latter independently.
 ## Godot --path . --script res://tests/sdf_avatar_visual_review.gd
 
 const Profile := preload("res://scripts/character_profile.gd")
 const LobbyAvatar := preload("res://scripts/rigged_avatar.gd")
+const Hybrid := preload("res://games/sdf/hybrid_avatar.gd")
 const SdfAvatar := preload("res://games/sdf/sdf_avatar.gd")
 var _views: Array[Dictionary] = []
 var _portrait := false
@@ -16,7 +17,9 @@ func _initialize() -> void:
 	call_deferred("_build")
 
 func _build() -> void:
-	root.title = "人物质量对比 · 大厅基准 / SDF"
+	var pure := "--pure-sdf" in OS.get_cmdline_user_args()
+	var variant := "纯 SDF" if pure else "混合人物"
+	root.title = "人物质量对比 · 大厅基准 / " + variant
 	root.show()
 	var ui := VBoxContainer.new()
 	root.add_child(ui)
@@ -29,7 +32,7 @@ func _build() -> void:
 	ui.theme = theme
 	var bar := HBoxContainer.new()
 	ui.add_child(bar)
-	for entry: Array in [["全身", _frame.bind(false)], ["脸部", _frame.bind(true)], ["正面", _turn.bind(0.0)], ["侧面", _turn.bind(PI * 0.5)], ["背面", _turn.bind(PI)], ["静立", _pose.bind(0.0)], ["行走", _pose.bind(3.65)], ["奔跑", _pose.bind(7.15)]]:
+	for entry: Array in [["全身", _frame.bind(false)], ["脸部", _frame.bind(true)], ["正面", _turn.bind(0.0)], ["斜侧", _turn.bind(PI / 4.0)], ["侧面", _turn.bind(PI * 0.5)], ["背面", _turn.bind(PI)], ["静立", _pose.bind(0.0)], ["行走", _pose.bind(3.65)], ["奔跑", _pose.bind(7.15)]]:
 		var button := Button.new()
 		button.text = entry[0]
 		button.pressed.connect(entry[1])
@@ -46,7 +49,7 @@ func _build() -> void:
 			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(column)
 			var title := Label.new()
-			title.text = ("SDF · " if sdf else "大厅基准 · ") + ("女" if gender == "female" else "男")
+			title.text = (variant + " · " if sdf else "大厅基准 · ") + ("女" if gender == "female" else "男")
 			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			column.add_child(title)
 			var surface := SubViewportContainer.new()
@@ -67,15 +70,27 @@ func _build() -> void:
 			var data := Profile.defaults(gender)
 			# Compare the same ordinary outfit on both renderers.
 			data.wardrobe = {"top":"mint_jacket", "pants":"denim", "shoes":"cream_shoes"}
-			var actor: Node3D = SdfAvatar.new() if sdf else LobbyAvatar.spawn_in_world(world, data, PI)
+			if "--accessories" in OS.get_cmdline_user_args():
+				data.merge(Profile.hair_choice(gender, 1), true)
+				data.wardrobe.merge({"hat":"navy_cap" if gender == "male" else "field_hat",
+					"glasses":"round_gold" if gender == "male" else "square_ink", "backpack":"sand_pack"})
+			var actor: Node3D
 			if sdf:
+				actor = SdfAvatar.new() if pure else Hybrid.new()
 				world.add_child(actor)
 				actor.build(data)
+			else:
+				actor = LobbyAvatar.spawn_in_world(world, data, PI)
 			var bounds := _measure(actor)
 			var factor := 1.95 / bounds.size.y
 			actor.scale *= factor
 			actor.position.y -= bounds.position.y * factor
-			var eye_height: float = actor._head.global_position.y + actor._head.global_basis.y.length() * 0.13 if sdf else actor.position.y + actor.eye_y * actor.model.scale.y * actor.scale.y
+			var eye_height: float
+			if sdf and pure:
+				eye_height = actor._head.global_position.y + actor._head.global_basis.y.length() * 0.13
+			else:
+				var base: LobbyAvatar = actor.rig if sdf else actor
+				eye_height = base.skeleton.to_global(Vector3.UP * base.eye_y).y
 			_views.append({"actor":actor, "camera":camera, "sdf":sdf, "eye":eye_height})
 			await process_frame
 	_status.text = "同为 1.95 米 · 相同镜头与灯光"

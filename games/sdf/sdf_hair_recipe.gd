@@ -24,7 +24,7 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 			point += whorl * (1.0 - t) * (1.0 - t)
 			point.y += (0.014 if male else 0.009) * (1.0 - t)
 			path.append(point)
-		locks.append(_lock(path, (0.023 if short else 0.027) * volume, 0.010, i))
+		locks.append(curve_lock(path, (0.023 if short else 0.027) * volume, 0.010, i))
 	# Sculpt the part and flyaways independently of the underlying crown.
 	var tips := [-0.140,-0.120,-0.094,-0.079,-0.048,-0.018,-0.006,0.028,0.045,0.074,0.102,0.123,0.140]
 	if male: tips = [-0.135, -0.106, -0.095, -0.041, -0.015, 0.023, 0.082, 0.117, 0.137]
@@ -46,14 +46,14 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 		if male and not short: bend.y += 0.031
 		var tip := Vector3(x, height, -0.144 + x*x * 3.33)
 		var width := (0.032 if male else 0.024) + 0.004 * variation
-		locks.append(_lock([root, arch, bend, tip], width, 0.011, i + 31))
+		locks.append(curve_lock([root, arch, bend, tip], width, 0.011, i + 31))
 		if not male or absf(x) > 0.082:
 			# Shorter underlayer fills the hairline without a visible straight cap.
 			var inner := tip + Vector3(0.012, 0.009 + 0.009 * cos(i), 0.006)
-			locks.append(_lock([root, arch * 0.975, bend + Vector3(0.006,0.004,0.012), inner],
+			locks.append(curve_lock([root, arch * 0.975, bend + Vector3(0.006,0.004,0.012), inner],
 				width * 0.87, 0.007, i + 87))
 		if i % 4 == 1:
-			locks.append(_lock([root, arch * 1.02, bend + Vector3(-0.009,0,-0.010),
+			locks.append(curve_lock([root, arch * 1.02, bend + Vector3(-0.009,0,-0.010),
 				tip + Vector3(-0.010,-0.008,-0.008)], 0.0068, 0.0035, i + 61))
 	for side: float in [-1.0, 1.0]:
 		# Overlap the temples and ears with strands draping from the part.
@@ -79,7 +79,7 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 			var mid := _scalp(angle, 0.87, 0.020 + 0.005 * cos(layer * 2.1), volume)
 			var drape := _scalp(angle, 1.61, 0.008 + 0.007 * sin(layer), volume)
 			var turn := drape.lerp(tip, 0.54) + Vector3(side * 0.007, 0, -0.015 if f < 0.4 else 0.004)
-			locks.append(_lock([root, mid, drape, turn, tip], 0.023, 0.009, 72 + layer + int(side)))
+			locks.append(curve_lock([root, mid, drape, turn, tip], 0.023, 0.009, 72 + layer + int(side)))
 	# Long back layers use curved paths and keep their lower ends outside clothes.
 	var length := lerpf(0.16, 0.55, float(settings.hair_length) / 100.0) if not male else lerpf(0.075, 0.22, float(settings.hair_length) / 100.0)
 	if short: length = 0.13 if male else 0.21
@@ -95,14 +95,14 @@ static func create(male: bool, settings: Dictionary, wardrobe: Dictionary) -> Ar
 		arch.z += 0.004 * sin(i * 1.3)
 		var middle := Vector3(x * 1.07, 0.17, 0.193 - x*x * 2.0)
 		var lower := Vector3(x * 1.22 - wave * 0.56, lerpf(0.17,tip.y,0.66), 0.32 if pack else 0.205 if long_back else 0.145)
-		locks.append(_lock([root, arch, middle, lower, tip], 0.022, 0.009, i + 67))
+		locks.append(curve_lock([root, arch, middle, lower, tip], 0.022, 0.009, i + 67))
 	return locks
 
 static func _scalp(angle: float, slope: float, lift: float, volume: float) -> Vector3:
 	var p := Vector3(sin(angle) * sin(slope) * 0.151 * volume, cos(slope) * 0.146, -cos(angle) * sin(slope) * 0.151)
 	return SCALP + p + p.normalized() * lift
 
-static func _lock(path: Array, breadth: float, thickness: float, index: int) -> Dictionary:
+static func curve_lock(path: Array, breadth: float, thickness: float, index: int, scalp := SCALP) -> Dictionary:
 	var spine := PackedVector3Array()
 	var widths := PackedVector3Array()
 	var depths := PackedVector3Array()
@@ -113,7 +113,7 @@ static func _lock(path: Array, breadth: float, thickness: float, index: int) -> 
 		var t := float(i) / 24.0
 		var center := _curve(path, t)
 		var tangent := (_curve(path, minf(1.0, t + 0.004)) - _curve(path, maxf(0.0, t - 0.004))).normalized()
-		var outward := (center - SCALP).normalized()
+		var outward := (center - scalp).normalized()
 		var width := tangent.cross(outward).normalized()
 		if i > 0:
 			width = (previous_width - tangent * previous_width.dot(tangent)).normalized()

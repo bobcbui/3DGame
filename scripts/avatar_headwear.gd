@@ -62,6 +62,15 @@ func observe_surface(role: String, vertices: PackedVector3Array) -> void:
 		return
 	_needs_measurement = true
 
+# Rest-space envelope of the already morphed face. GPU streaming means
+# reading the original resource bounds would miss live width and jaw edits.
+func face_bounds() -> AABB:
+	if _face.is_empty(): return AABB()
+	var bounds := AABB(_face[0], Vector3.ZERO)
+	for vertex in _face:
+		bounds = bounds.expand(vertex)
+	return bounds
+
 func _measure(eye_y: float) -> void:
 	var top := eye_y
 	for surface: PackedVector3Array in [_face, _scalp]:

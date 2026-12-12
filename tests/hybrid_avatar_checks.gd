@@ -1,0 +1,73 @@
+extends SceneTree
+
+const Hybrid := preload("res://games/sdf/hybrid_avatar.gd")
+const DNA := preload("res://scripts/character_dna.gd")
+const Profile := preload("res://scripts/character_profile.gd")
+
+func _initialize() -> void:
+	create_timer(45.0, true, false, true).timeout.connect(func():
+		push_error("Hybrid character checks timed out")
+		quit(1))
+	_run.call_deferred()
+
+func _triangles(actor: Hybrid) -> int:
+	var total := 0
+	for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):
+		if not part.is_visible_in_tree(): continue
+		for i in part.mesh.get_surface_count():
+			var indices: int = part.mesh.surface_get_array_index_len(i)
+			total += (indices if indices else part.mesh.surface_get_array_len(i)) / 3
+	return total
+
+func _run() -> void:
+	var actor := Hybrid.new()
+	root.add_child(actor)
+	for gender: String in Profile.GENDERS:
+		for cut in 3:
+			var data := Profile.defaults(gender)
+			data.merge(Profile.hair_choice(gender, cut), true)
+			data.body_build = float(cut * 50)
+			data.face_width = float(100 - cut * 50)
+			data.wardrobe = {"top":"mint_jacket", "pants":"denim", "shoes":"cream_shoes"}
+			if cut != 0:
+				data.wardrobe.merge({"hat":"field_hat" if cut == 1 else "navy_cap",
+					"glasses":"round_gold" if cut == 1 else "square_ink", "backpack":"forest_pack"})
+			var packet := DNA.encode(data, 700 + cut)
+			var start := Time.get_ticks_msec()
+			assert(actor.build(packet))
+			print(gender, " cut=", cut, " rebuild_ms=", Time.get_ticks_msec()-start, " triangles=", _triangles(actor))
+			assert(actor.export_dna() == packet)
+			assert(actor.settings == data and actor.rig.masculine == (gender == "male"))
+			assert(actor.rig.expression_face.mesh.get_blend_shape_count() == 4)
+			assert(actor.rig.wardrobe_nodes.size() == data.wardrobe.size())
+			assert(actor.locks.attachment.get_parent() == actor.rig.skeleton)
+			assert(actor.locks.attachment.bone_idx == actor.rig.skeleton.find_bone("J_Bip_C_Head"))
+			assert(actor.rig.skeleton.global_basis.z.normalized().is_equal_approx(Vector3.BACK))
+			var height := (actor.rig.head_y + 0.215) * actor.rig.skeleton.global_basis.get_scale().y
+			assert(is_equal_approx(height, 1.90 * Profile.height_factor(data)))
+			var hair := actor.locks.strands.mesh
+			assert(hair.get_surface_count() == 1 and hair.resource_path.is_empty())
+			for p: Vector3 in hair.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				assert(p.is_finite() and absf(p.x) < 0.20)
+			var other := Hybrid.new()
+			root.add_child(other)
+			assert(other.build(packet))
+			assert(other.locks.strands.mesh == hair)
+			assert(other.locks.strands.material_override != actor.locks.strands.material_override)
+			assert(other.rig.skeleton != actor.rig.skeleton)
+			var moving := false
+			for i in 100:
+				actor.animate(1.0/60.0, 7.15, i < 20 or i > 56, 7.1 - i * 0.22, 3.5)
+				var head := actor.rig.skeleton.get_bone_global_pose(actor.locks.attachment.bone_idx)
+				assert(head.is_finite() and actor.locks._offset.length() < 0.015)
+				moving = moving or actor.locks._offset.length() > 0.0001
+			assert(moving and other.locks._offset.is_zero_approx())
+			other.free()
+			packet.hair.hair_color = "#885544"
+			assert(actor.build(packet) and actor.locks.strands.mesh == hair)
+			assert(not actor.build({"version":99}) and actor.locks.strands.mesh == hair)
+			await process_frame
+			assert(actor.find_children("TempleLocks", "BoneAttachment3D", true, false).size() == 1)
+	actor.free()
+	print("HYBRID_AVATAR_OK")
+	quit()
