@@ -6,6 +6,7 @@ signal progress_changed(percent: float, detail: String)
 
 const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Surfaces := Models.Surfaces
+const Recipe := Models.Recipe
 const Terrain := preload("res://games/sdf/island_terrain.gd")
 const Grove := preload("res://games/sdf/island_grove.gd")
 const Meadow := preload("res://games/sdf/island_meadow.gd")
@@ -350,8 +351,19 @@ func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AA
 		material = Surfaces.npr(Facade, params)
 	else:
 		material = Surfaces.painted()
-	var mesh := models.resolve(recipe, bounds, step)
-	var instance := models.place(parent, node_name, mesh, material, origin, collision)
+	var part := Recipe.new()
+	part.material = material
+	if node_name == "SDFDoorLeaf":
+		# Bake the original outline once. The hinge and its box collider own motion.
+		part.kind = Recipe.Kind.INTERACTIVE
+		part.mesh = models.resolve(recipe, bounds, step)
+	else:
+		part.kind = Recipe.Kind.BUILDING
+		part.field = recipe
+		part.bounds = bounds
+		part.step = step
+		part.solid = collision
+	var instance := models.spawn(parent, node_name, part, origin) as MeshInstance3D
 	if instance and not collision:
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return instance

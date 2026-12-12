@@ -2,6 +2,8 @@ extends RefCounted
 ## One instance per game session. Geometry is immutable after construction.
 ## A supplied mesh retains its UVs, blend shapes and skinning data on fallback.
 
+const Recipe := preload("res://engine/geometry/model_recipe.gd")
+const GaussianView := preload("res://engine/gaussian/gaussian_view.gd")
 const SDF := preload("res://engine/geometry/sdf_mesher.gd")
 const CurveSweep := preload("res://engine/geometry/curve_sweep.gd")
 const Surfaces := preload("res://engine/rendering/surfaces.gd")
@@ -55,3 +57,42 @@ func place(parent: Node3D, label: String, mesh: Mesh, material: Material,
 	instance.position = Vector3.ZERO if solid else origin
 	root.add_child(instance)
 	return instance
+
+
+## One game-facing dispatch point. A scene can carry its own skeleton, scripts
+## and authored collision. A missing optional scan never removes that fallback.
+func spawn(parent: Node3D, label: String, recipe: Recipe, origin := Vector3.ZERO) -> Node3D:
+	var selected := recipe.preferred()
+	if selected == Recipe.Backend.GAUSSIAN and not recipe.scan_path.is_empty():
+		var cloud := GaussianView.Cloud.read(recipe.scan_path) as GaussianView.Cloud
+		if cloud != null:
+			var view := GaussianView.new()
+			view.name = label
+			view.position = origin
+			view.configure(cloud)
+			parent.add_child(view)
+			return view
+	var mesh := recipe.mesh
+	if selected == Recipe.Backend.SDF:
+		mesh = resolve(recipe.field, recipe.bounds, recipe.step, mesh)
+	if mesh:
+		var static_collision := recipe.solid and selected == Recipe.Backend.SDF
+		return place(parent, label, mesh, recipe.material, origin, static_collision)
+	if recipe.scene:
+		return instantiate_scene(parent, recipe.scene, origin, 0.0, 1.0, label)
+	return null
+
+
+static func instantiate_scene(parent: Node3D, asset: PackedScene, point: Vector3,
+		yaw := 0.0, size := 1.0, label := "") -> Node3D:
+	var node := asset.instantiate()
+	if not node is Node3D:
+		if node: node.free()
+		return null
+	var model := node as Node3D
+	if not label.is_empty(): model.name = label
+	model.position = point
+	model.rotation.y = yaw
+	model.scale = Vector3.ONE * size
+	parent.add_child(model)
+	return model
