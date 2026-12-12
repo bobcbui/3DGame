@@ -14,6 +14,7 @@ from estate_market_gallery import hanging_ivy, wall_roof
 from estate_moon_streets import leaded_diamonds, lower_walls, market_ashlar, market_slate, slate_courses
 from estate_old_town import masonry_ring
 from estate_woodland import OAK_BARK, bark_tube
+import estate_craft as craft
 from princess_estate import beam, box, loft, mat, mesh, point
 
 
@@ -61,6 +62,23 @@ def upper_wall(width, depth, bottom, top, windows, glass_paint=glass, planters=T
             box("Jettied corner post", (end, (bottom + top) / 2, z), (.23, top - bottom, .24), oak, .029)
             timber("Diagonal bracing in end panels", (end, top - .34, z),
                    (end - sign * .84, bottom + .27, z), .15, .16)
+    # The back and gable ends face the walk along the water. Give them their own
+    # bays instead of repeating the entrance, and leave the quay edge clear.
+    for angle, span, distance in ((math.pi,width,face),(math.pi*.5,depth,width*.5),(-math.pi*.5,depth,width*.5)):
+        before = set(bpy.context.scene.objects)
+        for sign in (-1,1):
+            x = sign*span*.243
+            if bottom < 5:
+                box("Recess lining",(x,1.60,distance-.125),(1.29,1.61,.392),oak,.012)
+                window(x,1.62,distance+.078,1.01,1.29,False,glass_paint)
+                craft.awning(x,2.82,distance+.122,1.91)
+            if top-bottom>2.2:
+                y = .5*(bottom+top)
+                window(x,y,distance+.071,1.1,1.43,False,glass_paint)
+                craft.planter(x,y-.78,distance+.335,1.47)
+                for k in (-1,1):
+                    box("Upright",(x+k*.79,y,distance+.058),(.118,top-bottom,.12),oak)
+        craft.turn_since(before,angle)
     for x in windows:
         middle = (bottom + top) / 2 + .17
         window(x, middle, face + .086, 1.02, 1.42, False, glass_paint)
@@ -302,6 +320,8 @@ def west_house():
     climbing_ivy(-1.56, face + .271)
     cask(1.27, face + .75, 1.19)
     crate(.09, 0, face + .78, .77, .73, .65)
+    craft.dormer(-2.08,8.71,2.32,1.85,1.63,craft.SEA)
+    craft.finial(3.97,10.24,-.08,.59)
     export_house("atlas_moonbridge_west_eaves")
 
 
@@ -319,6 +339,8 @@ def stair_house():
     box("Moulded chimney cap", (-1.84, 6.33, -.72), (1.06, .19, 1.06), market_ashlar[1], .041)
     flower_trough(1.25, .83, face + .38, 1.54, 612)
     hanging_ivy(2.67, face + .50, 3.67, 2.82, 729)
+    craft.finial(.06,6.42,2.24,.62)
+    craft.roof(-1.24,2.71,2.78,1.48,1.19,.72,craft.SEA,across=True,infill=craft.DARK)
     export_house("atlas_moonbridge_stair_cottage")
 
 
@@ -391,6 +413,9 @@ def arcade_house():
     inn_chimney(1.02, 2.74, 12.38)
     on_side(inn_upstream_wall, -8.96, -math.pi / 2)
     inn_river_wing()
+    craft.finial(-6.35,14.06,4.12,1.20)
+    craft.finial(2.41,15.78,0,.98)
+    craft.dormer(-1.92,10.63,2.86,2.06,2.32,craft.SEA)
     export_house("atlas_moonbridge_arcade_inn")
 
 def inn_upstream_wall():
@@ -505,6 +530,8 @@ def awning_house():
     lantern_scroll(-1.91, 3.23, face + .19, 3.77)
     cask(-2.06, 4.04, .74)
     crate(1.49, 0, 4.29, .92, .68, .73)
+    craft.dormer(1.29,7.94,2.33,2.05,1.96,craft.SEA)
+    craft.finial(-2.17,10.91,3.4,.74)
     export_house("atlas_moonbridge_linen_house")
 
 
