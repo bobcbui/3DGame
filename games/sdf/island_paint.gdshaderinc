@@ -4,7 +4,7 @@ vec3 pigment(vec3 rgb) {
 }
 
 vec3 meadow_color(float pigment_value) {
-	return mix(vec3(0.205, 0.490, 0.329), vec3(0.69, 0.83, 0.315), smoothstep(0.06, 0.98, pigment_value));
+	return mix(vec3(0.205, 0.490, 0.329), vec3(0.617, 0.773, 0.315), smoothstep(0.06, 0.98, pigment_value));
 }
 
 vec2 grain_hash(vec2 p) {

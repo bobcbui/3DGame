@@ -34,5 +34,5 @@ void fragment() {
 }
 void light() {
 	float lit = smoothstep(-.14,.81,dot(NORMAL,LIGHT));
-	DIFFUSE_LIGHT += mix(vec3(.24,.36,.48),vec3(1.),lit) * LIGHT_COLOR * ATTENUATION / PI;
+	DIFFUSE_LIGHT += mix(vec3(.24,.36,.48),vec3(1.),lit) * LIGHT_COLOR * ATTENUATION * 0.63 / PI;
 }
