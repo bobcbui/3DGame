@@ -7,6 +7,8 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
+uniform bool trousers = false;
+uniform bool denim = false;
 uniform bool continuous_top = false;
 uniform int jacket_colourway = 0;
 uniform vec4 panel_tint : source_color = vec4(1.0);
@@ -64,6 +66,23 @@ void fragment() {
                                   stripe(UV.y, -0.536, 0.0024) * cuff);
             ALBEDO = mix(ALBEDO, panel_tint.rgb, trim_line * 0.92);
         }
+    }
+    if (trousers) {
+        float outside = smoothstep(0.019, 0.078, UV.x);
+        float knee_light = 1.0 - smoothstep(0.015, 0.083, abs(UV.y + 0.39));
+        float centre = 1.0 - smoothstep(0.002, 0.062, abs(UV2.x));
+        ALBEDO *= (1.0 - centre * 0.25 - 0.13 * outside) * (1.0 + 0.12 * knee_light);
+        float stitch = stripe(UV2.y, 0.001, 0.0018) * outside;
+        if (denim) {
+            float front = smoothstep(0.015, 0.065, -UV2.y);
+            float yoke = stripe(UV.y - 0.28 * UV.x, -0.142, 0.0018) * front;
+            float x = abs(UV.x + 0.011);
+            float pocket = max(x - 0.042, abs(UV.y + 0.089 - 0.23 * x) - 0.039);
+            float back = stripe(pocket, 0.0, 0.0018) * smoothstep(0.055, 0.085, UV2.y);
+            stitch = max(stitch, max(yoke, back));
+        }
+        ALBEDO = mix(ALBEDO, tint.rgb * 1.53, stitch * 0.70);
+        ALBEDO *= 1.0 - 0.19 * (1.0 - smoothstep(-0.772, -0.770, UV.y));
     }
     if (strand_material) {
         float root_shade = mix(0.70, 1.0, smoothstep(0.0, 0.22, UV.y));

@@ -8,7 +8,7 @@ const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const TOON := preload("res://games/sdf/sdf_avatar_toon.gdshader")
 const HairRecipe := preload("res://games/sdf/sdf_hair_recipe.gd")
 const FaceRecipe := preload("res://games/sdf/sdf_face_recipe.gd")
-const TopSkin := preload("res://games/sdf/sdf_top_skin.gd")
+const GarmentSkin := preload("res://games/sdf/sdf_garment_skin.gd")
 const CACHE_LIMIT := 192
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}
@@ -21,7 +21,8 @@ var _closure := 0.0
 var _blink_interval := 4.0
 var _hips: Node3D
 var _top: MeshInstance3D
-var _top_rig: TopSkin
+var _top_rig: GarmentSkin
+var _pants_rig: GarmentSkin
 var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
 var _ankles: Array[Node3D] = []
@@ -81,10 +82,11 @@ func build(appearance: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		_build_leg(side)
 		_build_arm(side)
-	_top_rig = TopSkin.new()
+	_top_rig = GarmentSkin.new()
 	_top_rig.name = "TopSkeleton"
 	_body.add_child(_top_rig)
 	_top_rig.attach(_top, _arms, _elbows)
+	_build_trousers()
 	_build_accessories(wardrobe)
 
 func _build_torso(wardrobe: Dictionary) -> void:
@@ -113,7 +115,7 @@ func _build_torso(wardrobe: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		var sleeve := _sleeve_field(top_id)
 		sleeve.offset = _shoulder_origin(side)
-		sleeve.rotation_z = side * TopSkin.SPLAY
+		sleeve.rotation_z = side * GarmentSkin.SPLAY
 		top_fields.append(sleeve)
 	var top_field := {"op":"smooth_union", "smoothness":0.036, "children":top_fields,
 		"garment_trim":_cloth.darkened(0.24)}
@@ -153,9 +155,6 @@ func _build_torso(wardrobe: Dictionary) -> void:
 			var b := _front_of_torso(torso.sections, side * lerpf(0.06, waist_width * 0.83, t1), lerpf(1.015, 1.095, t1))
 			pockets.append(_segment(a, b, 0.0055))
 	_part(_body, "PocketWelts", _union(pockets), AABB(Vector3(-0.16, 1.0, -0.15), Vector3(0.32, 0.11, 0.13)), 0.003, _cloth.darkened(0.18) if jacket else _trim.darkened(0.1), "cloth")
-	var hip := _ellipsoid(Vector3(0, 0.005, 0), Vector3((hip_width + 0.001) * w * _hip_width, 0.13, 0.124))
-	hip = {"op":"intersection", "children":[hip, {"op":"plane", "height":-0.025}]}
-	_part(_hips, "TrousersHip", hip, AABB(Vector3(-0.27, -0.15, -0.17), Vector3(0.54, 0.31, 0.34)), 0.025, _pants, "cloth")
 
 func _shoulder_origin(side: float) -> Vector3:
 	return Vector3(side * (0.213 if _male else 0.196) * _build_width, 1.391, 0)
@@ -165,7 +164,7 @@ func _sleeve_field(top_id: String) -> Dictionary:
 	if top_id == "cream_knit": sleeve_width *= 0.87
 	if top_id == "night_jacket": sleeve_width *= 1.06
 	var sleeve := _loft([
-		Vector4(TopSkin.CLOSED_WRIST, 0.037, 0.039, -0.002),
+		Vector4(GarmentSkin.CLOSED_WRIST, 0.037, 0.039, -0.002),
 		Vector4(-0.525, 0.039, 0.043, -0.002),
 		Vector4(-0.494, 0.050, 0.054, 0.005),
 		Vector4(-0.466, 0.054, 0.060, 0.008),
@@ -221,22 +220,52 @@ func _build_hair(wardrobe: Dictionary) -> void:
 	if hatted: locks.clip = 0.291
 	_part(_head, "LayeredHairLocks", locks, AABB(), 0.0025, _hair, "strand")
 
+func _build_trousers() -> void:
+	var width := _build_width * lerpf(0.96, 1.05, settings.hip_size * 0.01)
+	var waist := (0.164 if _male else 0.153) * _hip_width * _build_width
+	var thigh := 0.084 if _male else 0.079
+	var pelvis := _loft([
+		Vector4(-0.134, waist * 0.22, 0.038, 0.008),
+		Vector4(-0.109, waist * 0.77, 0.088, 0.008),
+		Vector4(-0.057, waist, 0.117, 0.004),
+		Vector4(0.008, waist * 0.95, 0.114, 0.002),
+		Vector4(0.045, waist * 0.82, 0.100, 0.0)])
+	var panels: Array = [pelvis]
+	for i in 2:
+		var leg := _loft([
+			Vector4(-0.792, 0.046 * width, 0.052, -0.002),
+			Vector4(-0.766, 0.047 * width, 0.053, -0.002),
+			Vector4(-0.706, 0.048 * width, 0.055, 0.004),
+			Vector4(-0.568, 0.061 * width, 0.070, 0.014),
+			Vector4(-0.505, 0.060 * width, 0.066, 0.009),
+			Vector4(-0.447, 0.055 * width, 0.055, -0.004),
+			Vector4(-0.387, 0.058 * width, 0.061, -0.012),
+			Vector4(-0.326, 0.058 * width, 0.065, -0.009),
+			Vector4(-0.214, 0.073 * width, 0.083, -0.003),
+			Vector4(-0.124, thigh * width, 0.096, 0.003),
+			Vector4(-0.066, (thigh - 0.006) * width, 0.092, 0.006),
+			Vector4(-0.015, 0.051 * width, 0.071, 0.006),
+			Vector4(0.018, 0.030 * width, 0.049, 0.005)])
+		leg.offset = _legs[i].position
+		leg.rotation_z = GarmentSkin.LEG_SPLAY * (-1.0 if i == 0 else 1.0)
+		panels.append(leg)
+	var trouser_field := {"op":"smooth_union", "smoothness":0.023, "children":panels}
+	var style := "denim" if settings.wardrobe.get("pants", "") == "denim" else "trousers"
+	var trousers := _part(_hips, "TailoredTrousers", trouser_field,
+		AABB(Vector3(-0.25,-0.82,-0.15), Vector3(0.50,0.90,0.30)), 0.0075, _pants, style)
+	_pants_rig = GarmentSkin.new()
+	_pants_rig.name = "TrouserSkeleton"
+	_hips.add_child(_pants_rig)
+	_pants_rig.attach(trousers, _legs, _knees, true)
+
 func _build_leg(side: float) -> void:
-	var width := _build_width * lerpf(0.96, 1.05, float(settings.hip_size) / 100.0)
+	var width := _build_width * lerpf(0.96, 1.05, settings.hip_size * 0.01)
 	var hip := _pivot(_hips, "LeftHip" if side < 0 else "RightHip", Vector3(side * (0.086 if _male else 0.082) * _hip_width, 0, 0))
-	var thigh_width := 0.086 if _male else 0.080
-	var thigh := _loft([Vector4(-0.405, 0.061 * width, 0.067, -0.013), Vector4(-0.30, 0.068 * width, 0.075, -0.009),
-		Vector4(-0.12, thigh_width * width, 0.095, 0), Vector4(-0.027, (thigh_width - 0.009) * width, 0.089, 0),
-		Vector4(0.020, 0.052 * width, 0.061, 0.006), Vector4(0.057, 0.021 * width, 0.027, 0.010)])
-	_part(hip, "ThighCloth", thigh, AABB(Vector3(-0.13, -0.43, -0.13), Vector3(0.26, 0.51, 0.27)), 0.009, _pants, "cloth")
 	var trouser_style := str(settings.wardrobe.get("pants", ""))
 	if trouser_style == "cargo":
 		_part(hip, "CargoSidePocket", _box(Vector3(side * 0.083 * width, -0.185, 0), Vector3(0.028, 0.128, 0.118), 0.012),
 			AABB(Vector3(-0.135, -0.27, -0.08), Vector3(0.27, 0.17, 0.16)), 0.014, _pants.lightened(0.06), "cloth")
-	var knee := _pivot(hip, "Knee", Vector3(0, -0.39, -0.01))
-	var shin := _loft([Vector4(-0.40, 0.049 * width, 0.057, 0.009), Vector4(-0.30, 0.057 * width, 0.064, 0.02), Vector4(-0.18, 0.066 * width, 0.076, 0.026), Vector4(-0.06, 0.061 * width, 0.068, 0.007), Vector4(0.04, 0.065 * width, 0.068, 0)])
-	shin = {"op":"smooth_union", "smoothness":0.012, "children":[shin, _ellipsoid(Vector3.ZERO, Vector3(0.065 * width, 0.070, 0.069))]}
-	_part(knee, "CalfCloth", shin, AABB(Vector3(-0.10, -0.42, -0.09), Vector3(0.20, 0.51, 0.22)), 0.008, _pants, "cloth")
+	var knee := _pivot(hip, "Knee", GarmentSkin.KNEE)
 	if trouser_style == "jogger":
 		_part(knee, "TrouserCuff", _box(Vector3(0, -0.383, 0.01), Vector3(0.106 * width, 0.042, 0.122), 0.016),
 			AABB(Vector3(-0.08, -0.42, -0.07), Vector3(0.16, 0.08, 0.16)), 0.012, _pants.darkened(0.12), "cloth")
@@ -272,7 +301,7 @@ func _build_leg(side: float) -> void:
 func _build_arm(side: float) -> void:
 	var shoulder := _pivot(_body, "LeftShoulder" if side < 0 else "RightShoulder", _shoulder_origin(side))
 	shoulder.rotation.z = side * 0.13
-	var elbow := _pivot(shoulder, "Elbow", TopSkin.ELBOW)
+	var elbow := _pivot(shoulder, "Elbow", GarmentSkin.ELBOW)
 	var hand := _pivot(elbow, "Hand", Vector3(0, -0.27, 0))
 	var fingers: Array = [_ellipsoid(Vector3(0, -0.042, 0), Vector3(0.033, 0.045, 0.021)),
 		_ellipsoid(Vector3(0, -0.002, 0), Vector3(0.025, 0.027, 0.019))]
@@ -349,6 +378,7 @@ func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0
 			_knees[i].rotation.x = -0.30
 			_ankles[i].rotation.x = -0.07
 	if is_instance_valid(_top_rig): _top_rig.sync_pose()
+	if is_instance_valid(_pants_rig): _pants_rig.sync_pose()
 	var hip_height := 0.94
 	if grounded:
 		# Follow the lowest supporting sole. The idle pose and running pose now
@@ -426,6 +456,8 @@ static func _material(kind: String, sheen: float, tint: Color, colourway: int, p
 	material.set_shader_parameter("neck", kind == "neck")
 	material.set_shader_parameter("strand_material", kind == "strand")
 	material.set_shader_parameter("continuous_top", kind == "top")
+	material.set_shader_parameter("trousers", kind in ["trousers", "denim"])
+	material.set_shader_parameter("denim", kind == "denim")
 	material.set_shader_parameter("shadow_tint", Color("d6b7c2") if kind == "skin" else Color("a7a3ca"))
 	material.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, sheen / 100.0) if kind in ["hair", "strand", "metal"] else 0.0)
 	_materials[key] = material

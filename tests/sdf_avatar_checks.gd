@@ -65,6 +65,21 @@ func _run() -> void:
 			var elbow_pivot := avatar._arms[i].transform * avatar._elbows[i].transform
 			_check(elbow_pose.origin.distance_to(elbow_pivot.origin) < 0.0001 and elbow_pose.basis.is_equal_approx(elbow_pivot.basis),
 				"Garment elbow and the hand pivot must share the same pose")
+		var pants := avatar.get_node("Hips/TailoredTrousers") as MeshInstance3D
+		var legs := pants.get_node(pants.skeleton) as Skeleton3D
+		_check(pants.skin.get_bind_count() == 5, "The waist, both thighs and both knees must be bound")
+		var arrays := pants.mesh.surface_get_arrays(0)
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var knee_blends := [0,0]
+		for i in range(0, weights.size(), 4):
+			var sum := weights[i] + weights[i+1] + weights[i+2] + weights[i+3]
+			_check(absf(sum - 1.0) < 0.0001, "Trouser skin weights must be normalized")
+			if weights[i+3] > 0.05 and weights[i+3] < 0.95:
+				knee_blends[0 if weights[i+1] > 0.0 else 1] += 1
+		for i in 2:
+			var knee := legs.get_bone_global_pose(2 + i * 2)
+			var pivot := avatar._legs[i].transform * avatar._knees[i].transform
+			_check(knee_blends[i] > 0 and knee.is_equal_approx(pivot), "Each trouser leg must blend through its moving knee")
 		for frame in 90: avatar.animate(1.0 / 60.0, 0.0, true, 0.0)
 		_check(avatar._stride < 0.001, "Idle transition must settle")
 		var original_mesh: Mesh = meshes[0].mesh
