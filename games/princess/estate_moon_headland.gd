@@ -101,22 +101,14 @@ static func _forest(world,root: Node3D,origin: Vector2,layout: Dictionary) -> vo
 				if _stream_margin(patch,layout.fall) or Plan.in_moon_windows(patch_world) or Plan.Atlas.water_kind(patch_world)!=Plan.Atlas.WATER_NONE:
 					continue
 				var foot: float = world.Geo.floor_at(patch_world)
-				var shrub := Basis(Vector3.UP,-turn).scaled_local(Vector3(.38,.29,.39)*size)
+				var shrub := Basis(Vector3.UP,-turn).scaled_local(Vector3(1.37,1.48,1.40)*size)
 				undergrowth.append(Transform3D(shrub,Vector3(patch.x,foot-.10,patch.y)))
-	_forest_mesh(world,trees,"SunwardTreesNearTheBridge",world.Field.Model.BROADLEAF,2,sunward,Vector3(.94,1.14,.83),.12,510.0)
-	_forest_mesh(world,trees,"ValleyBroadleafGroves",world.Field.Model.BROADLEAF,2,valley,Vector3(.80,1.02,1.02),.09,510.0)
-	_forest_mesh(world,trees,"OaksAlongTheRockShelves",world.Field.Model.BROADLEAF,1,ridges,Vector3(.76,.98,1.15),.14,570.0)
-	_forest_mesh(world,trees,"CrescentPines",world.Field.Model.PINE,2,pines,Vector3(.84,1.05,1.14),.13,610.0)
-	_forest_mesh(world,trees,"RootsAndScrubBetweenTheCliffs",world.Field.Model.BROADLEAF,0,undergrowth,Vector3(.91,1.11,.97),.08,420.0)
+	world.Field.forest(trees,"SunwardTreesNearTheBridge","oak",sunward,510.0,Vector3(.94,1.14,.83),.12)
+	world.Field.forest(trees,"ValleyBroadleafGroves","oak",valley,510.0,Vector3(.80,1.02,1.02),.09)
+	world.Field.forest(trees,"OaksAlongTheRockShelves","oak",ridges,570.0,Vector3(.76,.98,1.15),.14)
+	world.Field.forest(trees,"CrescentPines","pine",pines,610.0,Vector3(.84,1.05,1.14),.13)
+	world.Field.forest(trees,"RootsAndScrubBetweenTheCliffs","bush",undergrowth,420.0,Vector3(.91,1.11,.97),.08)
 
-
-static func _forest_mesh(world,root: Node3D,title: String,kind: int,variation: int,
-	placements: Array[Transform3D],tint: Vector3,scattered_light: float,reach: float) -> void:
-	var material := ShaderMaterial.new()
-	material.shader = world.Field.TREE_SHADER
-	material.set_shader_parameter("canopy_tint",tint)
-	material.set_shader_parameter("canopy_fill",scattered_light)
-	world.Field.batch_mesh(root,title,world.Field.mesh(kind,variation),placements,reach,material)
 
 static func _stream_margin(at: Vector2,rows: Array) -> bool:
 	for i in range(1,rows.size()):

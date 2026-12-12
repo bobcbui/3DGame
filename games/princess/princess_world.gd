@@ -5,8 +5,8 @@ const Trails := preload("res://games/princess/estate_trails.gd")
 const Geo := preload("res://games/princess/estate_survey.gd")
 const Stream := preload("res://games/princess/estate_stream.gd")
 const Lakefront := preload("res://games/princess/estate_lakefront.gd")
-const Field := preload("res://games/cultivation/cultivation_field_models.gd")
-const Landmark := preload("res://scripts/landmark.gd")
+const Field := preload("res://games/princess/estate_field.gd")
+const Landmark := preload("res://games/princess/estate_landmark.gd")
 const SparringPost := preload("res://games/princess/estate_sparring_post.gd")
 const Target := preload("res://games/shooter/shooter_target.gd")
 const CASTLE := preload("res://games/princess/assets/lakeside_castle.glb")
@@ -129,6 +129,7 @@ func build_landscape(warm := true) -> void:
 	add_child(outside)
 	outside.name = "LakesideGrounds"
 	stream = Stream.new()
+	outside.set_meta(Field.COVER,stream.cover)
 	stream.name = "TerrainStream"
 	outside.add_child(stream)
 	if warm:
@@ -280,6 +281,7 @@ func build_estate(lazy := false) -> void:
 		Landmark.place(outside,PLINTH,ground(marker)+Vector3(2,0,0))
 		_path([marker,marker+Vector2(0,-20)],2.6,"")
 	_light_paths()
+	stream.set_roads(road_segments)
 	_meadow_details()
 	for sign_value: float in [-1.,1.]:
 		_timber(ground(Geo.GATE)+Vector3(3.3*sign_value,2.25,0),Vector3(.50,4.5,.55),Color("876443"))
@@ -382,9 +384,35 @@ func _garden() -> void:
 			if grove_index==7 and i%3==0: willow_grove.append(placement)
 			elif grove_index%3==1 and i%4!=0: pines.append(placement)
 			else: broadleaf.append(placement)
+	# Frame the estate footpaths without planting across the range, the
+	# fountain axis or the approach to the stables. X, Z and relative height.
+	for site: Vector3 in [
+		Vector3(-17.8,37.6,1.10),Vector3(-21.4,41.1,.84),Vector3(-19.7,29.5,1.23),
+		Vector3(-7.2,39.4,.95),Vector3(-9.3,33.0,.79),Vector3(-16.4,24.6,.92),
+		Vector3(9.6,37.3,1.17),Vector3(14.5,41.8,.81),Vector3(16.7,27.3,1.14),
+		Vector3(13.3,20.3,.84),Vector3(28.8,17.5,1.01),Vector3(-28.5,17.7,.94),
+		Vector3(15.2,-12.0,1.06),Vector3(-16.2,-10.6,1.21),Vector3(17.1,-18.5,.87),
+		Vector3(-13.7,-36.2,1.1),Vector3(29.7,-27.2,1.08),Vector3(-10.6,-50.0,1.26),
+	]:
+		var foot := Vector2(site.x,site.y)
+		if not _meadow_point_open(foot): continue
+		var frame := Basis(Vector3.UP,site.x*1.75).scaled(Vector3.ONE*site.z)
+		broadleaf.append(Transform3D(frame,ground(foot)-Vector3.UP*.06))
+	# Small staggered stands leave alternating open views on the long walk
+	# to the hunting grounds instead of two uninterrupted rows.
+	for row in 29:
+		var side := -1.0 if row%2 else 1.0
+		var center := Vector2(side*grove_rng.randf_range(5.3,8.5),-74.-row*16.+grove_rng.randf_range(-3.,3.))
+		for j in grove_rng.randi_range(1,3):
+			var foot := center+Vector2(side*j*4.5,j*grove_rng.randf_range(-4.,4.))
+			if not _meadow_point_open(foot): continue
+			var scale := grove_rng.randf_range(.83,1.42)
+			var frame := Basis(Vector3.UP,grove_rng.randf()*TAU).scaled(Vector3.ONE*scale)
+			broadleaf.append(Transform3D(frame,ground(foot)-Vector3.UP*.06))
 	if not broadleaf.is_empty(): Field.batch(outside,Field.Model.BROADLEAF,broadleaf,1,270.0)
 	if not pines.is_empty(): Field.batch(outside,Field.Model.PINE,pines,2,270.0)
 	if not willow_grove.is_empty(): Field.batch(outside,Field.Model.WILLOW,willow_grove,1,270.0)
+	Field.understory(outside,broadleaf+pines+willow_grove,Vector2.ZERO,_meadow_point_open)
 	Field.batch(outside,Field.Model.FLOWERS,blooms,0,90)
 	for x: float in [-1.,1.]:
 		for z: float in [11.,19.,32.,44.,57.]:
@@ -480,19 +508,21 @@ func _meadow_details() -> void:
 	if not flower_0.is_empty(): Field.batch(outside,Field.Model.FLOWERS,flower_0,0,78.0)
 	if not flower_1.is_empty(): Field.batch(outside,Field.Model.FLOWERS,flower_1,1,78.0)
 	if not flower_2.is_empty(): Field.batch(outside,Field.Model.FLOWERS,flower_2,2,78.0)
+	Field.understory(outside,stones_0+stones_1,Vector2.ZERO,_meadow_point_open)
 	if not stones_0.is_empty(): Field.batch(outside,Field.Model.STONES,stones_0,0,92.0)
 	if not stones_1.is_empty(): Field.batch(outside,Field.Model.STONES,stones_1,1,92.0)
 
-func _meadow_point_open(point: Vector2) -> bool:
+func _meadow_point_open(point: Vector2, check_roads := true) -> bool:
 	if not Geo.GROUNDS.has_point(point): return false
 	for site: Vector2 in [GARAGE,ARMORY,STABLE_SITE,FOUNTAIN,RANGE_SITE,DOCK]:
 		var clearance := 9.5 if site in [GARAGE,ARMORY,STABLE_SITE] else 8.0
 		if point.distance_squared_to(site)<clearance*clearance: return false
-	var cell := Vector2i(floori(point.x/ROAD_CLEARANCE_CELL),floori(point.y/ROAD_CLEARANCE_CELL))
-	var nearby: Array = road_segment_grid.get(cell,[])
-	for segment_id: int in nearby:
-		var segment: Dictionary = road_segments[segment_id]
-		if _road_point_segment_distance(point,segment.a,segment.b)<float(segment.clearance): return false
+	if check_roads:
+		var cell := Vector2i(floori(point.x/ROAD_CLEARANCE_CELL),floori(point.y/ROAD_CLEARANCE_CELL))
+		var nearby: Array = road_segment_grid.get(cell,[])
+		for segment_id: int in nearby:
+			var segment: Dictionary = road_segments[segment_id]
+			if _road_point_segment_distance(point,segment.a,segment.b)<float(segment.clearance): return false
 	for lamp: Vector2 in _fixed_lamps:
 		if point.distance_squared_to(lamp)<2.3*2.3: return false
 	return true

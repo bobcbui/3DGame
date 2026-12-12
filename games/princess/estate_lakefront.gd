@@ -2,8 +2,8 @@ extends RefCounted
 ## The lake depth survey samples the same grid as the visible terrain.
 
 const Geo := preload("res://games/princess/estate_survey.gd")
-const Field := preload("res://games/cultivation/cultivation_field_models.gd")
-const Landmark := preload("res://scripts/landmark.gd")
+const Field := preload("res://games/princess/estate_field.gd")
+const Landmark := preload("res://games/princess/estate_landmark.gd")
 const Bridge := preload("res://games/princess/assets/lakeside_ashlar_bridge.glb")
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
 const Limestone := preload("res://games/princess/assets/lakeside_limestone.glb")
@@ -196,6 +196,9 @@ static func _decorate(world, parent: Node3D) -> void:
 			var plant := Transform3D(frame.scaled(Vector3.ONE*size),Vector3(p.x,h-.03,p.y))
 			if i%8 == 0: flowers.append(plant)
 			else: grass.append(plant)
+	Field.understory(parent,trees+conifers,Vector2.ZERO,func(p: Vector2) -> bool:
+		if _castle_landmark(p) or Geo.on_road(p,OVERLOOK_PATH,2.0) or Geo.on_road(p,COVE_PATH,2.0): return false
+		return not Geo.GROUNDS.has_point(p) or world._meadow_point_open(p))
 	Field.batch(parent,Field.Model.BROADLEAF,trees,0,950.0)
 	Field.batch(parent,Field.Model.PINE,conifers,1,960.0)
 	Field.batch(parent,Field.Model.STONES,boulders,0,380.0)

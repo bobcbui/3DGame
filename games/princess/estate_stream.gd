@@ -1,7 +1,7 @@
 extends Node3D
 
 const Survey := preload("res://games/princess/estate_survey.gd")
-const Field := preload("res://games/cultivation/cultivation_field_models.gd")
+const Field := preload("res://games/princess/estate_field.gd")
 const Meadow := preload("res://games/princess/estate_meadow.gd")
 const Atlas := Survey.Atlas
 const Woodland := preload("res://games/princess/estate_woodland.gd")
@@ -11,6 +11,7 @@ const WATER_STEP := 8
 const QUAY_WATER_STEP := 2
 const RADIUS := 9
 const DECOR_RADIUS := 6
+const DETAIL_RADIUS := 2
 static var _quay_water_detail := Rect2(Survey.Harbor.moon_street+Vector2(-38,-25),Vector2(78,89))
 static var _headwater_detail := Rect2(Survey.Harbor.moon_street+Vector2(75,8),Vector2(54,30))
 var tiles := {}
@@ -21,6 +22,7 @@ var peers := {}
 var ground_material := ShaderMaterial.new()
 var atlas_water := ShaderMaterial.new()
 var meadow: Meadow
+var cover := Field.cover_paint()
 
 func _exit_tree() -> void:
 	Survey.clear_terrain_noise_cache()
@@ -81,11 +83,20 @@ func plan(p: Vector2) -> void:
 			if loaded!=null:
 				var distance:=maxi(absi(k.x-center.x),absi(k.y-center.y))
 				var decoration:=loaded.get_node_or_null("Decoration")
-				if distance<=DECOR_RADIUS and decoration==null and not queue.has(k): queue.append(k)
+				if _needs_decoration(decoration,distance): queue.append(k)
 				elif distance>DECOR_RADIUS+1 and decoration!=null: decoration.queue_free()
 			if (loaded==null or needs_floor.has(k) != loaded.has_node("Floor")) and not queue.has(k):
 				queue.append(k)
 		queue.sort_custom(func(a: Vector2i,b: Vector2i): return a.distance_squared_to(at)<b.distance_squared_to(at))
+
+func _ensure_meadow() -> void:
+	if meadow == null:
+		meadow = Meadow.new()
+		add_child(meadow)
+
+func set_roads(segments: Array) -> void:
+	_ensure_meadow()
+	meadow.set_roads(segments)
 
 func follow(p: Vector2, immediate := false, warm := false) -> void:
 	plan(p)
@@ -95,10 +106,9 @@ func follow(p: Vector2, immediate := false, warm := false) -> void:
 		if Time.get_ticks_usec()>until and not ((immediate or warm) and needs_floor.has(k)): break
 		queue.pop_front()
 		_load(k)
-	if meadow == null:
-		meadow = Meadow.new()
-		add_child(meadow)
+	_ensure_meadow()
 	meadow.follow(p,tiles,TILE,STEPS)
+	cover.set_shader_parameter("footsteps",Vector3(p.x,0,p.y))
 
 func landing_chunks_pending() -> int:
 	var remaining := 0
@@ -145,11 +155,22 @@ func _load(key: Vector2i) -> void:
 		tile.remove_child(old)
 		old.queue_free()
 
+# On approach, replace a skyline-only forest before it can be seen up
+# close. A one-tile buffer prevents replanting when crossing back and forth.
+static func _needs_decoration(decoration: Node, distance: int) -> bool:
+	if distance > DECOR_RADIUS: return false
+	if decoration == null or decoration.is_queued_for_deletion(): return true
+	if decoration.has_meta(Field.DISTANT): return distance <= DETAIL_RADIUS
+	return distance > DETAIL_RADIUS+1
+
 func _sync_decoration(tile: MeshInstance3D,key: Vector2i) -> void:
-	var distance:=maxi(absi(key.x-center.x),absi(key.y-center.y))
-	var decoration:=tile.get_node_or_null("Decoration")
-	if distance<=DECOR_RADIUS and decoration==null:
-		_decorate(tile,key)
+	var distance := maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var decoration := tile.get_node_or_null("Decoration")
+	if _needs_decoration(decoration,distance):
+		if decoration != null:
+			tile.remove_child(decoration)
+			decoration.queue_free()
+		_decorate(tile,key,distance>DETAIL_RADIUS)
 	elif distance>DECOR_RADIUS+1 and decoration!=null:
 		decoration.queue_free()
 
@@ -178,7 +199,7 @@ func _mesh(key: Vector2i) -> ArrayMesh:
 			vertices.append(Vector3(local.x,h,local.y))
 			var tint := Survey.plant_tint(p,h)
 			colors.append(tint)
-			roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
+			roads.append(Vector2(Meadow.Country.road_weight(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
 			normals.append(Vector3(height_samples[sample_index-1]-height_samples[sample_index+1],
 				Survey.CELL*2.0,
 				height_samples[sample_index-sample_stride]-height_samples[sample_index+sample_stride]).normalized())
@@ -282,7 +303,7 @@ func _water_quad(surface: SurfaceTool,quad: Array,anchor: Vector3,offset: Vector
 		surface.set_uv(Vector2(sample.y,1.0 if separated else .0))
 		surface.add_vertex(Vector3(offset.x+float(corner%2)*step,sample.x,offset.y+float(corner>>1)*step))
 
-func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
+func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(hash(Vector3i(key.x,key.y,Survey.SEED)))
 	var trees: Array[Transform3D] = []
@@ -292,6 +313,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 	var flowers: Array[Transform3D] = []
 	var decoration:=Node3D.new()
 	decoration.name="Decoration"
+	if distant_tile: decoration.set_meta(Field.DISTANT,true)
 	tile.add_child(decoration)
 	var midpoint := Vector2(key*TILE)+Vector2.ONE*TILE*.5
 	if Atlas.terrain_weight(midpoint)>.65:
@@ -301,8 +323,8 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 	if region<0: return
 	# Hash tile coordinates instead of laying variations in repeated diagonal bands.
 	var tile_variant := posmod(hash(Vector3i(key.x,key.y,region+Survey.SEED)),Field.VARIANTS)
-	var tile_distance:=maxi(absi(key.x-center.x),absi(key.y-center.y))
-	var distant_tile:=tile_distance>3
+	# The distant sample is a strict prefix of the detailed sample. Keep
+	# consuming random draws for skipped stones and flowers in the same order.
 	var sample_count := (52 if region==1 else 24) if distant_tile else (144 if region==1 else (68 if region==2 else (50 if region==3 else 64)))
 	for i in sample_count:
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
@@ -310,12 +332,15 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 		if not Survey.hunt_contains(p) or Survey.camp_at(p,27)>=0 or p.distance_to(Survey.DRINK)<14 or Survey.on_road(p,Survey.HUNT_ROAD,6.5) or Survey.on_road(p,Survey.FORD_ROAD,5.0): continue
 		if Survey.river_surface_contains(p,5.0): continue
 		var normal:=Survey.floor_normal(p)
-		if not distant_tile and i%5==1:
+		if i%5==1:
 			var size:=rng.randf_range(.85,2.0)
-			stones.append(Field.stone_placement(offset,Survey.floor_at(p),normal,rng.randf_range(0.0,TAU),size))
-		elif not distant_tile and i%3==0:
+			var yaw := rng.randf_range(0.0,TAU)
+			if distant_tile: continue
+			stones.append(Field.stone_placement(offset,Survey.floor_at(p),normal,yaw,size))
+		elif i%3==0:
 			var flower_size:=rng.randf_range(.82,1.2)
 			var flower_basis:=Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,rng.randf_range(0.0,TAU))
+			if distant_tile: continue
 			flowers.append(Transform3D(flower_basis.scaled(Vector3.ONE*flower_size),Vector3(offset.x,Survey.floor_at(p)-.035,offset.y)))
 		else:
 			if normal.y<.74: continue
@@ -323,7 +348,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 			var canopy_patch:=smoothstep(.31,.72,canopy_noise)
 			var sparse_cover:=.20 if region==0 else (.46 if region==1 else (.25 if region==2 else .12))
 			if rng.randf()>lerpf(sparse_cover,1.0,canopy_patch): continue
-			var tree_size:=rng.randf_range(.72,1.38) if distant_tile else rng.randf_range(.92,2.15)
+			var tree_size:=rng.randf_range(.92,2.15)
 			var tree:=Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*tree_size),Vector3(offset.x,Survey.floor_at(p)-.06,offset.y))
 			var roll:=rng.randf()
 			var near_river:=Survey.river_weight(p.y)>.08 and absf(p.x-Survey.river_x(p.y))<92.0
@@ -339,6 +364,8 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 			if model==Field.Model.PINE: pines.append(tree)
 			elif model==Field.Model.WILLOW: willows.append(tree)
 			else: trees.append(tree)
+	if not distant_tile and region!=3:
+		Field.understory(decoration,trees+willows+pines,Vector2(key*TILE),_open_hunt)
 	if not trees.is_empty(): Field.batch(decoration,Field.Model.BROADLEAF,trees,tile_variant,790.0)
 	if not pines.is_empty(): Field.batch(decoration,Field.Model.PINE,pines,posmod(tile_variant+1,Field.VARIANTS),790.0)
 	if not willows.is_empty(): Field.batch(decoration,Field.Model.WILLOW,willows,posmod(tile_variant+2,Field.VARIANTS),790.0)
@@ -346,7 +373,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 	if not stones.is_empty(): Field.batch(decoration,Field.Model.STONES,stones,stone_variant,200.0)
 	if not flowers.is_empty(): Field.batch(decoration,Field.Model.FLOWERS,flowers,posmod(tile_variant+1,Field.VARIANTS),120.0)
 	var grasses: Array[Transform3D]=[]
-	var grass_count:=400 if tile_distance<=3 else 0
+	var grass_count:=0 if distant_tile else 400
 	for i in grass_count:
 		var offset:=Vector2(rng.randf(),rng.randf())*TILE
 		var p:=Vector2(key*TILE)+offset
@@ -359,16 +386,25 @@ func _decorate(tile: MeshInstance3D,key: Vector2i) -> void:
 			Vector3(offset.x,Survey.floor_at(p)-.04,offset.y)))
 	if not grasses.is_empty(): Field.batch(decoration,Field.Model.GRASS,grasses,tile_variant,170.0)
 
+static func _open_hunt(p: Vector2) -> bool:
+	return Survey.hunt_contains(p) and Survey.camp_at(p,28)<0 and p.distance_to(Survey.DRINK)>13 \
+		and not Survey.on_road(p,Survey.HUNT_ROAD,6.0) and not Survey.on_road(p,Survey.FORD_ROAD,5.0) \
+		and not Survey.river_surface_contains(p,5.0)
+
+static func _open_atlas(p: Vector2) -> bool:
+	return Atlas.water_kind(p)==Atlas.WATER_NONE and Meadow.Country.road_weight(p)<.08 and Meadow.atlas_open(p)
+
 func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) -> void:
 	var base := Vector2(key*TILE)
-	var distance := maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var distant := parent.has_meta(Field.DISTANT)
+	var cedars: Array[Transform3D] = []
 	var sets: Dictionary[int,Array] = {}
 	var variant := posmod(hash(key),Field.VARIANTS)
-	for i in (37 if distance>3 else 148):
+	for i in (37 if distant else 148):
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
 		var p := base+offset
 		if Atlas.terrain_weight(p)<.62 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
-		if Atlas.road_at(p)>.11: continue
+		if Meadow.Country.road_weight(p)>.11: continue
 		if not Meadow.atlas_open(p): continue
 		var region := Atlas.region_at(p)
 		var woodland := Woodland.spring_canopy(p)
@@ -380,25 +416,31 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		var model := Field.Model.GRASS
 		var scale := rng.randf_range(.8,1.26)
 		if normal.y<.82 or (h>230.0 and region==8):
-			if distance>3 or roll>.18: continue
+			if roll>.18: continue
 			model = Field.Model.STONES
 			scale *= 1.4
 		elif region in [0,1,2,3,5,7,8] and roll<climate * (.54 if region==0 else .27)+woodland*.30:
 			model = Field.Model.PINE if region in [2,5,8] else Field.Model.BROADLEAF
 			if region in [1,7] and i%3!=0: model = Field.Model.WILLOW
 			scale *= rng.randf_range(1.12,2.45)
-		elif distance>3:
-			continue
 		elif roll>0.93:
 			model = Field.Model.FLOWERS
 		var frame := Basis(Vector3.UP,rng.randf_range(0,TAU))
+		if model == Field.Model.PINE and region==8:
+			cedars.append(Transform3D(frame.scaled(Vector3.ONE*scale),Vector3(offset.x,h-.055,offset.y)))
+			continue
+		if distant and model==Field.Model.STONES: continue
 		if model == Field.Model.GRASS or model == Field.Model.FLOWERS:
+			if distant or region==8: continue
 			frame = Basis(Quaternion(Vector3.UP,normal))*frame
 		var placement := Transform3D(frame.scaled(Vector3.ONE*scale),Vector3(offset.x,h-.055,offset.y))
 		if not sets.has(model): sets[model] = []
 		sets[model].append(placement)
+	Field.forest(parent,"MountainPine","cedar",cedars,820.0)
 	for model: int in sets:
 		var views: Array[Transform3D] = []
 		views.assign(sets[model])
 		var reach := 820.0 if model in [Field.Model.BROADLEAF,Field.Model.PINE,Field.Model.WILLOW] else 175.0
 		Field.batch(parent,model,views,variant,reach)
+		if not distant and model in [Field.Model.BROADLEAF,Field.Model.WILLOW,Field.Model.PINE]:
+			Field.understory(parent,views,base,_open_atlas)
