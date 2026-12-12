@@ -85,6 +85,7 @@ const Underground := preload("res://games/princess/estate_underground.gd")
 const Clock := preload("res://games/princess/estate_clock.gd")
 const Lighting := preload("res://games/princess/estate_lighting.gd")
 const STREET_LAMP := preload("res://games/princess/assets/lakeside_lamp.glb")
+const GARDEN_LAMP_HEIGHT := preload("res://scripts/landmark.gd").LANTERN_HEIGHT
 const STONE_LAMP := preload("res://games/cultivation/assets/models/yunling_stone_lamp.glb")
 var models := Models.new()
 var clock := Clock.new()
@@ -442,7 +443,7 @@ func _place_lantern(point: Vector2, low := false, deck_y := NAN) -> void:
 	if is_finite(deck_y): base.y = deck_y
 	var model := Landmark.place(outside, STONE_LAMP if low else STREET_LAMP, base, 0.0, 1.0 if low else 1.13)
 	lighting.register_lantern(model, low)
-	var height := 1.55 if low else 2.55
+	var height := GARDEN_LAMP_HEIGHT if low else 2.55
 	solid(model, Vector3.UP * height * .5, Vector3(.29, height, .29))
 	_fixed_lamps.append(point)
 

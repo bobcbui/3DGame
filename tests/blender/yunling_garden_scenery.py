@@ -105,15 +105,63 @@ def cherry():
 
 
 def stone_lamp():
-    s=Sculpture()
-    s.drum(0,0,[(-.22,.43),(.08,.46),(.21,.38),(.29,.26),(.88,.20),(1.02,.34)],"859187",8)
-    s.box(0,0,1.04,.85,.85,.16,"b2ac88",.055)
-    s.box(0,0,1.35,.49,.49,.53,"ffe4a1",.03,"lamp")
-    for x in [-.275,.275]:
-        for y in [-.275,.275]:
-            s.box(x,y,1.36,.065,.065,.62,"584b40",.012)
-    tiled_roof(s,0,0,1.68,.98,.94,.23)
-    s.drum(0,0,[(1.86,.16),(1.99,.12),(2.08,.045)],"a59a70",8)
+    """Six-pane garden lantern in metres. Keep the original asset key for saved placements."""
+    s = Sculpture()
+    iron, patina, brass, gold = "496065", "537e84", "b58853", "ecc779"
+
+    # The foot bites into uneven ground. Separate worn voussoirs break up the paving ring.
+    s.drum(0, 0, [(-.14, .212), (.02, .211), (.064, .185)], "7b796c", 16)
+    for i in range(9):
+        a = TAU*i/9
+        h = .082 + .006*math.cos(i*2.4)
+        rings = []
+        for z, inset in [(-.045, .004), (h-.017, 0), (h, .012)]:
+            r, R = .137+inset, .237-inset
+            t = .335-inset*4
+            rings.append([(d*math.cos(a+b), d*math.sin(a+b), z)
+                          for b, d in [(-t, r), (-t, R-.012), (-t+.05, R), (0, R+.006),
+                                       (t-.05, R), (t, R-.012), (t, r), (0, r)]])
+        s.rings(rings, ["c0bca5", "b2af9f", "d4c7ae"][i%3])
+
+    def turned(steps, hue=iron, n=12):
+        s.drum(0, 0, steps, hue, n, finish="metal", smooth=n>6)
+
+    turned([(.04,.113),(.079,.113),(.09,.098),(.10,.084),(.14,.062),
+            (.19,.056),(.23,.046),(.705,.038),(.774,.059),(.806,.043),
+            (.859,.045),(.893,.077),(.925,.108),(.936,.128)])
+    for z, r in [(.085,.113), (.203,.055), (.635,.044), (.77,.06), (.802,.05)]:
+        turned([(z-.009,r-.005),(z-.006,r),(z+.005,r),(z+.009,r-.005)], brass)
+    for i in range(6):
+        angle = i*TAU/6
+        def radial(z, r):
+            return Vector((r*math.cos(angle), r*math.sin(angle), z))
+        s.curve([radial(.10,.079),radial(.14,.062),radial(.21,.05)],.006,patina,5,"metal")
+        s.rod(radial(.23,.045),radial(.63,.039),.004,patina,.003,5,"metal")
+
+    # One emissive surface, so the existing time-of-day controller can dim the entire lens.
+    turned([(.915,.11),(.934,.135),(.949,.139),(.96,.123)], brass, 6)
+    s.drum(0,0,[(.95,.114),(1.25,.156)],"ffe8ad",6,finish="lamp",smooth=False)
+    turned([(1.237,.158),(1.252,.179),(1.269,.197)], iron, 6)
+    turned([(1.253,.186),(1.263,.202),(1.274,.202),(1.281,.184)], gold, 6)
+    cap = [(1.272,.195),(1.302,.136),(1.353,.075),(1.392,.043)]
+    turned(cap, patina, 6)
+    for i in range(6):
+        a = TAU*i/6
+        side = Vector((math.cos(a),math.sin(a),0))
+        up = Vector((0,0,1))
+        s.rod(side*.118+up*.95, side*.16+up*1.25, .010, brass, .012, 6, "metal")
+        s.curve([side*r+up*h for h,r in cap],.005,"ce9550",5,"metal")
+        # A small star stands proud of each sloping glass panel, even in grazing views.
+        n = Vector((math.cos(a+TAU/12),math.sin(a+TAU/12),0))
+        tangent = up.cross(n)
+        def fret(x, y):
+            return n*((.135+.14*y)*math.cos(TAU/12)+.004) + up*(1.10+y) + tangent*x
+        for sign in (-1,1):
+            s.curve([fret(.067*sign,0),fret(.025*sign,0),fret(.009*sign,.014),
+                     fret(0,.050)], .0035, gold, 4, "metal")
+            s.curve([fret(.025*sign,0),fret(.009*sign,-.014),fret(0,-.050)], .0035, gold, 4, "metal")
+    turned([(1.385,.043),(1.396,.042),(1.402,.021),(1.423,.019)],brass)
+    s.bulb(0,0,1.433,.031,.031,.033,gold,10,"metal")
     s.export(ROOT,"cultivation","yunling_stone_lamp")
 
 

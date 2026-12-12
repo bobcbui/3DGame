@@ -193,7 +193,7 @@ static func _bridge_landmarks(parent: Node3D) -> void:
 	view._box(chime,Vector3(.13,1.34,0),Vector3(.29,.042,.045),brass)
 	view._drum(chime,Vector3(.24,1.19,0),.044,.10,.19,brass,14)
 	var shore := RETURN_LOOKOUT + Vector2(2.20,.40)
-	var frame := Landmark.place(parent,stone,Vector3(shore.x,Geography.floor_at(shore),shore.y),.8,.80)
+	var frame := Landmark.place(parent,stone,Vector3(shore.x,Geography.floor_at(shore),shore.y),.8)
 	frame.name = "ReturnViewLantern"
 	var seat_site := RETURN_LOOKOUT+Vector2(-1.30,.85)
 	var seat := view._anchor(parent,"ReturnViewSeat",Vector3(seat_site.x,Geography.floor_at(seat_site),seat_site.y))

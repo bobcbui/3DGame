@@ -58,8 +58,8 @@ static func build(parent: Node3D) -> void:
 		_solid_post(pine, .30, 2.65)
 	for point: Vector2 in [Vector2(-64.2, -220), Vector2(-72, -217), Vector2(-82.6, -215.7), Vector2(-86.8, -214.5),
 			Vector2(-43.65, -203), Vector2(-48.9, -196.2), Vector2(-67.8, -169), Vector2(-64, -156.4)]:
-		var lamp := Landmark.place(parent, LAMP, _on_ground(point) - Vector3.UP * 0.09, point.x * 0.65, 0.80)
-		_solid_post(lamp, 0.24, 1.45)
+		var lamp := Landmark.place(parent, LAMP, _on_ground(point), point.x * 0.65)
+		_solid_post(lamp, 0.15, Landmark.LANTERN_HEIGHT)
 	# Cairns stand on the outer shoulders of the turns, clear of the walkable line.
 	for row: Vector4 in [Vector4(-67.4,-137.5,1.20,1.9),Vector4(-58.8,-126.6,.96,-.7),
 			Vector4(-43.2,-133.3,1.07,.47),Vector4(-58.6,-145.3,.80,-2.2)]:

@@ -12,7 +12,7 @@ const PROPS := {
 	Inventory.CRYSTAL: {"asset": preload("res://games/princess/assets/lakeside_core.glb"), "radius": .45, "height": 1.1},
 	Inventory.SHED: {"asset":preload("res://games/princess/assets/field_serpent_shed.glb"),"radius":.40,"height":.55},
 	Inventory.QUARTZ: {"asset":preload("res://games/princess/assets/field_red_quartz.glb"),"radius":.44,"height":.72},
-	Inventory.LAMP: {"asset": preload("res://games/cultivation/assets/models/yunling_stone_lamp.glb"), "radius": .52, "height": 1.65},
+	Inventory.LAMP: {"asset": Estate.STONE_LAMP, "radius": .25, "height": Estate.GARDEN_LAMP_HEIGHT},
 	Inventory.PAVILION: {"asset": preload("res://games/cultivation/assets/models/yunling_pavilion.glb"), "radius": 2.85, "height": 2.75},
 }
 const MAX_PLACEMENTS := 200

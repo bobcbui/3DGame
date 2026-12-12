@@ -563,11 +563,11 @@ func _build_roadside_lanterns() -> void:
 					continue
 				for side in pair.size():
 					var foot := pair[side]
-					var lamp := Landmark.place(root, ROAD_LAMP, Vector3(foot.x, elevations[side], foot.y), 0.0, 0.80)
+					var lamp := Landmark.place(root, ROAD_LAMP, Vector3(foot.x, elevations[side], foot.y))
 					lamp.name = "RoadLantern_%02d_%s" % [index, "L" if side == 0 else "R"]
 					var glow := OmniLight3D.new()
 					glow.name = "WarmRoadGlow"
-					glow.position.y = 2.05
+					glow.position.y = Landmark.LANTERN_CENTER
 					glow.light_color = Color("f4c982")
 					glow.light_energy = 0.32
 					glow.omni_range = 6.4

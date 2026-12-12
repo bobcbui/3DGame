@@ -94,6 +94,16 @@ func check_construction() -> void:
 	var id: String = build.rows.keys()[0]
 	var bulb := build.models[id].get_node("LanternSocket") as Marker3D
 	assert(lamps.lanterns.size() == count + 1)
+	var bounds := AABB()
+	var glass := false
+	for part: MeshInstance3D in build.models[id].find_children("*", "MeshInstance3D", true, false):
+		bounds = bounds.merge(build.models[id].global_transform.affine_inverse() * part.global_transform * part.get_aabb())
+		for i in part.mesh.get_surface_count():
+			if part.mesh.surface_get_material(i).resource_name == "Landmark_lamp":
+				glass = part.get_active_material(i) in lamps._glass.values()
+	assert(glass and is_equal_approx(bulb.position.y, 1.10))
+	assert(bounds.end.y > 1.45 and bounds.end.y < 1.48)
+	assert(bounds.size.x < .5 and bounds.size.z < .5 and bounds.position.y < 0.0)
 	lamps.apply(23,bulb.global_position)
 	assert(lamps.lights[0].global_position.is_equal_approx(bulb.global_position))
 	assert(build.edit("move",owner,Game.Inventory.make_id(),id,p+Vector2(4,3),0,true,{"undoable":true}).is_empty())

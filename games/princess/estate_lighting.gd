@@ -1,5 +1,6 @@
 extends Node3D
 
+const Landmark := preload("res://scripts/landmark.gd")
 const MAX_LOCAL_LIGHTS := 6
 const LIGHT_REACH := 40.0
 const UPDATE_INTERVAL := 0.20
@@ -132,7 +133,7 @@ func register_lantern(model: Node3D, low := false, moonbridge := false) -> void:
 	socket.name = "LanternSocket"
 	socket.low = low
 	socket.moonbridge = moonbridge
-	socket.position.y = 1.35 if low else 2.34
+	socket.position.y = Landmark.LANTERN_CENTER if low else 2.34
 	model.add_child(socket)
 	lanterns.append(socket)
 	socket.tree_exiting.connect(func(): lanterns.erase(socket), CONNECT_ONE_SHOT)
