@@ -10,8 +10,7 @@ const Harbor := World.Geo.Harbor
 const Caves := World.Underground.Plan
 const Views := preload("res://games/princess/estate_scene_views.gd")
 const ATLAS_CHART_PATH := "res://games/princess/assets/estate_atlas_chart.png"
-const ISLAND_MAP_PATH := "res://games/world-map/world-terrain-island.png"
-const ISLAND_MAP_SIZE := Vector2(1536.0,1024.0)
+const ATLAS_SIZE := Vector2(Atlas.SIZE - Vector2i.ONE)
 const WATER_TINTS := [SEA,Color("376d81"),Color("448b8b"),Color("6abdb1"),Color("678c75"),Color("85c8d7")]
 const INDOOR_SITE := Rect2(World.CASTLE_SITE-Vector2(21,12),Vector2(42,52))
 const OUTDOOR_SITE := World.Geo.BOUNDS
@@ -19,7 +18,7 @@ const INDOOR_PINS := {"客厅":Vector2.ZERO,"卧室":Vector2(12,-3),"书房":Vec
 static var _relief: Texture2D
 static var _yunlan_relief: Texture2D
 static var _atlas_chart: Texture2D
-static var _island_map: Texture2D
+static var _chart_loaded := false
 static var _cave_relief: Texture2D
 static var _race_path := World.race_curve()
 static var _headland_path := World.Geo.route_points(World.Geo.HEADLAND_GRADE)
@@ -123,21 +122,18 @@ func _center() -> Vector2:
 
 func _site() -> Rect2:
 	if underground: return Rect2(Caves.world_xz(Caves.bounds.position),Caves.bounds.size)
-	if _uses_island_art(): return Rect2(Vector2.ZERO,ISLAND_MAP_SIZE)
+	if _atlas_overview(): return Rect2(Vector2.ZERO,ATLAS_SIZE)
 	return INDOOR_SITE if inside else Atlas.BOUNDS
 
-func _uses_island_art() -> bool:
+func _atlas_overview() -> bool:
 	return overview and not inside and not underground
 
 func _map_coordinate(point: Vector2) -> Vector2:
-	if not _uses_island_art(): return point
-	var pixel := Atlas.to_pixel(point)
-	return Vector2(pixel.x*.84+215.0,pixel.y*.82+119.0)
+	if not _atlas_overview(): return point
+	return Atlas.to_pixel(point)
 
 func _map_world_coordinate(point: Vector2) -> Vector2:
-	if not _uses_island_art(): return point
-	var pixel := Vector2((point.x-215.0)/.84,(point.y-119.0)/.82)
-	return Atlas.to_world(pixel)
+	return Atlas.to_world(point) if _atlas_overview() else point
 
 func _project_coordinate(point: Vector2) -> Vector2:
 	return _frame().get_center()+(point-_center())*_scale()
@@ -159,7 +155,7 @@ func _draw() -> void:
 	if not inside:
 		_draw_surface(frame)
 		_draw_yunlan(frame)
-	if not _uses_island_art(): _draw_grid(frame)
+	if not _atlas_overview(): _draw_grid(frame)
 	if inside:
 		for rect: Rect2 in ([World.Villa.hall,World.Villa.balcony,World.Villa.rear_hall] if upper_floor else [World.HALL_FLOOR,World.ROOM_FLOOR,World.WEST_FLOOR,World.Villa.rear_hall]):
 			_draw_floor(frame,rect,Color("aca689"))
@@ -178,7 +174,7 @@ func _draw() -> void:
 			_draw_gondola_route(frame)
 		_draw_atlas_crossings(frame)
 	if inside: _draw_floor(frame,World.Villa.stair,Color("936c48"))
-	if _uses_island_art() and _scale()<1.0:
+	if _atlas_overview() and _scale()<1.0:
 		_draw_atlas_regions(frame)
 	if not inside and (not overview or _scale()>.10):
 		for portal: Dictionary in Caves.Layout.data.portals:
@@ -189,7 +185,7 @@ func _draw() -> void:
 			if title=="云岚岛" and _scale()<17.0: continue
 			if selected_view in [Views.YUNLAN_ID,Views.CASTLE_ID] and title==Views.travel_entries()[selected_view].name: continue
 		if not inside and overview and Harbor.places.has(title) and _scale()<1.18: continue
-		if _uses_island_art() and _scale()<1.0 and title not in ["湖畔城堡","风铃草原","深林河谷","赤岩峡谷","群峰巢穴","白石崖",Harbor.PORT_NAME,"湖港城镇"]: continue
+		if _atlas_overview() and _scale()<1.0 and title not in ["湖畔城堡","风铃草原","深林河谷","赤岩峡谷","群峰巢穴","白石崖",Harbor.PORT_NAME,"湖港城镇"]: continue
 		var region:=World.Geo.NAMES.find(title) if not inside else -1
 		var caption: String=World.Geo.region_title(region) if overview and region>=0 else str(title)
 		if title=="白石崖": caption="白石崖 · 白虎 Lv.18"
@@ -210,50 +206,55 @@ func _draw() -> void:
 	_draw_text(frame.position + Vector2(8, 19), "北", Style.PAPER, 14)
 	draw_rect(frame, Color("c9bc888f"), false, 1.0)
 
-func _draw_surface(frame: Rect2) -> void:
-	if _uses_island_art():
-		if _island_map==null:
-			var image := Image.load_from_file(ISLAND_MAP_PATH)
-			if not image.is_empty(): _island_map=ImageTexture.create_from_image(image)
-		if _island_map!=null:
-			var extent := Rect2(_project_coordinate(Vector2.ZERO),ISLAND_MAP_SIZE*_scale())
-			var clipped := extent.intersection(frame)
-			if clipped.has_area():
-				var density := Vector2(_island_map.get_size())/extent.size
-				draw_texture_rect_region(_island_map,clipped,Rect2((clipped.position-extent.position)*density,clipped.size*density))
-			return
-	var chart := World.Geo.BOUNDS
-	var extent := Rect2(project(chart.position), chart.size * _scale())
-	var clipped := extent.intersection(frame)
-	if clipped.has_area():
-		if _relief == null:
-			var img := Image.create_empty(240,272,false,Image.FORMAT_RGB8)
-			for y in img.get_height():
-				for x in img.get_width():
-					var p := chart.position + chart.size * Vector2(x+.5,y+.5)/Vector2(img.get_size())
-					var h := World.Geo.elevation(p)
-					var shade := clampf((h-World.Geo.elevation(p-Vector2(20,10)))*.019,-.22,.21)
-					var water := Atlas.water_kind(p)
-					var land := Atlas.terrain_weight(p)>.65 or World.Geo.playable(p)
-					var tint := World.Geo.plant_tint(p,h).darkened(.08-shade) if land else SEA
-					if water != Atlas.WATER_NONE and h < Atlas.water_level(p):
-						tint = WATER_TINTS[water]
-					elif Atlas.terrain_weight(p)>.32:
-						tint = tint.lerp(Color("c3a674"),Atlas.road_at(p)*.8)
-					img.set_pixel(x,y,tint)
-			_relief = ImageTexture.create_from_image(img)
-		var relief := _relief
-		var density := Vector2(relief.get_size()) / extent.size
-		draw_texture_rect_region(relief, clipped, Rect2((clipped.position - extent.position) * density, clipped.size * density))
-	var atlas_area := Rect2(project(Atlas.BOUNDS.position),Atlas.BOUNDS.size*_scale())
-	var region := frame.intersection(atlas_area)
-	if region.has_area():
-		if _atlas_chart == null:
+# Both map sizes use the same in-game resource, including in exported builds.
+static func _chart_texture() -> Texture2D:
+	if not _chart_loaded:
+		_chart_loaded = true
+		if ResourceLoader.exists(ATLAS_CHART_PATH, "Texture2D"):
+			_atlas_chart = load(ATLAS_CHART_PATH) as Texture2D
+		elif FileAccess.file_exists(ATLAS_CHART_PATH):
 			var image := Image.load_from_file(ATLAS_CHART_PATH)
-			if not image.is_empty(): _atlas_chart = ImageTexture.create_from_image(image)
-		if _atlas_chart != null:
-			var density := Vector2(_atlas_chart.get_size())/atlas_area.size
-			draw_texture_rect_region(_atlas_chart,region,Rect2((region.position-atlas_area.position)*density,region.size*density))
+			if image != null and not image.is_empty():
+				_atlas_chart = ImageTexture.create_from_image(image)
+	return _atlas_chart
+
+
+func _draw_surface(frame: Rect2) -> void:
+	var texture := _chart_texture()
+	if texture != null:
+		_draw_chart(frame, texture, Atlas.BOUNDS)
+		return
+	# Retain terrain sampling when the chart cannot be decoded.
+	var chart := Atlas.BOUNDS
+	if _relief == null:
+		var img := Image.create_empty(240,272,false,Image.FORMAT_RGB8)
+		for y in img.get_height():
+			for x in img.get_width():
+				var p := chart.position + chart.size * Vector2(x+.5,y+.5)/Vector2(img.get_size())
+				var h := World.Geo.elevation(p)
+				var shade := clampf((h-World.Geo.elevation(p-Vector2(20,10)))*.019,-.22,.21)
+				var water := Atlas.water_kind(p)
+				var land := Atlas.terrain_weight(p)>.65 or World.Geo.playable(p)
+				var tint := World.Geo.plant_tint(p,h).darkened(.08-shade) if land else SEA
+				if water != Atlas.WATER_NONE and h < Atlas.water_level(p):
+					tint = WATER_TINTS[water]
+				elif Atlas.terrain_weight(p)>.32:
+					tint = tint.lerp(Color("c3a674"),Atlas.road_at(p)*.8)
+				img.set_pixel(x,y,tint)
+		_relief = ImageTexture.create_from_image(img)
+	_draw_chart(frame, _relief, chart)
+
+
+func _draw_chart(frame: Rect2, texture: Texture2D, bounds: Rect2) -> void:
+	var origin := project(bounds.position)
+	var extent := Rect2(origin, project(bounds.end) - origin)
+	var visible_area := frame.intersection(extent)
+	if not visible_area.has_area():
+		return
+	var density := Vector2(texture.get_size()) / extent.size
+	draw_texture_rect_region(texture, visible_area,
+		Rect2((visible_area.position - origin) * density, visible_area.size * density))
+
 
 func _draw_yunlan(frame: Rect2) -> void:
 	# The atlas samples a 60 m island at less than two pixels. Overlay the
@@ -331,7 +332,7 @@ func _draw_atlas_roads(frame: Rect2) -> void:
 func _draw_gondola_route(frame: Rect2) -> void:
 	var start := _gondola_stations[0]
 	var end := _gondola_stations[1]
-	var sections := maxi(2,ceili(start.distance_to(end)*_scale()/10.0))
+	var sections := maxi(2, ceili(project(start).distance_to(project(end)) / 10.0))
 	for i in sections:
 		_draw_line(frame,start.lerp(end,float(i)/sections),start.lerp(end,(float(i)+.66)/sections),Color("e6b27f"),1.7)
 
@@ -340,10 +341,10 @@ func _draw_harbor_route(frame: Rect2) -> void:
 	for i in range(1,Harbor.channel.size()):
 		var a := Harbor.channel[i-1]
 		var b := Harbor.channel[i]
-		var segments := maxi(1,ceili(a.distance_to(b)*_scale()/13.0))
+		var segments := maxi(1,ceili(project(a).distance_to(project(b))/13.0))
 		for j in segments:
 			_draw_line(frame,a.lerp(b,float(j)/segments),a.lerp(b,(float(j)+.63)/segments),tint,1.4)
-	if (_scale()<1.0 if _uses_island_art() else _scale()<.36): return
+	if (_scale()<1.0 if _atlas_overview() else _scale()<.36): return
 	for road: Array in Harbor.STREETS:
 		for i in range(1,road.size()):
 			_draw_line(frame,Harbor.town+road[i-1],Harbor.town+road[i],Color("d1c4a3"),1.15)
@@ -377,7 +378,7 @@ func _draw_portal(frame: Rect2,at_world: Vector2,title: String) -> void:
 	if not frame.grow(-7.0).has_point(p): return
 	var ink := Color("c3bdda") if not underground else Color("efd198")
 	draw_colored_polygon(PackedVector2Array([p+Vector2.UP*5,p+Vector2.RIGHT*5,p+Vector2.DOWN*5,p+Vector2.LEFT*5]),ink)
-	if not title.is_empty() and _scale()>(.82 if _uses_island_art() else .48):
+	if not title.is_empty() and _scale()>(.82 if _atlas_overview() else .48):
 		_draw_pin(frame,at_world,title)
 
 static func _bake_cave_chart() -> ImageTexture:
@@ -448,7 +449,7 @@ func _pick_scene(pixel: Vector2) -> int:
 	return result
 
 func _pick_region(pixel: Vector2) -> int:
-	if not _uses_island_art(): return -1
+	if not _atlas_overview(): return -1
 	var best := 46.0
 	var result := -1
 	for region: Dictionary in Atlas.DATA.data.regions:
@@ -475,7 +476,7 @@ func _draw_atlas_crossings(frame: Rect2) -> void:
 			var b := grade[i]
 			_draw_line(frame,Vector2(a.x,a.z),Vector2(b.x,b.z),Color("ead6ae"),1.7)
 			start = i
-		if overview and _scale()>(1.1 if _uses_island_art() else .32):
+		if overview and _scale()>(1.1 if _atlas_overview() else .32):
 			var middle := grade[grade.size()/2]
 			_draw_pin(frame,Vector2(middle.x,middle.z),bridge.title)
 
@@ -588,10 +589,10 @@ func _gui_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:
-					var anchor := _world_point(event.position)
+					var anchor := _map_coordinate(_world_point(event.position))
 					var factor := 1.23 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.23
 					_zoom = clampf(_zoom * factor, .70, 125.0)
-					_map_pan += anchor - _world_point(event.position)
+					_map_pan += anchor - _map_coordinate(_world_point(event.position))
 			MOUSE_BUTTON_LEFT:
 				if event.pressed: _drag_distance = 0.0
 				elif _drag and _drag_distance < 5.0:
@@ -610,7 +611,7 @@ func _gui_input(event: InputEvent) -> void:
 		_drag_distance += event.relative.length()
 	else:
 		return
-	var limit := _site().size if inside or underground or _uses_island_art() else OUTDOOR_SITE.size
+	var limit := _site().size if inside or underground or _atlas_overview() else OUTDOOR_SITE.size
 	_map_pan = _map_pan.clamp(-limit, limit)
 	queue_redraw()
 	accept_event()
