@@ -85,6 +85,15 @@ func check() -> void:
 		for index in play.foot_bones.size():
 			var side := "L" if index == 0 else "R"
 			assert(play.foot_bones[index] == play.character.skeleton.find_bone("J_Bip_%s_Foot" % side))
+	var visitor := play._visitors[guest]
+	play.room.positions[guest].append(true)
+	play._update_visitors(.016)
+	assert(visitor.motion.low_stance)
+	play.room.avatars.erase(guest)
+	play.room.members.erase(guest)
+	play._room_changed()
+	play._update_visitors(.016)
+	assert(visitor.is_queued_for_deletion() and not play._visitors.has(guest))
 	play._exit()
 	hub.queue_free()
 	await process_frame

@@ -14,6 +14,7 @@ const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Construction := preload("res://games/princess/space_construction.gd")
+const Visitors := preload("res://games/princess/estate_visitors.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const Gallery := preload("res://games/princess/estate_gallery.gd")
 const Activities := preload("res://games/princess/space_activities.gd")
@@ -44,10 +45,11 @@ var gondola := Gondola.new()
 var outings := preload("res://games/princess/estate_outings.gd").new()
 var firearm := Firearm.new()
 var _presence_left := 0.0
-var _visitors: Dictionary[String, RiggedAvatar] = {}
+var _visitor_view: Visitors
+var _visitors: Dictionary[String, RiggedAvatar]:
+	get: return _visitor_view.avatars
 var yunlan: Island
 var _avatar_seed := HybridRig.DEFAULT_SEED
-var _visitor_rides: Dictionary[String, Node3D] = {}
 var _last_room_mode := Room.Mode.SOLO
 var _last_meal_ms := -8000
 var building := false
@@ -290,6 +292,7 @@ func _finish_session_setup() -> void:
 	room.name = "SpaceRoom"
 	add_child(room)
 	room.setup(inventory, construction, character_data)
+	_visitor_view = Visitors.new(estate, room, activities, _spawn_avatar, _attach_gear)
 	room.deliver_hunt_rewards()
 	outings.setup(self)
 	room.changed.connect(_room_changed)
@@ -852,13 +855,7 @@ func _room_changed() -> void:
 				break
 	hud.update_room(room)
 	if _page=="gallery" and _gallery_signature()!=_gallery_hash: _show("gallery")
-	for id: String in _visitors.keys():
-		if not room.avatars.has(id):
-			_visitors[id].queue_free()
-			_visitors.erase(id)
-			if _visitor_rides.has(id):
-				_visitor_rides[id].queue_free()
-				_visitor_rides.erase(id)
+	_visitor_view.prune()
 
 func _room_notice(caption: String) -> void:
 	if caption.is_empty():
@@ -882,99 +879,7 @@ func _update_visitors(delta: float) -> void:
 		var transport := Harbor.FERRY_RIDE if ferry.active() else (2 if activities.car else int(mounted))
 		if gondola.active(): transport = Gondola.RIDE
 		room.update_presence(player.global_position,character.rotation.y,transport,activities.selected_vehicle,_crouched,inventory.hunter_level(),gear,holstered,horse.tiger_cloth,armory.finish(gear))
-	for id: String in room.positions:
-		if id == inventory.player_id() or not room.avatars.has(id):
-			continue
-		var state: Array = room.positions[id]
-		var point: Vector3 = state[0]
-		var ground := point
-		var riding: int = int(state[2])
-		if riding in [1,2] and Estate.Geo.pedestrian_only(Vector2(point.x,point.z)):
-			riding = 0
-		var vehicle: String = state[3]
-		if riding == 2:
-			point.y += .39
-		if not _visitors.has(id):
-			var avatar := _spawn_avatar(estate, room.avatars[id], 0.0)
-			avatar.global_position = point
-			_visitors[id] = avatar
-			var label := Label3D.new()
-			label.text = room.members[id].name
-			label.position.y = 2.2
-			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			label.modulate = Color("ffebbf")
-			label.pixel_size = .004
-			label.visibility_range_end = 36.0
-			avatar.add_child(label)
-		var visitor := _visitors[id]
-		if visitor.settings.wardrobe != room.avatars[id].wardrobe:
-			visitor.build(room.avatars[id])
-		var previous_mount: Node3D = _visitor_rides.get(id)
-		var origin := previous_mount.global_position if riding == 1 and is_instance_valid(previous_mount) else visitor.global_position
-		var gap := origin.distance_to(point)
-		var displayed := point if gap > 9.0 else origin.lerp(point,1.0-exp(-16.0*delta))
-		if riding in [1,2] and Estate.Geo.pedestrian_only(Vector2(displayed.x,displayed.z)):
-			displayed = point
-		visitor.global_position = displayed
-		visitor.rotation.y = lerp_angle(visitor.rotation.y, float(state[1]), 1.0 - exp(-16.0 * delta))
-		visitor.motion.low_stance = state.size() > 4 and state[4] == true and riding == 0
-		visitor.animate(delta, 0.0 if riding in [Harbor.FERRY_RIDE,Gondola.RIDE] else minf(gap * 8.0, 6.5))
-		_sync_visitor_gear(visitor,str(state[6]) if state.size()>6 and riding==0 else "",state.size()>7 and state[7],gap>.72,str(state[9]) if state.size()>9 else "original")
-		_sync_visitor_ride(id, visitor, ground, riding, vehicle, delta, minf(gap * 8.0, 10.0))
-		var mount_view: Horse=_visitor_rides.get(id) as Horse
-		if mount_view: mount_view.set_tiger_cloth(state.size()>8 and state[8])
-
-func _sync_visitor_gear(avatar: RiggedAvatar,id: String,stowed: bool,sprint: bool,finish := "original") -> void:
-	var grip:=avatar.skeleton.get_node_or_null("RoyalWeaponGrip") as BoneAttachment3D
-	if grip and (id!=grip.get_meta("item_id") or finish!=grip.get_meta("finish") or stowed!=(grip.bone_name=="J_Bip_C_Chest")):
-		avatar.motion.set_right_weapon(null)
-		avatar.skeleton.remove_child(grip)
-		grip.queue_free()
-		grip=null
-	if Armory.slot_for(id)<0: return
-	if not grip: grip=_attach_gear(avatar,id,stowed,finish)
-	if not stowed and id in Armory.FIELD_DAMAGE:
-		avatar.motion.carry_firearm(grip.get_child(0),avatar.global_basis.z,sprint)
-
-
-func _sync_visitor_ride(id: String, avatar: RiggedAvatar, ground: Vector3, riding: int, vehicle: String, delta: float, speed: float) -> void:
-	var kind := "ferry" if riding==Harbor.FERRY_RIDE else ("" if riding==0 else ("horse" if riding==1 else vehicle))
-	if riding==Gondola.RIDE: kind = "gondola"
-	var ride: Node3D = _visitor_rides.get(id)
-	if is_instance_valid(ride) and ride.get_meta("ride") != kind:
-		ride.queue_free()
-		_visitor_rides.erase(id)
-		ride = null
-	avatar.visible = kind != "touring"
-	if kind.is_empty():
-		return
-	if not is_instance_valid(ride):
-		match riding:
-			Harbor.FERRY_RIDE: ride = Ferry.Vessel.instantiate()
-			Gondola.RIDE: ride = Gondola.Cabin.instantiate()
-			1: ride = Horse.new()
-			_: ride = activities.make_vehicle(kind)
-		ride.set_meta("ride", kind)
-		estate.outside.add_child(ride)
-		_visitor_rides[id] = ride
-	var point := avatar.global_position
-	point.y = ground.y
-	if riding==Harbor.FERRY_RIDE:
-		ride.global_position = avatar.global_position-Vector3.UP*Harbor.PASSENGER_Y
-		ride.rotation.y = avatar.rotation.y-PI
-	elif riding==Gondola.RIDE:
-		ride.global_position = avatar.global_position-Vector3.UP*.079
-		ride.rotation.y = avatar.rotation.y-PI
-	elif ride is Horse:
-		ride.follow_rider(point,avatar.rotation.y,speed,delta)
-		ride.seat_rider(avatar,smoothstep(3.5,10.0,speed))
-	else:
-		ride.global_position = point
-		ride.rotation.y = avatar.rotation.y
-		if ride is Activities.Kart:
-			ride.step(delta, speed, 0.0, false, false)
-			avatar.motion.seat_driver(ride.to_global(Activities.Kart.WHEEL_CENTER + Vector3.LEFT * .15),
-				ride.to_global(Activities.Kart.WHEEL_CENTER + Vector3.RIGHT * .15))
+	_visitor_view.step(delta, inventory.player_id())
 
 func _use_supply() -> void:
 	if health >= 100:
