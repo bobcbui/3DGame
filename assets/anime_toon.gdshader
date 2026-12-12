@@ -3,6 +3,7 @@ render_mode cull_disabled, specular_disabled;
 
 #include "res://assets/garment_fit.gdshaderinc"
 #include "res://assets/hat_hair.gdshaderinc"
+#include "res://assets/anime_hair.gdshaderinc"
 
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
@@ -43,7 +44,6 @@ uniform sampler2D fringe_profile : hint_default_white, filter_linear, repeat_dis
 uniform vec2 fringe_scale = vec2(1.0);
 varying float gloss_mask;
 varying vec3 lock_axis;
-varying float lock_height;
 varying float neck_blend;
 varying vec3 detail_bind;
 
@@ -51,15 +51,10 @@ void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
     detail_bind = (coat_panel > 0 || (illustrated && (face_skin || hair_card))) ? CUSTOM0.xyz : vec3(0.0);
-    lock_height = 0.0;
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
         float h = VERTEX.y - fringe_eye_height;
         neck_blend = smoothstep(-0.26, -0.15, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
-    }
-    if (illustrated && hair_card) {
-        // Follow the skull instead of projecting a straight line across the fringe.
-        lock_height = CUSTOM0.y - fringe_eye_height + 1.38 * CUSTOM0.x * CUSTOM0.x;
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
@@ -171,7 +166,7 @@ void fragment() {
     } else if (hair_material) {
         float tone = hair_card ? smoothstep(.56,.985,value) : value;
         base = tint.rgb * mix(vec3(.53,.46,.43),vec3(1.00,.98,.95),tone);
-        if (hair_card) {
+        if (hair_card && !illustrated) {
             float root = 1.0-smoothstep(.025,.36,UV.y);
             base *= mix(vec3(1.0),vec3(.85,.79,.76),root);
             base *= 1.0+.20*(fibre_density-.50);
@@ -343,25 +338,14 @@ void fragment() {
             EMISSION = base * 0.24 + (vec3(0.14, 0.20, 0.32) * sky
                      + vec3(0.93, 0.99, 1.0) * spark * detail) * iris_gloss;
         } else if (hair_material && !hair_clip) {
-            float rim = 1.0 - smoothstep(0.0, 0.77, abs(dot(NORMAL, VIEW)));
-            float dark = 1.0 - smoothstep(0.10, 0.66, dot(tint.rgb, vec3(0.24, 0.66, 0.10)));
-            vec3 glaze = mix(tint.rgb, mix(vec3(1.0, 0.82, 0.64), vec3(0.68, 0.55, 0.55), dark), 0.34);
-            float silk = 0.0;
             if (hair_card) {
-                // A broken highlight band in bind space stays put during a
-                // head turn. Its narrow streaks filter away at game distance.
-                float strand = sin(UV.x * 15.0 + UV.y * 4.0);
-                float fine = 1.0 - smoothstep(0.025, 0.16, fwidth(UV.x));
-                float flow = dot(detail_bind.xz, vec2(55.0, 36.0));
-                float height = lock_height + 0.006 * sin(flow) + strand * 0.005 + (fibre_density - 0.5) * 0.009;
-                float lobe = smoothstep(0.062, 0.108, height) * (1.0 - smoothstep(0.115, 0.148, height));
-                float facets = smoothstep(-0.28, 0.50, sin(UV.x * 8.5 + UV.y * 2.8 + flow));
-                float shine = 1.0 - smoothstep(0.001, 0.005 + 0.007 * facets, abs(height - 0.109));
-                silk = (0.37 * lobe + (0.28 + 1.00 * facets) * shine * fine) * (0.56 + 0.46 * gloss_mask);
-                base *= mix(vec3(0.83, 0.74, 0.78), vec3(1.02, 0.99, 0.98), smoothstep(0.06, 0.48, UV.y));
-                base *= 1.0 + fine * 0.27 * (fibre_density - 0.5);
+                vec3 rest = detail_bind - vec3(0.0, fringe_eye_height, 0.0);
+                float variation = clamp(value + fibre_density - 1.29, -0.85, 0.55);
+                painted_hair(tint.rgb, rest, 2.0 * UV.x - 1.0, UV.y, variation,
+                             hair_sheen, dot(NORMAL, VIEW), base, EMISSION);
+            } else {
+                EMISSION = base * 0.113;
             }
-            EMISSION = base * 0.113 + glaze * hair_sheen * (0.31 * rim + silk * (0.90 + dark * 0.36));
         } else if (face_material) {
             EMISSION = base * 0.30;
         } else if (cloth_material || coat_panel > 0) {
@@ -377,14 +361,14 @@ void fragment() {
         }
     }
     ALBEDO = base * contact;
-    ROUGHNESS = iris_material ? .17 : (face_skin ? .71 : (hair_card ? .52 : .88));
+    ROUGHNESS = iris_material ? .17 : (face_skin ? .71 : (hair_card && !illustrated ? .52 : .88));
 }
 
 void light() {
     float incidence = dot(NORMAL, LIGHT);
     float band = face_material ? smoothstep(-0.52, 0.40, incidence)
                                : smoothstep(-0.15, 0.23, incidence);
-    if (hair_material) {
+    if (hair_material && !illustrated) {
         band = .55*smoothstep(-.40,.52,incidence)+.45*smoothstep(-.30,.90,incidence);
         if (outdoor_fabric && LIGHT_IS_DIRECTIONAL) {
             // Keep the underside of pale locks distinct against bright sky fill.
@@ -433,9 +417,13 @@ void light() {
             bounce += vec3(.038,.013,.007)*warm*(1.0-.5*facing);
         }
     }
-    DIFFUSE_LIGHT += light_energy * bounce * (diffuse + rim * (hair_material ? 0.23 : 0.10));
+    if (hair_material && illustrated) {
+        DIFFUSE_LIGHT += light_energy * hair_irradiance(incidence, facing);
+    } else {
+        DIFFUSE_LIGHT += light_energy * bounce * (diffuse + rim * (hair_material ? 0.23 : 0.10));
+    }
     float lit = smoothstep(-0.04, 0.78, incidence);
-    if (hair_card) {
+    if (hair_card && !illustrated) {
         vec3 half_vec = normalize(LIGHT + VIEW + vec3(.0001));
         float along = dot(normalize(lock_axis+vec3(.0001)), half_vec);
         float lobe = pow(max(0.0,1.0-along*along), 16.0);

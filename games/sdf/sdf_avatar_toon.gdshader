@@ -7,6 +7,7 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform bool strand_material = false;
+uniform float strand_light_gain = 0.85;
 uniform float fringe_height = 0.302;
 uniform vec3 tip_displacement = vec3(0.0);
 uniform bool rib_collar = false;
@@ -21,6 +22,7 @@ uniform vec4 panel_tint : source_color = vec4(1.0);
 uniform vec4 hem_tint : source_color = vec4(1.0);
 varying vec3 painted_colour;
 #include "res://games/sdf/sdf_portrait.gdshaderinc"
+#include "res://assets/anime_hair.gdshaderinc"
 
 float stripe(float coordinate, float centre, float width) {
     float feather = max(fwidth(coordinate) * 0.65, 0.00075);
@@ -35,7 +37,9 @@ void vertex() {
     head_point = VERTEX;
     if (strand_material) {
         float length_mask = 1.0 - smoothstep(fringe_height - 0.10, fringe_height - 0.05, VERTEX.y);
-        VERTEX += tip_displacement * smoothstep(0.47, 1.0, UV.y) * mix(0.20, 1.0, length_mask);
+        // UV2.y marks a sweep with an authored root-to-tip motion weight.
+        float bend = UV2.y > 0.5 ? UV2.x : smoothstep(0.47, 1.0, UV.y) * mix(0.20, 1.0, length_mask);
+        VERTEX += tip_displacement * bend;
     }
     if (portrait && VERTEX.z < -0.04) {
         // Slight orbital recess around a convex lens, continuous through the cheek.
@@ -120,58 +124,42 @@ void fragment() {
         ALBEDO *= 1.0 - 0.19 * (1.0 - smoothstep(-0.772, -0.770, UV.y));
     }
     if (strand_material) {
-        // Keep swept bangs, braids and tails on the same palette and curved
-        // highlight line as the rig. UV.y follows the lock through animation.
-        float root_shade = smoothstep(0.0, 0.24, UV.y);
-        float longitudinal = smoothstep(0.05, 0.25, UV.y) * (1.0 - smoothstep(0.81, 1.0, UV.y));
-        float width = UV.x + sin(UV.y * 5.0) * 0.09;
-        float grooves = cos(width * 15.0 + 0.6 * sin(width * 5.0));
-        float detail = 1.0 - smoothstep(0.08, 0.32, fwidth(width));
-        float ridge = 1.0 - smoothstep(0.13, 0.98, abs(width));
-        float flow = dot(head_point.xz, vec2(55.0, 36.0));
-        float height = head_point.y - fringe_height - 0.025 + min(0.022, 1.38 * head_point.x * head_point.x);
-        height += 0.006 * sin(flow) + 0.005 * UV.x + grooves * 0.002 * detail;
-        float facets = smoothstep(-0.28, 0.50, sin(width * 6.0 + flow));
-        float shine = 1.0 - smoothstep(0.001, 0.005 + 0.007 * facets, abs(height));
-        float band = 1.0 - smoothstep(0.003, 0.042, abs(height));
-        float ribbon = 1.0 - smoothstep(0.02, 0.24, abs(UV.y - 0.47 + 0.10 * width));
-        ALBEDO *= mix(vec3(0.87, 0.78, 0.76), vec3(1.0), root_shade);
-        ALBEDO *= 0.86 + 0.22 * ridge + 0.087 * grooves * detail * longitudinal;
-        float dark = 1.0 - smoothstep(0.10, 0.66, dot(tint.rgb, vec3(0.24, 0.66, 0.10)));
-        vec3 glaze = mix(tint.rgb, mix(vec3(1.0, 0.82, 0.64), vec3(0.68, 0.55, 0.55), dark), 0.34);
-        float silk = 0.36 * band + (0.20 + 0.66 * facets) * shine * detail;
-        silk += (0.23 + 0.10 * grooves * detail) * ribbon;
-        float rim = 1.0 - smoothstep(0.0, 0.77, abs(dot(NORMAL, VIEW)));
-        EMISSION = ALBEDO * 0.135 + glaze * graphic_highlight * 9.0 * (0.24 * rim + silk * (0.55 + 0.45 * ridge));
+        vec3 rest = head_point - vec3(0.0, fringe_height - 0.084, 0.0);
+        float variation = (COLOR.r - 0.952) * 6.0 - UV.x * UV.x * 0.45;
+        float sheen = clamp((graphic_highlight - 0.02) / 0.06, 0.0, 1.0);
+        painted_hair(tint.rgb, rest, UV.x, UV.y, variation,
+                     sheen, dot(NORMAL, VIEW), ALBEDO, EMISSION);
     }
     // A broad transition keeps shapes readable under flat ambient fill.
     float facing_view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
     float contour = 1.0 - smoothstep(0.0, 0.84, facing_view);
     if (continuous_top || trousers || rib_collar || shoe || sole) {
         ALBEDO *= vec3(1.065) - contour * vec3(0.30, 0.29, 0.25);
-    } else if (portrait || strand_material) {
+    } else if (portrait) {
         ALBEDO *= 1.0 - contour * 0.12;
     }
-    ROUGHNESS = 1.0;
-    SPECULAR = 0.0;
+    ROUGHNESS = strand_material ? 0.88 : 1.0;
+    SPECULAR = strand_material ? 0.5 : 0.0;
 }
 
 void light() {
     float facing = dot(NORMAL, LIGHT);
-    float lit = mix(smoothstep(-0.16,0.30,facing),smoothstep(-0.52,0.72,facing),face_softness);
-    if (strand_material) {
-        lit = 0.55 * smoothstep(-0.40,0.52,facing) + 0.45 * smoothstep(-0.30,0.90,facing);
-    }
-    float upper = smoothstep(0.48,0.90,facing);
-    vec3 shade = mix(shadow_tint.rgb * 0.35, vec3(0.80), lit);
-    shade = mix(shade, vec3(1.0), upper * 0.55);
-    // Broad painted accents replace a physically glossy specular lobe.
-    float accent = smoothstep(0.72, 0.96, dot(reflect(-LIGHT, NORMAL), VIEW));
-    if (continuous_top) {
-        shade = mix(shade, vec3(1.0), smoothstep(0.12, 0.82, facing) * 0.18);
-        shade += accent * 0.085;
-    }
     // Godot applies ALBEDO to accumulated irradiance. LIGHT_COLOR includes PI;
     // multiplying by albedo again or omitting PI destroys material contrast.
-    DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (shade + graphic_highlight * accent) * (0.85 / PI);
+    if (strand_material) {
+        DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * hair_irradiance(facing, clamp(dot(NORMAL, VIEW), 0.0, 1.0))
+                         * (strand_light_gain / PI);
+    } else {
+        float lit = mix(smoothstep(-0.16,0.30,facing),smoothstep(-0.52,0.72,facing),face_softness);
+        float upper = smoothstep(0.48,0.90,facing);
+        vec3 shade = mix(shadow_tint.rgb * 0.35, vec3(0.80), lit);
+        shade = mix(shade, vec3(1.0), upper * 0.55);
+        // Broad painted accents replace a physically glossy specular lobe.
+        float accent = smoothstep(0.72, 0.96, dot(reflect(-LIGHT, NORMAL), VIEW));
+        if (continuous_top) {
+            shade = mix(shade, vec3(1.0), smoothstep(0.12, 0.82, facing) * 0.18);
+            shade += accent * 0.085;
+        }
+        DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (shade + graphic_highlight * accent) * (0.85 / PI);
+    }
 }

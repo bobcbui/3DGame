@@ -51,6 +51,7 @@ func fit(rig: Rig, seed_value: int) -> void:
 	_paint.set_shader_parameter("fringe_height", eye + 0.084)
 	_paint.set_shader_parameter("tint", Color(data.hair_color))
 	_paint.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, data.hair_sheen * 0.01))
+	_paint.set_shader_parameter("strand_light_gain", rig.direct_light_gain)
 	_strength = 0.28 if rig.masculine else lerpf(0.42, 1.0, data.hair_length * 0.01)
 	_offset = Vector3.ZERO
 	_paint.set_shader_parameter("tip_displacement", _offset)
