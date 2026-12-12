@@ -5,7 +5,7 @@ render_mode cull_disabled, specular_disabled;
 // Project each finish in its own local coordinates so the door grain rotates
 // with the door, and the beams share one instanced, metre-scaled material.
 uniform int kind : hint_enum("Stone", "Plaster", "Roof", "Door", "Lantern", "Joinery") = 0;
-uniform vec2 leaf_size = vec2(1.45, 1.56);
+uniform vec2 leaf_size = vec2(1.45, 2.34);
 varying vec3 timber;
 varying vec3 axes;
 varying vec3 p;

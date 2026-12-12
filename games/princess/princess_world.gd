@@ -440,7 +440,7 @@ func _place_lantern(point: Vector2, low := false, deck_y := NAN) -> void:
 		if existing.distance_squared_to(point)<6.6*6.6: return
 	var base := ground(point)
 	if is_finite(deck_y): base.y = deck_y
-	var model := Landmark.place(outside, STONE_LAMP if low else STREET_LAMP, base)
+	var model := Landmark.place(outside, STONE_LAMP if low else STREET_LAMP, base, 0.0, 1.0 if low else 1.13)
 	lighting.register_lantern(model, low)
 	var height := 1.55 if low else 2.55
 	solid(model, Vector3.UP * height * .5, Vector3(.29, height, .29))
@@ -615,10 +615,14 @@ func build_interior() -> void:
 		solid(inside,at,Vector3(2.97,4,.20))
 	Landmark.place(inside,COUCH,Vector3(-4,0,1),.40)
 	Landmark.place(inside,DESK,Vector3(-11.4,0,-4.7))
-	Landmark.place(inside,COUCH,Vector3(13,0,-4.2))
-	_timber(castle_point(Vector3(12,.41,-3.8)),Vector3(2.0,.75,2.8),Color("bd9b85"))
-	_timber(castle_point(Vector3(12,.84,-3.6)),Vector3(1.93,.18,2.15),Color("cad9ce"))
-	_timber(castle_point(Vector3(12,.92,-4.65)),Vector3(1.72,.26,.54),Color("eee5cb"))
+	# Leave a clear bedside aisle between the couch and the mattress.
+	Landmark.place(inside,COUCH,Vector3(14.5,0,-4.2),-PI*.5)
+	_timber(castle_point(Vector3(12,.21,-3.8)),Vector3(1.88,.42,2.14),Color("956449"))
+	_timber(castle_point(Vector3(12,.53,-3.8)),Vector3(1.82,.22,2.04),Color("cad9ce"))
+	_timber(castle_point(Vector3(12,.52,-4.89)),Vector3(1.90,1.04,.12),Color("956449"))
+	for side: float in [-1,1]:
+		_timber(castle_point(Vector3(12+side*.43,.70,-4.50)),Vector3(.74,.14,.44),Color("eee5cb"))
+	solid(inside,Vector3(12,.32,-3.8),Vector3(1.88,.64,2.14))
 	var mirror_local := castle_local(MIRROR_SITE)
 	mirror = Landmark.place(inside,preload("res://games/princess/assets/lakeside_mirror.glb"),Vector3(mirror_local.x,0,mirror_local.y),PI*.5)
 	for x: float in [-11,0,12]: _lamp(Vector3(x,3.6,-2),Color("ffe0ae"),1.25,9)

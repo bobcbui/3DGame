@@ -24,6 +24,14 @@ func _run() -> void:
 	await physics_frame
 	var space := island.get_world_3d().direct_space_state
 	assert(island.gate_doors.size()==2 and island.hall_doors.size()==2)
+	for door: Dictionary in island.gate_doors + island.hall_doors:
+		var box := door.collision.shape as BoxShape3D
+		var leaf := door.pivot.get_node("SDFDoorLeaf") as MeshInstance3D
+		assert(box.size.y >= 2.3 and absf(leaf.get_aabb().size.y-box.size.y)<.02)
+	for title in ["SDFBedroomDesk","SDFHallTable"]:
+		var desk := island.get_node(title+"Body/"+title) as MeshInstance3D
+		assert(desk.get_aabb().end.y >= .74 and desk.get_aabb().end.y <= .79)
+	assert(absf(island.get_node("SDFQuiltBody/SDFQuilt").get_aabb().end.y-.605)<.015)
 	assert(island.nearest_interaction(Vector3(0,0,4)).id=="gate")
 	assert(island.nearest_interaction(Vector3(0,0,-3)).id=="hall")
 	assert(island.nearest_interaction(Vector3(-2.6,0,-9.45)).id=="bed")

@@ -119,19 +119,19 @@ func _build_homestead(show_progress: bool) -> void:
 	for side: float in [-1,1]:
 		wall.append(_box(Vector3(side*7.1,.09,0),Vector3(.37,.56,14.4),.045))
 		wall.append(_box(Vector3(side*4.35,.09,7.1),Vector3(5.72,.56,.37),.045))
-		trim.rail(Vector3(side*7.1,.71,-4.0), Vector3(.14,.17,14.4))
-		trim.rail(Vector3(side*4.35,.71,Terrain.GATE_Z), Vector3(5.72,.17,.14))
+		trim.rail(Vector3(side*7.1,1.0,-4.0), Vector3(.14,.17,14.4))
+		trim.rail(Vector3(side*4.35,1.0,Terrain.GATE_Z), Vector3(5.72,.17,.14))
 		for i in 9:
-			trim.beam(Vector3(side*7.1,.62,Terrain.GATE_Z-i*1.775), Vector3(.22,.82,.22))
+			trim.beam(Vector3(side*7.1,.69,Terrain.GATE_Z-i*1.775), Vector3(.22,.97,.22))
 		for i in range(1,4):
-			trim.beam(Vector3(side*(1.6+i*1.375),.62,Terrain.GATE_Z), Vector3(.22,.82,.22))
-	trim.rail(Vector3(0,.71,-11.1), Vector3(14.4,.17,.14))
+			trim.beam(Vector3(side*(1.6+i*1.375),.69,Terrain.GATE_Z), Vector3(.22,.97,.22))
+	trim.rail(Vector3(0,1.0,-11.1), Vector3(14.4,.17,.14))
 	_add_field(self,"SDFGardenWall",{"op":"union","children":wall},
 		AABB(Vector3(-7.6,-.45,-7.6),Vector3(15.2,1.05,15.2)),.185,STONE,true,yard)
 	progress_changed.emit(54.0, "正在搭建小院木门与廊灯")
 	if show_progress: await get_tree().process_frame
 	var gate := Vector3(0,level,Terrain.GATE_Z)
-	_build_door_pair(gate_doors,"SDFGardenGate",gate-Vector3.RIGHT*1.45,gate+Vector3.RIGHT*1.45,1.45,1.56,WOOD)
+	_build_door_pair(gate_doors,"SDFGardenGate",gate-Vector3.RIGHT*1.45,gate+Vector3.RIGHT*1.45,1.45,2.34,WOOD)
 	for side: float in [-1,1]:
 		var post := Vector3(side*1.62,1.3,Terrain.GATE_Z)
 		trim.beam(post,Vector3(.36,2.7,.36))
@@ -153,7 +153,7 @@ func _build_homestead(show_progress: bool) -> void:
 	trim.finish(self, level, models)
 	progress_changed.emit(65.0, "正在布置大厅和卧室")
 	if show_progress: await get_tree().process_frame
-	_furnish(yard-Vector3.UP*.21)
+	_furnish(yard)
 
 func _build_house(origin: Vector3, trim: Joinery) -> void:
 	var half := Terrain.HOUSE.size*.5
@@ -182,7 +182,7 @@ func _build_house(origin: Vector3, trim: Joinery) -> void:
 		_lantern(door+Vector3(side*1.46,2.18,.44),trim)
 	_add_field(self,"SDFCottageWalls",{"op":"union","children":walls},
 		AABB(Vector3(-5.32,-.38,-4.25),Vector3(10.64,4.96,8.5)),.22,Color("#edd6b1"),true,origin)
-	_build_door_pair(hall_doors,"SDFHallDoors",door-Vector3.RIGHT,door+Vector3.RIGHT,1.0,2.8,WOOD)
+	_build_door_pair(hall_doors,"SDFHallDoors",door-Vector3.RIGHT,door+Vector3.RIGHT,1.0,2.72,WOOD)
 	_roof(origin+Vector3.UP*4.16,5.65,4.4,3.75,trim)
 	_roof(door+Vector3(0,2.99,.68),1.93,1.02,.92,trim)
 	var chimney := Vector3(3.48,6.06,origin.z-1.48)
@@ -260,23 +260,33 @@ class Joinery:
 		node.material_override = Surfaces.npr(Facade, {"kind": Finish.JOINERY})
 		parent.add_child(node)
 
+# Use the floor as the datum for furniture, including its collision.
 func _furnish(origin: Vector3) -> void:
-	# Seat the furniture on the shared slab.
-	_add_field(self, "SDFBedroomBedFrame", {"op": "union", "palette": "stone", "color": WOOD, "children": [
-		_box(Vector3(-2.7, 0.53, -5.45), Vector3(2.05, 0.72, 2.15), 0.12),
-		_box(Vector3(-2.7, 1.02, -5.45), Vector3(2.0, 0.22, 2.08), 0.10),
-		_box(Vector3(-2.7, 1.35, -6.35), Vector3(2.12, 0.88, 0.22), 0.08),
-	]}, AABB(Vector3(-4.0, 0.0, -6.8), Vector3(2.8, 2.05, 2.8)), 0.12, WOOD, false, origin)
-	_add_field(self, "SDFBedroomDesk", {"op": "union", "palette": "stone", "color": Color("#846b50"), "children": [
-		_box(Vector3(2.7, 1.05, -5.5), Vector3(2.2, 0.18, 0.85), 0.08),
-		_box(Vector3(1.85, 0.62, -5.5), Vector3(0.16, 0.82, 0.70), 0.05),
-		_box(Vector3(3.55, 0.62, -5.5), Vector3(0.16, 0.82, 0.70), 0.05),
-	]}, AABB(Vector3(1.5, 0.1, -6.1), Vector3(2.5, 1.5, 1.5)), 0.12, Color("#846b50"), false, origin)
-	_add_field(self, "SDFHallTable", {"op": "union", "palette": "stone", "color": Color("#897256"), "children": [
-		_box(Vector3(0.2, 1.00, -2.6), Vector3(2.5, 0.16, 0.82), 0.12),
-		_box(Vector3(-0.75, 0.53, -2.6), Vector3(0.14, 0.88, 0.66), 0.06),
-		_box(Vector3(1.15, 0.53, -2.6), Vector3(0.14, 0.88, 0.66), 0.06),
-	]}, AABB(Vector3(-1.2, 0.2, -3.2), Vector3(2.9, 1.5, 1.4)), 0.12, Color("#897256"), false, origin)
+	var bed := origin + Vector3(-2.6, 0, -5.45)
+	_add_field(self, "SDFBedroomBedFrame", {"op": "union", "children": [
+		_box(Vector3(0,.24,0), Vector3(1.86,.33,2.10), .06),
+		_box(Vector3(0,.55,-1.03), Vector3(1.90,1.10,.14), .055),
+		_box(Vector3(0,.08,0), Vector3(1.65,.16,1.90), .04),
+	]}, AABB(Vector3(-1.08,-.1,-1.19),Vector3(2.16,1.32,2.36)), .068, WOOD, true, bed)
+	_add_field(self, "SDFQuilt", _box(Vector3(0,.49,.045),Vector3(1.80,.23,1.98),.11),
+		AABB(Vector3(-1,.30,-1.06),Vector3(2,.42,2.21)), .055, Color("#78b5b2"), true, bed)
+	for side: float in [-1,1]:
+		_add_field(self, "SDFPillow", _box(Vector3.ZERO,Vector3(.71,.16,.43),.075),
+			AABB(Vector3(-.43,-.14,-.28),Vector3(.86,.28,.56)), .044, Color("#ffefd3"), false,
+			bed+Vector3(.43*side,.65,-.67))
+	_table("SDFBedroomDesk",origin+Vector3(2.70,0,-5.5),Vector2(1.55,.76),.75)
+	_table("SDFHallTable",origin+Vector3(.2,0,-2.6),Vector2(1.82,.87),.77)
+
+func _table(title: String, base: Vector3, size: Vector2, top: float) -> void:
+	var pieces := [_box(Vector3.UP*(top-.046),Vector3(size.x,.092,size.y),.022)]
+	for x: float in [-1,1]:
+		var along := x*(size.x*.5-.12)
+		for z: float in [-1,1]:
+			pieces.append(_box(Vector3(along,.35,z*(size.y*.5-.11)),Vector3(.10,.70,.10),.02))
+		pieces.append(_box(Vector3(along,top-.12,0),Vector3(.09,.11,size.y-.15),.018))
+	var extent := Vector3(size.x+.16,top+.16,size.y+.16)
+	_add_field(self,title,{"op":"union","children":pieces},
+		AABB(Vector3(-extent.x*.5,-.08,-extent.z*.5),extent),.047,Color("#966344"),true,base)
 
 func _build_people_and_furnishings(show_progress: bool) -> void:
 	var characters: Array[Dictionary] = [
