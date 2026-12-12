@@ -140,7 +140,8 @@ def stone_lamp():
 
     # One emissive surface, so the existing time-of-day controller can dim the entire lens.
     turned([(.915,.11),(.934,.135),(.949,.139),(.96,.123)], brass, 6)
-    s.drum(0,0,[(.95,.114),(1.25,.156)],"ffe8ad",6,finish="lamp",smooth=False)
+    glow_material("Landmark_garden_glass")
+    s.drum(0,0,[(.95,.114),(1.25,.156)],"ffe8ad",6,finish="garden_glass",smooth=False)
     turned([(1.237,.158),(1.252,.179),(1.269,.197)], iron, 6)
     turned([(1.253,.186),(1.263,.202),(1.274,.202),(1.281,.184)], gold, 6)
     cap = [(1.272,.195),(1.302,.136),(1.353,.075),(1.392,.043)]
@@ -184,8 +185,8 @@ def shrine():
     s.export(ROOT,"cultivation","yunling_summit_shrine")
 
 
-def glow_material():
-    mat=bpy.data.materials.new("Landmark_lamp")
+def glow_material(name="Landmark_lamp"):
+    mat=bpy.data.materials.new(name)
     mat.use_nodes=True
     shader=mat.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Base Color"].default_value=(1,.62,.22,1)

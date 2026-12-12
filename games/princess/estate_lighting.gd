@@ -24,6 +24,7 @@ var lanterns: Array[Lantern] = []
 var lights: Array[OmniLight3D] = []
 var _glass := {}
 var _windows := {}
+var _garden_glass := ShaderMaterial.new()
 var _moon_lantern_glass := ShaderMaterial.new()
 var _facade_lights: Dictionary[Light3D,float] = {}
 var lamp_strength := 0.0
@@ -37,6 +38,7 @@ func setup(outdoors: Environment, sunlight: DirectionalLight3D, surfaces: Array[
 	environment = outdoors
 	sun = sunlight
 	water_materials = surfaces
+	_garden_glass.shader = preload("res://games/princess/assets/estate_garden_glass.gdshader")
 	_moon_lantern_glass.shader = preload("res://games/princess/assets/estate_moon_lantern.gdshader")
 	_moon_lantern_glass.set_shader_parameter("flame_strength",lamp_strength)
 	sky_material.shader = preload("res://games/princess/assets/estate_sky.gdshader")
@@ -117,6 +119,7 @@ func apply(hour: float, observer: Vector3) -> void:
 		water.set_shader_parameter("moon_direction", moon_direction)
 	if not is_equal_approx(strength, lamp_strength):
 		lamp_strength = strength
+		_garden_glass.set_shader_parameter("flame_strength",strength)
 		_moon_lantern_glass.set_shader_parameter("flame_strength",strength)
 		for mat: StandardMaterial3D in _glass.values():
 			mat.emission_energy_multiplier = strength * 1.55
@@ -185,6 +188,9 @@ func _bind_glass(model: Node3D, windows: bool) -> void:
 		for i in mesh.mesh.get_surface_count():
 			var original := mesh.get_active_material(i) as StandardMaterial3D
 			if not original: continue
+			if not windows and original.resource_name == "Landmark_garden_glass":
+				mesh.set_surface_override_material(i, _garden_glass)
+				continue
 			if not windows and original.resource_name==MOONBRIDGE_LANTERN_GLASS:
 				mesh.set_surface_override_material(i,_moon_lantern_glass)
 				continue

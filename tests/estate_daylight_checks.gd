@@ -56,7 +56,7 @@ func check_clock() -> void:
 
 func check_lights() -> void:
 	assert(lamps.lanterns.size() > 45 and lamps.lights.size() == lamps.MAX_LOCAL_LIGHTS)
-	assert(lamps._windows.size() > 0 and lamps._glass.size() >= 2)
+	assert(lamps._windows.size() > 0 and not lamps._glass.is_empty() and lamps._garden_glass.shader != null)
 	var home := game.estate.ground(Vector2(4,20))
 	lamps.apply(13.0, home)
 	assert(lamps.sun.visible and not lamps.moon.visible and active_lights() == 0)
@@ -99,13 +99,14 @@ func check_construction() -> void:
 	for part: MeshInstance3D in build.models[id].find_children("*", "MeshInstance3D", true, false):
 		bounds = bounds.merge(build.models[id].global_transform.affine_inverse() * part.global_transform * part.get_aabb())
 		for i in part.mesh.get_surface_count():
-			if part.mesh.surface_get_material(i).resource_name == "Landmark_lamp":
-				glass = part.get_active_material(i) in lamps._glass.values()
+			if part.mesh.surface_get_material(i).resource_name == "Landmark_garden_glass":
+				glass = part.get_active_material(i) == lamps._garden_glass
 	assert(glass and is_equal_approx(bulb.position.y, 1.10))
 	assert(bounds.end.y > 1.45 and bounds.end.y < 1.48)
 	assert(bounds.size.x < .5 and bounds.size.z < .5 and bounds.position.y < 0.0)
 	lamps.apply(23,bulb.global_position)
 	assert(lamps.lights[0].global_position.is_equal_approx(bulb.global_position))
+	assert(lamps._garden_glass.get_shader_parameter("flame_strength") > .95)
 	assert(build.edit("move",owner,Game.Inventory.make_id(),id,p+Vector2(4,3),0,true,{"undoable":true}).is_empty())
 	lamps.apply(23,bulb.global_position)
 	assert(is_equal_approx(bulb.global_position.x,56.0) and lamps.lights[0].global_position.is_equal_approx(bulb.global_position))
