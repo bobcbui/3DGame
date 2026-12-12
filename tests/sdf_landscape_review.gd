@@ -10,6 +10,8 @@ const STATIONS := {
 	"bank": [Vector3(6.5, 4.1, 14), Vector3(13.0, 2.9, 18.1)],
 	"coast": [Vector3(-10, 2.2, 22), Vector3(0, 2.7, 16.6)],
 	"island": [Vector3(23, 25, 44), Vector3(0, 2, 1)],
+	"gate": [Vector3(-0.65, 5.1, 12.6), Vector3(0, 6.1, 3.1)],
+	"twilight": [Vector3(4.1, 8.6, 27.8), Vector3(0, 6.2, 4.1)],
 }
 
 func _initialize() -> void:
@@ -34,7 +36,7 @@ func _run() -> void:
 	game.estate.clock.follow_host(10.75)
 	game._update_daylight(0.0,true)
 	game._set_holstered(true)
-	print("Scene build ms: ", Time.get_ticks_msec() - start)
+	print("Startup and first teleport ms: ", Time.get_ticks_msec() - start)
 	for frame in 45: await physics_frame
 	game.set_physics_process(false)
 	game.set_process(false)
@@ -42,6 +44,8 @@ func _run() -> void:
 	game.camera.fov = 55.0
 	var offset: Vector3 = game.yunlan.global_position
 	for station: String in STATIONS:
+		if station == "twilight":
+			game.estate.lighting.apply(18.45, game.player.global_position)
 		game.camera.global_position = offset + STATIONS[station][0]
 		game.camera.look_at(offset + STATIONS[station][1])
 		for frame in 6: await RenderingServer.frame_post_draw

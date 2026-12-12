@@ -10,6 +10,16 @@ const Grove := preload("res://games/sdf/island_grove.gd")
 const Meadow := preload("res://games/sdf/island_meadow.gd")
 const Avatar := preload("res://games/sdf/hybrid_avatar.gd")
 
+const Facade := preload("res://games/sdf/island_keep.gdshader")
+enum Finish { RAMPART, TOWER, HALL, ROOF, DOOR, LANTERN }
+const FINISHES := {
+	"SDFCastleCurtainWalls": Finish.RAMPART,
+	"SDFCastleTowers": Finish.TOWER,
+	"SDFGreatHallWalls": Finish.HALL,
+	"SDFHallGableRoof": Finish.ROOF,
+	"SDFDoorLeaf": Finish.DOOR,
+	"SDFGateSconce": Finish.LANTERN,
+}
 const STONE := Color("#8e9daa")
 const LIGHT_STONE := Color("#c0b8a5")
 const ROOF := Color("#5d718a")
@@ -153,17 +163,17 @@ func _build_castle(show_progress: bool) -> void:
 		Vector3(1.45, base_height + 0.73, 3.10), 1.45, 3.6, WOOD)
 	_build_door_pair(hall_doors, "SDFHallDoors", Vector3(-1.0, base_height + 0.73, -3.85),
 		Vector3(1.0, base_height + 0.73, -3.85), 1.0, 2.8, Color("#624535"))
-	for x in [-7.1, 7.1]:
+	for x in [-2.24, 2.24]:
 		var lamp := OmniLight3D.new()
-		lamp.position = Vector3(x, base_height + 5.8, 3.15)
+		lamp.position = Vector3(x, base_height + 3.18, 4.36)
 		lamp.light_color = Color("#ffd59a")
 		lamp.light_energy = 0.32
 		lamp.omni_range = 5.0
 		lamp.shadow_enabled = false
 		add_child(lamp)
-		_add_field(self, "SDFGateSconce", {"op": "rounded_box", "offset": Vector3(x, base_height + 5.6, 3.15),
+		_add_field(self, "SDFGateSconce", {"op": "rounded_box", "offset": Vector3(x, base_height + 3.18, 4.02),
 			"size": Vector3(0.25, 0.56, 0.23), "rounding": 0.07, "palette": "stone", "color": GOLD},
-			AABB(Vector3(x - 0.3, base_height + 5.25, 2.85), Vector3(0.6, 0.7, 0.6)), 0.07, GOLD, false)
+			AABB(Vector3(x - 0.3, base_height + 2.83, 3.72), Vector3(0.6, 0.7, 0.6)), 0.07, GOLD, false)
 
 func _build_hall(origin: Vector3, show_progress: bool) -> void:
 	var walls: Array = []
@@ -276,6 +286,7 @@ func _animate_pair(array: Array[Dictionary], opening: bool, angle: float) -> voi
 func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AABB, step: float,
 		color: Color, collision: bool, origin := Vector3.ZERO) -> MeshInstance3D:
 	field["color"] = field.get("color", color)
+	if FINISHES.has(node_name): field["palette"] = "solid"
 	var mesh := Mesher.build_mesh(field, bounds, step)
 	if mesh == null or mesh.get_surface_count() == 0:
 		return null
@@ -291,12 +302,19 @@ func _add_field(parent: Node3D, node_name: String, field: Dictionary, bounds: AA
 	instance.mesh = mesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if collision else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	instance.position = Vector3.ZERO if collision else origin
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.82
-	material.metallic = 0.0
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	instance.material_override = material
+	if FINISHES.has(node_name):
+		var material := ShaderMaterial.new()
+		material.shader = Facade
+		material.set_shader_parameter("kind",FINISHES[node_name])
+		if node_name == "SDFDoorLeaf":
+			material.set_shader_parameter("leaf_size", Vector2(field.size.x, field.size.y))
+		instance.material_override = material
+	else:
+		var material := StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		material.roughness = 0.82
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		instance.material_override = material
 	root.add_child(instance)
 	return instance
 
