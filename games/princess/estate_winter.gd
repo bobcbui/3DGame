@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Plan := Atlas.WINTER
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
@@ -67,7 +68,8 @@ static func build(world) -> void:
 	var far := pixel(1179,225)
 	var thaw := Atlas.position_of(90)
 	world.stream.ground_material.set_shader_parameter("winter_bounds",Vector4(corner.x,corner.y,far.x,far.y))
-	world.stream.ground_material.set_shader_parameter("winter_valley",Vector4(thaw.x+12.0,thaw.y-8.0,24.0,14.0))
+	world.stream.ground_material.set_shader_parameter("winter_valley",Vector4(thaw.x+12.0,thaw.y-8.0,49.0,38.0))
+	world.stream.ground_material.set_shader_parameter("winter_highland_edge",Vector2(pixel(0,192).y,pixel(0,202).y))
 	world.stream.ground_material.set_shader_parameter("winter_snowline",Vector2(4.0,86.0))
 	for id in range(FIRST,END):
 		var root := Node3D.new()
@@ -81,7 +83,7 @@ static func build(world) -> void:
 				_house(world,root,House,at+Vector2(-7.4,-10.3),.58,.74,"FirstSnowCabin")
 				Uplands._slope_plants(world,root,at+Vector2(3.9,9.5),"FirstFrostFernBank",24.0)
 			82:
-				_house(world,root,House,at+Vector2(-10.1,-5.7),.73,.88,"PineShoreCabin")
+				_house(world,root,House,at+Vector2(-16.5,-4.5),1.19,.88,"PineShoreCabin")
 				_bank_stones(world,root,at+Vector2(12.0,6.0),rng)
 			83:
 				_house(world,root,Watchhouse,at+Vector2(-6.0,-12.1),.16,1.13,"SnowRidgeWatchhouse")
@@ -111,7 +113,7 @@ static func build(world) -> void:
 		if id!=85:
 			world.Landmark.waymarker(world,root,world.ground(sign),.44,Atlas.source_point(id).name,Color("ffe9c6"),58.0)
 			if Atlas.water_kind(sign)==Atlas.WATER_NONE: world._place_lantern(sign+Vector2(-.9,-1.4),false)
-	_rock_ring(world,district,pixel(577,129),.85,1.40)
+	_glacier_rocks(world,district,pixel(577,129),.85,1.40)
 
 static func _dusk_forest_view(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var stand := at+Vector2(-10.0,-1.0)
@@ -146,22 +148,15 @@ static func _dusk_forest_view(world,root: Node3D,at: Vector2,rng: RandomNumberGe
 	Kit._batch(world,root,Fir,"DuskForestFramingPines",trees,560.0)
 
 	var cabin_site := stand+forward*28.0+side*11.5
-	_house(world,root,House,cabin_site,2.98,.88,"DuskForestShelter")
+	_house(world,root,House,cabin_site,-1.91,1.10,"DuskForestShelter")
 	_bank_stones(world,root,cabin_site+Vector2(1.5,2.3),rng)
 	_fence(world,root,stand+forward*10.0-side*8.2,stand+forward*31.0-side*7.4,"DuskPathFence")
 	world._place_lantern(stand+forward*9.0-side*8.7,true)
 
-	var ring_site := stand+forward*83.0+side*4.0
-	var ring_yaw := atan2(-forward.x,-forward.y)
-	var ring_base: Vector3 = world.ground(ring_site)
-	var ring_width := Vector2(cos(ring_yaw),-sin(ring_yaw))*.68*6.1
-	ring_base.y = minf(world.ground(ring_site+ring_width).y,world.ground(ring_site-ring_width).y)+.48
-	var ring: Node3D = world.Landmark.place(root,Uplands.RockArch,ring_base,ring_yaw,.68)
-	ring.name = "DuskForestDistantStoneRing"
-	var ring_stone := Uplands._weathered_stone(Color("8798a6"),.79)
-	for part: MeshInstance3D in ring.find_children("*","MeshInstance3D",true,false):
-		part.material_override = ring_stone
-
+	var bluff_site := stand+forward*83.0+side*4.0
+	var bluff_yaw := atan2(-forward.x,-forward.y)
+	var bluff_base: Vector3 = world.ground(bluff_site)
+	Outcrop.place(world,root,"DuskForestBluff",bluff_base,bluff_yaw,.68,Color("8798a6"))
 
 static func _snow_trail(world,root: Node3D,route: Array[Vector2]) -> void:
 	var centers: Array[Vector2] = []
@@ -186,9 +181,9 @@ static func _snow_trail(world,root: Node3D,route: Array[Vector2]) -> void:
 		var direction := first.direction_to(last)
 		var lateral := direction.orthogonal()
 		var side_3d := Vector3(lateral.x,0.0,lateral.y)
-		var left_width := lerpf(10.4,4.7,clampf(traveled/91.0,0.0,1.0))
+		var left_width := lerpf(3.55,2.80,clampf(traveled/91.0,0.0,1.0))
 		var next_traveled := traveled+first.distance_to(last)
-		var right_width := lerpf(10.4,4.7,clampf(next_traveled/91.0,0.0,1.0))
+		var right_width := lerpf(3.55,2.80,clampf(next_traveled/91.0,0.0,1.0))
 		var a := Uplands._terrain_surface(first)
 		var b := Uplands._terrain_surface(last)
 		var uv_a := traveled
@@ -221,10 +216,12 @@ static func _snow_trail(world,root: Node3D,route: Array[Vector2]) -> void:
 		void fragment() {
 			float wind = sin(UV.x * 0.071 + sin(UV.x * 0.018) * 1.7 + UV.y * 5.4);
 			float grain = drift_noise(floor(UV * vec2(1.9, 19.0)));
-			float cool = clamp(0.50 + wind * 0.08 + (grain - 0.5) * 0.1, 0.0, 1.0);
+			float lane = min(abs(UV.y-.28),abs(UV.y-.72));
+			float furrow = 1.-smoothstep(.01,.069,lane+(grain-.5)*.042+.006*wind);
+			float cool = clamp(.55+.16*wind+(grain-.5)*.32+furrow*.32,0.,1.);
 			vec3 blue_shadow = vec3(0.48, 0.58, 0.68);
 			vec3 snow_light = vec3(0.88, 0.84, 0.82);
-			ALBEDO = mix(snow_light, blue_shadow, cool * 0.46);
+			ALBEDO = mix(snow_light, blue_shadow, cool * 0.76)*(1.-.082*furrow);
 			ROUGHNESS = 0.94;
 			SPECULAR = 0.12;
 		}
@@ -275,16 +272,13 @@ static func _warm_valley_view(world,root: Node3D,at: Vector2) -> void:
 	root.add_child(road)
 	road.create_trimesh_collision()
 
-	var arch_at := at+Vector2(38,12)
-	var arch_yaw := atan2(-.956,-.293)
-	var arch_base: Vector3 = world.ground(arch_at)+Vector3.UP*2.5
-	var arch: Node3D = world.Landmark.place(root,Uplands.RockArch,arch_base,arch_yaw,1.72)
-	arch.name = "WarmValleyDistantStoneArch"
-	var arch_stone := Uplands._weathered_stone(Color("a7a7a0"),.42)
-	for detail: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		detail.material_override = arch_stone
-		detail.create_trimesh_collision()
-	_warm_valley_waterfall(world,root,arch_at+Vector2(-4,-2),arch_yaw)
+	var ledge_at := at+Vector2(38,12)
+	var ledge_yaw := atan2(-.956,-.293)
+	var fall := ledge_at+Vector2(-4,-2)
+	var foot: Vector3 = world.ground(fall)
+	var cliff := foot-Vector3.BACK.rotated(Vector3.UP,ledge_yaw)*3.89
+	Outcrop.place(world,root,"WarmValleyWaterfallLedge",cliff,ledge_yaw,2.21,Color("a7a7a0"),Outcrop.Form.FALL)
+	_warm_valley_waterfall(world,root,fall,ledge_yaw)
 
 	var ridge_firs: Array[Transform3D] = []
 	for index in 12:
@@ -539,11 +533,6 @@ static func _icefall(world,root: Node3D) -> void:
 	root.add_child(falls)
 	Kit._batch(world,root,Ice,"IceCurtainIcicles",icicles,490.0)
 
-static func _rock_ring(world,root: Node3D,at: Vector2,yaw: float,size: float) -> void:
+static func _glacier_rocks(world,root: Node3D,at: Vector2,yaw: float,size: float) -> void:
 	var base: Vector3 = world.ground(at)
-	var offset := Vector2(cos(yaw),-sin(yaw))*size*6.1
-	base.y = minf(world.ground(at+offset).y,world.ground(at-offset).y)+size*.70
-	var arch: Node3D = world.Landmark.place(root,Uplands.RockArch,base,yaw,size)
-	arch.name = "GlacierRingOutcrop"
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		part.material_override = Uplands._weathered_stone(Color("8d9ca7"),.77)
+	Outcrop.place(world,root,"GlacierOutcrop",base,yaw,size,Color("8d9ca7"))

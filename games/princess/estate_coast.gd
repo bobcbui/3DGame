@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Plan := preload("res://games/princess/assets/estate_coast_plan.json")
@@ -7,7 +8,6 @@ const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Uplands := preload("res://games/princess/estate_highlands.gd")
 const Ruins := preload("res://games/princess/estate_ruins.gd")
 const Tower := preload("res://games/princess/assets/atlas_coast_lighthouse.glb")
-const Arch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
 const Slab := preload("res://games/princess/assets/atlas_coast_reef_slab.glb")
 const Shed := preload("res://games/princess/assets/atlas_country_tall_cottage.glb")
 const Lookout := preload("res://games/princess/assets/atlas_highland_lookout.glb")
@@ -48,7 +48,7 @@ static func name_at(at: Vector2) -> String:
 
 static func tended(at: Vector2) -> bool:
 	for i in _cleared.size():
-		var reach := 32.0 if i==1 else 25.0
+		var reach := 59.0 if i==1 else 42.0 if i==2 else 25.0
 		if at.distance_squared_to(_cleared[i])<reach*reach: return true
 	return false
 
@@ -74,6 +74,7 @@ func build(world) -> void:
 	world.lighting.water_materials.append(_foam)
 	var shore_start := pixel(1319,72)
 	var shore_end := pixel(1510,758)
+	world.stream.ground_material.set_shader_parameter("tidal_shelf",Atlas.position_of(13)+Vector2(34,18))
 	world.stream.ground_material.set_shader_parameter("coast_bounds",Vector4(shore_start.x,shore_start.y,shore_end.x,shore_end.y))
 	for id: int in SITES:
 		var root := Node3D.new()
@@ -89,7 +90,7 @@ func build(world) -> void:
 			18: _steps(world,root,at)
 			20:
 				var house: Vector2 = at+world.Geo.Foundations.ARCH_HOUSE
-				_arch(world,root,house)
+				_sea_cliff(world,root,house)
 				at = house+Vector2(10,0)
 		var sign := _verge_point(world,at,id)
 		var stand: Vector3 = world.ground(sign)
@@ -204,12 +205,24 @@ static func _stair_tile(tool: SurfaceTool,inner: Vector2,front: Vector2,far: Vec
 		tool.add_vertex(Vector3(p.x,y-(.29+depth*.064 if index>=4 else 0.0),p.y))
 
 func _reef(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
+	var pool := MeshInstance3D.new()
+	pool.name = "ReefTidePool"
+	pool.position = Vector3(Atlas.tide_inlet.x,Atlas.TIDE_LEVEL,Atlas.tide_inlet.y)
+	var water := PlaneMesh.new()
+	water.size = Vector2(49,27)
+	pool.mesh = water
+	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("res://games/princess/assets/estate_tide_pool.gdshader")
+	world.lighting.water_materials.append(surface)
+	pool.material_override = surface
+	root.add_child(pool)
 	var rocks: Array[Transform3D] = []
 	for i in 144:
 		var spot := at+Vector2(rng.randf_range(-13.0,73.0),rng.randf_range(-22.0,41.0))
 		if Atlas.road_at(spot)>.14 or is_finite(Atlas.deck_at(spot,2.8)): continue
 		var base: Vector3 = world.ground(spot)
-		if base.y < -1.75 or base.y>4.8: continue
+		if base.y < -1.75 or base.y>4.8 or Atlas.pool_distance(spot)<.67: continue
 		var size := rng.randf_range(.42,1.38)
 		var stratum := Vector3(size*1.18,size*.55,size*.96)
 		rocks.append(Transform3D(Basis(Vector3.UP,rng.randf_range(-.55,.67)).scaled(stratum),base-Vector3.UP*.18))
@@ -225,27 +238,25 @@ func _reef(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	Kit._batch(world,root,Slab,"NearShoreTidalBoulders",tide_cluster,180.0)
 	_cottage(world,root,at+Vector2(-32.0,6.5),1.52,.58,"TidekeeperShelter")
 	world.Landmark.place(root,Oak,world.ground(at+Vector2(-29.0,18.0)),.77,1.0)
-	var distant_arch_site := at+Vector2(64.0,15.0)
-	var distant_arch_base: Vector3 = world.ground(distant_arch_site)
-	if Atlas.water_kind(distant_arch_site)!=Atlas.WATER_NONE:
-		distant_arch_base.y = maxf(distant_arch_base.y,Atlas.water_level(distant_arch_site)-.82)
-	_distant_arch(world.models, root, distant_arch_base)
+	var distant_reef_site := at+Vector2(64.0,15.0)
+	var distant_reef_base: Vector3 = world.ground(distant_reef_site)
+	if Atlas.water_kind(distant_reef_site)!=Atlas.WATER_NONE:
+		distant_reef_base.y = maxf(distant_reef_base.y,Atlas.water_level(distant_reef_site)-.82)
+	_distant_reef(world.models, root, distant_reef_base)
 	_rails(world,root,at+Vector2(-9.1,8.4),at+Vector2(-16.4,10.2),"ReefWalkRailing")
 
 
-## Only the offshore panorama is replaceable. Keep the main arch, promenade,
-## cave mouth and their gameplay geometry independent of scan availability.
-static func _distant_arch(models: Models, root: Node3D, base: Vector3) -> Node3D:
+## Keep the distant scan optional, with the same procedural stacks as fallback.
+static func _distant_reef(models: Models, root: Node3D, base: Vector3) -> Node3D:
 	var recipe := Models.Recipe.new()
 	recipe.kind = Models.Recipe.Kind.COMPLEX_LANDSCAPE
-	recipe.scene = Arch
-	var distant_arch := models.spawn(root, "TidalShelfSeaArch", recipe, base)
-	distant_arch.rotation.y = 1.08
-	distant_arch.scale = Vector3.ONE * .48
-	for part: MeshInstance3D in distant_arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count():
-			part.set_surface_override_material(i,Ruins._skin(.38,[Color("a5a18f"),Color("c0b495"),Color("b0a281")][i%3],.38))
-	return distant_arch
+	recipe.mesh = Outcrop.mesh(models,Outcrop.Form.STACKS)
+	recipe.material = Outcrop.stone(Color("afa892"),.38)
+	(recipe.material as ShaderMaterial).set_shader_parameter("outdoors",true)
+	var distant_reef := models.spawn(root,"TidalShelfReef",recipe,base)
+	distant_reef.rotation.y = 1.08
+	distant_reef.scale = Vector3.ONE * 1.16
+	return distant_reef
 
 
 func _waterfall(world,root: Node3D,at: Vector2) -> void:
@@ -321,27 +332,33 @@ func _waterfall(world,root: Node3D,at: Vector2) -> void:
 	haze.visibility_range_end = 88.0
 	root.add_child(haze)
 
-func _arch(world,root: Node3D,house: Vector2) -> void:
-	# Keep the navigable scene pin, the map landmark, and the built arch on one
-	# surveyed coordinate rather than leaving the image marker down the coast.
+func _sea_cliff(world,root: Node3D,house: Vector2) -> void:
 	var anchor := Atlas.position_of(20)
-	var monument: Node3D = world.Landmark.place(root,Arch,Vector3(anchor.x,.40,anchor.y),1.39,.78)
-	monument.name = "SeaCliffLimestoneArch"
-	var colors := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e"),Color("888c85"),Color("b3ab91")]
-	for part: MeshInstance3D in monument.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count():
-			part.set_surface_override_material(i,Ruins._skin(.38,colors[i%colors.size()],.38))
+	Outcrop.place(world,root,"SeaCliffStacks",Vector3(anchor.x,.40,anchor.y),1.39,1.94,
+		Color("afa892"),Outcrop.Form.STACKS,.38)
+	var verge: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	for i in 62:
+		var offset := Vector2(-1.5,5.2).rotated(i*2.4)*(1.+float(i%7)*.21)
+		var foot: Vector3 = world.ground(Atlas.sea_lookout+offset)
+		if foot.y < 1.0: continue
+		if i%4==0:
+			verge.append(Transform3D(Basis(Vector3.UP,i*1.8).scaled_local(Vector3(.61,.71,.56)),foot-Vector3.UP*.16))
+		else:
+			flowers.append(Transform3D(Basis(Vector3.UP,i*.51),foot))
+	Kit._batch(world,root,Slab,"SeaLookoutLimestone",verge,135.0)
+	world.Field.batch(root,world.Field.Model.FLOWERS,flowers,2,70.)
 	for i in 6:
 		_wash(root,anchor+Vector2(-7.3+i*2.6,-33.7+i*12.6),Vector2(21.0,4.2),1.46)
 	var overlook := pixel(1462,309)
 	var post := overlook+Vector2(-2.5,5.2)
 	var view: Vector3 = world.ground(post)
-	world._placard(root,"海拱观景点",view+Vector3.UP*2.15,Color("fff0cb"),52.0)
+	world._placard(root,"海崖观景点",view+Vector3.UP*2.15,Color("fff0cb"),52.0)
 	world._place_lantern(post,false,view.y)
-	_rails(world,root,overlook+Vector2(2.82,-3.7),overlook+Vector2(3.55,4.1),"SeaArchLookoutRail")
+	_rails(world,root,overlook+Vector2(2.82,-3.7),overlook+Vector2(3.55,4.1),"SeaCliffLookoutRail")
 	var shade_at := house+Vector2(-10,-13)
 	world.Landmark.place(root,Oak,world.ground(shade_at),.34,1.22)
-	_cottage(world,root,house,1.52,.62,"SeaArchCoastHouse")
+	_cottage(world,root,house,1.52,.62,"SeaCliffCoastHouse")
 	world.Landmark.place(root,Oak,world.ground(house+Vector2(-17,0)),.31,.82)
 
 func _wash(root: Node3D,at: Vector2,extent: Vector2,angle: float) -> void:

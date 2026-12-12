@@ -7,6 +7,16 @@ const WATER := preload("res://games/princess/assets/estate_atlas_water.png")
 const ROUTES := preload("res://games/princess/assets/estate_atlas_routes.json")
 const COUNTRY := preload("res://games/princess/assets/estate_country_plan.json")
 const WINTER := preload("res://games/princess/assets/estate_winter_plan.json")
+const WETLANDS := preload("res://games/princess/assets/estate_wetlands_plan.json")
+const HIGHLANDS := preload("res://games/princess/assets/estate_highland_plan.json")
+const LANE_PLANS := [COUNTRY, WINTER, WETLANDS,
+	preload("res://games/princess/assets/estate_woodland_plan.json"),
+	preload("res://games/princess/assets/estate_coast_plan.json"),
+	preload("res://games/princess/assets/estate_frontier_plan.json"),
+	preload("res://games/princess/assets/estate_river_plan.json")]
+const LANE_CELL := 128.0
+const VERGE := 5.0
+static var _lanes: Dictionary[Vector2i, PackedVector4Array] = {}
 const COUNTRY_DOCK_WIDTH := 1.84
 const WINTER_DOCK_WIDTH := 1.72
 const METRES_PER_PIXEL := 37.5 # Tenfold world span; placed models retain their authored scale.
@@ -19,7 +29,8 @@ const SIZE := Vector2i(1537,1025)
 const BOUNDS := Rect2(ORIGIN,Vector2(1536,1024)*MAP_METRES_PER_PIXEL)
 const CASTLE_CLEARANCE := Rect2(-555,-560,740,854)
 const HUNT_CLEARANCE := Rect2(-490,-2085,740,1525)
-const HIGHLAND_CLEARANCE := Rect2(-2070,-1260,1950,746)
+# Use the same map origin as the upland trails when the island span changes.
+const HIGHLAND_CLEARANCE := Rect2(ORIGIN+Vector2(498,178)*METRES_PER_PIXEL,Vector2(522,225)*METRES_PER_PIXEL)
 const WINTER_CLEARANCE := Rect2(-3132,-1640,3642,618)
 const RUIN_APPROACH := Rect2(-245,-529,520,389)
 const RUIN_PLATEAU := Rect2(103,-1266,1660,1146)
@@ -57,6 +68,36 @@ static var _winter_dock := PackedVector3Array()
 static var _country_dock_bounds := Rect2()
 static var _winter_dock_bounds := Rect2()
 static var _peat_meadow := position_of(77)
+static var _warm_valley := position_of(90)
+static var _frontier_meadows := [position_of(93),position_of(94)]
+static var _canyon := position_of(27)
+static var _tide_pools := position_of(13)
+static var tide_inlet := _tide_pools + Vector2(22,30)
+const TIDE_LEVEL := 1.26
+static var sea_lookout := position_of(20)+Vector2(-46,33)
+
+# Keep climate transitions outside the named meadows. The coarse northern
+# snow biome overlaps several alpine pastures on the chart.
+static func upland_meadow(p: Vector2) -> float:
+	var d := p-HIGHLAND_CLEARANCE.position
+	var margin := d.min(HIGHLAND_CLEARANCE.size-d)
+	return smoothstep(0.,90.,minf(margin.x,margin.y))*smoothstep(80.,220.,p.distance_to(_warm_valley))
+
+static func tidal_shelf_distance(p: Vector2) -> float:
+	return ((p-_tide_pools-Vector2(34,18))/Vector2(65,46)).length()
+
+static func pool_distance(p: Vector2) -> float:
+	var delta := p-tide_inlet
+	return ((delta+Vector2(0,2.1*sin(delta.x*.33)))/Vector2(23,9.5)).length()
+
+static func promontory(p: Vector2) -> float:
+	# A continuous, turf-topped spur connects the western sea path and its
+	# lookout. At the tip the seabed used to be 3.2 m below the surface.
+	var d := p-sea_lookout
+	var t := clampf(-d.x/182.,0.,1.)
+	var reach := Vector2(d.x+t*182.,d.y+sin(PI*t)*14.-9.*t)
+	return (1.-smoothstep(4.2,16.+12.*t,reach.length())) * (1.-smoothstep(.83,1.,t))
+
 
 class Crossing extends RefCounted:
 	var title: String
@@ -123,9 +164,63 @@ static func region_at(point: Vector2) -> int:
 	_prepare()
 	return _surface_bytes[_index(point)+2]&15
 
+# The chart encodes a thick navigation line in 37.5 m pixels. Reconstruct
+# its surveyed centreline in metres for dirt, meadow cover and tree setbacks.
+static func _index_lane(trace: Array) -> void:
+	for index in range(1,trace.size()):
+		var a := to_world(Vector2(trace[index-1][0],trace[index-1][1]))
+		var b := to_world(Vector2(trace[index][0],trace[index][1]))
+		if a.is_equal_approx(b): continue
+		var edge := Vector4(a.x,a.y,b.x,b.y)
+		# Clip the binning bounds of long diagonals to avoid indexing whole valleys.
+		var count := maxi(1,ceili(a.distance_to(b)/LANE_CELL))
+		for step in count:
+			var first := a.lerp(b,float(step)/count)
+			var last := a.lerp(b,float(step+1)/count)
+			var lo := Vector2i(((first.min(last)-Vector2.ONE*VERGE)/LANE_CELL).floor())
+			var hi := Vector2i(((first.max(last)+Vector2.ONE*VERGE)/LANE_CELL).floor())
+			for y in range(lo.y,hi.y+1):
+				for x in range(lo.x,hi.x+1):
+					var cell := Vector2i(x,y)
+					if not _lanes.has(cell): _lanes[cell] = PackedVector4Array()
+					if not _lanes[cell].has(edge): _lanes[cell].append(edge)
+
 static func road_at(point: Vector2) -> float:
-	_prepare()
-	return float(_surface_bytes[_index(point)+2]>>4)/15.0
+	if _lanes.is_empty():
+		for route: Dictionary in ROUTES.data: _index_lane(route.trace)
+		for plan: JSON in LANE_PLANS:
+			for row: Array in plan.data.routes: _index_lane(row[2])
+		_index_lane(COUNTRY.data.dock)
+		_index_lane(HIGHLANDS.data.main)
+		for branch: Array in HIGHLANDS.data.branches: _index_lane(branch)
+		# Paths through the glades and from the carriage routes to the doors.
+		for row in [
+			[1, [[-16,23],[-7,10],[-6,3],[-2,-6],[10,-16],[16,-30]]],
+			[5, [[0,22],[-4,9],[-10,-8],[-12,-23]]],
+			[6, [[4,20],[-1,10],[-9,1],[-12,-8],[-22,-14]]],
+			[22,[[-45,16],[-18,2],[0,0],[13,-6]]],
+			[23,[[1,0],[3,7],[9,11],[11,22]]],
+			[28,[[-22,12],[-6,8],[0,3],[1,-12]]],
+			[34,[[-15,15],[-7,9],[-3,3],[1,-4]]],
+			[93,[[-17,-15],[1,-16],[19,-14],[40,-10]]]]:
+			var origin := position_of(row[0])
+			# The summit, pasture doorway and shelter sit away from region pins.
+			match int(row[0]):
+				22: origin = to_world(Vector2(806,209))
+				23: origin = to_world(Vector2(720,230))
+				28: origin = to_world(Vector2(652.4,238))
+			var trace := []
+			for pair: Array in row[1]:
+				var px := to_pixel(origin+Vector2(pair[0],pair[1]))
+				trace.append([px.x,px.y])
+			_index_lane(trace)
+	var key := Vector2i((point/LANE_CELL).floor())
+	if not _lanes.has(key): return 0.0
+	var nearest := VERGE*VERGE
+	for segment in _lanes[key]:
+		var foot := Geometry2D.get_closest_point_to_segment(point,Vector2(segment.x,segment.y),Vector2(segment.z,segment.w))
+		nearest = minf(nearest,point.distance_squared_to(foot))
+	return 1.0-smoothstep(1.62,VERGE,sqrt(nearest))
 
 static func road_traces() -> Array[PackedVector2Array]:
 	if _roads.is_empty():
@@ -245,10 +340,15 @@ static func tint_at(point: Vector2,height: float) -> Color:
 	var look: Color = colours[0].lerp(colours[1],.48+uneven)
 	if region == 8:
 		look = look.lerp(Color("#ecf3f4"),smoothstep(181.0,397.0,height)*.81)
+		look = look.lerp(Color("86ac55"),upland_meadow(point))
+		look = look.lerp(Color("93b556"),1.-smoothstep(16.,62.,point.distance_to(_warm_valley)))
+	elif region == 9:
+		for site: Vector2 in _frontier_meadows:
+			look = look.lerp(Color("88a958"),1.-smoothstep(55.,146.,point.distance_to(site)))
 	elif region == 7:
 		var meadow := (1.0-smoothstep(27.0,119.0,point.distance_to(_peat_meadow)))*(.76+uneven)
 		look = look.lerp(Color("#ad8d4a"),meadow)
-	var canyon := (point-Vector2(-450.5,-601.0))/Vector2(162.0,126.0)
+	var canyon := (point-_canyon)/Vector2(162.0,126.0)
 	var iron_ore := 1.0-smoothstep(.22,1.32,canyon.length())
 	look = look.lerp(Color("b17d59"),iron_ore*.73)
 	return look

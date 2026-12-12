@@ -239,7 +239,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 38.0,
 				"model_target_percent": 30,
-				"note": "古橡树、左侧小屋、林道和远处石拱已入镜；原图瀑布城景缺失，树干与拱桥的画面占比仍有差异，布局未达90%。",
+				"note": "古橡树、左侧小屋、林道和远处石峰已入镜；原图瀑布城景缺失，树干与拱桥的画面占比仍有差异，布局未达90%。",
 				"overall_similarity_percent": 58.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -461,7 +461,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 35.0,
 				"model_target_percent": 30,
-				"note": "黄昏屋舍、林路、右侧围栏和远处石拱已入镜；树干遮挡较重，路与远景拱桥比例仍不同，布局未达90%。",
+				"note": "黄昏屋舍、林路、右侧围栏和远处石峰已入镜；树干遮挡较重，路与远景拱桥比例仍不同，布局未达90%。",
 				"overall_similarity_percent": 59.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -757,7 +757,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "松林土路、积水和远处石拱已入镜；近景枝叶遮挡及拱桥位置、规模与原图不同，布局未达90%。",
+				"note": "松林土路、积水和远处石峰已入镜；近景枝叶遮挡及拱桥位置、规模与原图不同，布局未达90%。",
 				"overall_similarity_percent": 59.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -998,7 +998,7 @@
 				442.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "礁台南侧浅滩路，望向潮池、海面和远处石拱"
+			"view_description": "礁台南侧浅滩路，望向潮池、海面和远处石峰"
 		},
 		{
 			"atlas_pixel": [
@@ -1127,7 +1127,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 35.0,
 				"model_target_percent": 30,
-				"note": "芦苇、栈桥、河口水面和右侧石拱均入镜；栈桥前景占比过大，沙洲路径和浅水分汊不够明显，布局未达90%。",
+				"note": "芦苇、栈桥、河口水面和右侧石峰均入镜；栈桥前景占比过大，沙洲路径和浅水分汊不够明显，布局未达90%。",
 				"overall_similarity_percent": 57.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -1146,7 +1146,7 @@
 				996.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "河口沙洲北侧岸路，斜看芦苇水道、浅滩和右侧石拱"
+			"view_description": "河口沙洲北侧岸路，斜看芦苇水道、浅滩和右侧石峰"
 		},
 		{
 			"atlas_pixel": [
@@ -1484,12 +1484,12 @@
 			"comparison_source_thumbnail": "artifacts/estate-map-reference-review/source/020.jpg",
 			"id": 20,
 			"is_underground": false,
-			"location_description": "海崖天然石拱中心，西侧滨海观景路近距离看石拱与海岸",
+			"location_description": "海崖双峰之间的水道，西岸观景路可看海蚀岩柱与岸线",
 			"map_landmark_world_xz_m": [
 				1582.0,
 				-751.0
 			],
-			"name": "海崖拱门",
+			"name": "海蚀双峰",
 			"region_id": 1,
 			"similarity_review": {
 				"layout_similarity_percent": 76.0,
@@ -1502,8 +1502,8 @@
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
-			"source_absolute_path": "C:\\Users\\bobcb\\Desktop\\map\\scenes\\world/02-waterways/020-海崖拱门.png",
-			"source_image": "02-waterways/020-海崖拱门.png",
+			"source_absolute_path": "C:\\Users\\bobcb\\Desktop\\map\\scenes\\world/02-waterways/020-海蚀双峰.png",
+			"source_image": "02-waterways/020-海蚀双峰.png",
 			"standing_height_offset_m": 0.0,
 			"standing_position_world_m": [
 				1532.0,
@@ -1516,7 +1516,7 @@
 				-733.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "海崖拱门西侧岸路，平视拍左侧屋舍、海岸路和右侧石拱"
+			"view_description": "海蚀双峰西侧岸路，平视拍左侧屋舍、海岸路和右侧石峰"
 		},
 		{
 			"atlas_pixel": [
@@ -1590,7 +1590,7 @@
 				-573.5
 			],
 			"type": "grounded_scene_view",
-			"view_description": "站在主路南侧回头弯下方，沿石径看向上坡回弯、左侧栏杆与远处石拱"
+			"view_description": "站在主路南侧回头弯下方，沿石径看向上坡回弯、左侧栏杆与远处石峰"
 		},
 		{
 			"atlas_pixel": [
@@ -1664,7 +1664,7 @@
 				-1146.25
 			],
 			"type": "grounded_scene_view",
-			"view_description": "鞍口向西眺望云海山脊、天然石拱与山路入口"
+			"view_description": "鞍口向西眺望云海山脊、岩脊与山路入口"
 		},
 		{
 			"atlas_pixel": [
@@ -2034,7 +2034,7 @@
 				-601.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "红石峡口东南侧谷道外，拍入赭色拱岩、左侧石屋和向远山延伸的峡路"
+			"view_description": "红石峡口东南侧谷道外，拍入赭色岩柱、左侧石屋和向远山延伸的峡路"
 		},
 		{
 			"atlas_pixel": [
@@ -2108,7 +2108,7 @@
 				-1053.5
 			],
 			"type": "grounded_scene_view",
-			"view_description": "草甸湖东北侧草路，隔湖斜看左侧石拱、湖岸步道与右侧台阶"
+			"view_description": "草甸湖东北侧草路，隔湖斜看左侧山岩、湖岸步道与右侧台阶"
 		},
 		{
 			"atlas_pixel": [
@@ -2311,7 +2311,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 34.0,
 				"model_target_percent": 30,
-				"note": "农舍与麦地位于相近两侧，远山也在正前方；实机近景空地过宽，原图土路、木门和远处石拱瀑布更突出。",
+				"note": "农舍与麦地位于相近两侧，远山也在正前方；实机近景空地过宽，原图土路、木门和远处石峰瀑布更突出。",
 				"overall_similarity_percent": 39.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -2607,7 +2607,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 34.0,
 				"model_target_percent": 30,
-				"note": "葡萄垄和坡地能对应；实机葡萄叶偏大，原图石墙、廊架和远处石拱更突出。",
+				"note": "葡萄垄和坡地能对应；实机葡萄叶偏大，原图石墙、廊架和远处石峰更突出。",
 				"overall_similarity_percent": 43.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -5184,7 +5184,7 @@
 			"comparison_source_thumbnail": "artifacts/estate-map-reference-review/source/070.jpg",
 			"id": 70,
 			"is_underground": true,
-			"location_description": "东岸北部崖壁，从海崖拱门向陆侧进入的石窟",
+			"location_description": "东岸北部崖壁，从海蚀双峰向陆侧进入的石窟",
 			"map_landmark_world_xz_m": [
 				1222.0,
 				-327.25
@@ -5271,7 +5271,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "浅湾水面、岸边木栈和荷花位置相近；实机栈道较宽，原图石拱瀑布与近岸荷叶更突出。",
+				"note": "浅湾水面、岸边木栈和荷花位置相近；实机栈道较宽，原图层岩瀑布与近岸荷叶更突出。",
 				"overall_similarity_percent": 48.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -5345,7 +5345,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "雾湾木栈道和水面构图接近；实机晨雾不明显，原图远处石拱、树屋和浮桥层次更丰富。",
+				"note": "雾湾木栈道和水面构图接近；实机晨雾不明显，原图远处石峰、树屋和浮桥层次更丰富。",
 				"overall_similarity_percent": 49.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -5641,7 +5641,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "实机已把左岸水车、前景浅水、斜向踏石、菖蒲和远处石拱纳入同一机位；水面仍较宽且均匀，原图右岸大树和更丰富的浅滩纹理尚未对应。",
+				"note": "实机已把左岸水车、前景浅水、斜向踏石、菖蒲和远处石峰纳入同一机位；水面仍较宽且均匀，原图右岸大树和更丰富的浅滩纹理尚未对应。",
 				"overall_similarity_percent": 43.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -5808,7 +5808,7 @@
 				606.0
 			],
 			"type": "grounded_scene_view",
-			"view_description": "木亭北岸地面，朝南拍前景石路接水上栈桥、右侧木亭、左上树冠及远景石拱瀑布"
+			"view_description": "木亭北岸地面，朝南拍前景石路接水上栈桥、右侧木亭、左上树冠及远景层岩瀑布"
 		},
 		{
 			"atlas_pixel": [
@@ -5863,7 +5863,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 35.0,
 				"model_target_percent": 30,
-				"note": "实机已补入远端石拱瀑布和石路，并保留左侧泉石、右侧栈道与浅池关系；原图的多层泉池、木亭与沿岸园路更丰富，水面仍偏宽。",
+				"note": "实机已补入远端层岩瀑布和石路，并保留左侧泉石、右侧栈道与浅池关系；原图的多层泉池、木亭与沿岸园路更丰富，水面仍偏宽。",
 				"overall_similarity_percent": 40.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -5882,7 +5882,7 @@
 				955.75
 			],
 			"type": "grounded_scene_view",
-			"view_description": "站在石泉南侧石路外沿，朝瀑布泉池与远端石拱"
+			"view_description": "站在石泉南侧石路外沿，朝瀑布泉池与远端瀑崖"
 		},
 		{
 			"atlas_pixel": [
@@ -6696,7 +6696,7 @@
 				-1185.25
 			],
 			"type": "grounded_scene_view",
-			"view_description": "暖谷西口步道站位，沿弯曲山道看左侧木屋、中央石拱瀑布和右侧雪松坡"
+			"view_description": "暖谷西口步道站位，沿弯曲山道看左侧木屋、中央层岩瀑布和右侧雪松坡"
 		},
 		{
 			"atlas_pixel": [
@@ -6812,7 +6812,7 @@
 			"comparison_source_thumbnail": "artifacts/estate-map-reference-review/source/092.jpg",
 			"id": 92,
 			"is_underground": false,
-			"location_description": "南境中西段，暖泉与草甸圆环之间的岩柱区",
+			"location_description": "南境中西段，暖泉与草甸石岭之间的岩柱区",
 			"map_landmark_world_xz_m": [
 				-1553.0,
 				1277.75
@@ -6891,7 +6891,7 @@
 				-1106.75,
 				1202.75
 			],
-			"name": "草甸圆环",
+			"name": "草甸石岭",
 			"region_id": 9,
 			"similarity_review": {
 				"layout_similarity_percent": 38.0,
@@ -6904,8 +6904,8 @@
 				"overall_target_percent": 30,
 				"status": "pass"
 			},
-			"source_absolute_path": "C:\\Users\\bobcb\\Desktop\\map\\scenes\\world/10-frontiers/093-草甸圆环.png",
-			"source_image": "10-frontiers/093-草甸圆环.png",
+			"source_absolute_path": "C:\\Users\\bobcb\\Desktop\\map\\scenes\\world/10-frontiers/093-草甸石岭.png",
+			"source_image": "10-frontiers/093-草甸石岭.png",
 			"standing_height_offset_m": 0.0,
 			"standing_position_world_m": [
 				-1117.75,
@@ -6918,7 +6918,7 @@
 				1198.75
 			],
 			"type": "grounded_scene_view",
-			"view_description": "草甸圆环西侧，朝草路和天然岩环"
+			"view_description": "草甸石岭西侧，朝草路和草甸石岭"
 		},
 		{
 			"atlas_pixel": [
@@ -7047,7 +7047,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 36.0,
 				"model_target_percent": 30,
-				"note": "实机已补出中央黑石岸路、右侧海面、左侧屋舍与礁柱及右侧远处石拱，主要左右关系已对应；原图崖顶建筑、白浪和天然海蚀拱崖仍有差异，布局未达90%。",
+				"note": "实机已补出中央黑石岸路、右侧海面、左侧屋舍与礁柱及右侧远处石峰，主要左右关系已对应；原图崖顶建筑、白浪和天然海蚀拱崖仍有差异，布局未达90%。",
 				"overall_similarity_percent": 48.0,
 				"overall_target_percent": 30,
 				"status": "pass"
@@ -7066,7 +7066,7 @@
 				1511.75
 			],
 			"type": "grounded_scene_view",
-			"view_description": "站在海岸石路近海侧，沿玄武岩岸线望向右侧远处石拱，海面在右、屋舍与礁柱在左"
+			"view_description": "站在海岸石路近海侧，沿玄武岩岸线望向右侧远处石峰，海面在右、屋舍与礁柱在左"
 		},
 		{
 			"atlas_pixel": [
@@ -7214,7 +7214,7 @@
 				1220.25
 			],
 			"type": "grounded_scene_view",
-			"view_description": "盐田北侧山路，朝中央分格盐池、左侧灯塔和石拱、右侧盐工棚与远海"
+			"view_description": "盐田北侧山路，朝中央分格盐池、左侧灯塔和岩台、右侧盐工棚与远海"
 		},
 		{
 			"atlas_pixel": [
@@ -7343,7 +7343,7 @@
 				"method": "manual side-by-side visual estimate; model identity and layout/composition are scored separately",
 				"model_similarity_percent": 33.0,
 				"model_target_percent": 30,
-				"note": "风雨亭、坡地和草甸可对应；实机天气晴朗，原图的降雨、石墙和远处石拱缺失。",
+				"note": "风雨亭、坡地和草甸可对应；实机天气晴朗，原图的降雨、石墙和远处石峰缺失。",
 				"overall_similarity_percent": 35.0,
 				"overall_target_percent": 30,
 				"status": "pass"

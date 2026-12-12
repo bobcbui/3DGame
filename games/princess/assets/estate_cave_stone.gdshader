@@ -3,6 +3,7 @@ render_mode world_vertex_coords, cull_disabled;
 
 uniform sampler2D stone_grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec4 palette : source_color = vec4(0.37,0.44,0.48,1.0);
+uniform bool outdoors = false;
 uniform float wall = 0.0;
 varying vec3 world_at;
 varying vec3 rock_normal;
@@ -38,6 +39,15 @@ void fragment() {
 	paint = mix(paint,vec3(0.235,0.205,0.154),ochre*wall*0.38);
 	paint = mix(paint,vec3(0.151,0.196,0.109),lichen*0.31);
 	ALBEDO = paint * (0.67+grain*0.84) * (1.0-seam*wall*0.13);
+	if (outdoors) {
+		float cracks = smoothstep(.425,.482,abs(fract(land.y*.81+land.z*.19+swell*.82)-.5));
+		float moss = smoothstep(.37,.87,rock_normal.y + (swell-.53)*.49);
+		float damp = 1.-smoothstep(.4,2.1,world_at.y+ochre*.5);
+		vec3 slate = ALBEDO*vec3(.50,.55,.62)*(.8+.38*ochre);
+		slate *= 1.-.18*cracks-.18*seam;
+		slate = mix(slate,vec3(.09,.20,.11),damp*.45);
+		ALBEDO = mix(slate,vec3(.13,.23,.059)*(.72+.6*grain.g),moss*.83);
+	}
 	ROUGHNESS = 0.94 - (1.0-smoothstep(-0.1,3.4,land.y))*0.26;
 	SPECULAR = 0.18;
 }

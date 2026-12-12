@@ -64,7 +64,7 @@ func profile_frontier() -> bool:
 func verify_locations() -> bool:
 	var district := game.estate.outside.get_node("AtlasSouthernFrontier")
 	for path: String in ["Frontier91/TerraceSpringSource","Frontier92/WindCutStoneForest",
-			"Frontier93/MeadowStoneRing","Frontier94/LavenderRows1","Frontier95/BlackStoneTidalReefs",
+			"Frontier93/MeadowBluff","Frontier94/LavenderRows1","Frontier95/BlackStoneTidalReefs",
 			"Frontier97/SaltPansStoneRims","Frontier98/OasisDatePalms","Frontier99/FrontierWeatherShelter",
 			"Frontier100/TwinGondolaCables","Frontier100/GondolaStation0","Frontier100/BoardingRamp1"]:
 		if district.has_node(path): continue

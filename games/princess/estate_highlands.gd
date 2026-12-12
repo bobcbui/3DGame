@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Survey := preload("res://games/princess/estate_survey.gd")
 const Layout := preload("res://games/princess/assets/estate_highland_plan.json")
@@ -10,7 +11,6 @@ const Steps := preload("res://games/princess/assets/atlas_highland_stair_tread.g
 const Parapet := preload("res://games/princess/assets/atlas_highland_parapet.glb")
 const Eave := preload("res://games/princess/assets/atlas_highland_rock_eave.glb")
 const Fern := preload("res://games/princess/assets/atlas_cave_ferns.glb")
-const RockArch := preload("res://games/princess/assets/atlas_highland_wind_arch.glb")
 const TrailShader := preload("res://games/princess/assets/estate_highland_trail.gdshader")
 const RopeRail := preload("res://games/princess/assets/atlas_highland_rope_rail.glb")
 const Maple := preload("res://games/defense/assets/models/maple.glb")
@@ -57,7 +57,7 @@ static func build(world) -> void:
 	_ledge(world,root)
 	_waterfront(world,root)
 	_redstone(world,root)
-	_cloud_arch(world,root)
+	_cloud_ridge(world,root)
 	_cloud_basin(root)
 	_autumn_ridge(world,root)
 	for title: String in _points:
@@ -74,6 +74,7 @@ static func _hut(world,root: Node3D) -> void:
 	var base: Vector3 = world.ground(at)
 	var building: Node3D = world.Landmark.building(world,root,Hut,base,.24,1.23)
 	building.name = "PastureHut"
+	world.lighting.bind_windows(building)
 	world._placard(root,"高原牧屋",base+Vector3(0,2.74,4.7),Color("ffe7b0"),32.0)
 	world._place_lantern(at+Vector2(-3.68,5.5),true)
 	var fences: Array[Transform3D] = []
@@ -253,29 +254,18 @@ static func _ledge(world,root: Node3D) -> void:
 	_slope_plants(world,root,eave_approach,"FalconLedgeVerge",15.7)
 
 static func _weathered_stone(palette: Color,relief: float) -> ShaderMaterial:
-	var paint := ShaderMaterial.new()
-	paint.shader = preload("res://games/princess/assets/estate_cave_stone.gdshader")
-	paint.set_shader_parameter("stone_grain",preload("res://games/cultivation/assets/yunling_limestone.webp"))
-	paint.set_shader_parameter("palette",palette)
-	paint.set_shader_parameter("wall",relief)
-	return paint
+	return Outcrop.stone(palette,relief)
 
 static func _waterfront(world,root: Node3D) -> void:
 	var north := Atlas.position_of(28)
 	var side := pixel(652.4,238.0)
 	var bank: Vector3 = world.ground(side)
 	world.Landmark.building(world,root,Lookout,bank,.65,1.0)
-	var arch_point := pixel(638.0,240.0)
-	var arch_base: Vector3 = world.ground(arch_point)
-	if Atlas.water_kind(arch_point)!=Atlas.WATER_NONE:
-		arch_base.y=maxf(arch_base.y,Atlas.water_level(arch_point)+.35)
-	var lake_arch: Node3D = world.Landmark.place(root,RockArch,arch_base-Vector3.UP*.25,1.88,.76)
-	lake_arch.name = "AlpineLakeStoneArch"
-	var lake_stone := _weathered_stone(Color("8293a0"),.58)
-	for part: MeshInstance3D in lake_arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count(): part.set_surface_override_material(i,lake_stone)
-		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		part.create_trimesh_collision()
+	var ledge_point := pixel(638.0,240.0)
+	var ledge_base: Vector3 = world.ground(ledge_point)
+	if Atlas.water_kind(ledge_point)!=Atlas.WATER_NONE:
+		ledge_base.y=maxf(ledge_base.y,Atlas.water_level(ledge_point)+.35)
+	Outcrop.place(world,root,"AlpineLakeBluff",ledge_base,1.88,.76,Color("899ca6"))
 	world._placard(root,"高山草甸湖",world.ground(north+Vector2(4,8))+Vector3.UP*2.32,Color("fff3dd"),32.0)
 	world._place_lantern(side+Vector2(2.5,-.3),true)
 	_slope_plants(world,root,tarn+Vector2(0,-13),"TarnMarginalFerns",29.0)
@@ -285,13 +275,7 @@ static func _waterfront(world,root: Node3D) -> void:
 static func _redstone(world,root: Node3D) -> void:
 	var location := pixel(931.15,351.8)
 	var base: Vector3 = world.ground(location)
-	var arch: Node3D = world.Landmark.place(root,RockArch,base-Vector3.UP*.6,.31,1.43)
-	arch.name = "RedstoneWindArch"
-	var palettes := [Color("bd805c"),Color("ac7055"),Color("97654e"),Color("c28d6a")]
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count():
-			part.set_surface_override_material(i,_weathered_stone(palettes[i%4],.78))
-		part.create_trimesh_collision()
+	Outcrop.place(world,root,"RedstoneStacks",base,.31,1.43,Color("b57554"),Outcrop.Form.STACKS,.78)
 	var hut_at := pixel(943.0,350.0)
 	var hut: Node3D = world.Landmark.building(world,root,Hut,world.ground(hut_at),.48,1.08)
 	hut.name = "RedstoneCanyonWayhouse"
@@ -316,16 +300,10 @@ static func _cloud_basin(root: Node3D) -> void:
 		deck.material_override = mist
 		root.add_child(deck)
 
-static func _cloud_arch(world,root: Node3D) -> void:
+static func _cloud_ridge(world,root: Node3D) -> void:
 	var at := pixel(806.0,209.0)
 	var base: Vector3 = world.ground(at)
-	var arch: Node3D = world.Landmark.place(root,RockArch,base-Vector3.UP*.5,1.88,.95)
-	arch.name = "CloudSaddleDistantArch"
-	var pale_stone := _weathered_stone(Color("8196a4"),.52)
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		for i in part.mesh.get_surface_count(): part.set_surface_override_material(i,pale_stone)
-		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		part.create_trimesh_collision()
+	Outcrop.place(world,root,"CloudSaddleBluff",base,1.88,.95,Color("8196a4"))
 
 static func _autumn_ridge(world,root: Node3D) -> void:
 	var site: Array = Layout.data.branches[5]

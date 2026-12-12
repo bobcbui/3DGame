@@ -1,11 +1,11 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Gondola := preload("res://games/princess/estate_gondola.gd")
 const Plan := Gondola.Plan
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Uplands := preload("res://games/princess/estate_highlands.gd")
-const MeadowRing := preload("res://games/princess/assets/atlas_frontier_meadow_ring.glb")
 const Basalt := preload("res://games/princess/assets/atlas_frontier_basalt.glb")
 const Lavender := preload("res://games/princess/assets/atlas_frontier_lavender.glb")
 const Palm := preload("res://games/princess/assets/atlas_frontier_oasis_palm.glb")
@@ -17,7 +17,6 @@ const Shed := preload("res://games/princess/assets/atlas_country_open_shed.glb")
 const Rock := preload("res://games/princess/assets/lakeside_limestone.glb")
 const Maple := preload("res://games/defense/assets/models/maple.glb")
 const Oak := preload("res://games/princess/assets/lakeside_round_oak.glb")
-const SaltArch := preload("res://games/princess/assets/atlas_coast_sea_arch.glb")
 const Surf := preload("res://games/princess/assets/estate_coast_surf.gdshader")
 const SaltWindmill := preload("res://games/princess/assets/atlas_woodland_windmill.glb")
 const SaltWindmillSails := preload("res://games/princess/assets/atlas_woodland_windmill_sails.glb")
@@ -95,7 +94,7 @@ static func build(world) -> void:
 				_house(world,root,Shed,at+Vector2(-13.2,7.9),.61,.82,"WindStoneWaystation")
 			93:
 				_meadow(world,root,at,rng)
-				_house(world,root,Cottage,at+Vector2(-8.2,-13.2),-.48,.85,"RingTrailCottage")
+				_house(world,root,Cottage,at+Vector2(-8.2,-13.2),-.48,.85,"BluffTrailCottage")
 			94:
 				for i in 3: _lavender(world,root,at+Vector2((i-1)*36.0,15.2-(i-1)*9.6),rng,"LavenderRows%d" % i)
 				_house(world,root,Shed,at+Vector2(6.42,16.8),1.78,1.06,"LavenderDryingShed")
@@ -180,7 +179,10 @@ static func _stone_forest(world,root: Node3D,at: Vector2,rng: RandomNumberGenera
 		var base: Vector3 = world.ground(p)
 		var xz := rng.randf_range(1.07,3.16)
 		var y := rng.randf_range(1.83,6.40)
-		stones.append(Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(xz,y,xz)),base-Vector3.UP*.46))
+		var yaw := rng.randf_range(0,TAU)
+		var path := Geometry2D.get_closest_point_to_segment(p-at,Vector2(0,34),Vector2(-13.2,7.9))
+		if (p-at).distance_to(path) < 5.0+xz: continue
+		stones.append(Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3(xz,y,xz)),base-Vector3.UP*.46))
 	Kit._batch(world,root,Basalt,"WindCutStoneForest",stones,438.0)
 	var grid := root.get_node_or_null("WindCutStoneForest") as MultiMeshInstance3D
 	if grid!=null: grid.material_override = Uplands._weathered_stone(Color("aab19b"),.58)
@@ -188,11 +190,7 @@ static func _stone_forest(world,root: Node3D,at: Vector2,rng: RandomNumberGenera
 static func _meadow(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var p := at+Vector2(33.5,-11.74)
 	var base: Vector3 = world.ground(p)
-	var hoop: Node3D = world.Landmark.place(root,MeadowRing,base-Vector3.UP*1.32,-1.61,1.39)
-	hoop.name = "MeadowStoneRing"
-	for part: MeshInstance3D in hoop.find_children("*","MeshInstance3D",true,false):
-		part.material_override = Uplands._weathered_stone(Color("9da092"),.51)
-		part.create_trimesh_collision()
+	Outcrop.place(world,root,"MeadowBluff",base,-1.61,1.65,Color("9da092"))
 	_garden(world,root,p+Vector2(-8.0,2.04),rng,35.0)
 	world.Landmark.place(root,Oak,world.ground(at+Vector2(-7.2,8.3)),.41,1.1)
 
@@ -213,12 +211,12 @@ static func _lavender(world,root: Node3D,center: Vector2,rng: RandomNumberGenera
 static func _black_beach(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) -> void:
 	var shore_path: Array[Vector2] = [at+Vector2(20,24),at+Vector2(27,18),at+Vector2(39,9),
 		at+Vector2(52,0),at+Vector2(68,-12)]
-	var distant_arch_at := at+Vector2(89,-6)
-	var arch_sightline: Array[Vector2] = [at+Vector2(24,24),distant_arch_at]
+	var stack_at := at+Vector2(89,-6)
+	var stack_sightline: Array[Vector2] = [at+Vector2(24,24),stack_at]
 	var reefs: Array[Transform3D] = []
 	for i in 130:
 		var p := at+Vector2(rng.randf_range(-22.8,58.26),rng.randf_range(-16.97,37.5))
-		if Atlas.road_at(p)>.18 or is_finite(Atlas.deck_at(p,2.88)) or _beach_path_distance(p,shore_path)<5.2 or _beach_path_distance(p,arch_sightline)<5.5: continue
+		if Atlas.road_at(p)>.18 or is_finite(Atlas.deck_at(p,2.88)) or _beach_path_distance(p,shore_path)<5.2 or _beach_path_distance(p,stack_sightline)<5.5: continue
 		var y: Vector3 = world.ground(p)
 		if y.y < -1.27 or y.y>6.4: continue
 		var s := rng.randf_range(.24,1.68)
@@ -228,11 +226,8 @@ static func _black_beach(world,root: Node3D,at: Vector2,rng: RandomNumberGenerat
 	_beach_path(world,root,shore_path)
 	_house(world,root,Shed,at+Vector2(35,0),.68,.78,"BasaltCoveShed")
 	_garden(world,root,at+Vector2(20,8),rng,21.0,130)
-	var distant_arch: Node3D = world.Landmark.place(root,Uplands.RockArch,world.ground(distant_arch_at)-Vector3.UP*.18,1.84,2.0)
-	distant_arch.name = "BlackBeachFarSeaArch"
-	for detail: MeshInstance3D in distant_arch.find_children("*","MeshInstance3D",true,false):
-		detail.material_override = Uplands._weathered_stone(Color("666e70"),.48)
-		if detail.mesh!=null and detail.mesh.get_surface_count()>0: detail.create_trimesh_collision()
+	Outcrop.place(world,root,"BlackBeachSeaStacks",world.ground(stack_at),1.84,2.0,
+		Color("666e70"),Outcrop.Form.STACKS,.48)
 	for foam: Vector2 in [Vector2(14,43),Vector2(30,34),Vector2(45,23)]:
 		_beach_wash(root,at+foam,Vector2(18.0,3.6),.74)
 
@@ -370,13 +365,7 @@ static func _saltworks(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator
 	_house(world,root,Shed,at+Vector2(-24.0,12.0),-2.15,.93,"SaltHarvestShed")
 	_ground_ribbon(world,root,"SaltworksDirtTrack",[at+Vector2(-10.0,-40.0),at+Vector2(-11.0,-23.0),at+Vector2(-18.0,-6.0),at+Vector2(-24.0,12.0)],3.2,Color("827058"))
 	var cliff := at+Vector2(13.0,20.0)
-	var arch: Node3D = world.Landmark.place(root,SaltArch,world.ground(cliff)+Vector3.UP*.22,0.0,.68)
-	arch.name = "SaltworksSeaCliffArch"
-	var palette := [Color("a5a18f"),Color("c0b495"),Color("b0a281"),Color("9a9b8e"),Color("888c85"),Color("b3ab91")]
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		for surface_index in part.mesh.get_surface_count():
-			part.set_surface_override_material(surface_index,Uplands._weathered_stone(palette[surface_index%palette.size()],.38))
-	_salt_arch_fall(world,root,cliff)
+	_salt_fall(world,root,cliff)
 
 static func _salt_windmill(world,root: Node3D,site: Vector2) -> void:
 	var base: Vector3 = world.ground(site)
@@ -447,7 +436,7 @@ static func _ground_ribbon(world,root: Node3D,title: String,points: Array[Vector
 	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(ribbon)
 
-static func _salt_arch_fall(world,root: Node3D,site: Vector2) -> void:
+static func _salt_fall(world,root: Node3D,site: Vector2) -> void:
 	var water_site := site+Vector2(10.0,9.0)
 	if Atlas.water_kind(water_site)==Atlas.WATER_NONE:
 		var closest := INF
@@ -471,8 +460,14 @@ static func _salt_arch_fall(world,root: Node3D,site: Vector2) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = SaltFall
 	curtain.material_override = material
-	curtain.position = Vector3((site.x+water_site.x)*.5,(top+bottom)*.5,(site.y+water_site.y)*.5)
-	curtain.rotation.y = 2.66
+	var forward := site.direction_to(water_site)
+	var face := site.lerp(water_site,.5)
+	var scale := (top-bottom)/9.1
+	var cliff := face-forward*1.75*scale
+	Outcrop.place(world,root,"SaltworksHeadland",Vector3(cliff.x,bottom,cliff.y),atan2(forward.x,forward.y),
+		scale,Color("aba491"),Outcrop.Form.FALL)
+	curtain.position = Vector3(face.x,(top+bottom)*.5,face.y)
+	curtain.rotation.y = atan2(forward.x,forward.y)
 	curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	curtain.visibility_range_end = 300.0
 	root.add_child(curtain)
@@ -483,13 +478,20 @@ static func _oasis(world,root: Node3D,at: Vector2,rng: RandomNumberGenerator) ->
 	var center := pixel(pool[0],pool[1])
 	for i in 27:
 		var a := float(i)*2.39996
-		var p := center+Vector2.from_angle(a)*rng.randf_range(15.3,31.0)*Vector2(1.26,.87)
+		# The oasis basin spans atlas pixels. Keep the first palms on the
+		# actual dry bank and the rest near the human-scale shelter.
+		var axis := Vector2.from_angle(a)
+		var p := at + axis * rng.randf_range(11.0,23.0)
+		if i % 2 == 0:
+			var radius := Vector2(pool[2],pool[3]) * Atlas.MAP_METRES_PER_PIXEL
+			p = center + axis * (radius + Vector2.ONE * rng.randf_range(3.5,11.0))
 		if Atlas.road_at(p)>.18 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
+		if p.distance_to(at+Vector2(-4.13,10.36)) < 6.0: continue
 		var scale := rng.randf_range(.76,1.54)
 		trees.append(Transform3D(Basis(Vector3.UP,a).scaled(Vector3.ONE*scale),world.ground(p)))
 	Kit._batch(world,root,Palm,"OasisDatePalms",trees,320.0)
 	_house(world,root,Shed,at+Vector2(-4.13,10.36),2.66,1.16,"OasisCanopy")
-	_garden(world,root,center,rng,39.0)
+	_garden(world,root,at,rng,39.0)
 
 static func _garden(world,root: Node3D,center: Vector2,rng: RandomNumberGenerator,reach: float,count := 236) -> void:
 	var bouquets: Array[Transform3D] = []

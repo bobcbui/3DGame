@@ -58,7 +58,7 @@ func verify() -> void:
 
 func gallery_and_terrace() -> bool:
 	var district := game.estate.outside.get_node("LakeHarborTown/MarketGalleryDistrict")
-	for path: String in ["FourBayStoneGallery/WalkableGalleryFloor","MarketBellTower","HarborRidgeRing","HarborRidgeCascade"]:
+	for path: String in ["FourBayStoneGallery/WalkableGalleryFloor","MarketBellTower","HarborRidgeBluff","HarborRidgeCascade"]:
 		if not district.has_node(path): return false
 	var arcade := Plan.market_site("gallery")
 	for route: Vector2 in [Vector2(-10.2,-4.4),Vector2(-10.2,-.38),Vector2(10.2,-.38),Vector2(10.2,-4.4)]:

@@ -139,7 +139,7 @@ func _check_scene_pair(base: String) -> void:
 func _check_coastal_fallback(parent: Node3D) -> void:
 	const Coast := preload("res://games/princess/estate_coast.gd")
 	var anchor := Vector3(12, .4, -18)
-	var distant := Coast._distant_arch(Models.new(), parent, anchor)
+	var distant := Coast._distant_reef(Models.new(), parent, anchor)
 	assert(distant.position == anchor and is_equal_approx(distant.rotation.y, 1.08))
-	assert(distant.scale.is_equal_approx(Vector3.ONE * .48))
-	assert(distant is View or distant.scene_file_path == Coast.Arch.resource_path)
+	assert(distant.scale.is_equal_approx(Vector3.ONE * 1.16))
+	assert(distant is View or (distant is MeshInstance3D and distant.mesh.get_surface_count()>0))

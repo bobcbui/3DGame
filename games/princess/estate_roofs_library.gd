@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Plan := preload("res://games/princess/estate_harbor_plan.gd")
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Terrace := preload("res://games/princess/estate_market_scenery.gd")
@@ -14,7 +15,6 @@ const Oak := preload("res://games/princess/assets/atlas_reading_court_shade_oak.
 const CornerHouse := preload("res://games/princess/assets/atlas_rooftop_terrace_house.glb")
 const Lantern := preload("res://games/princess/assets/atlas_market_hanging_lantern.glb")
 const FlowerBed := preload("res://games/princess/assets/atlas_garden_blue_white_bed.glb")
-const Ring := preload("res://games/princess/assets/atlas_frontier_meadow_ring.glb")
 const Paving := preload("res://games/princess/assets/estate_court_paving.gdshader")
 const Stone := preload("res://games/princess/assets/rosewatch_stone.gdshader")
 const Limestone := preload("res://games/cultivation/assets/yunling_limestone.webp")
@@ -224,11 +224,7 @@ static func _lookout(world,root: Node3D) -> void:
 		var compass := TAU*float(i)/8.0+PI/8.0
 		var column := Vector2.from_angle(compass)*2.31
 		world.solid(lookout,Vector3(column.x,1.64,column.y),Vector3(.72,3.33,.72))
-	var arch := _model(world,root,Ring,"RuinedLookoutArch",world.ground(at+Vector2(-15.65,9.38))-Vector3.UP*2.25,.93,.46)
-	var rock: ShaderMaterial = world.Highlands._weathered_stone(Color("9aa7ab"),.44)
-	for part: MeshInstance3D in arch.find_children("*","MeshInstance3D",true,false):
-		part.material_override = rock
-		part.create_trimesh_collision()
+	Outcrop.place(world,root,"LibraryHillRocks",world.ground(at+Vector2(-15.65,9.38)),.93,.68,Color("9aa7ab"))
 	var pines: Array[Transform3D] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12474

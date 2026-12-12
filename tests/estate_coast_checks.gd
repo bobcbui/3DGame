@@ -56,7 +56,7 @@ func profile_coast() -> bool:
 func verify_map() -> bool:
 	var coast := game.estate.outside.get_node("AtlasEastCoast")
 	for node: String in ["Coast13/ExposedTidalReefs","Coast16/FjordLighthouse/HarbourBeaconLens",
-			"Coast18/CurvedLakeStairTreads","Coast20/SeaCliffLimestoneArch"]:
+			"Coast18/CurvedLakeStairTreads","Coast20/SeaCliffStacks"]:
 		if coast.has_node(node): continue
 		push_error("Missing coast landmark: "+node)
 		return false

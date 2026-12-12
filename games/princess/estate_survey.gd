@@ -116,6 +116,8 @@ static func route_points(grade: Array) -> Array:
 
 static func wading_depth(p: Vector2) -> float:
 	var lakeside := LAKE_WADING.has_point(p) or on_yunlan(p)
+	if p.distance_squared_to(Atlas.tide_inlet)<28.*28. and Atlas.pool_distance(p)<1.0:
+		return maxf(0.0,Atlas.TIDE_LEVEL-floor_at(p))
 	if not lakeside and Atlas.water_kind(p)==Atlas.WATER_NONE: return 0.0
 	var water_y := LAKE_LEVEL if lakeside else Atlas.water_level(p)
 	var depth := water_y - floor_at(p)
@@ -241,7 +243,20 @@ static func _ungraded_elevation(p: Vector2) -> float:
 		height = lerpf(height,Atlas.height_at(p),weight)
 	if weight > .001:
 		# Restore metre-scale surface detail after the atlas expands tenfold in world space.
-		height += ((_terrain_noise(p,.032)-.5)*1.65+(_terrain_noise(p,.11)-.5)*.28)*weight
+		var strength := 1.0
+		# Preserve the surveyed bed of fords and wet paths across the entire
+		# walking width, including the neighbouring vertices of a 4 m cell.
+		if Atlas.water_kind(p)!=Atlas.WATER_NONE:
+			strength = smoothstep(.55,2.0,absf(height-Atlas.water_level(p)))
+		height += ((_terrain_noise(p,.032)-.5)*1.65+(_terrain_noise(p,.11)-.5)*.28)*weight*strength
+	if absf(p.x-Atlas.sea_lookout.x)<218.0:
+		var spur := Atlas.promontory(p)
+		if spur>0.0: height = lerpf(height,maxf(height,4.58+.23*sin(p.x*.31)),spur)
+	if p.distance_squared_to(Atlas.tide_inlet)<32.*32.:
+		# Shallow tidal pool inside the broad sandy terrace.
+		var radius := Atlas.pool_distance(p)
+		var rim := Atlas.TIDE_LEVEL-.48+.82*smoothstep(.14,.92,radius)
+		height = lerpf(rim,height,smoothstep(.96,1.20,radius))
 	return _ruin_court_terrace(p,height)
 
 

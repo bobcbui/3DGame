@@ -1,11 +1,11 @@
 extends RefCounted
 
+const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Plan := preload("res://games/princess/estate_harbor_plan.gd")
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Gallery := preload("res://games/princess/assets/atlas_market_stone_gallery.glb")
 const Belfry := preload("res://games/princess/assets/atlas_market_bell_tower.glb")
 const HangingLantern := preload("res://games/princess/assets/atlas_market_hanging_lantern.glb")
-const Ring := preload("res://games/princess/assets/atlas_frontier_meadow_ring.glb")
 const Planter := preload("res://games/princess/assets/atlas_port_flower_bed.glb")
 const Current := preload("res://games/princess/assets/estate_river_current.gdshader")
 const Limestone := preload("res://games/princess/assets/rosewatch_stone.gdshader")
@@ -112,13 +112,7 @@ static func _ridge(world,parent: Node3D) -> void:
 		Vector4(crest.x,crest.y,ridge[2]*Plan.Atlas.METRES_PER_PIXEL,ridge[3]*Plan.Atlas.METRES_PER_PIXEL))
 	var ring: Array = Plan.Layout.data.market.ring
 	var spot: Vector3 = world.ground(Plan.market_pixel(ring))
-	var monument: Node3D = world.Landmark.place(parent,Ring,spot-Vector3.UP*2.79,PI*.5-.16,ring[2])
-	monument.name = "HarborRidgeRing"
-	var rock := world.Highlands._weathered_stone(Color("81919c"),.49) as ShaderMaterial
-	for part: MeshInstance3D in monument.find_children("*","MeshInstance3D",true,false):
-		part.material_override = rock
-		part.visibility_range_end = 980.0
-		part.create_trimesh_collision()
+	Outcrop.place(world,parent,"HarborRidgeBluff",spot,PI*.5-.16,ring[2]*1.6,Color("81919c"))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 86219
 	var pines: Array[Transform3D] = []
