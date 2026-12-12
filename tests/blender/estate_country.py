@@ -1,5 +1,6 @@
 """Original rural buildings, orchard and crop assets for the western atlas."""
 
+import bpy
 import math
 import random
 import sys
@@ -9,6 +10,7 @@ from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import beam, box, ellipse, finish, loft, mat, mesh, point
 from estate_riverside import OAK, OAK_CUT, IRON, GLASS, GRANITE, BRASS, ashlar, barrel
 from estate_woodland import OAK_BARK, GREEN, bark_tube, foliage
@@ -18,7 +20,7 @@ CLAY = [mat("Baked country tile " + str(i), c, .83) for i,c in enumerate(
     ("9e5944", "ad674b", "c57d57", "b87054", "a66351", "cc8765"))]
 PLASTER = mat("Rural oat lime plaster", "dbc5a2", .875)
 LAMP = mat("Honey lantern glass", "f1bf72", .36, .16, .22)
-PANE = mat("Lake glass", "6a7979", .37, .19, .07)
+PANE = mat("Lake glass", "9fa5a1", .37, .19, .07)
 TALLOW = mat("Sealed pine honey crate", "bf8b56", .86)
 STRAW = mat("Oat-gold awns", "d6af52", .92)
 STALK = mat("Harvest stalk", "a0a75a", .94)
@@ -30,38 +32,7 @@ BLOSSOM = [mat("Pear petal " + str(i), c, .75, 0, .021) for i,c in enumerate(("f
 
 
 def clay_roof(cx,cz,length,half,eaves,rise):
-    ridge=eaves+rise
-    for side in (-1,1):
-        # The curved tile courses leave hairline gaps at their ends. Add a
-        # continuous backing just beneath the clay on both pitches.
-        backing=box("Oak roof decking",(cx,eaves+rise*.5-.065,cz+side*half*.5),
-                    (length-.038,.094,math.hypot(half,rise)),OAK,.009)
-        backing.rotation_euler.x=side*math.atan2(rise,half)
-        for band in range(math.ceil(half/.44)):
-            d0=band*.44
-            d1=min(d0+.51,half)
-            z0,z1=cz+side*d0,cz+side*d1
-            rows=[]
-            for tile in range(math.ceil(length/.42)+1):
-                x=cx-length*.5+(tile-(band%2)*.43)*.42
-                left=max(cx-length*.5,x-.216)
-                right=min(cx+length*.5,x+.217)
-                if right<=left: continue
-                bend=.035+RNG.random()*.027
-                rows.append((left,right,bend))
-            for left,right,bend in rows:
-                y0=ridge-rise*d0/half+.011
-                y1=ridge-rise*d1/half+.027
-                xs=(left,(left+right)*.5,right)
-                verts=[point(x,y+(bend if j==1 else 0),z) for y,z in [(y0,z0),(y1,z1)] for j,x in enumerate(xs)]
-                faces=[(0,3,4,1),(1,4,5,2)]
-                mesh("Overlapping semicircular clay tiles",verts,faces if side>0 else [tuple(reversed(f)) for f in faces],RNG.choice(CLAY))
-        beam("Cedar eave rail",(cx-length*.5,eaves-.09,cz+side*half),(cx+length*.5,eaves-.09,cz+side*half),.197,OAK)
-        for x in (cx-length*.5,cx+length*.5):
-            beam("Beveled gable fascia",(x,ridge-.037,cz),(x,eaves+.004,cz+side*half),.209,OAK_CUT[0])
-    for j in range(math.ceil(length/.61)):
-        x=cx-length*.5+j*.61
-        beam("Overlapping rounded ridge tiles",(x,ridge+.052,cz),(min(x+.68,cx+length*.5),ridge+.010,cz),.157,CLAY[j%6],10)
+    craft.roof(cx,eaves,cz,length,half,rise,craft.TERRA)
 
 
 def window(x,y,z,wide=1.05,shutter=True):
@@ -98,40 +69,79 @@ def cottage(tall):
     depth=3.03 if tall else 2.78
     eaves=5.49 if tall else 3.72
     rise=2.46 if tall else 2.05
-    for side in (-1,1): ashlar((side*h,-depth),(side*h,depth),-.38,13 if tall else 14,.39,.294,.95)
-    ashlar((-h,-depth),(h,-depth),-.38,13 if tall else 14,.46,.295,.79)
-    for a,b in [(-h,-.93),(.94,h)]: ashlar((a,depth),(b,depth),-.38,12,.372,.301,.86)
-    for x in (-h,h):
-        mesh("Continuous lime-plastered gable",[point(x+dx,y,z) for dx in (-.10,.10) for y,z in
-             [(eaves-.125,-depth),(eaves+rise-.10,0),(eaves-.125,depth)]],
-             [(0,2,1),(5,3,4),(0,1,4,3),(1,2,5,4),(2,0,3,5)],PLASTER)
-        box("Mortar backing for dressed stones",(x*.985,1.19,0),(.244,3.24,depth*1.97),PLASTER)
-        beam("Exposed gable strut",(x,eaves-.10,-depth*.92),(x,eaves+rise-.25,0),.147,OAK)
-        beam("Exposed gable strut",(x,eaves-.10,depth*.92),(x,eaves+rise-.25,0),.147,OAK)
-    if tall:
-        for z in (-depth,depth):
-            box("Rebated upper infill",(0,4.33,z),(width,2.28,.33),PLASTER,.037)
-            for x in (-h,-h*.50,0,h*.50,h):
-                beam("Upper storey upright",(x,3.15,z*1.035),(x,eaves,z*1.035),.205,OAK)
-            for i in (-1,1):
-                beam("Tensioned upper storey brace",(i*.11,3.15,z*1.052),(i*(h-.12),eaves-.13,z*1.052),.15,OAK)
-            for y in (3.14,eaves-.08): box("Continuous timber ring beam",(0,y,z),(width+.24,.212,.47),OAK,.043)
-        for x in (-2.28,2.24): window(x,4.30,depth+.19,1.22)
-    else:
-        ashlar((-.93,depth),(.94,depth),2.46,4,.36,.31,.64)
-    door(0,depth+.14)
-    for x in [-h*.68,h*.665]: window(x,1.80,depth+.22,1.16)
-    hung_lantern(-1.23,2.07,depth+.15)
-    hung_lantern(1.26,2.07,depth+.15)
-    clay_roof(0,0,width+.80,depth+.57,eaves,rise)
-    for p,q in [((h*.43,-1.11),(h*.67,-1.11)),((h*.43,-.26),(h*.67,-.26)),((h*.43,-1.11),(h*.43,-.26)),((h*.67,-1.11),(h*.67,-.26))]:
-        ashlar(p,q,eaves-.16,11,.27,.29,.65)
-    box("Uneven chimney cap",(h*.55,eaves+3.09,-.684),(h*.285+.26,.201,1.16),GRANITE[2],.054)
+    box("Plastered timber frame",(0,eaves*.5,0),(width,eaves,2*depth),craft.LIME,.037)
+    for side in (-1,1):
+        ashlar((-h,side*depth),(h,side*depth),-.30,3,.28,.25,.71)
+        ashlar((side*h,-depth),(side*h,depth),-.30,3,.28,.25,.79)
+        z=side*(depth+.041)
+        for y in (.47,2.91,eaves-.12):
+            box("Belt beam",(0,y,z),(width+.24,.166,.23),craft.DARK,.019)
+            box("Tie on gable",(side*h,y,0),(.229,.177,2*depth),craft.DARK)
+        for x in (-h,-h*.33,h*.33,h):
+            box("Bay stud",(x,eaves*.5,z),(.186,eaves,.22),craft.DARK,.022)
+        for x in (-h,h):
+            beam("Corner knee",(x,1.97,z),(x*.84,2.94,z),.155,craft.DARK)
+            if tall:
+                beam("Raking brace",(x,4.46,z),(x*.76,5.40,z),.147,craft.DARK)
+        for u in (-1,1):
+            beam("Gable strut",(side*(h+.052),.54,u*depth),(side*(h+.052),2.88,u*depth*.5),.184,craft.DARK)
+        box("Side window frame",(side*(h+.039),1.79,0),(.165,1.43,1.66),craft.OAK)
+        box("Glazed end window",(side*(h+.139),1.79,0),(.051,1.24,1.49),PANE)
+        for i in (-1,0,1):
+            box("End mullion",(side*(h+.17),1.79,i*.37),(.06,1.24,.049),craft.OAK,0)
+        box("End transom",(side*(h+.173),1.79,0),(.06,.055,1.55),craft.OAK,0)
+        window(side*h*.636,1.79,depth+.093,1.54)
+        craft.planter(side*h*.636,1.20,depth+.39,1.65)
+        before=set(bpy.context.scene.objects)
+        window(side*h*.636,1.79,depth+.12,1.41,False)
+        craft.turn_since(before)
+        hung_lantern(side*1.18,2.11,depth+.19)
+        if tall:
+            window(side*h*.636,4.30,depth+.107,1.42)
+            craft.planter(side*h*.636,3.73,depth+.41,1.55)
+    door(0,depth+.084,.23)
+    for i in range(2):
+        box("Stepped threshold",(0,.08+.115*i,depth+.95-.434*i),(2.16-.11*i,.17,.49),GRANITE[2+i],.046)
+    craft.roof(0,eaves,0,width+1.30,depth+.70,rise,craft.TERRA,infill=craft.LIME)
+    for x in ((0,) if tall else (-h*.52,h*.52)):
+        craft.dormer(x,eaves+rise*.256,(depth+.70)*.695,2.06 if tall else 1.91,1.97,craft.TERRA)
     if not tall:
+        craft.roof(0,2.74,depth+.57,1.34,1.43,.76,craft.TERRA,across=True,infill=craft.DARK)
+        for side in (-1,1):
+            beam("Porch bracket",(side*1.05,2.25,depth+.17),(side*1.05,2.78,depth+1.09),.136,OAK)
+    brick = craft.pigment("Kiln brick", "a35c42")
+    for j in range(10):
+        box("Hearth course",(h*.55,eaves+rise-1.23+.237*j,-1.05),
+            (.73,.238,.72),brick if j%3 else OAK_CUT[0],.012)
+    box("Chimney coping",(h*.55,eaves+rise+1.06,-1.05),(.94,.20,.94),GRANITE[3],.03)
+    for j in (-1,1):
+        beam("Flue",(h*.55+j*.187,eaves+rise+1.12,-1.05),(h*.55+j*.187,eaves+rise+1.48,-1.05),.26,brick,10)
+    if tall:
+        box("Upper balcony door",(0,4.16,depth+.16),(1.51,2.12,.16),craft.OAK)
+        window(0,4.37,depth+.22,1.25,False)
+        box("Overhanging gallery",(0,3.10,depth+.69),(7.78,.186,1.40),OAK)
+        for j in range(-11,12):
+            box("Gallery baluster",(j*.34,3.65,depth+1.33),(.074,1.02,.084),craft.DARK,.008)
+        for y in (3.26,4.14):
+            box("Gallery rail",(0,y,depth+1.33),(7.82,.115,.127),craft.DARK)
+            for side in (-1,1):
+                box("Gallery return",(side*3.74,y,depth+.74),(.108,.11,1.21),craft.DARK)
+        for x in (-3.72,-1.51,1.51,3.72):
+            box("Gallery support",(x,1.53,depth+1.23),(.172,3.07,.192),craft.DARK,.02)
+    else:
         for x in (h-.42,h-3.10):
             beam("Open farm porch post",(x,-.1,depth+1.74),(x,2.55,depth+1.74),.239,OAK)
-            beam("Open porch knee",(x,1.84,depth+1.74),(x-.51,2.58,depth+1.74),.152,OAK)
-        clay_roof(h-1.76,depth+1.08,4.02,1.28,2.56,.67)
+            beam("Open porch knee",(x,1.84,depth+1.74),(x-.51,2.58,depth+1.74),.152,OAK_CUT[1])
+        clay_roof(h-1.76,depth+1.08,3.92,1.28,2.56,.67)
+        craft.valance(h-1.76,2.48,depth+2.24,2.40)
+        for j,(x,r) in enumerate(((-4.69,.29),(-4.08,.38),(-3.55,.225))):
+            for k in range(7):
+                t=k*math.tau/7
+                a=x+math.sin(t)*r*.52
+                b=depth+.69+math.cos(t)*r*.52
+                loft("Harvest",[(a,r*.12,b,.19*r,.19*r),(a,r*.69,b,r*.52,r*.52),
+                     (a,r*1.41,b,r*.24,r*.24)],PUMPKIN[j],6)
+            beam("Pumpkin stem",(x,r*1.14,depth+.69),(x+.04,r*1.66,depth+.74),.068,STALK,6)
         barrel(h-1.1,.0,depth+1.17,1.1)
         barrel(h-1.93,.0,depth+1.42,.88)
     finish("atlas_country_tall_cottage" if tall else "atlas_country_farmhouse")
@@ -145,7 +155,10 @@ def shed():
         beam("Hand-hewn shed columns",(x,.28,2.15),(x,2.97,2.15),.23,OAK)
         beam("Shed pegged knee",(x,2.25,2.17),(x+.39,2.92,2.17),.139,OAK_CUT[1])
     beam("Open lean-to sill beam",(-3.81,2.83,2.17),(3.80,2.83,2.17),.22,OAK)
-    clay_roof(0,0,7.91,2.50,2.97,1.36)
+    craft.roof(0,2.97,0,8.04,2.65,1.67,craft.TERRA,infill=craft.LIME)
+    craft.dormer(0,3.38,1.90,2.12,1.60,craft.TERRA)
+    craft.valance(-.02,2.81,2.32,2.06)
+    craft.finial(-3.20,4.72,0,.66)
     for j in range(3): barrel(-2.92+j*.93,.0,-.67,.91+RNG.random()*.18)
     box("Chunky limewood table top",(1.91,.84,-.57),(2.42,.111,.81),OAK_CUT[1],.04)
     for x in [.98,2.86]:

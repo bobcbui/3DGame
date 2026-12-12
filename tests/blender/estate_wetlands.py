@@ -9,8 +9,9 @@ import bpy
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
+import estate_craft as craft
 from princess_estate import beam, box, ellipse, finish, loft, mat, mesh, point
-from estate_country import clay_roof, hung_lantern
+from estate_country import hung_lantern
 from estate_riverside import GRANITE, OAK, OAK_CUT
 
 
@@ -51,7 +52,8 @@ def pavilion():
             x = (i - 4) * .48
             beam("Linked frieze inlay", (x - .19, 3.28, z), (x, 3.45, z), .027, OAK_CUT[1])
             beam("Linked frieze inlay", (x, 3.45, z), (x + .19, 3.28, z), .027, OAK_CUT[1])
-    clay_roof(0, 0, 6.42, 2.59, 3.53, 1.31)
+    craft.roof(0,3.53,0,6.42,2.59,1.52,craft.SEA)
+    craft.finial(0,5.07,0,.86)
     for x in (-3.19, 3.19):
         beam("Raised ridge finial", (x * .86, 4.84, 0), (x, 5.035, 0), .12, TILE_BLUE)
     hung_lantern(-2.18, 2.68, 2.21)
