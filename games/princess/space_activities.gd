@@ -535,7 +535,7 @@ func _receive_snapshot(game, kind: String, values: Dictionary) -> void:
 				if wolf.head and state.size()>5: wolf.pose_stag(float(state[5]))
 				if state.size()>6:
 					wolf.observation=str(state[6])
-					wolf.visual.position.y=0.0
+					wolf.visual.position.y=wolf.rest_height
 					if wolf.serpent_neck: wolf.pose_basking(wolf.observation=="bask",.18)
 				if wolf.telegraph: wolf.telegraph.visible=wolf.warmup>0
 		"hunt_damage":

@@ -21,15 +21,18 @@ static func build(parent: Node3D, species: String, seed_text: String) -> Node3D:
 	var animal := scene.instantiate() as Node3D
 	var sample := float(posmod(seed_text.hash(), 997)) / 996.0
 	animal.scale = Vector3.ONE * lerpf(0.92, 1.035, sample)
-	animal.set_meta("species", species)
-	animal.set_meta("stride_phase", sample * TAU)
-	animal.set_meta("idle_phase", sample * TAU)
-	animal.set_meta("gait", sample * TAU)
 	parent.add_child(animal)
+	attach_crest(animal, species, sample * TAU)
+	return animal
+
+static func attach_crest(animal: Node3D, species: String, phase := 0.0) -> void:
+	animal.set_meta("species", species)
+	animal.set_meta("stride_phase", phase)
+	animal.set_meta("idle_phase", phase)
+	animal.set_meta("gait", phase)
 	var crest: Array = CRESTS[species]
 	animal.get_node(crest[0]).add_child((crest[1] as PackedScene).instantiate())
 	pose(animal, 0.0, 0.0)
-	return animal
 
 static func pose(model: Node3D, delta: float, speed: float) -> void:
 	if not is_instance_valid(model):

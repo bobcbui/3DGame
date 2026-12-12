@@ -1,6 +1,8 @@
 extends CharacterBody3D
 
 const Geo := preload("res://games/princess/estate_survey.gd")
+const Crested := preload("res://games/cultivation/cultivation_station_beast_view.gd")
+const CRESTED := {4:"stag", 5:"wolf", 8:"serpent", 9:"crane"}
 const TIGER := 7
 const VIPER := 8
 const CRANE := 9
@@ -10,12 +12,12 @@ const SPECIES := [
 	["林狼",preload("res://games/cultivation/assets/models/wolf.scn"),55,.91,4.1],
 	["溪蛇",preload("res://games/cultivation/assets/models/serpent.scn"),64,1.0,3.4],
 	["幼岩兽",preload("res://games/cultivation/assets/models/golem.scn"),84,.63,2.3],
-	["披甲角兽",preload("res://games/cultivation/assets/models/crest_stag.glb"),145,1.15,4.2],
-	["晶脊狼",preload("res://games/cultivation/assets/models/crest_wolf.glb"),170,1.25,4.7],
+	["披甲角兽",preload("res://games/cultivation/assets/models/stag.scn"),145,1.15,4.2],
+	["晶脊狼",preload("res://games/cultivation/assets/models/wolf.scn"),170,1.25,4.7],
 	["古岩巨像",preload("res://games/cultivation/assets/models/golem.scn"),480,2.0,2.7],
 	["白石崖白虎",preload("res://games/princess/assets/white_crag_tiger.glb"),455,1.46,5.4],
-	["碧冠蝰",preload("res://games/cultivation/assets/models/crest_serpent.glb"),114,1.19,3.5],
-	["霜羽鹤",preload("res://games/cultivation/assets/models/crest_crane.glb"),98,1.06,5.1],
+	["碧冠蝰",preload("res://games/cultivation/assets/models/serpent.scn"),114,1.19,3.5],
+	["霜羽鹤",preload("res://games/cultivation/assets/models/crane.scn"),98,1.06,5.1],
 ]
 var resident := false
 var in_vault := false
@@ -45,6 +47,7 @@ var health := 55
 var warmup := 0.0
 var recovery := 0.0
 var visual: Node3D
+var rest_height := 0.0
 var head: Node3D
 const WITHERS:=Vector3(0,.80,.24)
 var head_origin:=Vector3.ZERO
@@ -88,6 +91,12 @@ func _ready() -> void:
 	visual = SPECIES[kind][1].instantiate()
 	visual.scale = Vector3.ONE * float(SPECIES[kind][3])
 	add_child(visual)
+	if kind in CRESTED:
+		Crested.attach_crest(visual,CRESTED[kind])
+	# Both rock meshes have their origin at the core, not at ground level.
+	if kind in [3,6]:
+		rest_height = .65*visual.scale.y
+		visual.position.y = rest_height
 	if kind==0:
 		head=visual.find_child("Head",true,false)
 		coat=visual.find_child("Flanks",true,false) as MeshInstance3D
@@ -199,7 +208,8 @@ func step(delta: float, hero: Vector3) -> int:
 	move_and_slide()
 	phase += delta * 15.0 if running else delta * 3.0
 	var bounce:=.045 if resident and kind==0 else .13
-	visual.position.y = absf(sin(phase)) * (bounce if running else .012)
+	if kind in CRESTED: Crested.pose(visual,delta,velocity.slide(Vector3.UP).length())
+	visual.position.y = rest_height + absf(sin(phase)) * (bounce if running else .012)
 	visual.rotation.x = -.25*warmup/.47
 	if serpent_neck: pose_basking(observation=="bask",delta)
 	visual.rotation.z=.055*sin(phase*.48) if observation=="greet" else 0.0
@@ -219,7 +229,8 @@ func follow_echo(delta: float) -> void:
 	rotation.y=lerp_angle(rotation.y,echo_heading,weight)
 	if kind!=TIGER:
 		phase+=delta*(9.0 if echo_speed>1.5 else 3.0)
-		visual.position.y=absf(sin(phase))*(.095 if echo_speed>1.5 else .015)
+		if kind in CRESTED: Crested.pose(visual,delta,echo_speed)
+		visual.position.y=rest_height+absf(sin(phase))*(.095 if echo_speed>1.5 else .015)
 		if head: pose_stag(lerpf(drink_pose,bask_pose,1.0-exp(-delta*7.0)))
 	else:
 		tiger_time=maxf(0,tiger_time-delta)
