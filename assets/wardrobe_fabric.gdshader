@@ -19,6 +19,14 @@ varying vec3 rest_position;
 void vertex() {
     rest_position = vec3(UV, UV2.x);
     VERTEX += NORMAL * cloth_ease(rest_position, design < 6 ? design : 10, vec3(hip, neck, foot));
+    if (illustrated && design == 0) {
+        // Taper the puffed sleeve into the wrist. Keep the original elbow
+        // allowance and the additive fit for large builds.
+        float arm = smoothstep(0.15, 0.27, abs(UV.x));
+        float elbow = 1.0 - smoothstep(0.0, 0.075, abs(abs(UV.x) - 0.34));
+        float cuff = smoothstep(sleeve - 0.064, sleeve - 0.020, abs(UV.x));
+        VERTEX -= NORMAL * arm * (0.016 - 0.006 * elbow + 0.002 * cuff);
+    }
 }
 
 float stripe(float distance_to_center, float width) {
@@ -131,7 +139,7 @@ void fragment() {
         base = mix(base, mix(trim.rgb, vec3(0.91, 0.84, 0.69), 0.62),
                    facing * tongue * lace_band * (1.0 - smoothstep(0.065, 0.15, lace)));
     }
-    if (design == 0) {
+    if (design == 0 && !illustrated) {
         float yoke_line = neck - 0.125 - 0.20*min(x,0.22);
         float shoulder = smoothstep(yoke_line-0.002, yoke_line+0.002, p.y);
         float sleeve_insert = smoothstep(0.23,0.26,x) * (1.0-smoothstep(sleeve-0.07,sleeve-0.035,x));
@@ -208,14 +216,34 @@ void fragment() {
     }
     if (illustrated) {
         if (design == 0) {
-            float panel = p.y - neck + 0.125 + 0.20 * min(x, 0.22);
-            float tape = stripe(x - 0.005, 0.0015) * smoothstep(0.032, 0.070, -p.z);
+            // Keep the Victoria colourway's pale yoke and the original mint
+            // lower panel. All boundaries are in the standing bind pose.
+            vec3 ivory = mix(trim.rgb, vec3(1.0, 0.97, 0.85), 0.62);
+            vec3 jade = dye.rgb * vec3(0.39, 0.59, 0.53);
+            float front = smoothstep(0.024, 0.060, -p.z);
+            float panel = p.y - neck + 0.111 - min(0.028, x * x * 1.38);
+            float arm = smoothstep(0.130, 0.177, x);
+            float yoke = max(arm, smoothstep(-0.002, 0.002, panel));
+            float raglan = stripe(x - 0.056 - 0.64 * (neck - p.y), 0.0015);
+            float placket = stripe(p.x, 0.006) * front;
+            float opening = stripe(p.y - hip - 0.062 - (x - 0.071) * 0.76, 0.0045)
+                          * step(0.054, x) * step(x, 0.126) * front;
+            float band = min(p.y - hip + 0.049, sleeve - x);
+            float rib = 1.0 - smoothstep(0.029, 0.032, band);
+            float collar = neck - 0.052 + min(x, 0.073) * 0.47 - p.y;
+            rib = max(rib, (1.0 - smoothstep(0.014, 0.017, collar)) * (1.0 - smoothstep(0.070, 0.090, x)));
+            vec3 pale = mix(dye.rgb, ivory, 0.57);
+            base = mix(base, pale, yoke * 0.92);
+            base *= 1.0 - 0.22 * raglan * yoke;
+            base = mix(base, ivory, stripe(panel - 0.004, 0.0014) * (1.0 - arm));
+            base = mix(base, jade, max(opening, rib));
             float sleeve_band = stripe(x - 0.317, 0.004) + stripe(x - 0.330, 0.0015);
-            float seam = stripe(x - 0.090 - 0.48 * (neck - p.y), 0.0018) * smoothstep(-0.013, 0.012, panel);
-            base = mix(base, dye.rgb * vec3(0.50, 0.70, 0.71), 0.62 * seam);
-            base = mix(base, vec3(1.0, 0.92, 0.78), 0.79 * sleeve_band);
-            base = mix(base, vec3(0.64, 0.42, 0.20), tape * 0.79);
-            base *= 1.0 - 0.17 * stripe(panel + 0.004, 0.0014);
+            base = mix(base, ivory, max(sleeve_band, rib * stripe(band - 0.015, 0.003)));
+            base = mix(base, jade * 0.61, placket);
+            base = mix(base, vec3(0.91, 0.63, 0.27), stripe(p.x, 0.0022) * front);
+            vec2 badge = p.xy - vec2(0.076, neck - 0.078);
+            float mark = stripe(badge.y + abs(badge.x) * 0.85 - 0.007, 0.0022);
+            base = mix(base, jade, front * mark * (1.0 - smoothstep(0.012, 0.015, abs(badge.x))));
         }
         float rim = 1.0 - smoothstep(0.0, 0.57, abs(dot(NORMAL, VIEW)));
         base *= 1.0 - rim * 0.19;
