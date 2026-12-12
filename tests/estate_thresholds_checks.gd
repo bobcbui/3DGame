@@ -51,12 +51,34 @@ func run() -> void:
 				shape.transform=Transform3D(Basis(),hit+Vector3.UP*.98)
 				if not physics.intersect_shape(shape,1).is_empty(): continue
 				game.player.position=hit
-				if game.visits.closest(game)==door:
+				game.indoors=game.estate.in_residence(hit)
+				if game.visits.closest(game)==door and game._near()=="visit_enter":
 					found=true
 					break
 			if found: break
-		if found: open+=1
-		else: print("BLOCKED ",door.title, " ",door.global_position," face ",front)
+		if not found:
+			print("BLOCKED ",door.title, " ",door.global_position," face ",front)
+			continue
+		# Exercise the regular interaction path. Skip only the wait between
+		# animation frames, covered at real speed by estate_visits_checks.
+		var doorstep:=game.player.position
+		game._interact()
+		assert(game.visits.crossing())
+		game.visits.step(game,1.1)
+		var room:=game.visits.interior
+		assert(room and room.address==door.address() and is_instance_valid(room.host))
+		game.player.position=room.partition.global_position+Vector3.BACK*1.6
+		assert(game._near()=="visit_inner")
+		game._interact()
+		assert(room.partition.opened)
+		game.player.position=room.front.global_position+Vector3.FORWARD*1.6
+		assert(game._near()=="visit_exit")
+		game._interact()
+		game.visits.step(game,1.1)
+		assert(not game.visits.active() and game.player.position.is_equal_approx(doorstep))
+		open+=1
+		await frames(1)
+	assert(game.inventory.preference("addresses_visited",{}).size()==open)
 	var suffix:=file.get_basename()
 	game.free()
 	for path in [file,suffix+".space.json",suffix+".estate.json"]: DirAccess.remove_absolute(path)
