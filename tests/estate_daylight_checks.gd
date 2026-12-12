@@ -19,13 +19,14 @@ func run() -> void:
 	assert(Game.Profile.write(Game.Profile.defaults(), fixture) == OK)
 	game = preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path = fixture
+	var opened_after := Time.get_unix_time_from_system()
 	root.add_child(game)
 	for i in 8: await physics_frame
 	game.set_physics_process(false)
 	lamps = game.estate.lighting
-	await check_clock()
-	check_lights()
-	check_construction()
+	if not await check_clock(opened_after) or not check_lights() or not check_construction():
+		quit(1)
+		return
 	if DisplayServer.get_name() != "headless":
 		await photograph()
 	var bag_path := game.inventory.path
@@ -34,12 +35,16 @@ func run() -> void:
 	print("ESTATE_DAY_NIGHT_OK phase transitions, old save, room clock, local light budget, construction, windows and terrain")
 	quit()
 
-func check_clock() -> void:
+func check_clock(opened_after: float) -> bool:
 	var clock := game.estate.clock
-	assert(clock.hours() >= Clock.FIRST_HOUR and clock.hours() < Clock.FIRST_HOUR + .6)
 	var saved := Game.Inventory.new(fixture)
 	var epoch: float = saved.preference(Clock.SAVE_KEY, 0)
-	assert(epoch > 0)
+	# Loading the full world can outlast the first in-game half hour.
+	# The initial time is assigned when the profile is opened, not on first draw.
+	var now := Time.get_unix_time_from_system()
+	assert(epoch >= opened_after and epoch <= now)
+	var expected := Clock.FIRST_HOUR + (now - epoch) * 24.0 / Clock.DAY_SECONDS
+	assert(absf(wrapf(clock.hours() - expected, -12.0, 12.0)) < .01)
 	var reloaded := Clock.new()
 	reloaded.open(saved)
 	assert(absf(reloaded.hours() - clock.hours()) < .01)
@@ -53,8 +58,9 @@ func check_clock() -> void:
 	reloaded.open(Game.Inventory.new(fixture))
 	assert(absf(wrapf(reloaded.hours() - clock.hours() - 6.0,-12.0,12.0)) < .015)
 	assert(Clock.caption(5.5).begins_with("清晨") and Clock.caption(23.5) == "夜晚  23:30")
+	return true
 
-func check_lights() -> void:
+func check_lights() -> bool:
 	assert(lamps.lanterns.size() > 45 and lamps.lights.size() == lamps.MAX_LOCAL_LIGHTS)
 	assert(lamps._windows.size() > 0 and not lamps._glass.is_empty() and lamps._garden_glass.shader != null)
 	var home := game.estate.ground(Vector2(4,20))
@@ -77,6 +83,7 @@ func check_lights() -> void:
 		assert(active_lights() > 0)
 	lamps.apply(23.0, game.estate.ground(Vector2(990,-3520)))
 	assert(active_lights() == 0 and lamps.environment.ambient_light_energy > .20)
+	return true
 
 func active_lights() -> int:
 	var count := 0
@@ -84,7 +91,7 @@ func active_lights() -> int:
 		if light.visible: count += 1
 	return count
 
-func check_construction() -> void:
+func check_construction() -> bool:
 	var build := game.construction
 	var owner := game.inventory.player_id()
 	var count := lamps.lanterns.size()
@@ -115,6 +122,7 @@ func check_construction() -> void:
 	assert(build.edit("remove",owner,Game.Inventory.make_id(),id,p,0,true).is_empty())
 	lamps.apply(23,game.estate.ground(p))
 	assert(lamps.lanterns.size() == count and build.rows.is_empty())
+	return true
 
 func frame_at(hour: float) -> Image:
 	game.estate.clock.follow_host(hour)
