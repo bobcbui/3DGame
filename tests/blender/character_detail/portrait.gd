@@ -5,6 +5,7 @@ extends "res://tests/blender/character_detail/exchange.gd"
 const MODELS := ["Victoria_Rubin", "Sendagaya_Shino", "Rosewatch_Adventurer"]
 const DESTINATION := "res://games/sdf/portrait_sculpt.res"
 var fringe := {}
+var profiles := {}
 
 func run() -> void:
 	folder = "res://build/portrait/"
@@ -24,13 +25,14 @@ func run() -> void:
 				elif (model == "Victoria_Rubin" and role.ends_with("_HAIR_02")
 						or model == "Sendagaya_Shino" and role.ends_with("_HAIR_01")
 						or role == "Rosewatch_Locks_HAIR"):
-					sculpt_fringe(model, part.mesh.surface_get_arrays(i))
+					sculpt_fringe(model, part.name, part.mesh.surface_get_arrays(i))
 		scene.free()
 	stream.close()
 	if baking:
 		assert(bank.get_item_list().size() == MODELS.size())
-		assert(fringe.size() == 5)
+		assert(fringe.size() == 5 and profiles.size() == 5)
 		bank.set_meta("fringe", fringe)
+		bank.set_meta("profiles", profiles)
 		save(bank, DESTINATION)
 	else:
 		var manifest := FileAccess.open(folder + "source.json", FileAccess.WRITE)
@@ -38,7 +40,7 @@ func run() -> void:
 	print("PORTRAIT_EXCHANGE_OK")
 	quit()
 
-func sculpt_fringe(model: String, source: Array) -> void:
+func sculpt_fringe(model: String, part: String, source: Array) -> void:
 	var key := hash(source[Mesh.ARRAY_VERTEX])
 	var id := model + "/" + str(key)
 	if not baking:
@@ -58,6 +60,11 @@ func sculpt_fringe(model: String, source: Array) -> void:
 		tangents.append_array(refined[Mesh.ARRAY_TANGENT].slice(i*4, i*4+4))
 	assert(not indices.is_empty())
 	fringe[key] = [indices, positions, normals, tangents]
+	# Store the lowest visible fringe edge across the forehead. This is
+	# shared by all actors with the same haircut, regardless of dye.
+	var cut := part if part.begins_with("MasculineHair") else model
+	profiles[cut] = PackedByteArray(records[id].profile)
+	print(cut, " shadow samples ", profiles[cut].size())
 	print(id, " fringe vertices ", indices.size())
 
 func sculpt(bank: MeshLibrary, model: String, mesh: ArrayMesh, i: int) -> void:

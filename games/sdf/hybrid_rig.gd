@@ -6,6 +6,7 @@ const Eyewear := preload("res://games/sdf/hybrid_eyewear.gd")
 const PORTRAITS := preload("res://games/sdf/portrait_sculpt.res")
 static var _portrait_surfaces: Dictionary[Mesh, Array] = {}
 static var _fringe_surfaces: Dictionary[Mesh, Array] = {}
+static var _profiles: Dictionary[String, ImageTexture] = {}
 var sculpted := false
 
 func _sweep_fringe(imported: ArrayMesh, original: Array) -> Array:
@@ -52,6 +53,7 @@ func _read_surfaces(imported: ArrayMesh) -> Array:
 			push_warning("Portrait data needs rebaking for " + template)
 			return original
 		var arrays := skin.surface_get_arrays(0)
+		arrays[Mesh.ARRAY_CUSTOM0] = arrays[Mesh.ARRAY_VERTEX].to_byte_array().to_float32_array()
 		arrays.make_read_only()
 		var poses := skin.surface_get_blend_shape_arrays(0)
 		for pose in poses:
@@ -88,6 +90,16 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 	super._update_color(material, role)
 	if role.ends_with("_SKIN"):
 		material.set_shader_parameter("fringe_eye_height", eye_y)
+		if "Face" in role and sculpted:
+			var cut := "MasculineHair" + str(masculine_hair) if masculine else (
+				"Sendagaya_Shino" if current_style == 1 else "Victoria_Rubin")
+			if not _profiles.has(cut):
+				var samples: PackedByteArray = PORTRAITS.get_meta("profiles")[cut]
+				var row := Image.create_from_data(samples.size(), 1, false, Image.FORMAT_R8, samples)
+				_profiles[cut] = ImageTexture.create_from_image(row)
+			var fit := _morph_coefficients()
+			material.set_shader_parameter("fringe_profile", _profiles[cut])
+			material.set_shader_parameter("fringe_scale", Vector2(fit[0], fit[1]))
 
 func _fit_clothing(equipped: Dictionary) -> void:
 	super._fit_clothing(equipped)

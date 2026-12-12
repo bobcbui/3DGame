@@ -55,6 +55,8 @@ func _run() -> void:
 				if source.node != actor.rig.expression_face: continue
 				for i in source.roles.size():
 					if not ("Face" in source.roles[i] and source.roles[i].ends_with("_SKIN")): continue
+					var profile: Texture2D = source.materials[i].get_shader_parameter("fringe_profile")
+					assert(profile.get_width() == 256 and profile.get_height() == 1)
 					assert(face.surface_get_array_index_len(i) >= 5000 * 3)
 					assert(not source.lods[i].is_empty())
 					for pose: Array in face.surface_get_blend_shape_arrays(i):

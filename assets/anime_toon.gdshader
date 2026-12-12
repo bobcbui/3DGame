@@ -39,16 +39,18 @@ uniform float alpha_cut = 0.35;
 uniform bool wardrobe_hidden = false;
 
 uniform float fringe_eye_height = 1.48;
+uniform sampler2D fringe_profile : hint_default_white, filter_linear, repeat_disable;
+uniform vec2 fringe_scale = vec2(1.0);
 varying float gloss_mask;
 varying vec3 lock_axis;
 varying float lock_height;
 varying float neck_blend;
-varying vec3 garment_bind;
+varying vec3 detail_bind;
 
 void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
-    garment_bind = coat_panel > 0 ? CUSTOM0.xyz : vec3(0.0);
+    detail_bind = (coat_panel > 0 || (illustrated && face_skin)) ? CUSTOM0.xyz : vec3(0.0);
     lock_height = 0.0;
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
@@ -276,6 +278,16 @@ void fragment() {
             contact = mix(contact, peach, shadow * (face_skin ? 0.28 : 0.50));
             base *= vec3(1.11, 1.09, 1.07);
             if (face_skin) {
+                // Face and fringe share bind-space coordinates. Follow the
+                // hair morph around the same 7 cm anchor as the geometry.
+                float h = detail_bind.y - fringe_eye_height;
+                float u = 0.5 + (detail_bind.x + 0.002) / (0.20 * fringe_scale.x);
+                float edge = texture(fringe_profile, vec2(u, 0.5)).r * 0.15 - 0.03;
+                edge += min(0.0, edge - 0.07) * (fringe_scale.y - 1.0);
+                float blur = clamp(0.002 + fwidth(h) + fwidth(edge) * 0.38, 0.002, 0.009);
+                float projected = smoothstep(edge - 0.007 - blur, edge - 0.007 + blur, h);
+                projected *= smoothstep(0.022, 0.065, -detail_bind.z) * smoothstep(-0.008, 0.011, h);
+                contact *= mix(vec3(1.0), vec3(0.935, 0.84, 0.83), projected);
                 vec2 half_uv = vec2(abs(UV.x - 0.5), UV.y);
                 float cheek = oval(half_uv, vec2(0.171, 0.634), vec2(0.098, 0.065));
                 float lip = oval(half_uv, vec2(0.0, 0.754), vec2(0.052, 0.006));
@@ -333,7 +345,7 @@ void fragment() {
         } else if (cloth_material || coat_panel > 0) {
             float edge = 1.0 - smoothstep(0.0, 0.65, abs(dot(NORMAL, VIEW)));
             if (coat_panel > 0) {
-                base = coat_colour(base, garment_bind);
+                base = coat_colour(base, detail_bind);
             } else {
                 base *= vec3(1.04, 0.99, 1.01);
             }

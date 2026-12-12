@@ -55,6 +55,7 @@ def sweep_fringe(name, surface):
                  (38,-14,-15,5), (60,4,-3,2), (66,-6,-5,4), (81,2,-4,0)]
     visited = set()
     count = 0
+    fringe = np.zeros(len(pts), dtype=bool)
     for start in range(len(pts)):
         if start in visited:
             continue
@@ -80,6 +81,7 @@ def sweep_fringe(name, surface):
         falloff = (t*t*(3-2*t))[:, None]
         gradient = (-6*t*(1-t)/span)[:, None]*move
         pts[group] = xyz + falloff*move
+        fringe[group] = True
         normals = surface[1][group].astype(np.float64)
         normals[:,1] -= (gradient*normals).sum(axis=1)/(1+gradient[:,1])
         surface[1][group] = unit(normals)
@@ -92,6 +94,20 @@ def sweep_fringe(name, surface):
     assert count and not mesh.validate(verbose=True)
     print(name, count, "swept fringe islands")
     bpy.data.meshes.remove(mesh)
+    # Orthographic lower envelope over 20 cm, measured from the eye line.
+    # Rasterize edges, including gaps between tips, into a single row.
+    xs = (np.arange(256) + .5) / 256 * .20 - .10
+    heights = np.full(len(xs), .12)
+    for face in surface[12][fringe[surface[12][:,0]]]:
+        for u, v in zip(face, np.roll(face, 1)):
+            x0, y0 = pts[u,:2]
+            x1, y1 = pts[v,:2]
+            if abs(x0-x1) < 1e-7:
+                continue
+            t = (xs-x0)/(x1-x0)
+            line = y0 + (y1-y0)*t - EYE_HEIGHT[name]
+            heights = np.minimum(heights, np.where((t >= 0) & (t <= 1), line, .12))
+    return np.rint(np.clip((heights+.03)/.15, 0, 1)*255).astype(int).tolist()
 
 
 def sculpt(name, base, targets):
@@ -180,7 +196,7 @@ def main(folder):
             groups = [record["base"]] + record["poses"]
             arrays = [read(g) for g in groups]
             if "/" in name:
-                sweep_fringe(name.split("/")[0], arrays[0])
+                record["profile"] = sweep_fringe(name.split("/")[0], arrays[0])
             else:
                 sculpt(name, arrays[0], arrays[1:])
             for fields, data in zip(groups, arrays):
