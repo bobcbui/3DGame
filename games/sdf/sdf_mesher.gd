@@ -323,6 +323,10 @@ static func _build_strands(group: Dictionary, step: float, use_native: bool) -> 
 	points.resize(coords.size())
 	directions.resize(coords.size())
 	var clip: float = group.get("clip", INF)
+	# Additional locks on hybrid heads use the cylinder's topology intact.
+	# Preserve triangle soup for clipped hair and SDF reference consumers.
+	var indexed: bool = group.get("indexed", false) and is_inf(clip)
+	var surface_indices := PackedInt32Array()
 	for strand: Dictionary in group.children:
 		if strand.bounds.position.y >= clip: continue
 		var spine: PackedVector3Array = strand.spine
@@ -346,6 +350,16 @@ static func _build_strands(group: Dictionary, step: float, use_native: bool) -> 
 			grad -= tangent * (slope.dot(Vector2(p.x*p.x, p.z*p.z)) / maxf(tangent.length_squared(), 0.0000001))
 			points[i] = Vector3(point.x, minf(clip, point.y), point.z)
 			directions[i] = grad.normalized()
+		if indexed:
+			var start := vertices.size()
+			vertices.append_array(points)
+			normals.append_array(directions)
+			for p in coords:
+				colors.append(shade)
+				uvs.append(Vector2(p.x, p.y))
+			for id in remap:
+				surface_indices.append(start + id)
+			continue
 		for triangle in range(0, remap.size(), 3):
 			if points[remap[triangle]].y >= clip and points[remap[triangle+1]].y >= clip and points[remap[triangle+2]].y >= clip: continue
 			for corner in 3:
@@ -362,6 +376,7 @@ static func _build_strands(group: Dictionary, step: float, use_native: bool) -> 
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	if indexed: arrays[Mesh.ARRAY_INDEX] = surface_indices
 	combined.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return combined
 

@@ -28,6 +28,9 @@ func fit(rig: Rig, seed_value: int) -> void:
 		strands.name = "SweptLocks"
 		strands.layers = rig.render_layer
 		strands.extra_cull_margin = 0.02
+		# The base hairstyle keeps the silhouette at a distance.
+		strands.visibility_range_end = 18.0
+		strands.visibility_range_end_margin = 2.0
 		strands.basis = rest.basis.inverse()
 		attachment.add_child(strands)
 		_paint = ShaderMaterial.new()
@@ -101,7 +104,7 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 			locks.append(lock)
 	if not hatted:
 		_fringe(locks, data, center, eye, volume, rng)
-	return Mesher.build_mesh({"op":"strand_group", "children":locks}, AABB(), 0.0027)
+	return Mesher.build_mesh({"op":"strand_group", "children":locks, "indexed":true}, AABB(), 0.0027)
 
 static func _fringe(locks: Array, data: Dictionary, center: Vector3, eye: float,
 		volume: float, rng: RandomNumberGenerator) -> void:

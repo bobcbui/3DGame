@@ -61,8 +61,12 @@ func _run() -> void:
 			assert(actor.rig.skeleton.global_basis.z.normalized().is_equal_approx(Vector3.BACK))
 			var height := (actor.rig.head_y + 0.215) * actor.rig.skeleton.global_basis.get_scale().y
 			assert(is_equal_approx(height, 1.90 * Profile.height_factor(data)))
-			var hair := actor.locks.strands.mesh
+			var hair := actor.locks.strands.mesh as ArrayMesh
 			assert(hair.get_surface_count() == 1 and hair.resource_path.is_empty())
+			var vertices := hair.surface_get_array_len(0)
+			var corners := hair.surface_get_array_index_len(0)
+			assert(vertices > 0 and corners > vertices * 3 and corners % 3 == 0)
+			print("Lock vertices ", vertices, " for ", corners, " triangle corners")
 			for p: Vector3 in hair.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 				assert(p.is_finite() and absf(p.x) < 0.20)
 			var other := Hybrid.new()
