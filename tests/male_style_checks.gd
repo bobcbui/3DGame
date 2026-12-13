@@ -26,6 +26,7 @@ func _check() -> void:
 	var coat := _paints(rig, "_Tops_")
 	assert(coat.size() >= 4 and _paints(rig, "_Bottoms_").size() == 1 and _paints(rig, "_Shoes_").size() >= 2)
 	_check_coat_skin(rig)
+	_check_piping_seams(rig)
 	for i in 48:
 		rig.animate(1.0 / 60.0, 1.65, true)
 	assert(rig.skeleton.get_bone_global_pose(rig.skeleton.find_bone("J_Bip_R_Hand")).is_finite())
@@ -82,3 +83,31 @@ func _check_coat_skin(rig: Avatar) -> void:
 						uses_panel_bone = true
 				assert(absf(total - 1.0) < .001)
 	assert(longer_than_jacket and uses_panel_bone)
+
+func _check_piping_seams(rig: Avatar) -> void:
+	# Gold braid and cloth meet on a single boundary with identical skinning.
+	# An overlaid strip leaves the last row of fabric underneath the gold.
+	var panels := {}
+	for source: Dictionary in rig.sources:
+		for i in source.roles.size():
+			var role: String = source.roles[i]
+			if role in ["Rosewatch_Wear_Tops_Lapel_DETAIL", "Rosewatch_Wear_Tops_Piping_DETAIL"]:
+				var surface: Array = source.arrays[i]
+				var points: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+				var weights: PackedFloat32Array = surface[Mesh.ARRAY_WEIGHTS]
+				var bones: PackedInt32Array = surface[Mesh.ARRAY_BONES]
+				var seam := {}
+				for v in points.size():
+					if absf(points[v].x) > .16 or points[v].y < 1.10: continue
+					seam[points[v]] = [bones.slice(4*v, 4*v+4), weights.slice(4*v, 4*v+4)]
+				panels[role] = seam
+	var cloth: Dictionary = panels["Rosewatch_Wear_Tops_Lapel_DETAIL"]
+	var gold: Dictionary = panels["Rosewatch_Wear_Tops_Piping_DETAIL"]
+	var shared := 0
+	for point: Vector3 in cloth:
+		assert(point.y < 1.368, "Collar overlaps the upper edge of the braid")
+		if gold.has(point):
+			assert(gold[point] == cloth[point])
+			shared += 1
+	print("collar and lapel seam vertices=", shared)
+	assert(shared == 49 + 2 * 20)

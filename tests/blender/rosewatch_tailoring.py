@@ -92,16 +92,20 @@ class Tailor:
             y = mix(1.323, 1.372-.017*c*c, v)
             p = Vector((sin(theta)*mix(.067,.062,v), y, .013-cos(theta)*mix(.060,.058,v)))
             return p, self.torso_weights(y)
-        self.panels["Tops_Lapel_DETAIL"].sheet(7, 48, collar, True)
-        self.panels["Tops_Piping_DETAIL"].sheet(2, 48, lambda u,v: collar(u, mix(.91,1.0,v)), True)
+        # Cut the braid into the fabric. Both materials share the analytic
+        # boundary and its neck weights, so there is no coplanar overlay.
+        seam = .89
+        self.panels["Tops_Lapel_DETAIL"].sheet(7, 48, lambda u,v: collar(u, seam*v), True)
+        self.panels["Tops_Piping_DETAIL"].sheet(2, 48, lambda u,v: collar(u, mix(seam,1.,v)), True)
         for side in [-1, 1]:
             self.sleeve(side)
             def lapel(u, v, side=side):
                 y = mix(1.108, 1.337, v)
                 angle = mix(.14, .48, v) + (u-.5) * (.105 + .23*sin(pi*v))
                 return self.torso_sample(side*angle, y, .008 + .002*sin(pi*u))
-            self.panels["Tops_Lapel_DETAIL"].sheet(19, 8, lapel, side > 0)
-            self.panels["Tops_Piping_DETAIL"].sheet(19, 2, lambda u,v: lapel(.94 + .06*u,v), side > 0)
+            braid = .885
+            self.panels["Tops_Lapel_DETAIL"].sheet(19, 8, lambda u,v: lapel(braid*u,v), side > 0)
+            self.panels["Tops_Piping_DETAIL"].sheet(19, 2, lambda u,v: lapel(mix(braid,1.,u),v), side > 0)
             def vest(u, v, side=side):
                 return self.torso_sample(side * u * mix(.09,.36,v), mix(1.075, 1.334, v), .004)
             self.panels["Tops_Vest_DETAIL"].sheet(17, 7, vest, side > 0)
