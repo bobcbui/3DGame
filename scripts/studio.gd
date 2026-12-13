@@ -64,7 +64,9 @@ var parameter_scroll: ScrollContainer
 var parameters: VBoxContainer
 var panel_host: VBoxContainer
 var category_panels: Dictionary[int, VBoxContainer] = {}
-var panel_values := {}
+var _panel_gender := {}
+var _panel_choices := {}
+var _panel_swatches := {}
 var toast_label: Label
 var toast_panel: PanelContainer
 var name_field: LineEdit
@@ -803,31 +805,25 @@ func _build_world() -> void:
 
 func _rebuild_parameters() -> void:
 	hair_pages.visible = category == Pane.HAIR
-	var values := [data.gender]
 	if category == Pane.HAIR:
 		# The portrait atlas and callbacks depend only on gender. Selection,
 		# page and colour can change independently of the cards.
 		category_heading.text = "发型 · " + Profile.hair_styles(data.gender)[data.hair_style]
 		if displayed_cut != data.hair_style:
 			displayed_cut = data.hair_style
-			hair_page = floori(displayed_cut / float(HAIR_PAGE_SIZE))
+			var page := floori(displayed_cut / float(HAIR_PAGE_SIZE))
+			if page != hair_page:
+				parameter_scroll.scroll_vertical = 0
+			hair_page = page
 	else:
 		category_heading.text = CATEGORIES[category][0]
-		for key in CATEGORY_KEYS[category]:
-			values.append(data[key])
 	if parameters and parameters != category_panels.get(category):
 		parameters.hide()
 	if category_panels.has(category):
 		parameters = category_panels[category]
-		if panel_values.get(category) == values:
+		if _panel_gender[category] == data.gender:
 			parameters.show()
-			if category == Pane.HAIR:
-				_show_hair_page(hair_page)
-				for i in HAIR_COLORS.size():
-					var swatch := hair_swatches.get_child(i) as Button
-					var selected := Color(data.hair_color).is_equal_approx(Color(HAIR_COLORS[i]))
-					if (swatch.icon != null) != selected:
-						_style_swatch(swatch, Color(HAIR_COLORS[i]), selected)
+			_refresh_panel()
 			_refresh_selection()
 			return
 		panel_host.remove_child(parameters)
@@ -836,14 +832,18 @@ func _rebuild_parameters() -> void:
 	parameters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parameters.add_theme_constant_override("separation", 8)
 	category_panels[category] = parameters
-	panel_values[category] = values
+	_panel_gender[category] = data.gender
+	_panel_choices[category] = {}
+	_panel_swatches[category] = {}
 	match category:
 		Pane.FACE:
 			var grid := _choice_grid(3)
 			var faces := Profile.face_styles(data.gender)
 			for i in faces.size():
-				var selected := _matches(Profile.face_choice(data.gender, i), Profile.SHAPE_KEYS)
+				var shape := Profile.face_choice(data.gender, i)
+				var selected := _matches(shape, Profile.SHAPE_KEYS)
 				var card := _portrait_card(faces[i][0], _set_face_style.bind(i), selected, i, true)
+				_panel_choices[category][card] = shape
 				card.name = "FaceChoice%d" % i
 				grid.add_child(card)
 		Pane.HAIR:
@@ -872,7 +872,8 @@ func _rebuild_parameters() -> void:
 					item.name = "Feature%d_%d" % [group, i]
 					item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					item.custom_minimum_size.y = 42
-					_style_choice(item, _matches(choice))
+					_panel_choices[category][item] = choice
+					_sync_choice(item, _matches(choice))
 					row.add_child(item)
 				parameters.add_child(row)
 		Pane.BODY:
@@ -888,6 +889,24 @@ func _rebuild_parameters() -> void:
 					Profile.build_choice(data.gender, i))
 	panel_host.add_child(parameters)
 	_refresh_selection()
+
+func _refresh_panel() -> void:
+	# Within one rig the controls are immutable. Reuse their bound choices
+	# so undo, redo and clicks retain focus and the scrolled viewport.
+	if category == Pane.HAIR:
+		_show_hair_page(hair_page)
+	var choices: Dictionary = _panel_choices[category]
+	for item: Button in choices:
+		if category == Pane.FACE:
+			_sync_choice(item, _matches(choices[item], Profile.SHAPE_KEYS), "catalog")
+		else:
+			_sync_choice(item, _matches(choices[item]))
+	var colors: Dictionary = _panel_swatches[category]
+	for swatch: Button in colors:
+		var spec: Array = colors[swatch]
+		var selected := Color(data[spec[0]]).is_equal_approx(spec[1])
+		if (swatch.icon != null) != selected:
+			_style_swatch(swatch, spec[1], selected)
 
 func _matches(choice: Dictionary, keys := []) -> bool:
 	for key: String in (choice.keys() if keys.is_empty() else keys):
@@ -907,7 +926,8 @@ func _add_body_choice(grid: GridContainer, id: String, caption: String, choice: 
 	item.name = id
 	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item.custom_minimum_size.y = 56
-	_style_choice(item, _matches(choice))
+	_panel_choices[category][item] = choice
+	_sync_choice(item, _matches(choice))
 	grid.add_child(item)
 
 func _portrait_card(caption: String, action: Callable, selected: bool, index: int, face: bool) -> Button:
@@ -940,6 +960,8 @@ func _arrange_hair_cards() -> void:
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stack else VERTICAL_ALIGNMENT_CENTER
 
 func _show_hair_page(page: int) -> void:
+	if page != hair_page:
+		parameter_scroll.scroll_vertical = 0
 	hair_page = page
 	_arrange_hair_cards()
 	var grid := parameters.get_node("HairGrid")
@@ -949,7 +971,6 @@ func _show_hair_page(page: int) -> void:
 		_sync_choice(card, data.hair_style == i, "catalog")
 	for i in hair_pages.get_child_count():
 		_sync_choice(hair_pages.get_child(i), i == page)
-	parameter_scroll.scroll_vertical = 0
 
 func _style_swatch(button: Button, color: Color, selected: bool) -> void:
 	button.icon = workshop_symbol("check") if selected else null
@@ -965,6 +986,7 @@ func _swatches(key: String, colors: Array, caption: String) -> HBoxContainer:
 	for hex in colors:
 		var selected := Color(data[key]).is_equal_approx(Color(hex))
 		var b := workshop_button("")
+		_panel_swatches[category][b] = [key, Color(hex)]
 		_style_swatch(b, Color(hex), selected)
 		b.add_theme_constant_override("icon_max_width", 23)
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1124,10 +1146,12 @@ func _sync_choice(control: Button, selected: bool, presentation := "") -> void:
 	if control.has_meta("active") and control.get_meta("active") == selected:
 		return
 	control.set_meta("active", selected)
+	control.begin_bulk_theme_override()
 	_style_choice(control, selected, presentation)
 	if presentation in ["catalog", "preset"]:
 		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 			control.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
+	control.end_bulk_theme_override()
 
 func _style_choice(control: Button, selected: bool, presentation := "") -> void:
 	workshop_button_style(control, selected and presentation.is_empty())
