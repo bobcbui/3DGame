@@ -108,7 +108,6 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 		if role.contains("Face") and role.ends_with("_SKIN"):
 			material.set_shader_parameter("normal_depth", 0.11)
 			material.next_pass = material.next_pass.duplicate()
-			material.next_pass.set_shader_parameter("portrait_outline", true)
 			material.next_pass.set_shader_parameter("width", 0.00055)
 			material.next_pass.set_shader_parameter("outline_color", Color("75434c"))
 	elif role.contains("EyeHighlight"):
@@ -119,6 +118,11 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 	super._update_color(material, role)
 	if role.ends_with("_SKIN"):
 		material.set_shader_parameter("fringe_eye_height", eye_y)
+		if "Face" in role and material.next_pass:
+			# A pale highlight on a dark profile reads as a bright seam.
+			var value := Color(settings.skin_color).get_luminance()
+			var ink := .67 * smoothstep(.19, .84, value)
+			material.next_pass.set_shader_parameter("portrait_ink_mix", ink)
 		if "Face" in role and sculpted:
 			var cut := "MasculineHair" + str(masculine_hair) if masculine else (
 				"Sendagaya_Shino" if int(settings.bangs) == 1 else "Victoria_Rubin")

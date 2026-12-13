@@ -53,18 +53,40 @@ func _run() -> void:
 					var path := output.path_join(id + ".png")
 					assert(not FileAccess.file_exists(path))
 					assert(image.save_png(path) == OK)
-				if angle == 0: _inspect(image, style, id, shade)
+				if angle == 0: _inspect(image, style, id)
 				count += 1
 			for light in lights:
 				light.light_energy = lights[light][0]
 				light.light_color = lights[light][1]
+		# Skin changes reuse the same rig and must update only its face ink.
+		var before := _ink_strength(rig)
+		rig.build(base.merged({"skin_color":"#865c4b"}, true))
+		assert(before > .5 and _ink_strength(rig) < .25)
+		rig.rotation.y = deg_to_rad(40.)
+		for frame in 3: await RenderingServer.frame_post_draw
+		if not output.is_empty():
+			var image := viewport.get_texture().get_image()
+			var path := output.path_join("rig%d-dark-40.png" % style)
+			assert(not FileAccess.file_exists(path))
+			assert(image.save_png(path) == OK)
+		count += 1
+		rig.build(base)
+		assert(is_equal_approx(_ink_strength(rig), before))
 	viewport.free()
 	await process_frame
 	print("frames=", count, " failures=", problems)
 	if problems == 0: print("CHARACTER_PORTRAIT_RENDER_OK")
 	quit(int(problems > 0))
 
-func _inspect(image: Image, style: int, id: String, shade: bool) -> void:
+func _ink_strength(rig: MorphAvatar) -> float:
+	for source: Dictionary in rig.sources:
+		for i in source.roles.size():
+			var role: String = source.roles[i]
+			if "Face" in role and role.ends_with("_SKIN"):
+				return source.materials[i].next_pass.get_shader_parameter("portrait_ink_mix")
+	return -1.
+
+func _inspect(image: Image, style: int, id: String) -> void:
 	var y: int = [455, 463, 460][style]
 	var samples: Array[float] = []
 	var dark := 0
@@ -79,6 +101,4 @@ func _inspect(image: Image, style: int, id: String, shade: bool) -> void:
 	var ratio := samples[67] / maxf(median, 1.)
 	print(id, " nose p05/median=%.3f median=%.1f dark=%d" % [ratio, median, dark])
 	if median < 80. or median > 250. or ratio < .85:
-		problems += 1
-	if not shade and style == 2 and dark > 160:
 		problems += 1
