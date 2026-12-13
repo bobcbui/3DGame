@@ -1,7 +1,9 @@
 extends Control
 
 const World := preload("res://games/princess/princess_world.gd")
-const Style := preload("res://games/cultivation/cultivation_ui_style.gd")
+const Style := preload("res://games/princess/estate_ui_style.gd")
+const Fauna := preload("res://games/princess/estate_fauna.gd")
+const Geo := World.Geo
 const FONT := preload("res://assets/ui_font.ttc")
 const SHADOW := Color("14231c")
 const SEA := Color("365d63")
@@ -49,6 +51,26 @@ var selected_view := 0
 var interior_map := ""
 var local_position := Vector2.ZERO
 var local_marks := PackedVector2Array()
+var _wildlife := PackedVector3Array()
+var _local_chart: ImageTexture
+var _local_bounds := Rect2()
+var _local_samples: Dictionary[Vector2i,Vector4] = {}
+
+func set_wildlife(live: Dictionary) -> void:
+	# Keep only a snapshot, so unloading a herd leaves no references to actors.
+	var next := PackedVector3Array()
+	if not overview and not inside and not underground and interior_map.is_empty():
+		for id: int in live:
+			var beast = live[id]
+			if not is_instance_valid(beast) or beast.health<=0 or not beast.visible: continue
+			var pos: Vector3 = beast.position
+			var point := Vector2(pos.x,pos.z)
+			if point.distance_squared_to(at)>40.*40.: continue
+			point = point.snapped(Vector2.ONE*.2)
+			next.append(Vector3(point.x,point.y,Fauna.tier(beast.kind)))
+	if next!=_wildlife:
+		_wildlife = next
+		queue_redraw()
 
 func show_interior(kind: String, foot: Vector3, marks: PackedVector2Array) -> void:
 	if interior_map==kind and kind.is_empty(): return
@@ -205,6 +227,7 @@ func _draw() -> void:
 		var pin: Vector2 = pins[title]
 		_draw_pin(frame,pin,caption)
 	if overview and not inside: _draw_scenes(frame)
+	if not overview and not inside: _draw_wildlife(frame)
 	if waypoint.is_finite():
 		_draw_waypoint(frame)
 	if not inside:
@@ -219,7 +242,8 @@ func _draw() -> void:
 	_draw_text(frame.position + Vector2(8, 19), "北", Style.PAPER, 14)
 	draw_rect(frame, Color("c9bc888f"), false, 1.0)
 
-# Both map sizes use the same in-game resource, including in exported builds.
+# The illustrated world chart is for the overview. A single atlas pixel
+# covers 37.5 metres, nearly the entire width of the live minimap.
 static func _chart_texture() -> Texture2D:
 	if not _chart_loaded:
 		_chart_loaded = true
@@ -233,6 +257,10 @@ static func _chart_texture() -> Texture2D:
 
 
 func _draw_surface(frame: Rect2) -> void:
+	if not overview:
+		_update_local_chart(frame)
+		_draw_chart(frame,_local_chart,_local_bounds)
+		return
 	var texture := _chart_texture()
 	if texture != null:
 		_draw_chart(frame, texture, Atlas.BOUNDS)
@@ -257,6 +285,99 @@ func _draw_surface(frame: Rect2) -> void:
 		_relief = ImageTexture.create_from_image(img)
 	_draw_chart(frame, _relief, chart)
 
+
+func _update_local_chart(frame: Rect2) -> void:
+	# Sample the same vertices as the streamed terrain. Reuse the overlapping
+	# rows and columns after a move. Panning within the margin costs no samples.
+	var span := frame.size/_scale()
+	var visible_area := Rect2(at-span*.5,span)
+	if _local_bounds.encloses(visible_area.grow(Geo.CELL)): return
+	var half := Vector2i((span*.5/Geo.CELL).ceil())+Vector2i(3,3)
+	var origin := Vector2i((at/Geo.CELL).round())-half
+	var pixels := half*2+Vector2i.ONE
+	var image := Image.create_empty(pixels.x,pixels.y,false,Image.FORMAT_RGB8)
+	var samples: Dictionary[Vector2i,Vector4] = {}
+	for y in range(-1,pixels.y):
+		for x in range(-1,pixels.x):
+			var cell := origin+Vector2i(x,y)
+			var sample := _local_samples[cell] if _local_samples.has(cell) else _sample_surface(Vector2(cell)*Geo.CELL)
+			samples[cell] = sample
+			if x<0 or y<0: continue
+			var rise := sample.w - (samples[cell+Vector2i.LEFT].w+samples[cell+Vector2i.UP].w)*.5
+			var shade := clampf(rise*.11,-.23,.18)
+			var tint := Color(sample.x,sample.y,sample.z)
+			image.set_pixel(x,y,tint.darkened(.06-shade))
+	_local_samples = samples
+	_local_bounds = Rect2((Vector2(origin)-Vector2.ONE*.5)*Geo.CELL,Vector2(pixels)*Geo.CELL)
+	if _local_chart==null or _local_chart.get_size()!=Vector2(pixels):
+		_local_chart = ImageTexture.create_from_image(image)
+	else:
+		_local_chart.update(image)
+
+static func _sample_surface(point: Vector2) -> Vector4:
+	var h := Geo.grid_height(point)
+	var water := Atlas.water_kind(point)
+	var level := Atlas.water_level(point) if water!=Atlas.WATER_NONE else -INF
+	if Atlas.ORIGINAL_WATER.has_point(point) or Geo.TARN.grow(10.).has_point(point):
+		water = Atlas.WATER_LAKE
+		level = Geo.LAKE_LEVEL
+	elif Geo.river_surface_contains(point):
+		water = Atlas.WATER_RIVER
+		level = Geo.river_level(point.y)
+	elif Rect2(Geo.DRINK-Vector2(20.,15.5),Vector2(40.,31.)).has_point(point):
+		water = Atlas.WATER_LAKE
+		level = 2.50
+	var tint: Color
+	if h<level:
+		tint = WATER_TINTS[water].lerp(Color("81d5c8"),.45*(1.-smoothstep(0.,2.,level-h)))
+		h = level
+	else:
+		tint = Geo.plant_tint(point,h)
+		# Vertex alpha stores the atlas blend weight, not transparency.
+		if tint.a>.001: tint = tint.lerp(Color("ebcb96"),Atlas.road_at(point)*tint.a)
+	return Vector4(tint.r,tint.g,tint.b,h)
+
+static func _nearby_marker(center: Vector2, point: Vector2, used: PackedVector2Array) -> Vector2:
+	# Move point-blank warnings just outside the player arrow. A crowded
+	# approach fans around the same bearing instead of hiding several actors.
+	var offset := point-center
+	if offset.length_squared()>=24.*24.: return point
+	var direction := offset.normalized() if offset.length_squared()>.01 else Vector2.UP
+	var arm := direction*maxf(18.,offset.length())
+	var p := center+arm
+	for i in 9:
+		var free := true
+		for other in used:
+			if p.distance_squared_to(other)<10.*10.:
+				free = false
+				break
+		if free: return p
+		p = center+arm.rotated((1+i/2)*(.62 if i%2==0 else -.62))
+	return p
+
+func _draw_wildlife(frame: Rect2) -> void:
+	var safe := frame.grow(-7.)
+	var center := project(at)
+	var used := PackedVector2Array()
+	for marker in _wildlife:
+		var point := project(Vector2(marker.x,marker.y))
+		if not safe.has_point(point): continue
+		var p := _nearby_marker(center,point,used)
+		if not safe.has_point(p): continue
+		used.append(p)
+		if p.distance_squared_to(point)>5.*5.:
+			draw_line(point,p,Style.INK,1.4,true)
+		var tier := int(marker.z)
+		if tier==Fauna.Tier.COMMON:
+			draw_circle(p,4.,Style.INK,true,-1,true)
+			draw_circle(p,2.8,Color("ff937e"),true,-1,true)
+		else:
+			var boss := tier==Fauna.Tier.BOSS
+			var size_px := 5.5 if boss else 4.
+			draw_circle(p,size_px+1.25,Style.INK,true,-1,true)
+			draw_colored_polygon(PackedVector2Array([p+Vector2.UP*size_px,p+Vector2.RIGHT*size_px,
+				p+Vector2.DOWN*size_px,p+Vector2.LEFT*size_px]),Color("ff4a69") if boss else Color("ffb456"))
+			if boss: draw_circle(p,1.9,Style.PAPER,true,-1,true)
 
 func _draw_chart(frame: Rect2, texture: Texture2D, bounds: Rect2) -> void:
 	var origin := project(bounds.position)
@@ -546,6 +667,9 @@ func _draw_floor(frame: Rect2, room: Rect2, tint := Color("475e48")) -> void:
 func _draw_line(frame: Rect2, first: Vector2, last: Vector2, tint: Color, width: float) -> void:
 	var a := project(first)
 	var b := project(last)
+	var lo := a.min(b)
+	var hi := a.max(b)
+	if hi.x<frame.position.x or lo.x>frame.end.x or hi.y<frame.position.y or lo.y>frame.end.y: return
 	var points := PackedVector2Array()
 	if frame.has_point(a): points.append(a)
 	if frame.has_point(b): points.append(b)
