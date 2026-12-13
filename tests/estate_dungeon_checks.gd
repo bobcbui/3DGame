@@ -1,6 +1,7 @@
 extends SceneTree
 const Game := preload("res://games/princess/princess_session.gd")
 const Trials := preload("res://games/princess/estate_dungeons.gd")
+const Beast := Game.Wildling
 var file:="user://vault-%s.json"%OS.get_process_id()
 var game: Game
 
@@ -99,6 +100,9 @@ func run() -> void:
 				await frames(2)
 		assert(run.cleared and run.settled and run.roster.is_empty())
 		assert(run._settle(game) and game.armory.crystals()==balance+Trials.RUNS[i].reward)
+		var chief: int=Trials.RUNS[i].waves[-1][0]
+		assert(chief==[Beast.Fauna.ELDER,Beast.Fauna.NINE_TAILS,Beast.Fauna.WYRM][i])
+		assert(game.inventory.preference("beast_counts",{}).get(str(chief))==1)
 		game._interact()
 		await frames(4)
 		assert(not run.active() and game.player.position.distance_to(start)<.24)

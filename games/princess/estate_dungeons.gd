@@ -4,9 +4,9 @@ const Store := preload("res://scripts/space_inventory.gd")
 const Beast := preload("res://games/princess/princess_wildling.gd")
 const Vault := preload("res://games/princess/estate_vault.gd")
 const RUNS := [
-	{"name":"苔光遗庭","power":155,"reward":3,"waves":[[1,1,8],[4,9],[6]]},
-	{"name":"霜羽石窟","power":210,"reward":5,"waves":[[9,9,2],[8,5,9],[7,9]]},
-	{"name":"熔星神殿","power":290,"reward":8,"waves":[[5,8,9],[7,8],[6,5,9]]},
+	{"name":"苔光遗庭","power":155,"reward":3,"waves":[[1,1,8],[4,36],[Beast.Fauna.ELDER]]},
+	{"name":"霜羽石窟","power":210,"reward":5,"waves":[[9,9,2],[8,38,21],[Beast.Fauna.NINE_TAILS,32]]},
+	{"name":"熔星神殿","power":290,"reward":8,"waves":[[5,39,29],[40,41],[Beast.Fauna.WYRM,35]]},
 ]
 
 var arena: Vault
@@ -134,6 +134,8 @@ func _settle(game) -> bool:
 	var counts: Dictionary=next.settings.get("dungeon_clears",{})
 	counts[str(index)]=int(counts.get(str(index),0))+1
 	next.settings.dungeon_clears=counts
+	for lineup: Array in RUNS[index].waves:
+		for kind: int in lineup: Store.record_beast(next.settings,kind)
 	next.settings.star_crystals=game.armory.crystals()+int(RUNS[index].reward)
 	if game.inventory.commit(next)!=OK:
 		game._note("奖励未写入，按 F 重试")
@@ -178,5 +180,6 @@ func panel(hud) -> void:
 	body.add_child(hud._paragraph("单人挑战三波敌人，通关可重复获得星晶。按 B 进入武器库精炼。",13))
 	for i in RUNS.size():
 		var run: Dictionary=RUNS[i]
-		var caption:="%s　推荐战力 %d　星晶 ×%d　已通关 %d 次"%[run.name,run.power,run.reward,counts.get(str(i),0)]
+		var chief: String=Beast.SPECIES[run.waves[-1][0]][0]
+		var caption:="%s · %s　推荐战力 %d　星晶 ×%d　通关 %d 次"%[run.name,chief,run.power,run.reward,counts.get(str(i),0)]
 		body.add_child(hud._shortcut(caption,"","map",hud.dungeon_requested.emit.bind(i),i==0))
