@@ -29,7 +29,8 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             const face = b.smooth(s[2] - 0.03, s[2] + 0.05, p.y);
             const ex = @as(f64, @abs(p.x)) - s[4];
             const ey = @as(f64, p.y) - s[3];
-            const eye = @exp(-fourth(ex / 0.048) - fourth(ey / 0.036));
+            // Match the smooth transition between mirrored eye offsets in MorphAvatar.
+            const eye = @exp(-fourth(ex / 0.048) - fourth(ey / 0.036)) * b.smooth(0.001, 0.013, @abs(p.x));
             const side: f64 = if (p.x < 0) -1 else if (p.x > 0) 1 else 0;
             p.x = @floatCast(p.x + side * (ex * s[6] + s[7]) * eye);
             p.y = @floatCast(p.y + (ey * s[6] + s[8] + ex * s[9]) * eye);

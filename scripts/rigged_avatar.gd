@@ -696,6 +696,8 @@ func _deform(original: Vector3, role: String) -> Vector3:
 	var ex := absf(p.x) - eye_x
 	var ey := p.y - eye_y
 	var eye_weight := exp(-pow(ex / 0.048, 4) - pow(ey / 0.036, 4))
+	# Opposite eye offsets must meet smoothly on the bridge of the nose.
+	eye_weight *= smoothstep(.001, .013, absf(p.x))
 	var size_delta := (float(settings.eye_size) - 55) * 0.004
 	p.x += signf(p.x) * (ex * size_delta + (float(settings.eye_space) - 50) * 0.00015) * eye_weight
 	p.y += (ey * size_delta + (float(settings.eye_height) - 50) * 0.00014 + ex * (float(settings.eye_tilt) - 55) * 0.003) * eye_weight
