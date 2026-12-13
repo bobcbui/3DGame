@@ -91,7 +91,7 @@ func caption() -> String:
 
 func aim_point(node: Node3D) -> Vector3:
 	if node is SparringPost: return node.global_position+Vector3.UP*1.14
-	return node.global_position + Vector3.UP*(.55*float(Wildling.SPECIES[node.kind][3])) if node is Wildling else node.global_position
+	return node.global_position + Vector3.UP*Wildling.Fauna.aim_height(node.kind) if node is Wildling else node.global_position
 
 func cast(game, index: int, manual_aim := false) -> void:
 	if game.holstered or not game.weapon_available(equipped) or game.indoors or game.mounted or game.activities.car or game.building or _swing > 0.0 or cooldowns[equipped][index] > 0.0 or (motion_left > 0.0 and evasive):

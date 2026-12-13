@@ -7,18 +7,8 @@ const TIGER := 7
 const VIPER := 8
 const CRANE := 9
 enum TigerMove { STALK, WARN, POUNCE, EXPOSED }
-const SPECIES := [
-	["角鹿",preload("res://games/princess/assets/outing_stag.glb"),48,.95,3.8],
-	["林狼",preload("res://games/cultivation/assets/models/wolf.scn"),55,.91,4.1],
-	["溪蛇",preload("res://games/cultivation/assets/models/serpent.scn"),64,1.0,3.4],
-	["幼岩兽",preload("res://games/cultivation/assets/models/golem.scn"),84,.63,2.3],
-	["披甲角兽",preload("res://games/cultivation/assets/models/stag.scn"),145,1.15,4.2],
-	["晶脊狼",preload("res://games/cultivation/assets/models/wolf.scn"),170,1.25,4.7],
-	["古岩巨像",preload("res://games/cultivation/assets/models/golem.scn"),480,2.0,2.7],
-	["白石崖白虎",preload("res://games/princess/assets/white_crag_tiger.glb"),455,1.46,5.4],
-	["碧冠蝰",preload("res://games/cultivation/assets/models/serpent.scn"),114,1.19,3.5],
-	["霜羽鹤",preload("res://games/cultivation/assets/models/crane.scn"),98,1.06,5.1],
-]
+const Fauna := preload("res://games/princess/estate_fauna.gd")
+const SPECIES := Fauna.SPECIES
 var resident := false
 var in_vault := false
 var kind := 1
@@ -47,6 +37,8 @@ var health := 55
 var warmup := 0.0
 var recovery := 0.0
 var visual: Node3D
+const Rig := preload("res://games/princess/estate_fauna_rig.gd")
+var rig: Rig
 var rest_height := 0.0
 var head: Node3D
 const WITHERS:=Vector3(0,.80,.24)
@@ -83,14 +75,20 @@ func _ready() -> void:
 	floor_snap_length = .38
 	var col := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
-	shape.radius = (.56 if kind==TIGER else .34) * float(SPECIES[kind][3])
-	shape.height = (1.65 if kind==TIGER else 1.04) * float(SPECIES[kind][3])
+	var size := float(SPECIES[kind][3])
+	shape.radius = (.56 if kind==TIGER else .34) * size
+	shape.height = (1.65 if kind==TIGER else 1.04) * size
+	if kind>=Fauna.LEGACY_COUNT:
+		# The body also keeps a flying actor grounded. Aim at the visible torso.
+		shape.radius=(.47 if Fauna.tier(kind)==Fauna.Tier.BOSS else .33)*size
+		shape.height=maxf(shape.radius*2.0,Fauna.aim_height(kind)+size*.31)
 	col.shape = shape
 	col.position.y = shape.height*.5
 	add_child(col)
 	visual = SPECIES[kind][1].instantiate()
 	visual.scale = Vector3.ONE * float(SPECIES[kind][3])
 	add_child(visual)
+	if kind>=Fauna.LEGACY_COUNT: rig=Rig.new(visual)
 	if kind in CRESTED:
 		Crested.attach_crest(visual,CRESTED[kind])
 	# Both rock meshes have their origin at the core, not at ground level.
@@ -208,6 +206,7 @@ func step(delta: float, hero: Vector3) -> int:
 	move_and_slide()
 	phase += delta * 15.0 if running else delta * 3.0
 	var bounce:=.045 if resident and kind==0 else .13
+	if rig: rig.pose(phase,velocity.slide(Vector3.UP).length(),warmup>0)
 	if kind in CRESTED: Crested.pose(visual,delta,velocity.slide(Vector3.UP).length())
 	visual.position.y = rest_height + absf(sin(phase)) * (bounce if running else .012)
 	visual.rotation.x = -.25*warmup/.47
@@ -229,6 +228,7 @@ func follow_echo(delta: float) -> void:
 	rotation.y=lerp_angle(rotation.y,echo_heading,weight)
 	if kind!=TIGER:
 		phase+=delta*(9.0 if echo_speed>1.5 else 3.0)
+		if rig: rig.pose(phase,echo_speed,warmup>0)
 		if kind in CRESTED: Crested.pose(visual,delta,echo_speed)
 		visual.position.y=rest_height+absf(sin(phase))*(.095 if echo_speed>1.5 else .015)
 		if head: pose_stag(lerpf(drink_pose,bask_pose,1.0-exp(-delta*7.0)))
