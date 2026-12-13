@@ -126,6 +126,7 @@ func _check() -> void:
 	assert(studio.data.body_build == chosen.body_build and studio.data.chest_size == chosen.chest_size)
 	assert(Profile.write(studio.data, studio.save_path) == OK)
 	assert(Profile.read(studio.save_path) == studio.data)
+	_check_unchanged_edits(studio)
 	for style in [0, 1]:
 		_check_body(studio.avatar, style)
 	preload("res://tests/cosmetic_fixture.gd").clear(studio.save_path)
@@ -133,6 +134,44 @@ func _check() -> void:
 	studio.free()
 	print("MORPH_FACE_WORKSHOP_OK: face and hair presets, gender drafts, undo, legacy save, facial rigs and body controls")
 	quit()
+
+func _check_unchanged_edits(studio: Studio) -> void:
+	# Undo just returned to preset 4 with a body change still available to redo.
+	var saved := studio.data.duplicate(true)
+	var depth := studio.undo_stack.size()
+	var redo := studio.redo_stack.duplicate(true)
+	var preview := studio.avatar.settings
+	assert(saved.preset == 4 and not redo.is_empty())
+	studio.preset_buttons[4].pressed.emit()
+	assert(studio.undo_stack.size() == depth and studio.redo_stack == redo)
+	assert(is_same(preview, studio.avatar.settings) and not studio.redo_button.disabled)
+	studio._redo()
+	assert(studio.data == redo.back())
+	studio._undo()
+	assert(studio.data == saved)
+
+	studio._reset_wardrobe()
+	studio._reset_all()
+	var initial := studio.data.duplicate(true)
+	assert(initial.preset == 0 and initial.wardrobe.is_empty())
+	# Defaults and the first preset share an id but have different face data.
+	studio._apply_preset(0)
+	var first := studio.data.duplicate(true)
+	assert(first != initial)
+	studio._undo()
+	depth = studio.undo_stack.size()
+	preview = studio.avatar.settings
+	studio._set_saved_status()
+	var status := studio.save_button.tooltip_text
+	studio._reset_wardrobe()
+	studio._reset_category()
+	studio._reset_all()
+	studio.name_field.text_changed.emit(initial.name)
+	assert(studio.data == initial and studio.save_button.tooltip_text == status)
+	assert(is_same(preview, studio.avatar.settings) and studio.undo_stack.size() == depth)
+	assert(not studio.redo_button.disabled)
+	studio._redo()
+	assert(studio.data == first)
 
 func _check_landmarks(avatar: MorphAvatar, profile: Dictionary) -> void:
 	avatar.build(profile)

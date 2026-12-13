@@ -341,6 +341,8 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_field.focus_entered.connect(func(): name_field.set_meta("edited", false))
 	name_field.text_changed.connect(func(value: String):
+		if value == data.name:
+			return
 		if not name_field.get_meta("edited", false):
 			_push_undo()
 			name_field.set_meta("edited", true)
@@ -757,6 +759,9 @@ func _equip_wardrobe_index(index: int) -> void:
 	_refresh_wardrobe()
 
 func _reset_wardrobe() -> void:
+	if data.wardrobe.is_empty():
+		_end_look()
+		return
 	_push_undo()
 	data.wardrobe = {}
 	_update_avatar()
@@ -1144,8 +1149,15 @@ func _set_gender(gender: String) -> void:
 		return
 	_end_compare()
 	displayed_cut = -1
+	_apply_state(appearance_drafts.get(gender, Profile.defaults(gender)))
+
+func _apply_state(state: Dictionary) -> bool:
+	# Leave the redo branch and saved status intact when nothing changed.
+	if state == data:
+		return false
 	_push_undo()
-	_restore_state(appearance_drafts.get(gender,Profile.defaults(gender)))
+	_restore_state(state)
+	return true
 
 func _restore_state(state: Dictionary) -> void:
 	_end_look()
@@ -1179,34 +1191,27 @@ func _redo() -> void:
 	_toast("已重做修改")
 
 func _apply_preset(index: int) -> void:
-	_push_undo()
-	var nickname: String = data.name
-	var outfit: Dictionary = data.get("wardrobe", {})
-	var previous := data
-	data = Profile.defaults(previous.gender)
-	data.outfit_base = previous.outfit_base
+	# The preset id alone is insufficient for imported or edited characters.
+	var next := Profile.defaults(data.gender)
+	next.name = data.name
+	next.wardrobe = data.wardrobe
+	next.outfit_base = data.outfit_base
 	for key in Profile.BODY_FEATURES:
-		data[key] = previous[key]
+		next[key] = data[key]
 	if data.gender == "male":
-		data.merge(MALE_PRESETS[index][1], true)
+		next.merge(MALE_PRESETS[index][1], true)
 	else:
-		data.merge(Profile.PRESET_FEATURES[index], true)
-		data.hair_color = PRESETS[index][2]
-		data.eye_color = PRESETS[index][3]
-		data.skin_color = PRESETS[index][4]
-		data.bangs = 1 if index in [0, 4] else 0
-		data.hair_length = [82.0, 85.0, 35.0, 50.0, 90.0][index]
-		data.eye_tilt = [55.0, 40.0, 65.0, 70.0, 60.0][index]
-	data.hair_style = data.bangs
-	data.name = nickname
-	data.wardrobe = outfit
-	data.preset = index
-	name_field.text = data.name
-	_update_avatar()
-	_rebuild_parameters()
-	if wardrobe_tools.visible:
-		_refresh_wardrobe()
-	_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
+		next.merge(Profile.PRESET_FEATURES[index], true)
+		next.hair_color = PRESETS[index][2]
+		next.eye_color = PRESETS[index][3]
+		next.skin_color = PRESETS[index][4]
+		next.bangs = 1 if index in [0, 4] else 0
+		next.hair_length = [82.0, 85.0, 35.0, 50.0, 90.0][index]
+		next.eye_tilt = [55.0, 40.0, 65.0, 70.0, 60.0][index]
+	next.hair_style = next.bangs
+	next.preset = index
+	if _apply_state(next):
+		_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
 
 func _set_face_style(index: int) -> void:
 	_apply_appearance_choice(Profile.face_choice(data.gender, index))
@@ -1214,15 +1219,16 @@ func _set_face_style(index: int) -> void:
 func _set_bangs(index: int) -> void:
 	_apply_appearance_choice(Profile.hair_choice(data.gender, index))
 
-func _apply_appearance_choice(choice: Dictionary) -> void:
+func _apply_appearance_choice(choice: Dictionary) -> bool:
 	var next := data.merged(choice, true)
 	if next == data:
-		return
+		return false
 	_push_undo()
 	data = next
 	data.preset = -1
 	_update_avatar()
 	_rebuild_parameters()
+	return true
 
 func _randomize_character() -> void:
 	var look := Profile.face_choice(data.gender, rng.randi_range(0, Profile.face_styles(data.gender).size() - 1))
@@ -1232,30 +1238,26 @@ func _randomize_character() -> void:
 	look.hair_color = HAIR_COLORS[rng.randi_range(0, HAIR_COLORS.size() - 1)]
 	look.skin_color = SKIN_COLORS[rng.randi_range(0, SKIN_COLORS.size() - 1)]
 	look.eye_color = EYE_COLORS[rng.randi_range(0, EYE_COLORS.size() - 1)]
-	_apply_appearance_choice(look)
-	_toast("已随机搭配预设")
+	if _apply_appearance_choice(look):
+		_toast("已随机搭配预设")
 
 func _reset_category() -> void:
-	_push_undo()
-	var keys: Array = CATEGORY_KEYS[category]
+	var choice := {}
 	var defaults := Profile.defaults(data.gender)
-	for key in keys:
-		data[key] = defaults[key]
-	data.preset = -1
-	_update_avatar()
-	_rebuild_parameters()
-	_toast("已重置当前部位")
+	for key in CATEGORY_KEYS[category]:
+		choice[key] = defaults[key]
+	if _apply_appearance_choice(choice):
+		_toast("已重置当前部位")
 
 func _reset_all() -> void:
-	_push_undo()
 	var initial := Profile.defaults(data.gender)
 	initial.name = data.name
 	initial.outfit_base = data.outfit_base
 	initial.wardrobe = data.get("wardrobe", {})
-	_restore_state(initial)
+	if _apply_state(initial):
+		_toast("已恢复初始角色，可通过撤销找回")
 	_set_view(0.0)
 	_set_portrait(_category_view(category))
-	_toast("已恢复初始角色，可通过撤销找回")
 
 func _set_view(angle: float) -> void:
 	auto_rotate = false
@@ -1405,8 +1407,7 @@ func _open_library() -> void:
 			body.add_child(label("%s  /  本地存档 01" % character.get("name", "未命名角色"), 19))
 			body.add_child(label("读取后可以继续调整外观。当前修改可撤销。", 12, SOFT))
 			body.add_child(button("读取角色", "folder", func():
-				_push_undo()
-				_restore_state(character)
+				_apply_state(character)
 				reference_face = data.duplicate(true)
 				_set_saved_status()
 				saved_dialog.hide()
