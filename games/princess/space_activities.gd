@@ -4,7 +4,8 @@ const Estate := preload("res://games/princess/princess_world.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
 const Kart := preload("res://games/racing/racing_kart.gd")
-const Touring := preload("res://games/harbor/harbor_car.gd")
+const Touring := preload("res://engine/vehicles/touring_body.gd")
+const TOURING_SCENE := preload("res://games/harbor/assets/models/car.scn")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Combat := preload("res://games/princess/princess_combat.gd")
 const PACKS := [[0,1],[1,2,4,1],[2,3,5],[3,6]]
@@ -96,6 +97,8 @@ func leave_car(game) -> void:
 		return
 	car = false
 	speed = 0.0
+	if kart is Touring:
+		kart.show_occupants(false)
 	request(game, "race_leave")
 	var position: Vector3 = game.player.global_position
 	var side := Vector3(cos(heading), 0, -sin(heading))
@@ -121,9 +124,7 @@ func make_vehicle(id: String) -> Node3D:
 	var tint := Color.from_string(str(paints.get(id,"")),COLORS[id]) if paints.has(id) else Color(COLORS[id])
 	if id == "touring":
 		var touring := Touring.new()
-		touring.build(tint)
-		touring.collision_layer = 0
-		touring.collision_mask = 0
+		touring.mount_body(TOURING_SCENE, tint)
 		return touring
 	var racer := Kart.new()
 	racer.build(tint)
@@ -155,10 +156,7 @@ func step(game, delta: float) -> void:
 			game.character.motion.seat_driver(kart.to_global(Kart.WHEEL_CENTER + Vector3.LEFT * .15),
 				kart.to_global(Kart.WHEEL_CENTER + Vector3.RIGHT * .15))
 		elif kart is Touring:
-			for wheel: Node3D in kart.rollers:
-				wheel.rotate_x(-speed * delta / .33)
-			for wheel: Node3D in kart.front_wheels:
-				wheel.rotation.y = lerpf(wheel.rotation.y, -steer * .39, minf(1.0, delta * 10.0))
+			kart.step_wheels(delta, speed, -steer * .39)
 		game.yaw = lerp_angle(game.yaw, heading, 1.0 - exp(-delta * 4.3))
 	if game.room.mode != Room.Mode.GUEST and game.room.mode != Room.Mode.CONNECTING:
 		_step_hunt(game, delta)

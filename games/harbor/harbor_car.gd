@@ -1,6 +1,6 @@
-extends CharacterBody3D
+extends "res://engine/vehicles/touring_body.gd"
 
-const Paint := preload("res://scripts/vehicle_paint.gd")
+const BODY_SCENE := preload("res://games/harbor/assets/models/car.scn")
 const BODY_LAYER := 1 << 3
 const Harbor := preload("res://games/harbor/harbor_world.gd")
 const FX := preload("res://games/harbor/harbor_vehicle_fx.gd")
@@ -14,7 +14,6 @@ const CLASSES := {
 	"pickup": {"title":"皮卡", "top_speed":16.0, "reverse_speed":5.6, "acceleration":6.8, "braking":18.5, "reverse_acceleration":12.0, "turn_fast":1.72, "turn_slow":.95},
 	"delivery_van": {"title":"厢式货车", "top_speed":14.5, "reverse_speed":5.0, "acceleration":6.2, "braking":18.0, "reverse_acceleration":11.0, "turn_fast":1.65, "turn_slow":1.02},
 }
-const WINDOW_COLOR := Color("#314b54")
 const DRIVER := Vector3(-.34, .52, .07)
 const PASSENGER := Vector3(.34, .52, .07)
 
@@ -23,15 +22,10 @@ signal integrity_changed(value: float)
 var speed := 0.0
 var condition := 100.0
 var class_id := "sedan"
-var front_wheels: Array[Node3D] = []
-var rollers: Array[Node3D] = []
-var brake_lamps: Array[MeshInstance3D] = []
 var _stop_lamp: StandardMaterial3D
 var _tail_lamp: StandardMaterial3D
-var _windows: Array[StandardMaterial3D] = []
 var _headlights: Array[SpotLight3D] = []
 var _smoke: CPUParticles3D
-var _cabin_occupied := false
 var _damage_cooldown := 0.0
 
 func build(tint: Color) -> void:
@@ -47,20 +41,9 @@ func build(tint: Color) -> void:
 	collision.shape = shell
 	add_child(collision)
 
-	var scene: PackedScene = load("res://games/harbor/assets/models/car.scn")
-	var visual := Paint.mount(self, scene, tint, 0.24)
+	mount_body(BODY_SCENE, tint)
 	if not String(name).begins_with("HarborTraffic"):
 		enable_damage_fx()
-	var shell_mesh := visual.get_node("Geometry") as MeshInstance3D
-	for surface in shell_mesh.mesh.get_surface_count():
-		var source := shell_mesh.get_active_material(surface) as StandardMaterial3D
-		if source and source.resource_name == "CabinGlass":
-			var pane := source.duplicate() as StandardMaterial3D
-			shell_mesh.set_surface_override_material(surface, pane)
-			_windows.append(pane)
-	front_wheels.assign(visual.find_children("Steer*", "Node3D", true, false))
-	rollers.assign(visual.find_children("Roll*", "Node3D", true, false))
-	brake_lamps.assign(visual.find_children("Brake*", "MeshInstance3D", true, false))
 	_tail_lamp = brake_lamps[0].material_override
 	_stop_lamp = _material(Color("#ff6b45"), 0.32)
 	_stop_lamp.emission_enabled = true
@@ -89,14 +72,6 @@ func set_environment_night(night_factor: float, distance_to_focus: float) -> voi
 	for headlight in _headlights:
 		headlight.light_energy = intensity
 		headlight.visible = intensity > .01
-
-func show_occupants(occupied: bool) -> void:
-	if occupied == _cabin_occupied:
-		return
-	_cabin_occupied = occupied
-	for pane in _windows:
-		pane.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if occupied else BaseMaterial3D.TRANSPARENCY_DISABLED
-		pane.albedo_color = Color(.50, .70, .75, .24) if occupied else WINDOW_COLOR
 
 func set_class(id: String) -> void:
 	var migrated := String(LEGACY_CLASS_IDS.get(id, id))
@@ -151,10 +126,7 @@ func drive(delta: float, pedal: float, steering: float, brake: bool) -> void:
 				apply_damage(clampf((impact_speed - projected) * 2.6, 7.0, 32.0))
 				_damage_cooldown = 1.0
 				break
-	for wheel in front_wheels:
-		wheel.rotation.y = lerpf(wheel.rotation.y, steering * 0.45, minf(delta * 10.0, 1.0))
-	for roller in rollers:
-		roller.rotate_x(-speed * delta / 0.33)
+	step_wheels(delta, speed, steering * 0.45)
 	var stopping := brake or absf(previous) > absf(speed) + delta * 6.0
 	for lamp in brake_lamps:
 		lamp.material_override = _stop_lamp if stopping else _tail_lamp
