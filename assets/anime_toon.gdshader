@@ -408,33 +408,46 @@ void fragment() {
             }
             EMISSION = base * contact * fill;
         } else if (iris_material) {
-            // One dark limbal ring, a jewel-toned lower crescent and a fine
-            // broken inner halo. Keep pupils anchored as the slider changes.
+            // Anchor the dark pupil and the upper lid shadow in the iris UV frame.
             float r = length(eye);
-            float aa = clamp(fwidth(r), 0.025, 0.14);
-            float coverage = 1.0 - smoothstep(0.83 - aa, 0.90 + aa, r);
-            float clear = smoothstep(pupil_radius - aa, pupil_radius + aa, r);
-            float angle = atan(eye.y, eye.x + 0.00001);
-            float lower = smoothstep(-0.15, 0.72, eye.y);
-            float spokes = 0.5 + 0.5 * cos(angle * 22.0 + 0.8 * sin(angle * 13.0));
-            float arc = 1.0 - smoothstep(0.0, 0.09 + aa, abs(r - pupil_radius - 0.065));
-            float detail = 1.0 - smoothstep(0.04, 0.19, fwidth(r));
-            vec3 gem = mix(tint.rgb * vec3(0.36, 0.38, 0.58), tint.rgb * 1.39, lower);
-            gem += vec3(0.08, 0.15, 0.12) * lower * lower;
-            float fibres = cos(angle*57.0 + sin(angle*12.0)*1.7 + 9.0*r);
-            gem *= 1.0 + ((spokes-.5)*.32 + .103*fibres) * detail;
-            gem *= mix(vec3(.53,.56,.71),vec3(1.),smoothstep(-.6,.22,eye.y));
-            gem += vec3(0.32, 0.23, 0.15) * arc * detail * lower;
-            vec3 ring = tint.rgb * vec3(0.10, 0.10, 0.21);
-            base = mix(base, mix(ring, gem, coverage * clear), 0.83);
-            base += vec3(.10,.084,.046) * detail * clear * exp(-95.0*pow(abs(r-pupil_radius-.09),2.));
-            // Small reflected sky arc sits inside the upper iris, behind the
-            // main painted catchlight. Fine pinpoints fade at game distance.
-            float sky = oval(eye, vec2(-0.14, -0.35), vec2(0.65, 0.23)) * coverage;
-            float spark = oval(eye, vec2(0.46, 0.26), vec2(0.090, 0.105))
-                        + oval(eye, vec2(-0.36, 0.56), vec2(0.070, 0.085));
-            EMISSION = base * 0.17 + (vec3(0.14, 0.20, 0.32) * sky
-                     + vec3(0.93, 0.99, 1.0) * spark * detail) * iris_gloss;
+            float aa = clamp(fwidth(r), .018, .16);
+            float detail = 1.0 - smoothstep(.042, .18, fwidth(r));
+            float pupil = smoothstep(pupil_radius - aa, pupil_radius + aa, r);
+            float edge = 1.0 - smoothstep(.82 - aa, .99 + aa, r);
+            float lower = smoothstep(-.35,.82,eye.y);
+            float sunband = smoothstep(-.03-aa,.09+aa,eye.y-.11+.20*eye.x*eye.x);
+            // Brighten dark presets without clipping the lower iris to white.
+            float ceiling = max(tint.r,max(tint.g,tint.b));
+            vec3 dye = max(tint.rgb*1.15-ceiling*.15,vec3(.0));
+            dye *= mix(1.68,1.09,smoothstep(.14,.70,ceiling));
+            vec3 shade = dye * vec3(.23,.26,.41) + vec3(.008,.014,.035);
+            vec3 light = dye * vec3(1.16,1.29,1.21) + vec3(.014,.032,.04);
+            vec3 gem = mix(shade,light,.3*sunband+.7*lower);
+            float halo = 1.0 - smoothstep(.018,.073+aa,abs(r-pupil_radius-.072));
+            float angle = atan(eye.y, eye.x+.00001);
+            float petal = .5+.5*cos(13.0*angle+sin(7.0*angle)*.94 + r*2.0);
+            float glint = (.33+.67*lower) * halo * detail;
+            gem += (dye*.3+vec3(.072,.059,.052)) * glint * (.3+.7*petal);
+            gem *= 1.0 + .16 * (petal-.5) * detail;
+            // Break up the rim at portrait scale. Fade the small marks at distance.
+            float crescent = 1.-smoothstep(.03,.092+aa,abs(r-.736-.041*petal));
+            crescent *= smoothstep(.12,.51,eye.y) * (.50+.50*petal) * detail;
+            gem += (dye*.20+vec3(.045,.058,.044)) * crescent * (.54+.88*iris_gloss);
+            vec3 pupil_paint = vec3(.013,.014,.042)+dye*mix(.03,.19,smoothstep(.07,.56,eye.y));
+            vec3 rim_ink = vec3(.011,.009,.023)+dye*vec3(.095,.095,.142);
+            base = mix(base, mix(pupil_paint, mix(rim_ink,gem,edge),pupil), .951);
+            float peak = max(base.r,max(base.g,base.b));
+            float bright = max(peak-.56,0.);
+            base *= 1.0 - bright/max(.001,peak)*(1.0 - 1.0/(1.0+2.0*bright));
+            float sky = oval(eye,vec2(-.09,-.34),vec2(.65,.15)) * edge;
+            float glimmer = (1.0-smoothstep(.015,.055+aa,abs(r-.68))) * smoothstep(.10,.42,eye.x) * smoothstep(.18,.54,-eye.y);
+            float spark = 1.-smoothstep(.04,.087+aa,length((eye-vec2(.46,.41))*vec2(.84,1.1)));
+            spark += .70*oval(eye,vec2(.59,.285),vec2(.061,.048));
+            vec3 pool = mix(vec3(.16,.21,.22),dye,.28)*crescent;
+            vec3 glints = vec3(.27,.39,.60)*glimmer + vec3(1.55,1.75,1.85)*spark;
+            EMISSION = base*.19 + pool*(.42+iris_gloss*.32)
+                     + (vec3(.075,.125,.24)*sky + glints*detail)*iris_gloss;
+            SPECULAR = .09;
         } else if (hair_material && !hair_clip) {
             if (hair_card) {
                 vec3 rest = detail_bind - vec3(0.0, fringe_eye_height, 0.0);
@@ -459,7 +472,7 @@ void fragment() {
         }
     }
     ALBEDO = base * contact;
-    ROUGHNESS = iris_material ? .17 : (face_skin ? .64 : (hair_card ? .54 : .88));
+    ROUGHNESS = iris_material ? (illustrated ? .42 : .17) : (face_skin ? .64 : (hair_card ? .54 : .88));
 }
 
 void light() {
@@ -530,7 +543,8 @@ void light() {
     } else if (iris_material) {
         vec3 half_vec = normalize(LIGHT+VIEW+vec3(.0001));
         float cornea = pow(max(dot(NORMAL,half_vec),0.0),68.0);
-        SPECULAR_LIGHT += light_energy*lit*mix(.075,.35,iris_gloss)*cornea;
+        float strength = illustrated ? mix(.012,.067,iris_gloss) : mix(.075,.35,iris_gloss);
+        SPECULAR_LIGHT += light_energy*lit*strength*cornea;
     } else if (hair_clip) {
         float edge = max(dot(NORMAL, normalize(LIGHT+VIEW+vec3(.0001))),0.0);
         SPECULAR_LIGHT += light_energy*pow(edge,22.0)*.25;

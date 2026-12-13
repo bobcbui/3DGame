@@ -9,7 +9,17 @@ uniform bool catchlight = false;
 uniform float direct_light_gain = 1.0;
 
 void fragment() {
-    vec4 ink = texture(albedo_tex, UV);
+    vec2 source_uv = UV;
+    if (catchlight) {
+        // Keep the authored highlight on its own eye bone and settle it inward.
+        float half_atlas = UV.x < .5 ? 0.0 : .5;
+        source_uv = vec2(half_atlas+.159,.438) + (UV - vec2(half_atlas+.183,.425)) * vec2(1.27,1.31);
+    }
+    vec4 ink = texture(albedo_tex,source_uv);
+    if (catchlight) {
+        ink.rgb = mix(ink.rgb,vec3(.92,.974,1.),.65);
+        ink.a *= 1.0-smoothstep(.231,.250,mod(UV.x,.5));
+    }
     ALBEDO = ink.rgb * tint.rgb;
     if (catchlight) {
         EMISSION = ALBEDO * 0.52;

@@ -91,6 +91,7 @@ func _ink_strength(rig: MorphAvatar) -> float:
 	return -1.
 
 func _inspect(image: Image, style: int, id: String) -> void:
+	_inspect_eyes(image, style, id)
 	var y: int = [455, 463, 460][style]
 	var samples: Array[float] = []
 	var dark := 0
@@ -106,3 +107,21 @@ func _inspect(image: Image, style: int, id: String) -> void:
 	print(id, " nose p05/median=%.3f median=%.1f dark=%d" % [ratio, median, dark])
 	if median < 80. or median > 250. or ratio < .85:
 		problems += 1
+
+func _inspect_eyes(image: Image, style: int, id: String) -> void:
+	# This narrow crop sits just below the pupil on the front, open-eyed
+	# portraits. Keep the small glint, while preserving the dye either side.
+	var x: int = [270, 273, 281][style]
+	var y: int = [405, 403, 404][style]
+	for centre in [x, image.get_width() - x]:
+		var clipped := 0
+		var rgb := Vector3.ZERO
+		for row in range(y - 4, y + 6):
+			for col in range(centre - 10, centre + 11):
+				var c := image.get_pixel(col, row)
+				if maxf(c.r, maxf(c.g, c.b)) > .993: clipped += 1
+				rgb += Vector3(c.r, c.g, c.b)
+		rgb /= 210.
+		var contrast := rgb.x - rgb.z if style == 2 else rgb.z - rgb.x
+		print(id, " iris x=", centre, " clipped=", clipped, "/210 dye=", rgb)
+		if clipped > 35 or contrast < .10 or rgb.y < .12: problems += 1
