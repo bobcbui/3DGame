@@ -105,6 +105,25 @@ func _check_face_edits(editor: Editor) -> void:
 	var card := editor.parameters.find_child("FaceChoice1", true, false) as Button
 	card.pressed.emit()
 	assert(editor.data == mixed and not editor.redo_button.disabled and editor.undo_stack.size() == depth)
+	var outline := editor.find_child("OutlineOnly", true, false) as Button
+	var whole := editor.find_child("WholeFace", true, false) as Button
+	assert(outline.get_meta("active") and not whole.get_meta("active"))
+	editor._set_face_style(3)
+	assert(editor._matches(Profile.face_choice("male", 3), Profile.SHAPE_KEYS))
+	assert(editor._matches(mixed, Profile.FEATURE_KEYS))
+	editor._undo()
+	assert(editor.data == mixed)
+	whole.pressed.emit()
+	assert(editor.undo_stack.size() == depth and whole.get_meta("active"))
+	editor._set_face_style(3)
+	assert(editor._matches(Profile.face_choice("male", 3)) and editor.data.blush == mixed.blush)
+	editor._undo()
+	assert(editor.data == mixed)
+	outline.pressed.emit()
+	for gender in Profile.GENDERS:
+		var plain := Profile.feature_choice(gender, 3, 1)
+		var neutral := Profile.feature_choice(gender, 3, 0)
+		assert(plain.lip_tint < neutral.lip_tint and plain.blush < neutral.blush)
 	editor._reset_category()
 	assert(editor._matches(Profile.defaults("male"), Profile.SHAPE_KEYS))
 	assert(editor._matches(mixed, Profile.FEATURE_KEYS))

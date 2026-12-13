@@ -43,7 +43,7 @@ const FEATURE_GROUPS := [
 	]],
 	["妆感", TINT_KEYS, [
 		["自然", {}],
-		["素净", {"blush":9.0, "lip_tint":22.0}],
+		["素净", {"blush":9.0, "lip_tint":22.0}, {"blush":3.0, "lip_tint":6.0}],
 		["桃粉", {"blush":66.0, "lip_tint":64.0}],
 		["雀斑", {"blush":35.0, "lip_tint":38.0, "freckles":74.0}],
 	]],
@@ -166,7 +166,8 @@ static func face_choice(gender: String, index: int) -> Dictionary:
 static func feature_choice(gender: String, group: int, index: int) -> Dictionary:
 	var row: Array = FEATURE_GROUPS[group]
 	var base := defaults(gender)
-	var edits: Dictionary = row[2][index][1]
+	var option: Array = row[2][index]
+	var edits: Dictionary = option[2] if gender == "male" and option.size() > 2 else option[1]
 	var result := {}
 	for key: String in row[1]:
 		result[key] = edits.get(key, base[key])

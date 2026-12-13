@@ -110,6 +110,8 @@ var reference_face: Dictionary:
 	get: return _saved_appearances[data.gender]
 var comparing := false
 var compare_button: Button
+var _face_modes: Array[Button] = []
+var _shape_only := {}
 var hair_pages: HBoxContainer
 var hair_swatches: HBoxContainer
 var hair_page := 0
@@ -397,6 +399,15 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	category_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_row.add_child(category_heading)
 	spacer(title_row)
+	title_row.add_theme_constant_override("separation", 5)
+	for i in 2:
+		var mode := workshop_button(["整脸", "只换轮廓"][i], "", _set_shape_only.bind(i == 1))
+		mode.name = ["WholeFace", "OutlineOnly"][i]
+		mode.tooltip_text = ["使用预设的脸型、眉眼、鼻形与唇形", "切换脸型时保留当前五官和妆感"][i]
+		mode.add_theme_font_size_override("font_size", 16)
+		mode.custom_minimum_size.y = 40
+		_face_modes.append(mode)
+		title_row.add_child(mode)
 	hair_pages = HBoxContainer.new()
 	hair_pages.name = "HairPages"
 	hair_pages.add_theme_constant_override("separation", 5)
@@ -805,6 +816,19 @@ func _build_world() -> void:
 
 func _rebuild_parameters() -> void:
 	hair_pages.visible = category == Pane.HAIR
+	for button in _face_modes:
+		button.visible = category == Pane.FACE
+	if category == Pane.FACE:
+		# When reopening a saved combination, protect edits to a known contour.
+		if not _shape_only.has(data.gender):
+			var keep := false
+			for i in Profile.face_styles(data.gender).size():
+				var face := Profile.face_choice(data.gender, i)
+				if _matches(face, Profile.SHAPE_KEYS):
+					keep = not _matches(face)
+					break
+			_shape_only[data.gender] = keep
+		_set_shape_only(_shape_only[data.gender])
 	if category == Pane.HAIR:
 		# The portrait atlas and callbacks depend only on gender. Selection,
 		# page and colour can change independently of the cards.
@@ -868,7 +892,7 @@ func _rebuild_parameters() -> void:
 				row.add_child(workshop_title(spec[0], 18))
 				for i in spec[2].size():
 					var choice := Profile.feature_choice(data.gender, group, i)
-					var item := workshop_button(spec[2][i][0], "", _apply_appearance_choice.bind(choice))
+					var item := workshop_button(spec[2][i][0], "", _select_features.bind(choice))
 					item.name = "Feature%d_%d" % [group, i]
 					item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					item.custom_minimum_size.y = 42
@@ -1297,9 +1321,25 @@ func _apply_preset(index: int) -> void:
 	if _apply_state(next):
 		_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
 
+func _set_shape_only(keep: bool) -> void:
+	_shape_only[data.gender] = keep
+	_sync_choice(_face_modes[0], not keep)
+	_sync_choice(_face_modes[1], keep)
+
+func _select_features(choice: Dictionary) -> void:
+	# A subsequent face selection should not silently discard a custom mix.
+	if not choice.has("blush"):
+		_set_shape_only(true)
+	_apply_appearance_choice(choice)
+
 func _set_face_style(index: int) -> void:
 	var face := Profile.face_choice(data.gender, index)
-	if not _matches(face, Profile.SHAPE_KEYS):
+	if _shape_only.get(data.gender, false):
+		var outline := {}
+		for key in Profile.SHAPE_KEYS:
+			outline[key] = face[key]
+		_apply_appearance_choice(outline)
+	else:
 		_apply_appearance_choice(face)
 
 func _set_bangs(index: int) -> void:
