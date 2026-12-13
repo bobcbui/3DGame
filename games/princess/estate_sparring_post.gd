@@ -4,7 +4,7 @@ var _figure: Node3D
 var _recoil: Tween
 
 func _ready() -> void:
-	collision_layer = preload("res://games/shooter/shooter_target.gd").COLLISION_LAYER
+	collision_layer = preload("res://engine/world/training_plate.gd").COLLISION_LAYER
 	collision_mask = 0
 	_figure = preload("res://games/princess/assets/lakeside_sparring_post.glb").instantiate()
 	add_child(_figure)

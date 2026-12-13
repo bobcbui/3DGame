@@ -2,7 +2,7 @@ extends RefCounted
 ## Auto-targeted attacks, firearm aiming, stamina and weapon cooldowns.
 
 const SparringPost := preload("res://games/princess/estate_sparring_post.gd")
-const Target := preload("res://games/shooter/shooter_target.gd")
+const Target := preload("res://engine/world/training_plate.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
 enum Weapon { GUN, SWORD }
 # Keep previously published hunt message IDs stable.

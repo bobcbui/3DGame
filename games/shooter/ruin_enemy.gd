@@ -2,7 +2,7 @@ extends CharacterBody3D
 
 const Landmark := preload("res://scripts/landmark.gd")
 const District := preload("res://games/shooter/ruin_map.gd")
-const Target := preload("res://games/shooter/shooter_target.gd")
+const Target := preload("res://engine/world/training_plate.gd")
 const GOLEM := preload("res://games/cultivation/assets/models/golem.scn")
 const TYPES := {
 	"runner": {"model": preload("res://games/cultivation/assets/models/wolf.scn"), "health": 60, "speed": 3.88, "harm": 9, "eye": .92, "radius": .44, "reach": 1.50, "title": "疾奔裂兽"},
