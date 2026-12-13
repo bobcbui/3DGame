@@ -952,7 +952,12 @@ func _valid_pose(point: Vector3, facing: float) -> bool:
 
 func _clean_identity(raw: Dictionary) -> Dictionary:
 	var profile: Variant = raw.get("profile")
-	if not profile is Dictionary or profile.size() > Profile.defaults().size() or not profile.get("name") is String or str(profile.name).length() > 64:
+	if not profile is Dictionary or not profile.get("name") is String or profile.name.length() > 64:
+		return {}
+	# Legacy profiles omit gender. Current male profiles carry an extra
+	# outfit migration marker, so each template has its own field budget.
+	var gender: Variant = profile.get("gender", "female")
+	if not gender is String or gender not in Profile.GENDERS or profile.size() > Profile.defaults(gender).size():
 		return {}
 	var outfit := {}
 	var worn: Variant = raw.get("outfit")
