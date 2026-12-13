@@ -20,7 +20,7 @@ const CATEGORIES := [
 ]
 const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
-	Profile.FACE_STYLE_KEYS,
+	Profile.SHAPE_KEYS,
 	Profile.HAIR_STYLE_KEYS + ["hair_color"],
 	["skin_color", "eye_color", "lip_color"],
 	Profile.BODY_FEATURES,
@@ -102,7 +102,10 @@ var wardrobe_slot := 3
 var preview_nickname: Label
 var undo_stack: Array[Dictionary] = []
 var redo_stack: Array[Dictionary] = []
-var reference_face: Dictionary
+var _saved_gender := ""
+var _saved_appearances := {}
+var reference_face: Dictionary:
+	get: return _saved_appearances[data.gender]
 var comparing := false
 var compare_button: Button
 var hair_pages: HBoxContainer
@@ -133,7 +136,7 @@ func _ready() -> void:
 	data = Profile.validate(data)
 	appearance_drafts = Profile.appearances(save_path)
 	owned_cosmetics = Profile.Collection.owned(save_path, Profile.read(save_path).get("wardrobe", {}))
-	reference_face = data.duplicate(true)
+	_remember_appearances(appearance_drafts)
 	_build_theme()
 	_build_ui()
 	_build_world()
@@ -1023,7 +1026,7 @@ func _refresh_selection() -> void:
 func _add_compare_button(tools: Container) -> void:
 	compare_button = workshop_button("按住看原貌")
 	compare_button.name = "CompareAppearance"
-	compare_button.tooltip_text = "按住查看上次保存或进入工坊时的角色，松开回到当前修改"
+	compare_button.tooltip_text = "按住查看当前性别的原貌，松开回到当前修改"
 	compare_button.button_down.connect(_start_compare)
 	compare_button.button_up.connect(_end_compare)
 	compare_button.focus_exited.connect(_end_compare)
@@ -1164,8 +1167,29 @@ func _end_compare() -> void:
 		_style_choice(compare_button, false)
 		_focus_avatar()
 
+func _remember_appearances(saved: Dictionary) -> void:
+	_saved_gender = data.gender
+	_saved_appearances = saved.duplicate(true)
+	_saved_appearances[data.gender] = data.duplicate(true)
+	for gender: String in Profile.GENDERS:
+		if not _saved_appearances.has(gender):
+			_saved_appearances[gender] = Profile.defaults(gender)
+
+func has_unsaved_changes() -> bool:
+	# The active draft lives in data. A round trip through the other gender
+	# may leave edits there even if the currently visible avatar is unchanged.
+	if data.gender != _saved_gender or data != reference_face:
+		return true
+	for gender: String in appearance_drafts:
+		if gender != data.gender and appearance_drafts[gender] != _saved_appearances[gender]:
+			return true
+	return false
+
 func _mark_dirty() -> void:
-	save_button.tooltip_text = "有未保存的修改  Ctrl+S"
+	if has_unsaved_changes():
+		save_button.tooltip_text = "有未保存的修改  Ctrl+S"
+	else:
+		_set_saved_status()
 
 func _push_undo() -> void:
 	_end_look()
@@ -1178,7 +1202,6 @@ func _push_undo() -> void:
 func _set_gender(gender: String) -> void:
 	if data.gender == gender:
 		return
-	_end_compare()
 	_apply_state(appearance_drafts.get(gender, Profile.defaults(gender)))
 
 func _apply_state(state: Dictionary) -> bool:
@@ -1190,11 +1213,11 @@ func _apply_state(state: Dictionary) -> bool:
 	return true
 
 func _restore_state(state: Dictionary) -> void:
-	_end_look()
+	_end_compare()
 	var switched_gender: bool = data.gender != state.gender
 	if switched_gender:
 		displayed_cut = -1
-	appearance_drafts[data.gender] = data.duplicate(true)
+		appearance_drafts[data.gender] = data.duplicate(true)
 	data = state.duplicate(true)
 	name_field.set_meta("edited", false)
 	name_field.text = data.name
@@ -1246,7 +1269,9 @@ func _apply_preset(index: int) -> void:
 		_toast("已应用「%s」外观预设" % (MALE_PRESETS[index][0] if data.gender == "male" else PRESETS[index][0]))
 
 func _set_face_style(index: int) -> void:
-	_apply_appearance_choice(Profile.face_choice(data.gender, index))
+	var face := Profile.face_choice(data.gender, index)
+	if not _matches(face, Profile.SHAPE_KEYS):
+		_apply_appearance_choice(face)
 
 func _set_bangs(index: int) -> void:
 	_apply_appearance_choice(Profile.hair_choice(data.gender, index))
@@ -1405,13 +1430,21 @@ func _save_character() -> bool:
 		_toast("请输入角色昵称")
 		name_field.grab_focus()
 		return false
-	data.name = nickname
-	name_field.text = nickname
-	if Profile.write(data, save_path, appearance_drafts) != OK:
+	var drafts := appearance_drafts.duplicate(true)
+	drafts[data.gender] = data.merged({"name": nickname}, true)
+	for gender: String in drafts:
+		var draft: Dictionary = drafts[gender]
+		draft.name = Profile.clean_name(draft.name)
+		if draft.name.is_empty():
+			_toast("请在捏脸页填写%s角色昵称" % ("男性" if gender == "male" else "女性"))
+			return false
+	if Profile.write(drafts[data.gender], save_path, drafts) != OK:
 		_toast("保存失败，请检查目录写入权限")
 		return false
-	appearance_drafts[data.gender] = data.duplicate(true)
-	reference_face = data.duplicate(true)
+	data.name = nickname
+	name_field.text = nickname
+	appearance_drafts = drafts
+	_remember_appearances(appearance_drafts)
 	_set_saved_status()
 	_toast("「%s」已保存" % data.name)
 	return true
@@ -1440,8 +1473,8 @@ func _open_library() -> void:
 			body.add_child(label("读取后可以继续调整外观。当前修改可撤销。", 12, SOFT))
 			body.add_child(button("读取角色", "folder", func():
 				_apply_state(character)
-				reference_face = data.duplicate(true)
-				_set_saved_status()
+				_remember_appearances(Profile.appearances(save_path))
+				_mark_dirty()
 				saved_dialog.hide()
 				_toast("已读取本地角色")
 			, true))
