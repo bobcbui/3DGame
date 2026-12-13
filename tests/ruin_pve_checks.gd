@@ -34,9 +34,33 @@ func check() -> void:
 	assert(game.district.gate_points.size()==4 and game.district.supply_points.size()==3)
 	var layout := game.district.structure
 	var target := layout.deck_point(layout.decks.south_roof, Vector2(-2,15.5))
-	for gate: Vector3 in game.district.gate_points:
-		var path := game.district.route(gate, target)
-		assert(path.size() > 40 and path[-1].distance_to(target) < 2.1 and Array(path).any(func(p: Vector3): return is_equal_approx(p.y,layout.level_height)), "Each entrance must connect to the roof by both angular ramps")
+	# Each gate extends the reachable prefix of this route by one checkpoint.
+	var checkpoints: Array[Vector3] = [
+		layout.deck_point(layout.decks.west_turn, Vector2(-20,-17)),
+		layout.deck_point(layout.decks.north_gallery, Vector2(0,-17)),
+		layout.deck_point(layout.decks.east_roof, Vector2(20,14)),
+		target,
+	]
+	assert(game.district.locked_gates.size() == checkpoints.size()-1)
+	var opened := 0
+	for stage_id: String in ["initial", "north_gallery", "upper_deck", "south_roof", "reset"]:
+		if stage_id == "reset":
+			game.district.reset_gates()
+			opened = 0
+		elif stage_id != "initial":
+			assert(game.district.locked_gates[opened].id == stage_id)
+			var unlocked := game.district.unlock_gate(opened)
+			assert(unlocked, "Failed to open "+stage_id)
+			opened += 1
+		for gate: Vector3 in game.district.gate_points:
+			for step in checkpoints.size():
+				var path := game.district.route(gate, checkpoints[step])
+				if step > opened:
+					assert(path.is_empty(), "Bypassed a closed gate at %s from %s to %s" % [stage_id,gate,checkpoints[step]])
+				elif step == checkpoints.size()-1:
+					assert(path.size() > 40 and path[-1].distance_to(target) < 2.1 and Array(path).any(func(p: Vector3): return is_equal_approx(p.y,layout.level_height)), "Each entrance must connect to the roof by both angular ramps")
+				else:
+					assert(not path.is_empty() and path[-1].distance_to(checkpoints[step]) < 2.1, "Missing route at %s from %s to %s" % [stage_id,gate,checkpoints[step]])
 	await check_weapon_loadout()
 	await check_jump_to_pool()
 	game._reset_round()
@@ -63,16 +87,11 @@ func check() -> void:
 	game._update_camera(.1)
 	game._fire()
 	assert(game.kills==1 and game.enemies.is_empty() and Profile.Collection.owned(fixture,{}).has("navy_cap"))
-	game.player.position=game.district.supply_points[0]+Vector3(0,0,1.5)
 	game.health=51
-	game.reserve_rounds=32
-	press(KEY_F)
-	assert(game.health==86 and game.reserve_rounds==92)
-	press(KEY_F)
-	assert(game.health==86 and game.reserve_rounds==92)
-	game.player.position = game.district.supply_points[2] + Vector3(0,0,1.5)
-	press(KEY_F)
-	assert(game.health == 100 and game.reserve_rounds == 152)
+	check_supply(0)
+	var kits := game.space_inventory.count(Game.SpaceInventory.AID_KIT)
+	var purchases := 0
+	var roof_supplied := false
 	assert(Game.WAVE_COUNTS.size() == 20)
 	var kills_expected := 0
 	for stage in range(1, 21):
@@ -92,22 +111,42 @@ func check() -> void:
 					or (stage == 20 and enemy.kind == "titan" and enemy.maximum == 1480))
 				game._refresh_round()
 				assert(game._boss_panel.visible and game._boss_title.text == enemy.title)
-			for bullet in 64:
-				if enemy.is_queued_for_deletion(): break
-				game._on_shot({"collider":enemy,"position":enemy.position+Vector3.UP*(enemy.eye + .05)})
+				kills_expected += check_boss_summons(enemy)
+			hit_until_pause(enemy)
 			assert(game.enemies.is_empty())
 		assert(leader_count == (1 if stage in [10,20] else 0))
 		game._step_round(.02)
 		assert(game.phase == (Game.Round.WON if stage == 20 else Game.Round.RESTING))
 		kills_expected += Game.WAVE_COUNTS[stage - 1]
+		assert(game.kills == kills_expected, "Unexpected kill count after stage %d" % stage)
+		if stage == 1:
+			assert(game.space_inventory.count(Game.SpaceInventory.AID_KIT) == kits+3)
+			assert(game.health == 71, "Clearing a wave should restore 20 health")
+			press(KEY_5)
+			assert(game.health == 100 and game.space_inventory.count(Game.SpaceInventory.AID_KIT) == kits+2)
+		# Reach the rooftop station using only points earned in this run.
+		if purchases < game.district.locked_gates.size():
+			if check_gate_purchase(purchases): purchases += 1
+		elif not roof_supplied and game.points >= Game.SUPPLY_PRICE:
+			check_supply(2)
+			roof_supplied = true
 		await process_frame
+	assert(roof_supplied)
 	assert(game.kills == kills_expected and Profile.Collection.owned(fixture,{}).has("night_jacket"))
 	assert(game._result.visible and not game.pointer_captured)
 	game._reset_round()
 	assert(game.wave==0 and game.health==100 and game.enemies.is_empty() and game.pointer_captured)
+	assert(game.points == Game.STARTING_POINTS)
+	for gate: Dictionary in game.district.locked_gates:
+		assert(not gate.opened, "Restart left a gate open: "+gate.id)
 	game._begin_wave()
 	game._spawn_next()
 	mob=game.enemies[0]
+	# A newly spawned mob targets its entry barrier until it breaks.
+	var lane := mob.entry_gate
+	assert(game.district.entry_gate_blocked(lane))
+	game.district.damage_entry_gate(lane,game.district.entry_gate_state(lane).health)
+	assert(not game.district.entry_gate_blocked(lane))
 	game.player.position = layout.deck_point(layout.decks.west_turn, Vector2(-20,-17))
 	mob.position = layout.deck_point(layout.decks.west_ramp, Vector2(-20,-10)) + Vector3.UP*.06
 	for i in 600:
@@ -141,6 +180,54 @@ func check() -> void:
 	DirAccess.remove_absolute(fixture)
 	print("RUIN_PVE_OK angular three-floor route, physical jump and exit, mounted gun, all 20 stages and bosses at 10 and 20")
 	quit()
+
+func check_gate_purchase(index: int) -> bool:
+	var gate: Dictionary = game.district.locked_gates[index]
+	game.player.position = gate.position
+	var balance := game.points
+	press(KEY_F)
+	if balance < gate.price:
+		assert(not gate.opened and game.points == balance, "Unaffordable gate charged points")
+		return false
+	assert(gate.opened and game.points == balance-int(gate.price), "Gate purchase failed: "+gate.id)
+	return true
+
+func check_supply(index: int) -> void:
+	game.player.position = game.district.supply_points[index]+Vector3(0,0,1.5)
+	game.reserve_rounds = 32
+	var health := game.health
+	var balance := game.points
+	assert(balance >= Game.SUPPLY_PRICE)
+	for attempt in 2:
+		press(KEY_F)
+		assert(game.health == health and game.reserve_rounds == Game.CLIP_LIMIT)
+		assert(game.rounds == game.weapon_stats.capacity)
+		assert(game.points == balance-Game.SUPPLY_PRICE, "A full inventory must not be charged twice")
+
+func hit_until_pause(enemy: Game.Enemy) -> void:
+	for hit in 64:
+		if enemy.is_queued_for_deletion() or (enemy == game.boss and game._boss_summon_count > 0): return
+		game._on_shot({"collider":enemy,"position":enemy.position+Vector3.UP*(enemy.eye + .05)})
+
+func check_boss_summons(leader: Game.Enemy) -> int:
+	var groups := [3,3,5]
+	var total := 0
+	for index in groups.size():
+		hit_until_pause(leader)
+		var count: int = groups[index]
+		assert(game._boss_phase == index+2 and game._boss_summon_count == count)
+		var protected_health := leader.health
+		game._on_shot({"collider":leader, "position":leader.position})
+		assert(leader.health == protected_health, "A summoning boss is protected")
+		for i in count:
+			game._step_round(1.0)
+			assert(game._boss_summon_count == count-i-1 and game.enemies.size() == 2)
+			var summon := game.enemies[1]
+			assert(summon.kind == "runner" and game.boss == leader)
+			hit_until_pause(summon)
+			assert(game.enemies.size() == 1 and game.enemies[0] == leader)
+		total += count
+	return total
 
 func check_jump_to_pool() -> void:
 	game._reset_round()
