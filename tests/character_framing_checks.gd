@@ -42,6 +42,15 @@ func _run() -> void:
 			editor.angle_buttons[0].pressed.emit()
 			await _inspect("%d-full-%d" % [rig, height], true)
 			editor.side_buttons[Editor.Pane.HAIR].pressed.emit()
+		# The side of the head can extend beyond the upper-body framing.
+		# Inspect left and right turns of a base cut and two swept ponytails.
+		for cut in [0, 3, 7, 19]:
+			editor._set_bangs(cut)
+			editor.framing_buttons[1].pressed.emit()
+			for direction in [-112.5, -67.5, 90., 112.5]:
+				editor._set_view(deg_to_rad(direction))
+				await _inspect_sides("%d-%d-%s" % [rig, cut, direction])
+		editor._frame_category()
 		var angle := editor.target_rotation
 		tabs.current_tab = hub.LobbyTab.GAMES
 		tabs.current_tab = hub.LobbyTab.FACE
@@ -65,6 +74,20 @@ func _run() -> void:
 	print("frames=", frames, " min_top=", closest_top, " min_bottom=", closest_bottom, " failures=", failures)
 	if not failures: print("CHARACTER_FRAMING_OK")
 	quit(int(failures > 0))
+
+func _inspect_sides(tag: String) -> void:
+	editor.camera.position = Vector3(0., editor.target_focus, editor.target_zoom)
+	editor.avatar.rotation.y = editor.target_rotation
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var frame := editor.viewport.get_texture().get_image()
+	var area := Rect2i(0, 0, frame.get_width(), roundi(frame.get_height() * .57))
+	var hair := frame.get_region(area).get_used_rect()
+	var margin := mini(hair.position.x, area.size.x - hair.end.x)
+	if margin < 2 or hair.size.x < area.size.x * .27:
+		print("Sides: ", tag, " silhouette=", hair, " area=", area)
+		failures += 1
+	frames += 1
 
 func _inspect(tag: String, full: bool) -> void:
 	for i in 54:

@@ -44,6 +44,11 @@ func _build_world() -> void:
 	avatar = room_preview.avatar
 	camera = room_preview.camera
 	viewport = room_preview.get_viewport() as SubViewport
+	viewport.size_changed.connect(_resize_preview)
+
+func _resize_preview() -> void:
+	if visible and view_mode == 1 and is_instance_valid(avatar.model):
+		_focus_avatar()
 
 func _set_wardrobe_mode(active: bool) -> void:
 	_end_compare()
@@ -62,9 +67,24 @@ func open_page(wardrobe: bool) -> void:
 	_set_wardrobe_mode(wardrobe)
 
 func _portrait_zoom(index: int) -> float:
-	if index == 1:
-		return 2.12 if data.gender == "male" else 1.92
-	return super._portrait_zoom(index)
+	if index != 1: return super._portrait_zoom(index)
+	var distance := 2.12 if avatar.masculine else 1.92
+	if viewport.size.x < 2 or viewport.size.y < 2: return distance
+	# Fit the swept width once. Rotating the model should never pump the lens.
+	var radius := .14 if avatar.masculine else .154
+	var strands := avatar.hair_accessory.strands
+	if is_instance_valid(strands) and strands.mesh:
+		var bounds := strands.mesh.get_aabb()
+		var side := maxf(-bounds.position.x, bounds.end.x)
+		# Include the depth of a three-quarter turn and the pivot behind the eyes.
+		radius = maxf(side * 1.24, bounds.end.z + .01)
+		radius = maxf(radius, .16 if avatar.masculine else .202)
+	elif not avatar.masculine and int(avatar.settings.bangs) != 1:
+		radius = .216 # Victoria's side tail is part of the base mesh.
+	var aspect := float(viewport.size.x) / viewport.size.y
+	var half_angle := tan(deg_to_rad(camera.fov * .5)) * aspect
+	var scale_at_neutral := avatar.model.scale.x / Profile.height_factor(avatar.settings)
+	return maxf(distance, radius * scale_at_neutral / (half_angle * .94))
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
