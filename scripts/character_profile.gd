@@ -133,15 +133,15 @@ static func defaults(gender := "female") -> Dictionary:
 		"face_width": 50.0, "face_length": 50.0, "jaw": 42.0, "chin": 45.0,
 		"eye_size": 55.0, "eye_space": 50.0, "eye_tilt": 55.0, "eye_height": 50.0,
 		"nose_height": 45.0, "nose_size": 40.0, "mouth_width": 45.0, "smile": 60.0,
-		"hair_style": 0, "hair_length": 65.0, "hair_volume": 50.0, "bangs": 0,
 		"blush": 45.0, "brow": 50.0,
 		"eyelid_open": 50.0, "brow_arch": 50.0, "pupil_size": 50.0, "brow_density": 50.0, "iris_gloss": 50.0,
-		"lip_color": "#bb747e", "lip_tint": 42.0, "hair_sheen": 48.0, "freckles": 0.0,
+		"lip_color": "#bb747e", "lip_tint": 42.0, "freckles": 0.0,
 		"skin_color": "#f9dacb", "hair_color": "#e7d3a7", "eye_color": "#729dce",
 		"outfit_base": 0, "outfit_color": "#596b91", "name": "晴岚", "preset": 0, "wardrobe": {},
 		"body_height": 50.0, "chest_size": CHEST_CUPS.C, "hip_size": 50.0, "body_build": 50.0,
 		"cheek_fullness": 50.0, "nose_width": 50.0, "lip_fullness": 50.0
 	}
+	data.merge(hair_choice(gender, 0))
 	if gender == "male":
 		data.merge({
 			"gender":"male", "name":MALE_PRESETS[0][0], "preset":0,

@@ -16,6 +16,9 @@ func _check() -> void:
 	root.add_child(studio)
 	await process_frame
 	var original := studio.data.duplicate(true)
+	for gender: String in Profile.GENDERS:
+		var start := Profile.defaults(gender)
+		assert(start == start.merged(Profile.hair_choice(gender, 0), true))
 	_check_hair_binds(studio.avatar)
 	studio.avatar.build(original)
 	assert(studio.view_mode == 1 and studio.reference_face == original)
@@ -195,6 +198,16 @@ func _check_unchanged_edits(studio: Studio) -> void:
 	assert(is_same(preview, studio.avatar.settings) and studio.undo_stack.size() == depth)
 	assert(not studio.redo_button.disabled)
 	studio._redo()
+	assert(studio.data == first)
+	studio._select_category(Studio.Pane.HAIR)
+	studio._set_bangs(5)
+	studio._undo()
+	depth = studio.undo_stack.size()
+	studio._set_bangs(first.hair_style)
+	assert(studio.data == first and studio.undo_stack.size() == depth)
+	studio._redo()
+	assert(studio.data.hair_style == 5)
+	studio._undo()
 	assert(studio.data == first)
 
 func _check_landmarks(avatar: MorphAvatar, profile: Dictionary) -> void:

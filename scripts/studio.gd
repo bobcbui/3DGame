@@ -1279,7 +1279,10 @@ func _set_face_style(index: int) -> void:
 		_apply_appearance_choice(face)
 
 func _set_bangs(index: int) -> void:
-	_apply_appearance_choice(Profile.hair_choice(data.gender, index))
+	# A look or a legacy save can have custom lengths for a catalogue cut.
+	# Clicking its highlighted card must not change them or consume redo.
+	if data.hair_style != index:
+		_apply_appearance_choice(Profile.hair_choice(data.gender, index))
 
 func _apply_appearance_choice(choice: Dictionary) -> bool:
 	var next := data.merged(choice, true)
