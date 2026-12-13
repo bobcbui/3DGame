@@ -1210,6 +1210,7 @@ func _restore_preview_light() -> void:
 func finish_fitting() -> void:
 	_end_look()
 	_select_fit_action(TryOn.Pose.IDLE)
+	avatar.motion.finish_preview()
 	if fit_slow: _select_fit_action(SLOW_ID)
 	_restore_preview_light()
 	var popup := pose_menu.get_popup()

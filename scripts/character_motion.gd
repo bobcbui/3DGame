@@ -226,6 +226,39 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key :=
 	# grounded tick here would trigger a landing even while paused.
 	advance(0., gait, was_grounded, _last_vertical_speed, 0.)
 
+## Returning to the shared lobby switches cameras in one frame. Drop the
+## transient fitting pose without simulating a fall or advancing the clock.
+func finish_preview() -> void:
+	gait = 0.
+	turn = 0.
+	lean = 0.
+	ground_normal = Vector3.UP
+	was_grounded = true
+	airborne = 0.
+	air_time = 0.
+	apex = 0.
+	descent = 0.
+	fall_speed = 0.
+	impact = 0.
+	landing_age = 1.
+	anticipation = 0.
+	gesture = Gesture.REST
+	_shown_gesture = Gesture.REST
+	_gesture_progress = 1.
+	_gesture_from.clear()
+	_gesture_pose.clear()
+	for limb in limbs:
+		limb.grip = 0.
+		limb.wrist_sampled = false
+		limb.contact_lift = 0.
+		limb.outward_shift = 0.
+		limb.elbow_shift = 0.
+	for panel in skirt_panels:
+		panel.angle = Vector2.ZERO
+		panel.velocity = Vector2.ZERO
+		panel.hem_angle = Vector2.ZERO
+	advance(0., 0., true, 0., 0.)
+
 func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, turn_rate: float, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	elapsed += delta
 	# The difference between actual and filtered speed anticipates accelerations and stops.

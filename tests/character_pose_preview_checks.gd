@@ -112,12 +112,35 @@ func _run() -> void:
 	assert(not editor.fit_paused and not editor.fit_slow and editor.original_lights.is_empty())
 	assert(is_zero_approx(editor.camera.v_offset) and editor.avatar.position.is_zero_approx())
 	assert(editor.avatar.motion.gesture == editor.avatar.motion.Gesture.REST)
+	_check_rest()
+	for pose in [Pose.RUN, Pose.SLOPE, Pose.RAISE, Pose.TURN, Pose.JUMP]:
+		tabs.current_tab = hub.LobbyTab.FACE
+		editor.set_process(false)
+		_choose(pose)
+		_step(1. / 60., 70)
+		_click(editor.PAUSE_ID)
+		tabs.current_tab = hub.LobbyTab.GAMES
+		_check_rest()
 	assert(not Profile.read(path).has("fit_action"))
 	hub.free()
 	await process_frame
 	DirAccess.remove_absolute(path)
 	print("CHARACTER_POSE_PREVIEW_OK trajectories=", runs)
 	quit()
+
+func _check_rest() -> void:
+	var actor := editor.avatar
+	var motion = actor.motion
+	assert(motion.was_grounded and is_zero_approx(motion.airborne))
+	assert(is_zero_approx(motion.impact) and is_zero_approx(motion.anticipation))
+	assert(is_zero_approx(motion.gait) and motion.ground_normal.is_equal_approx(Vector3.UP))
+	assert(motion._gesture_pose.is_empty() and motion._gesture_from.is_empty())
+	var hip := actor.skeleton.get_bone_pose_position(motion.pelvis)
+	for limb in motion.limbs:
+		var foot := actor.skeleton.get_bone_global_pose(limb.foot)
+		assert(absf(foot.origin.y - limb.rest_ankle.y) < .014)
+	actor.animate(1. / 60.)
+	assert(hip.distance_to(actor.skeleton.get_bone_pose_position(motion.pelvis)) < .005)
 
 func _step(dt: float, frames: int) -> void:
 	for i in frames:
