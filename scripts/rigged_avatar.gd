@@ -97,7 +97,12 @@ func build(data: Dictionary) -> void:
 	model.scale = Vector3.ONE * 2.35 * Profile.height_factor(data)
 	body_shape.apply(data)
 	var coefficients := _morph_coefficients()
-	var shape_changed := coefficients != last_coefficients or haircut_changed
+	# Only the first two morph coefficients (volume and length) are specific
+	# to hair. Head and facial edits can affect the fit of both kinds of mesh.
+	var fit_changed := coefficients != last_coefficients
+	var head_changed := fit_changed and coefficients.slice(2) != last_coefficients.slice(2)
+	var hair_changed := fit_changed or haircut_changed
+	var dynamic := native_geometry and DisplayServer.get_name() != "headless"
 	var streamed_vertices := false
 	var palette := [_wearing_pack(), data.hair_color, data.eye_color, data.skin_color, data.outfit_color, data.blush,
 		data.get("hair_sheen", 48.0), data.get("pupil_size", 50.0), data.get("lip_color", "#bb747e"), data.get("lip_tint", 42.0), data.get("freckles", 0.0),
@@ -108,13 +113,19 @@ func build(data: Dictionary) -> void:
 		var hair_variant: int = source.get("hair_variant", -1)
 		if hair_variant >= 0:
 			instance.visible = hair_variant == haircut
-		# A palette edit only changes the materials on an already fitted mesh.
-		if (hair_variant >= 0 and not instance.visible) or (not shape_changed and source.get("fitted_mesh") == instance.mesh):
-			if recolor:
-				for i in source.roles.size():
-					_update_color(source.materials[i], source.roles[i])
+		# Hidden variants can be stale when brought back. Refit them even
+		# when the selected cut happens to have identical coefficients.
+		var needs_fit := head_changed or (hair_changed and (hair_variant >= 0 or source.has("hair")))
+		if (hair_variant >= 0 and not instance.visible) or (not needs_fit and source.get("fitted_mesh") == instance.mesh):
+			if not recolor and not hair_changed: continue
+			for i in source.roles.size():
+				var role: String = source.roles[i]
+				# Hybrid faces shade the forehead from the current fringe profile.
+				if recolor or (hair_changed and "Face" in role and role.ends_with("_SKIN")):
+					_update_color(source.materials[i], role)
 			continue
-		var stream: bool = native_geometry and source.get("dynamic", false) and source.get("fitted_mesh") == instance.mesh
+		if head_changed: source.erase("body_fit")
+		var stream: bool = dynamic and source.get("dynamic", false) and source.get("fitted_mesh") == instance.mesh
 		streamed_vertices = streamed_vertices or stream
 		var deformed: ArrayMesh = instance.mesh if stream else ArrayMesh.new()
 		if instance == expression_face:
@@ -127,14 +138,27 @@ func build(data: Dictionary) -> void:
 			if not stream or recolor:
 				_update_color(material, role)
 			var original: Array = source.arrays[i]
-			var vertices := _fit_vertices(original[Mesh.ARRAY_VERTEX], role, coefficients)
-			headwear.observe_surface(role, vertices)
+			# Some templates pack a small scalp surface with the entire body.
+			# Don't stream or morph the other surfaces for a hair-only edit.
+			var body_part := hair_variant < 0 and source.has("hair") and not "HAIR" in role
+			if stream and body_part and not head_changed: continue
+			var vertices: PackedVector3Array
+			if body_part and not head_changed and source.has("body_fit") and source.body_fit.has(i):
+				vertices = source.body_fit[i]
+			else:
+				vertices = _fit_vertices(original[Mesh.ARRAY_VERTEX], role, coefficients)
+				# The non-streaming fallback needs these CPU buffers again when
+				# assembling the mixed mesh. Dynamic meshes keep them on the GPU.
+				if body_part and not dynamic:
+					if not source.has("body_fit"): source.body_fit = {}
+					source.body_fit[i] = vertices
+				headwear.observe_surface(role, vertices)
 			if stream:
 				deformed.surface_update_vertex_region(i, 0, vertices.to_byte_array())
 			else:
 				var arrays := original.duplicate()
 				arrays[Mesh.ARRAY_VERTEX] = vertices
-				var flags := Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE if native_geometry and DisplayServer.get_name() != "headless" else 0
+				var flags := Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE if dynamic else 0
 				var fitted_poses: Array[Array] = []
 				for pose: Array in source.poses[i]:
 					var fitted := pose.duplicate()
@@ -150,8 +174,8 @@ func build(data: Dictionary) -> void:
 		if not stream:
 			instance.mesh = deformed
 			source.fitted_mesh = deformed
-			source.dynamic = instance != expression_face and native_geometry and DisplayServer.get_name() != "headless"
-			if native_geometry and DisplayServer.get_name() != "headless":
+			source.dynamic = instance != expression_face and dynamic
+			if dynamic:
 				# Only positions change. Retain the authored UVs, normals, weights and indices.
 				# Grow culling bounds to cover slider extremes beyond the initial bind positions.
 				instance.extra_cull_margin = maxf(instance.extra_cull_margin, 0.5)
@@ -468,6 +492,7 @@ func _collect(node: Node, model_path: String, material_cache: Dictionary) -> voi
 		for surface: Dictionary in _read_surfaces(node.mesh):
 			var original: StandardMaterial3D = surface.material
 			var role: String = surface.role
+			if "HAIR" in role: source.hair = true
 			if not material_cache.has(original):
 				material_cache[original] = _make_material(original, role, model_path)
 			source.arrays.append(surface.arrays)
