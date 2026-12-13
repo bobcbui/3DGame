@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
 #include "res://assets/garment_fit.gdshaderinc"
+#include "res://assets/cloth_relief.gdshaderinc"
 #include "res://assets/hat_hair.gdshaderinc"
 #include "res://assets/anime_hair.gdshaderinc"
 
@@ -51,7 +52,7 @@ varying vec3 detail_bind;
 void vertex() {
     if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
     band_distance = -1.0;
-    detail_bind = (coat_panel > 0 || (illustrated && (face_skin || hair_card))) ? CUSTOM0.xyz : vec3(0.0);
+    detail_bind = (illustrated && (original_cut >= 0 || face_skin || hair_card)) ? CUSTOM0.xyz : vec3(0.0);
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
         float h = VERTEX.y - fringe_eye_height;
@@ -88,11 +89,6 @@ float oval(vec2 uv, vec2 center, vec2 radius) {
 }
 
 // Tailoring follows bind-space landmarks, including the moving coat tails.
-float braid(float d, float width) {
-    float edge = max(0.00055, 0.50 * fwidth(d));
-    return 1.0 - smoothstep(width, width + edge, abs(d));
-}
-
 vec3 coat_colour(vec3 cloth, vec3 p) {
     vec3 thread = vec3(0.94, 0.69, 0.37);
     vec3 jade = vec3(0.20, 0.67, 0.62);
@@ -104,32 +100,105 @@ vec3 coat_colour(vec3 cloth, vec3 p) {
     if (coat_panel == 1) {
         float along = clamp((p.y - 0.58) / 0.76, 0.0, 1.0);
         cloth *= mix(vec3(0.68, 0.72, 0.83), vec3(1.09, 1.10, 1.19), along);
-        float inset = max(braid(x - 0.280, 0.011), braid(x - 0.447, 0.032));
+        float inset = max(edging(x - 0.280, 0.011), edging(x - 0.447, 0.032));
         cloth = mix(cloth, cloth * vec3(0.58, 0.82, 0.88), inset);
-        float sleeve = braid(abs(x - 0.280) - 0.011, 0.0011) + braid(x - 0.448, 0.0016);
-        float seam = braid(p.y - 1.215 + x * 0.55, 0.0015) * (1.0 - smoothstep(0.14, 0.175, x));
+        float sleeve = edging(abs(x - 0.280) - 0.011, 0.0011) + edging(x - 0.448, 0.0016);
+        float seam = edging(p.y - 1.215 + x * 0.55, 0.0015) * (1.0 - smoothstep(0.14, 0.175, x));
         cloth = mix(cloth, thread, 0.64 * sleeve + 0.43 * seam);
+        // Overlapping sleeve guards, a folded waist and pleated tails.
+        float arm = smoothstep(.164, .208, x);
+        float fold = mix(tailored_joints(p, .958, 1.33, false), tailored_joints(p, .958, 1.33, true), arm);
+        float skirt = 1. - smoothstep(.879, .960, p.y);
+        float dart = x - .104 - .082 * (.98 - p.y);
+        cloth = cloth_planes(cloth, fold + skirt * pressed_fold(dart, .021));
+        cloth *= 1. - .34 * edging(p.y - .946, .009) * (1. - arm);
+        float band = x - .40 - .41 * (p.y-1.27);
+        cloth = mix(cloth, jade * .62, edging(band, .012) * .74 * arm);
+        cloth = mix(cloth, thread, arm * edging(band - .012, .0018));
+        float hem = p.y - .626 + x * .082;
+        float star = abs(x - .128) + .51 * abs(hem - .07);
+        cloth = mix(cloth, thread, edging(hem - .014, .002) * skirt);
+        cloth = mix(cloth, thread, edging(star - .020, .002));
         if (p.z > 0.03) {
             // A split compass rose sits between the shoulder blades.
             float d = x * 1.48 + abs(p.y - 1.195);
-            float emblem = braid(d - 0.053, 0.0025) + braid(d - 0.034, 0.0016);
-            float rays = braid(abs(p.y - 1.195) - 0.009 + x * 0.60, 0.0017);
-            float edge = braid(p.y - 0.617 + 0.31 * x, 0.002);
+            float emblem = edging(d - 0.053, 0.0025) + edging(d - 0.034, 0.0016);
+            float rays = edging(abs(p.y - 1.195) - 0.009 + x * 0.60, 0.0017);
+            float edge = edging(p.y - 0.617 + 0.31 * x, 0.002);
             cloth = mix(cloth, jade, 0.82 * (1.0 - smoothstep(0.013, 0.017, d)));
             cloth = mix(cloth, thread, clamp(emblem + rays + edge, 0.0, 1.0));
         }
     } else if (coat_panel == 2) {
         float d = abs(p.y - 1.266) + x * 1.26;
-        float piping = max(braid(d - 0.026, 0.0025), braid(p.y - 1.14 + x * 1.4, 0.0015));
+        float piping = max(edging(d - 0.026, 0.0025), edging(p.y - 1.14 + x * 1.4, 0.0015));
         cloth *= vec3(0.78, 1.04, 1.15) * (0.68 + 0.45 * smoothstep(0.68, 1.28, p.y));
         cloth = mix(cloth, jade, 1.0 - smoothstep(0.009, 0.014, d));
-        cloth = mix(cloth, thread, piping);
+        float inset = abs(x - .064 + (p.y-.73)*.17);
+        float tails = 1. - smoothstep(.93,.965,p.y);
+        cloth = mix(cloth, cloth * vec3(.58,.62,.80), tails * smoothstep(.004,.009,inset));
+        piping += tails * edging(inset - .008,.0016);
+        float pin = x + abs(p.y - 1.266) * .74;
+        cloth = mix(cloth, mix(thread, jade, step(p.x,.0)), .74 * edging(pin,.008));
+        cloth = mix(cloth, thread, min(1., piping));
     } else if (coat_panel == 3) {
-        float edge = braid(abs(p.y - 0.9715) - 0.011, 0.0009) * step(x, 0.15);
-        float trim = braid(x - 0.507, 0.0017);
+        float edge = edging(abs(p.y - 0.9715) - 0.011, 0.0009) * step(x, 0.15);
+        float trim = edging(x - 0.507, 0.0017);
+        float lapel = x - .079 - (p.y-1.211)*.31;
+        float facing = smoothstep(.055,.105,-p.z) * (1. - smoothstep(.098,.121,x));
+        cloth *= 1. - .46 * smoothstep(-.012,.021,lapel) * facing;
+        trim = max(trim, .75 * edging(lapel, .0019) * facing);
+        float belt = abs(p.y - .972) + .43 * abs(x - .095);
+        trim = max(trim, edging(belt-.012,.0025));
         cloth = mix(cloth * vec3(0.78, 0.78, 0.93), thread, 0.72 * max(edge, trim));
     } else {
-        cloth *= 1.17 + 0.12 * cos(p.y * 65.0);
+        cloth *= 1.10 + 0.24 * smoothstep(-.55,.26,sin(p.y*68.+p.x*21.));
+    }
+    return cloth;
+}
+
+vec3 original_outfit(vec3 cloth, vec3 p) {
+    float x = abs(p.x);
+    vec3 gold = vec3(.96,.72,.39);
+    if (!OUTPUT_IS_SRGB) gold = pow(gold, vec3(2.2));
+    if (original_cut == 6) {
+        // The dress has a raised front overskirt and a pair of bell sleeves.
+        float hem = p.y - .717;
+        float panel = smoothstep(.19,.26,length(p.xz)) * (1. - smoothstep(.86,.98,p.y));
+        float phase = 12. * atan(p.x, -p.z) + .55 * hem;
+        float pleat = smoothstep(.38,.92,cos(phase));
+        float waist = 1. - smoothstep(.067,.15,abs(p.y-1.05));
+        float forearm = smoothstep(.22,.45,x);
+        float fold = pressed_fold(x-.445-.55*(p.y-1.33),.023);
+        fold += pressed_fold(x-.481+.31*(p.y-1.33),.018);
+        cloth = cloth_planes(cloth, panel * (.41-1.22*pleat) + .55 * forearm * fold);
+        float lace = edging(hem - .063 - .012*cos(phase),.0022)*panel;
+        float band = edging(x - .508, .003) + .7*edging(x - .498,.0016);
+        cloth = mix(cloth, gold, clamp(lace + band, 0., 1.));
+        cloth *= mix(vec3(1.),vec3(.92,.81,.93),smoothstep(.33,.8,waist)*.52);
+    } else if (original_cut == 7) {
+        float hem = p.y-.941;
+        float chest = x - .91*(p.y-1.239);
+        float vest = 1. - smoothstep(.124,.150,x);
+        float border = edging(chest,.0028) * smoothstep(1.234,1.245,p.y) * vest;
+        border = max(border, edging(x + .88 * abs(p.y-1.239),.010));
+        float bar = edging(hem-.011, .0026) + .57*edging(hem-.022, .0013);
+        float sleeve = edging(x-.232,.0041) + .74*edging(x-.220,.0019);
+        cloth = cloth_planes(cloth, tailored_joints(p,.958,1.329,false));
+        cloth = mix(cloth, gold, .69*clamp(bar + border + sleeve,0.,1.));
+    } else if (original_cut == 8 && !masculine) {
+        float band = edging(p.y-.775,.0037) + .61*edging(p.y-.789,.0015);
+        cloth = mix(cloth*1.18, gold, .68*band);
+    } else if (original_cut == 8) {
+        float calf = 1. - smoothstep(.21,.28,p.y);
+        float fold = pressed_fold(p.y-.47-.42*x,.022) + pressed_fold(p.y-.46+.32*x,.022);
+        cloth = cloth_planes(cloth, .64*fold - .85*calf);
+    } else if (original_cut == 10) {
+        float welt = edging(p.y - .026, .0021);
+        float boot = edging(p.y - .135 + .39*abs(x-.058), .004) * smoothstep(.0,.038,-p.z);
+        cloth = mix(cloth,gold,.82*max(welt,boot));
+    } else if (original_cut == 9) {
+        float clasp = abs(p.y-1.315) + .73*x;
+        cloth = mix(cloth,gold,edging(clasp-.010,.002));
     }
     return cloth;
 }
@@ -378,9 +447,9 @@ void fragment() {
             if (coat_panel > 0) {
                 base = coat_colour(base, detail_bind);
             } else {
-                base *= vec3(1.04, 0.99, 1.01);
+                base = original_outfit(base, detail_bind);
             }
-            base *= 1.0 - 0.22 * edge;
+            base *= 1.0 - 0.29 * edge;
             EMISSION = base * contact * (coat_panel == 4 ? 0.205 : 0.087);
 
         }
@@ -402,9 +471,6 @@ void light() {
     }
     if (skin_material) {
         band = mix(band, smoothstep(-.55,.84,incidence), .66);
-    }
-    if (illustrated && (coat_panel > 0 || cloth_material)) {
-        band = 0.65 * smoothstep(-0.6, 0.9, incidence) + 0.35 * smoothstep(-0.18, 0.19, incidence);
     }
     if (illustrated && face_skin) {
         float cheek_band = smoothstep(-0.40, 0.03, incidence);
@@ -444,6 +510,8 @@ void light() {
     }
     if (hair_material && illustrated) {
         DIFFUSE_LIGHT += light_energy * hair_irradiance(incidence, facing);
+    } else if (illustrated && (cloth_material || coat_panel > 0)) {
+        DIFFUSE_LIGHT += light_energy * cloth_light(incidence, facing);
     } else {
         DIFFUSE_LIGHT += light_energy * bounce * (diffuse + rim * (hair_material ? 0.23 : 0.10));
     }

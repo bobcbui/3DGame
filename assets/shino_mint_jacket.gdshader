@@ -114,6 +114,23 @@ void fragment() {
 	// Bind-space folds keep their direction as the skinned sleeves bend.
 	NORMAL = fabric_normal(VERTEX, NORMAL, relief * length(MODEL_MATRIX[1].xyz));
 	if (illustrated) {
+		if (piece <= 1) {
+			float fold = tailored_joints(pattern, hip, neck, piece == 1);
+			base = cloth_planes(base, .75 * fold);
+			if (piece == 1) {
+				float panel = x - .368 - .28 * (y-1.296);
+				base = mix(base, cream, .75 * edging(panel,.0021));
+				base *= 1. - .15 * smoothstep(.019,.036,x-.368);
+			} else {
+				float dart = x - .127 - (masculine ? .017 : .077)*(1.14-y);
+				float under = 1. - smoothstep(1.141,1.177,y);
+				float summit = edging(y - 1.243 + .86*x,.0028) * (1. - smoothstep(.021,.026,x));
+				float stitch = edging(y - 1.211 + .5*x,.0016) * (1. - smoothstep(.023,.034,x));
+				base = mix(base,cream,max(summit,stitch)*smoothstep(.028,.061,pattern.z));
+				base = mix(base,green,.74*edging(dart,.0017)*under);
+				base *= 1. - .16*smoothstep(-.002,.012,dart)*under;
+			}
+		}
 		float rim = 1.0 - smoothstep(0.0, 0.57, abs(dot(NORMAL, VIEW)));
 		base = fabric_pigment(base, metal, outdoor_fabric) * (1.0 - rim * 0.18);
 		EMISSION = base * (0.072 + 0.22 * metal);
@@ -122,4 +139,9 @@ void fragment() {
 	METALLIC = metal;
 	ROUGHNESS = mix(rough,.35,metal);
 	SPECULAR = mix(.33,.65,metal);
+}
+
+void light() {
+    fitted_lighting(NORMAL, VIEW, LIGHT, LIGHT_COLOR * ATTENUATION / PI,
+                    METALLIC, ROUGHNESS, illustrated, DIFFUSE_LIGHT, SPECULAR_LIGHT);
 }

@@ -216,7 +216,7 @@ void fragment() {
     }
     // Construction details on the reverse remain visible from the play camera.
     if (p.z > 0.020 && design < 3) {
-        float yoke = stripe(p.y - neck + 0.137 + 0.16*min(x,0.18), 0.0016);
+        float yoke = design == 1 ? 0. : stripe(p.y - neck + 0.137 + 0.16*min(x,0.18), 0.0016);
         base = mix(base, trim.rgb, yoke * smoothstep(0.024,0.058,p.z) * 0.48);
     } else if (p.z > 0.026 && design >= 3 && design <= 5) {
         vec2 pocket_uv = vec2(x-0.068, p.y-hip+0.090);
@@ -304,6 +304,48 @@ void fragment() {
     }
     NORMAL = fabric_normal(VERTEX, NORMAL, relief * length(MODEL_MATRIX[1].xyz));
     if (illustrated) {
+        if (design <= 2) {
+            float arm = smoothstep(.140,.21,x);
+            float folded = mix(tailored_joints(p, hip, neck, false), tailored_joints(p, hip, neck, true), arm);
+            base = cloth_planes(base, .74 * folded);
+            float shoulder = x - .062 - (neck - p.y) * (masculine ? .82 : .60);
+            float binding = edging(shoulder, .0022) * smoothstep(neck-.186, neck-.107, p.y);
+            float sleeve_band = x - sleeve + .070 + .22 * (neck - p.y);
+            float cuff = edging(sleeve_band, .003) + .73*edging(sleeve_band + .013,.0018);
+            float hem = edging(p.y-hip+.036,.0021)*(1.-arm);
+            if (design == 1) {
+                // A short row of diamonds follows the shoulder seam of the knit.
+                float row = p.y-neck+.110-.29*min(.24,x);
+                float motif = abs(row) + abs(mod(x,.046)-.023)*.73;
+                float band = edging(motif-.013,.0021) * (1.-smoothstep(.086,.095,x));
+                base = mix(base,trim.rgb,.68*max(band,.5*edging(row+.021,.002)*(1.-smoothstep(.090,.118,x))));
+                base = mix(base,trim.rgb, .82*max(hem,cuff));
+            } else {
+                float front = smoothstep(.02,.052,-p.z);
+                float side = x - .136 + (masculine ? .009 : .036) * (neck-p.y);
+                float piping = edging(side,.0023) * (1.-arm) * smoothstep(.112,.206,neck-p.y)
+                           * smoothstep(hip-.026,hip-.012,p.y);
+                float pocket_welt = edging(p.y-hip-.062-(x-.071)*.76-.009,.0019) * front
+                                * smoothstep(.046,.061,x) * (1.-smoothstep(.116,.127,x));
+                vec3 thread = design == 0 ? dye.rgb*vec3(.43,.72,.72) : trim.rgb;
+                base *= 1. - .24 * smoothstep(.001,.009,side) * (1.-arm);
+                base = mix(base,thread,.82*max(pocket_welt,max(binding,cuff)));
+                base = mix(base,trim.rgb,.55*max(hem,piping));
+            }
+        } else if (design <= 5) {
+            float leg = (p.y - foot) / (hip - foot);
+            float knee = p.y - mix(foot,hip,.49);
+            float crease = pressed_fold(knee-.49*(x-.06)-.022,.024)
+                       + .72*pressed_fold(knee+.35*(x-.08)+.042,.019);
+            float side = x - mix(.082,.153,smoothstep(.12,.9,leg));
+            float edge = edging(side,.0023) + .68*edging(side+.009,.0016);
+            base = cloth_planes(base,.66*crease);
+            base *= 1. - .21*smoothstep(-.006,.011,side);
+            if (design != 5) base = mix(base, trim.rgb, .46*edge);
+        } else {
+            float ankle = edging(p.y-.081+.27*abs(x-.062),.003);
+            base = mix(base,trim.rgb,.86*ankle*smoothstep(-.074,-.019,p.z));
+        }
         float rim = 1.0 - smoothstep(0.0, .57, abs(dot(NORMAL, VIEW)));
         base = fabric_pigment(base, metal, outdoor_fabric) * (1.0 - rim*.16);
         EMISSION = base * (.072 + .22 * metal);
@@ -317,4 +359,9 @@ void fragment() {
     METALLIC = metal;
     ROUGHNESS = mix(roughness,.38,metal);
     SPECULAR = reflectance;
+}
+
+void light() {
+    fitted_lighting(NORMAL, VIEW, LIGHT, LIGHT_COLOR * ATTENUATION / PI,
+                    METALLIC, ROUGHNESS, illustrated, DIFFUSE_LIGHT, SPECULAR_LIGHT);
 }

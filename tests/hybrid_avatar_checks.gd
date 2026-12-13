@@ -40,10 +40,22 @@ func _run() -> void:
 			assert(actor.export_dna() == packet)
 			assert(actor.settings == data and actor.rig.masculine == (gender == "male"))
 			assert(actor.rig.sculpted)
+			for slot in ["top", "pants", "shoes"]:
+				var item: MeshInstance3D = actor.rig.wardrobe_nodes[slot]
+				var fabric := item.material_override as ShaderMaterial
+				assert(fabric.get_shader_parameter("illustrated") == true)
+				assert(fabric.get_shader_parameter("masculine") == (gender == "male"))
 			var face := actor.rig.expression_face.mesh as ArrayMesh
 			assert(face.get_blend_shape_count() == 4)
 			var swept := false
 			for source in actor.rig.sources:
+				# Hidden originals are reused on unequip without rebuilding the rig.
+				for i in source.roles.size():
+					if "_Bottoms_" in source.roles[i] or "_Shoes_" in source.roles[i]:
+						var paint: ShaderMaterial = source.materials[i]
+						assert(paint.get_shader_parameter("cloth_material") == true)
+						assert((paint.get_shader_parameter("masculine") == true) == actor.rig.masculine)
+						assert(source.arrays[i][Mesh.ARRAY_CUSTOM0].size() == source.arrays[i][Mesh.ARRAY_VERTEX].size()*3)
 				if source.node.visible:
 					for i in source.roles.size():
 						if "HAIR" not in source.roles[i]: continue

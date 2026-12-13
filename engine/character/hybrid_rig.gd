@@ -98,6 +98,10 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 	var material := super._make_material(original, role, model_path)
 	if material.shader == TOON:
 		material.set_shader_parameter("illustrated", true)
+		if role.begins_with("Rosewatch_Wear_"):
+			material.set_shader_parameter("masculine", true)
+			if "_Shoes_" in role:
+				material.set_shader_parameter("cloth_material", true)
 		if role.begins_with("Rosewatch_Wear_Tops_"):
 			var panel := 1 if "_Wool_" in role else 2 if "_Vest_" in role else 3 if "_Lapel_" in role else 4
 			material.set_shader_parameter("coat_panel", panel)
