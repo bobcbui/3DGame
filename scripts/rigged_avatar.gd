@@ -307,7 +307,6 @@ func _setup_model(style: int,male := false) -> void:
 		for v in mouth_vertices:
 			mouth_y += v.y / mouth_vertices.size()
 	head_y = skeleton.get_bone_global_rest(head_bone).origin.y
-	motion.bind_skeleton(skeleton, sources, model_path)
 
 func _sync_shared_wardrobe() -> void:
 	var equipped := Wardrobe.clean(settings.get("wardrobe"))
@@ -353,6 +352,11 @@ func _sync_shared_wardrobe() -> void:
 		_show_shared_slots()
 	if outfit_changed or _last_clothing_shape != body_shape.last_shape:
 		_fit_clothing(equipped)
+		if _last_clothing_shape == Vector3.INF:
+			# The first pose also needs the current body and visible clothes.
+			motion.bind_skeleton(skeleton, sources, model.scene_file_path, wardrobe_nodes, body_shape.last_shape)
+		else:
+			motion.outfit.sync_clothing(skeleton, sources, wardrobe_nodes, body_shape.last_shape)
 		_last_clothing_shape = body_shape.last_shape
 		clothing_fit_changed.emit()
 	_fit_headwear()

@@ -46,9 +46,42 @@ var native_binding := false
 var use_native_binding := native_enabled and Zig.supports(&"cloth_groups") and Zig.supports(&"bind_cloth")
 var _has_native_contact_query := native_enabled and Zig.supports(&"contact_nearby")
 var binding_sources: Array[Dictionary] = []
+# The same model may be worn with different inverse bind poses and clothes.
+# Bound the number of recent fits per model when editing the body sliders.
+const MAX_FITS_PER_MODEL := 5
 static var _native_bindings: Dictionary[String, Dictionary] = {}
+var _model_key := ""
+var _fit_key := []
 
-func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
+func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "",
+		wardrobe: Dictionary = {}, shape := Vector3.INF) -> void:
+	_model_key = bind_key
+	_fit_key = []
+	if shape.is_finite():
+		sync_clothing(rig, sources, wardrobe, shape)
+	else:
+		_bind(rig, sources)
+
+## Called after the body Skin and all fitted garments have been updated.
+## Keep the original dress section when Victoria replaces only one half.
+func sync_clothing(rig: Skeleton3D, sources: Array[Dictionary], wardrobe: Dictionary, shape: Vector3) -> void:
+	var selected := sources.duplicate()
+	var key := [shape]
+	for slot: String in ["top", "pants", "shoes", "original"]:
+		var piece := wardrobe.get(slot) as MeshInstance3D
+		if not is_instance_valid(piece) or not piece.visible or not piece.mesh:
+			continue
+		key.append(slot)
+		key.append(piece.get_meta("item_id", piece.mesh.get_instance_id()))
+		selected.append({"node": piece})
+	if key == _fit_key:
+		# Recoloring a split dress can remount it with identical geometry.
+		if native_binding: binding_sources = selected
+		return
+	_fit_key = key
+	_bind(rig, selected)
+
+func _bind(rig: Skeleton3D, sources: Array[Dictionary]) -> void:
 	native_binding = native_enabled and use_native_binding
 	if native_binding:
 		binding_sources = sources
@@ -64,8 +97,9 @@ func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	owners = PackedInt32Array()
 	patches.clear()
 	cuff_faces.clear()
-	if native_binding and _native_bindings.has(bind_key):
-		var saved := _native_bindings[bind_key]
+	var variants: Dictionary = _native_bindings.get(_model_key, {})
+	if native_binding and variants.has(_fit_key):
+		var saved: Dictionary = variants[_fit_key]
 		influence_starts = saved.starts
 		influence_joints = saved.joints
 		influence_offsets = saved.offsets
@@ -84,8 +118,15 @@ func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	for source in sources:
 		var skin: Skin = source.node.skin
 		var garments := PackedInt32Array()
-		for i in source.roles.size():
-			if String(source.roles[i]).contains("CLOTH"):
+		if source.has("roles"):
+			for i in source.roles.size():
+				if not String(source.roles[i]).contains("CLOTH"): continue
+				if source.has("materials") and source.materials[i].get_shader_parameter("wardrobe_hidden"):
+					continue
+				garments.append(i)
+		else:
+			# Mounted pieces use their own topology with the wearer's Skin.
+			for i in source.node.mesh.get_surface_count():
 				garments.append(i)
 		if not skin or garments.is_empty():
 			continue
@@ -110,18 +151,19 @@ func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 				var pose := skin.get_bind_pose(i)
 				palette.append_array(PackedVector3Array([pose.basis.x, pose.basis.y, pose.basis.z, pose.origin]))
 		for surface in garments:
+			var arrays: Array = source.arrays[surface] if source.has("arrays") else source.node.mesh.surface_get_arrays(surface)
 			if native_binding:
-				if not _bind_surface(source.arrays[surface], metadata, palette, active, face_cells):
+				if not _bind_surface(arrays, metadata, palette, active, face_cells):
 					native_enabled = false
-					fit(rig, sources)
+					_bind(rig, sources)
 					return
 			else:
-				_add_surface(source.arrays[surface], skin, joints, sleeves, cuff_binds, active, groups)
+				_add_surface(arrays, skin, joints, sleeves, cuff_binds, active, groups)
 	if native_binding:
 		var result: Array = ClassDB.class_call_static(KERNEL, &"cloth_groups", face_cells)
 		if result.size() != 4:
 			native_enabled = false
-			fit(rig, sources)
+			_bind(rig, sources)
 			return
 		owners = result[0]
 		face_order = result[1]
@@ -138,10 +180,13 @@ func fit(rig: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
 	used_joints = PackedInt32Array(active.keys())
 	if native_binding:
 		influence_starts.append(influence_joints.size())
-		if not bind_key.is_empty():
-			_native_bindings[bind_key] = {"starts": influence_starts, "joints": influence_joints,
+		if not _model_key.is_empty():
+			if variants.size() >= MAX_FITS_PER_MODEL:
+				variants.erase(variants.keys()[0])
+			variants[_fit_key] = {"starts": influence_starts, "joints": influence_joints,
 				"offsets": influence_offsets, "triangles": triangles, "owners": owners,
 				"order": face_order, "used": used_joints, "cuffs": cuff_faces.duplicate()}
+			_native_bindings[_model_key] = variants
 	_resize_pose_buffers(rig.get_bone_count())
 	if native_enabled and not native_binding:
 		_pack_skin(rig.get_bone_count())
@@ -267,7 +312,7 @@ func update(rig: Skeleton3D, hip_inverse: Transform3D) -> void:
 		native_enabled = false
 		push_warning("Garment pose data could not be processed by Zig. Using the script solver.")
 		if native_binding:
-			fit(rig, binding_sources)
+			_bind(rig, binding_sources)
 			update(rig, hip_inverse)
 			return
 	# A skinned vertex lies inside the union's bounding box because its weights sum to one.

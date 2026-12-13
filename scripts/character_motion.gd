@@ -183,7 +183,8 @@ class SkirtPanel:
 		parent = skeleton.get_bone_parent(bone)
 		waist_offset = skeleton.get_bone_global_rest(hips).affine_inverse() * skeleton.get_bone_global_rest(bone).origin
 
-func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key := "") -> void:
+func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key := "",
+		wardrobe: Dictionary = {}, shape := Vector3.INF) -> void:
 	rig = skeleton
 	_right_weapon = null
 	combat.clear()
@@ -196,7 +197,7 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key :=
 	head = rig.find_bone("J_Bip_C_Head")
 	rest_hips = rig.get_bone_rest(pelvis).origin
 	limbs.assign([Limb.new(rig, "L", 1.0), Limb.new(rig, "R", -1.0)])
-	outfit.fit(rig, sources, bind_key)
+	outfit.fit(rig, sources, bind_key, wardrobe, shape)
 	leg_scale = (limbs[0].upper_length + limbs[0].lower_length) / 0.90
 	skirt_panels.clear()
 	panel_by_joint.clear()
