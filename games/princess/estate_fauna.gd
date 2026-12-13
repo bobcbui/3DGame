@@ -62,6 +62,9 @@ const SPECIES := [
 	["熔山巨龙",preload("res://games/princess/assets/fauna/caldera.glb"),610,1.97,3.6,Move.LAVA],
 ]
 
+static func boss_name(kind: int) -> String:
+	return SPECIES[kind][0] if kind>=0 and kind<SPECIES.size() and tier(kind)==Tier.BOSS else SPECIES[6][0]
+
 static func tier(kind: int) -> Tier:
 	if kind in [6,7] or kind>=ELDER: return Tier.BOSS
 	if kind in [4,5,8,9] or kind>=36: return Tier.ELITE

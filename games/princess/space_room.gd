@@ -535,6 +535,6 @@ func _acknowledge_hunt(key: String, owner: String, loot: Array, bag: Dictionary)
 	if _available_props.has(owner):
 		var stock:=_join_stock(owner,bag.get("stock",{}),bag.get("held",{}))
 		var special:=Inventory.Specimens.for_kill(int(slip.get("region",-1)),int(slip.get("species",-1)))
-		for item in [special,Inventory.CRYSTAL_CARBINE if slip.boss else ""]:
+		for item in [special,Inventory.CRYSTAL_CARBINE if slip.boss and int(slip.get("species",-1)) in [-1,6] else ""]:
 			if not str(item).is_empty(): _available_props[owner][item]=stock[item]
 	publish_boss_report()

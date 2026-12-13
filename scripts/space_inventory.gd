@@ -291,6 +291,13 @@ func record_hunt(encounter: String, participants: Dictionary, boss: bool, region
 	if boss: next.last_boss={"encounter":encounter,"players":recipients,"species":species}
 	return commit(next) == OK
 
+static func record_beast(settings: Dictionary, species: int) -> void:
+	if species<0: return
+	var counts: Dictionary=settings.get("beast_counts",{})
+	var key:=str(species)
+	counts[key]=int(counts.get(key,0))+1
+	settings.beast_counts=counts
+
 func claim_hunt(key: String, slip: Dictionary) -> bool:
 	var boss: bool = slip.get("boss",false)
 	var award := "hunt/" + key
@@ -308,7 +315,9 @@ func claim_hunt(key: String, slip: Dictionary) -> bool:
 	var items: Array=["废墟急救包"]
 	if hat_result==OK: items.append("水纹松枝斗笠")
 	var region:=int(slip.get("region",-1))
-	var item:=Specimens.for_kill(region,int(slip.get("species",-1)))
+	var species:=int(slip.get("species",-1))
+	record_beast(next.settings,species)
+	var item:=Specimens.for_kill(region,species)
 	if region<0: item=CRYSTAL if boss else TROPHY
 	if not item.is_empty():
 		var first: bool=not next.awards.has("specimen/"+item)
@@ -316,9 +325,13 @@ func claim_hunt(key: String, slip: Dictionary) -> bool:
 		if not return_item(next,item,specimen): return false
 		next.awards["specimen/"+item]=true
 		items.append(ITEMS[item].title+" · "+Specimens.PATTERNS[specimen.pattern])
-	if boss and int(slip.get("species",-1))==7:
+	if boss and species==7:
 		if int(next.items.get(TIGER_CLOTH,0))==0 and not adjust(next,TIGER_CLOTH,1): return false
 		items.append(ITEMS[TIGER_CLOTH].title)
+	elif boss and species in [43,44,45]:
+		var bonus:=3+region
+		next.settings.practice_credits=mini(99999,int(next.settings.get("practice_credits",4))+bonus)
+		items.append("训练点 +%d"%bonus)
 	elif boss:
 		if not next.awards.has("estate_crystal_carbine_unlocked"):
 			if not adjust(next,CRYSTAL_CARBINE,1): return false

@@ -349,7 +349,7 @@ func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 func _settle_animal(game,id: int) -> void:
 	var beast:=animal(id)
 	var resident:=id<0
-	var boss:=beast.kind in [6,Wildling.TIGER]
+	var boss:=Wildling.Fauna.tier(beast.kind)==Wildling.Fauna.Tier.BOSS
 	var region:=Estate.Geo.biome(Vector2(beast.home.x,beast.home.z)) if resident else hunt_region
 	var due:=Time.get_unix_time_from_system()+(480.0 if boss else 120.0)
 	if not game.inventory.record_hunt(beast.reward_key,beast.participants,boss,region,beast.kind,beast.roles,beast.level,id if resident else 0,due): return
@@ -397,7 +397,7 @@ func _step_residents(game,delta: float) -> void:
 	if game.room.mode!=Room.Mode.HOST: return
 	herds.sync_left-=delta
 	if changed or (herds.sync_left<=0 and (not herds.live.is_empty() or herds.published)):
-		herds.sync_left=.12 if herds.live.has(herds.TIGER_ID) else .24
+		herds.sync_left=.12 if herds.live.values().any(func(b): return b.attack or b.kind==Wildling.TIGER) else .24
 		herds.published=not herds.live.is_empty()
 		var stream: Dictionary={}
 		for id: int in herds.live:
@@ -494,7 +494,7 @@ func _receive_snapshot(game, kind: String, values: Dictionary) -> void:
 			var encounter_id:=str(values.get("encounter",""))
 			if not encounter_id.is_empty() and encounter_id!=str(game.get_meta("seen_boss_report","")):
 				game.set_meta("seen_boss_report",encounter_id)
-				game._note(("白石崖白虎" if int(values.get("species",6))==Wildling.TIGER else "古岩巨像")+"讨伐结束 · L 查看队伍收获")
+				game._note(Wildling.Fauna.boss_name(int(values.get("species",6)))+"讨伐结束 · L 查看队伍收获")
 			if game._page=="quest": game._show("quest")
 		"residents":
 			for id: int in herds.live.keys():
@@ -632,11 +632,14 @@ func results(game) -> Array[String]:
 			lines.append("%s · 湖岸环道 %.2f 秒" % [game.room.members.get(id, {}).get("name", "我"), result.time / 1000.0])
 	var report: Dictionary=game.room.actor_states.get("boss_report",{}) if game.room.mode==Room.Mode.GUEST else game.inventory.data.last_boss
 	if not report.is_empty():
-		lines.append(("白石崖白虎" if int(report.get("species",6))==Wildling.TIGER else "古岩巨像")+" · 参战者与个人收获")
+		lines.append(Wildling.Fauna.boss_name(int(report.get("species",6)))+" · 参战者与个人收获")
 		for entry: Dictionary in report.players.values():
 			var loot: Array=entry.get("items",[])
 			lines.append("%s · %s%s" % [entry.name,str(entry.get("actions",""))+" · " if not str(entry.get("actions","")).is_empty() else "","、".join(loot) if not loot.is_empty() else entry.status])
-		lines.append("在马术课中可为栗子换上白虎纹马毯" if int(report.get("species",6))==Wildling.TIGER else "古岩核心可陈列于装备收藏馆的标本展台")
+		match int(report.get("species",6)):
+			Wildling.TIGER: lines.append("在马术课中可为栗子换上白虎纹马毯")
+			Wildling.Fauna.TORTOISE,Wildling.Fauna.PHOENIX,Wildling.Fauna.DRAGON: lines.append("额外训练点可在武器库中使用")
+			_: lines.append("古岩核心可陈列于装备收藏馆的标本展台")
 	lines.append("狩猎等级 Lv.%d · 沿风铃草原西侧的梅花爪印追踪白虎（Lv.18）" % game.inventory.hunter_level())
 	return lines
 

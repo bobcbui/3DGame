@@ -6,11 +6,21 @@ const GRID := 204
 const ENTER := 130.0
 const LEAVE := 161.0
 const TIGER_ID := -900000
+const GUARDIANS := {
+	TIGER_ID: [Geo.WHITE_CRAG,Wildling.TIGER,18],
+	-900001: [Vector2(-410,-1659),Wildling.Fauna.TORTOISE,10],
+	-900002: [Vector2(602,-3030),Wildling.Fauna.PHOENIX,15],
+	-900003: [Vector2(232,-4740),Wildling.Fauna.DRAGON,20],
+}
+# Every species has a guaranteed slot in the first three members of a
+# roadside group. Extra members require clearance at the edge of the site.
 const HERDS := [
-	[[0,0,0,0],[1,1,1],[0,0,4,0]],
-	[[1,1,1,9],[2,2,1,8],[4,0,0,9]],
-	[[3,3,8,3],[5,1,1,9],[2,3,3,8]],
-	[[5,5,9,8],[4,3,3,9,4],[3,5,3,8,9]]]
+	[[0,0,0,10],[10,11,16,1],[12,13,36],[14,15,4],[1,0,11]],
+	[[2,8,17],[18,19,20],[21,22,9],[23,37,38]],
+	[[3,26,25],[24,39,27],[28,29,5]],
+	[[30,31,32],[33,34,35],[40,41,5]]]
+var route_packs: Dictionary[int,Array]={}
+var habitats: Dictionary[int,Vector2]={}
 var live: Dictionary[int,Wildling]={}
 var route_sites: Dictionary[int,Vector2]={}
 var shelved: Dictionary={}
@@ -21,6 +31,9 @@ var published:=false
 
 func setup(store) -> void:
 	respawns=store.preference("herd_respawns",{}).duplicate()
+	route_sites.clear()
+	route_packs.clear()
+	habitats.clear()
 	route_sites[1]=Vector2(24,-657)
 	var distance:=0.0
 	var next_stop:=260.0
@@ -34,9 +47,24 @@ func setup(store) -> void:
 			if valid_site(point): route_sites[id]=point
 			next_stop+=185.0
 		distance+=length
+	# Keep existing roadside IDs stable for saved respawn timers.
+	route_sites[20]=Vector2(-459,-1431)
+	var cursor:=[0,0,0,0]
+	for key: int in route_sites:
+		var at:=route_sites[key]
+		var zone:=Geo.biome(at)
+		var pack: Array=HERDS[zone][cursor[zone]%HERDS[zone].size()]
+		route_packs[key]=pack
+		cursor[zone]+=1
+		for kind: int in pack.slice(0,3):
+			if not habitats.has(kind): habitats[kind]=at
+	for row: Array in GUARDIANS.values():
+		habitats[row[1]]=row[0]
 
 static func valid_site(p: Vector2) -> bool:
-	if not Geo.hunt_contains(p) or Geo.camp_at(p,43)>=0 or p.distance_to(Geo.WHITE_CRAG)<49: return false
+	if not Geo.hunt_contains(p) or Geo.camp_at(p,43)>=0: return false
+	for row: Array in GUARDIANS.values():
+		if p.distance_squared_to(row[0])<49*49: return false
 	if p.distance_to(Geo.BRIDGE)<43 or p.distance_to(Geo.FORD)<32: return false
 	if Geo.river_surface_contains(p,8.0) or not Geo.playable(p): return false
 	# The atlas shoreline can cut across the older reserve. Leave dry ground
@@ -86,15 +114,16 @@ func refresh(game,visitors: Array,delta: float) -> bool:
 	for visitor: Dictionary in visitors:
 		var p: Vector2=visitor.point
 		if not Geo.hunt_contains(p): continue
-		if p.distance_squared_to(Geo.WHITE_CRAG)<LEAVE*LEAVE:
-			_want(desired,TIGER_ID,Geo.WHITE_CRAG,Wildling.TIGER,18,p,now,visitors)
+		for guardian: int in GUARDIANS:
+			var info: Array=GUARDIANS[guardian]
+			_want(desired,guardian,info[0],info[1],info[2],p,now,visitors)
 		var sites:=_near_sites(p)
 		var sorted:=sites.keys()
 		sorted.sort_custom(func(a,b): return p.distance_squared_to(sites[a])<p.distance_squared_to(sites[b]))
 		for key: int in sorted.slice(0,3):
 			var at: Vector2=sites[key]
 			var region:=Geo.biome(at)
-			var group: Array=HERDS[region][0 if key==1 else posmod(key*7,HERDS[region].size())]
+			var group: Array=route_packs.get(key,HERDS[region][posmod(key*7,HERDS[region].size())])
 			for slot in group.size():
 				var id:=-(key*8+slot)
 				var position:=at+Vector2.from_angle(.93*key+2.35*slot)*(3.0+slot*1.3)

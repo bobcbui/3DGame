@@ -2,11 +2,39 @@ extends SceneTree
 
 const Beast := preload("res://games/princess/princess_wildling.gd")
 const Catalog := Beast.Fauna
+const Herds := preload("res://games/princess/estate_herds.gd")
+const Store := preload("res://scripts/space_inventory.gd")
 
 func _initialize() -> void:
 	verify.call_deferred()
 
+func verify_herds() -> void:
+	var store:=Store.new()
+	var herds:=Herds.new()
+	herds.setup(store)
+	assert(herds.habitats.size()==44)
+	for kind in Catalog.SPECIES.size():
+		if kind in [6,Catalog.ELDER,Catalog.NINE_TAILS,Catalog.WYRM]: continue
+		assert(herds.habitats.has(kind),Catalog.SPECIES[kind][0])
+		var point:=herds.habitats[kind]
+		assert(Herds.Geo.playable(point) and Herds.Geo.biome(point)>=0)
+		if Catalog.tier(kind)!=Catalog.Tier.BOSS:
+			assert(herds.route_packs[herds.route_sites.find_key(point)].slice(0,3).has(kind))
+	for row: Array in Herds.GUARDIANS.values():
+		var species: int=row[1]
+		if species==Beast.TIGER: continue
+		var zone:=Herds.Geo.biome(row[0])
+		var previous:=int(store.preference("practice_credits",4))
+		var slip:={"boss":true,"species":species,"region":zone,"level":row[2]}
+		for i in 2: assert(store.claim_hunt(str(species),slip))
+		assert(store.preference("practice_credits",0)==previous+3+zone)
+		assert(store.preference("beast_counts",{})[str(species)]==1)
+		assert(not store.data.awards.has("estate_crystal_carbine_unlocked"))
+	assert(store.preference("boss_count",0)==3)
+	assert(store.preference("star_crystals",0)==0)
+
 func verify() -> void:
+	verify_herds()
 	var names := {}
 	var tiers := [0,0,0]
 	var actors: Array[Beast] = []
