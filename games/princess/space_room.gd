@@ -8,7 +8,7 @@ signal world_seed_changed(value: int)
 signal visitor_left(id: String)
 signal activity_received(kind: String, values: Dictionary, actor: String)
 
-const Address := preload("res://games/cultivation/cultivation_party_address.gd")
+const Address := preload("res://engine/network/room_address.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Seed := preload("res://games/princess/estate_world_seed.gd")
 const Construction := preload("res://games/princess/space_construction.gd")
@@ -67,7 +67,7 @@ func host(port := DEFAULT_PORT) -> String:
 		return "无法监听端口 %d，可能已被占用" % port
 	mode = Mode.HOST
 	_api.multiplayer_peer = peer
-	address = Address.local_addresses(port)[0]
+	address = Address.lan_endpoint(port, Address.local_addresses(port))
 	host_id = _inventory.player_id()
 	members[host_id] = {"name": _profile.name, "build": true}
 	avatars[host_id] = _profile
@@ -78,11 +78,9 @@ func host(port := DEFAULT_PORT) -> String:
 func join(endpoint: String) -> String:
 	if mode != Mode.SOLO:
 		return "请先退出当前房间"
-	var parsed := Address.parse(endpoint)
+	var parsed := Address.parse_endpoint(endpoint, DEFAULT_PORT)
 	if parsed.is_empty():
 		return "请输入房主分享的 IP 地址和端口"
-	if not endpoint.contains(":"):
-		parsed.port = DEFAULT_PORT
 	if _inventory.commit(_inventory.snapshot()) != OK:
 		return Construction.WRITE_FAILED
 	var peer := ENetMultiplayerPeer.new()
@@ -220,22 +218,12 @@ func _peer_connected(peer_id: int) -> void:
 		return
 	var connected := _api.multiplayer_peer as ENetMultiplayerPeer
 	var remote := connected.get_peer(peer_id)
-	if remote != null and not _is_lan(remote.get_remote_address()):
+	if remote != null and not Address.is_lan(remote.get_remote_address()):
 		connected.disconnect_peer(peer_id)
 		return
 	get_tree().create_timer(JOIN_TIMEOUT).timeout.connect(func():
 		if mode == Mode.HOST and not _visiting.has(peer_id) and peer_id in _api.get_peers():
 			_api.multiplayer_peer.disconnect_peer(peer_id))
-
-static func _is_lan(host: String) -> bool:
-	host = host.to_lower().trim_prefix("::ffff:")
-	if host.contains(":"):
-		return host == "::1" or host.begins_with("fc") or host.begins_with("fd") or Address.is_link_local(host)
-	var octets := host.split(".")
-	if octets.size() != 4:
-		return false
-	return int(octets[0]) in [10, 127] or (int(octets[0]) == 192 and int(octets[1]) == 168) \
-		or (int(octets[0]) == 172 and int(octets[1]) in range(16, 32)) or (int(octets[0]) == 169 and int(octets[1]) == 254)
 
 func _peer_left(peer_id: int) -> void:
 	if mode == Mode.HOST and _visiting.has(peer_id):

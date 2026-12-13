@@ -8,7 +8,7 @@ signal driver_stopped(peer: int)
 signal member_removed(peer: int)
 signal activity_received(kind: String, values: Dictionary)
 
-const Address := preload("res://games/cultivation/cultivation_party_address.gd")
+const Address := preload("res://engine/network/room_address.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
@@ -55,15 +55,7 @@ func host(port := DEFAULT_PORT) -> String:
 		return "无法开启潮汐港房间，端口可能已被占用"
 	_scene.multiplayer_peer = transport
 	mode = Mode.HOST
-	var endpoints := Address.local_addresses(port)
-	for candidate: String in endpoints:
-		var ip: String = Address.parse(candidate).host
-		if _is_lan(ip) and (address.is_empty() or not ip.contains(":")):
-			address = candidate
-			if not ip.contains(":"):
-				break
-	if address.is_empty():
-		address = endpoints[0]
+	address = Address.lan_endpoint(port, Address.local_addresses(port))
 	members[1] = {"id": _identity.player_id(), "appearance": _appearance}
 	var vehicle: CharacterBody3D = _game._ridden_vehicle()
 	if is_instance_valid(vehicle):
@@ -74,13 +66,13 @@ func host(port := DEFAULT_PORT) -> String:
 func join(endpoint: String) -> String:
 	if mode != Mode.SOLO:
 		return "请先离开当前房间"
-	var parsed := Address.parse(endpoint)
+	var parsed := Address.parse_endpoint(endpoint, DEFAULT_PORT)
 	if parsed.is_empty():
 		return "请输入房主分享的局域网地址"
 	if _identity.ensure_saved() != OK:
 		return "无法保存联机角色标识"
 	var transport := ENetMultiplayerPeer.new()
-	var port: int = parsed.port if endpoint.contains(":") else DEFAULT_PORT
+	var port: int = parsed.port
 	if transport.create_client(parsed.host, port, 2) != OK:
 		return "无法连接这个房间"
 	mode = Mode.CONNECTING
@@ -191,22 +183,12 @@ func _peer_connected(peer: int) -> void:
 		return
 	var transport := _scene.multiplayer_peer as ENetMultiplayerPeer
 	var remote := transport.get_peer(peer)
-	if remote != null and not _is_lan(remote.get_remote_address()):
+	if remote != null and not Address.is_lan(remote.get_remote_address()):
 		transport.disconnect_peer(peer)
 		return
 	get_tree().create_timer(12.0).timeout.connect(func():
 		if mode == Mode.HOST and not members.has(peer) and peer in _scene.get_peers():
 			_scene.multiplayer_peer.disconnect_peer(peer))
-
-static func _is_lan(host: String) -> bool:
-	host = host.to_lower().trim_prefix("::ffff:")
-	if host.contains(":"):
-		return host == "::1" or host.begins_with("fc") or host.begins_with("fd") or Address.is_link_local(host)
-	var octets := host.split(".")
-	if octets.size() != 4:
-		return false
-	return int(octets[0]) in [10,127] or (int(octets[0]) == 192 and int(octets[1]) == 168) \
-		or (int(octets[0]) == 172 and int(octets[1]) in range(16,32)) or (int(octets[0]) == 169 and int(octets[1]) == 254)
 
 func _peer_left(peer: int) -> void:
 	if mode != Mode.HOST or not members.has(peer):
