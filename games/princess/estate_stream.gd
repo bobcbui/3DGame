@@ -14,6 +14,8 @@ const FLOOR_RADIUS := 1
 const LANDING_TILES := (2 * FLOOR_RADIUS + 1) * (2 * FLOOR_RADIUS + 1)
 const DECOR_RADIUS := 6
 const DETAIL_RADIUS := 2
+const FULL_RADIUS := DETAIL_RADIUS+1
+const SKYLINE := &"skyline_grid"
 static var _quay_water_detail := Rect2(Survey.Harbor.moon_street+Vector2(-38,-25),Vector2(78,89))
 static var _headwater_detail := Rect2(Survey.Harbor.moon_street+Vector2(75,8),Vector2(54,30))
 var tiles := {}
@@ -46,9 +48,9 @@ static func key_for(p: Vector2) -> Vector2i:
 func warm_landmarks(points: Array[Vector2]) -> void:
 	for point in points:
 		var key := key_for(point)
-		if not tiles.has(key):
+		if not tiles.has(key) or tiles[key].has_meta(SKYLINE):
 			queue.erase(key)
-			_load(key)
+			_load(key,true)
 
 func remote_floors(points: Array) -> void:
 	var next := {}
@@ -86,7 +88,8 @@ func plan(p: Vector2) -> void:
 			if loaded!=null:
 				var distance:=maxi(absi(k.x-center.x),absi(k.y-center.y))
 				var decoration:=loaded.get_node_or_null("Decoration")
-				if _needs_decoration(decoration,distance): queue.append(k)
+				if _needs_decoration(decoration,distance) or (distance<=FULL_RADIUS and loaded.has_meta(SKYLINE)):
+					queue.append(k)
 				elif distance>DECOR_RADIUS+1 and decoration!=null: decoration.queue_free()
 			if (loaded==null or needs_floor.has(k) != loaded.has_node("Floor")) and not queue.has(k):
 				queue.append(k)
@@ -145,17 +148,25 @@ func load_landing_chunk() -> bool:
 		return true
 	return false
 
-func _load(key: Vector2i) -> void:
+func _load(key: Vector2i, landmark := false) -> void:
+	var distance := maxi(absi(key.x-center.x),absi(key.y-center.y))
+	var distant := distance>FULL_RADIUS and not needs_floor.has(key) and not landmark
 	var tile: MeshInstance3D = tiles.get(key)
 	if tile == null:
 		tile = MeshInstance3D.new()
-		tile.mesh = _mesh(key)
+		tile.mesh = _mesh(key,distant)
+		if distant: tile.set_meta(SKYLINE,true)
 		tile.material_override = ground_material
 		tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.position = Vector3(key.x*TILE,0,key.y*TILE)
 		add_child(tile)
 		tiles[key] = tile
 		_add_water(tile,key)
+	elif not distant and tile.has_meta(SKYLINE):
+		# Promote before collision or vegetation can read it. Keep full detail
+		# until eviction to avoid rebuilding around a streaming boundary.
+		tile.mesh = _mesh(key)
+		tile.remove_meta(SKYLINE)
 	_sync_decoration(tile,key)
 	var old := tile.get_node_or_null("Floor")
 	if needs_floor.has(key) and old == null:
@@ -188,45 +199,97 @@ func _sync_decoration(tile: MeshInstance3D,key: Vector2i) -> void:
 	elif distance>DECOR_RADIUS+1 and decoration!=null:
 		decoration.queue_free()
 
-func _mesh(key: Vector2i) -> ArrayMesh:
+# A distant tile uses 16 m cells inside, but keeps the exact 4 m rim and
+# central differences of a walking tile. Indices and sample addresses are
+# shared by all chunks. Near vertices retain row order for the grass sampler.
+class GridLayout:
+	const STRIDE := STEPS+3
+	var coords: Array[Vector2i] = []
+	var taps: Array[Vector2i] = []
+	var radius := PackedInt32Array()
+	var triangles := PackedInt32Array()
+
+	static func address(p: Vector2i) -> int:
+		return (p.y+1)*STRIDE+p.x+1
+
+	func _init(step: int) -> void:
+		var ids := {}
+		for z in range(0,STEPS+1,step):
+			for x in range(0,STEPS+1,step):
+				_vertex(ids,Vector2i(x,z),step)
+		for z in range(0,STEPS,step):
+			for x in range(0,STEPS,step):
+				var a := Vector2i(x,z)
+				var b := a+Vector2i.RIGHT*step
+				var c := a+Vector2i.DOWN*step
+				var d := a+Vector2i.ONE*step
+				if step == 1 or (x>0 and z>0 and d.x<STEPS and d.y<STEPS):
+					triangles.append_array(PackedInt32Array([ids[a],ids[b],ids[c],ids[b],ids[d],ids[c]]))
+					continue
+				# Cut only the outer edge of a transition cell into four pieces.
+				var mid := _vertex(ids,a+Vector2i.ONE*(step>>1),step>>1)
+				var corners := [a,b,d,c,a]
+				var intervals := [1 if z==0 else step,1 if d.x==STEPS else step,
+					1 if d.y==STEPS else step,1 if x==0 else step]
+				for side in 4:
+					var stride: int = intervals[side]
+					var direction: Vector2i = (corners[side+1]-corners[side]).sign()
+					for offset in range(0,step,stride):
+						var p: Vector2i = corners[side]+direction*offset
+						triangles.append(mid)
+						triangles.append(_vertex(ids,p,1))
+						triangles.append(_vertex(ids,p+direction*stride,1))
+		var unique := {}
+		for i in coords.size():
+			var p := coords[i]
+			unique[p] = true
+			for dir: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				unique[p+dir*radius[i]] = true
+		taps.assign(unique.keys())
+
+	func _vertex(ids: Dictionary,p: Vector2i,step: int) -> int:
+		if ids.has(p): return ids[p]
+		var index := coords.size()
+		ids[p] = index
+		coords.append(p)
+		radius.append(1 if p.x==0 or p.y==0 or p.x==STEPS or p.y==STEPS else step)
+		return index
+
+static var _walking := GridLayout.new(1)
+static var _skyline := GridLayout.new(4)
+
+func _mesh(key: Vector2i, distant := false) -> ArrayMesh:
+	var layout := _skyline if distant else _walking
+	var origin := Vector2(key*TILE)
+	var heights := PackedFloat32Array()
+	heights.resize(GridLayout.STRIDE*GridLayout.STRIDE)
+	for coord in layout.taps:
+		heights[GridLayout.address(coord)] = Survey.elevation(origin+Vector2(coord)*Survey.CELL)
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var roads := PackedVector2Array()
 	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
-	# Reuse the heightfield samples for vertex positions and normals. Sampling each
-	# vertex's surrounding terrain independently used to recalculate the same noise
-	# many times on adjacent mesh cells and streaming tile borders.
-	var sample_stride := STEPS+3
-	var height_samples := PackedFloat32Array()
-	height_samples.resize(sample_stride*sample_stride)
-	for sample_z in range(-1,STEPS+2):
-		for sample_x in range(-1,STEPS+2):
-			var sample_point := Vector2(key*TILE)+Vector2(sample_x,sample_z)*Survey.CELL
-			height_samples[(sample_z+1)*sample_stride+sample_x+1]=Survey.elevation(sample_point)
-	for j in STEPS+1:
-		for i in STEPS+1:
-			var local := Vector2(i,j)*Survey.CELL
-			var p := Vector2(key*TILE)+local
-			var sample_index := (j+1)*sample_stride+i+1
-			var h := height_samples[sample_index]
-			vertices.append(Vector3(local.x,h,local.y))
-			var tint := Survey.plant_tint(p,h)
-			colors.append(tint)
-			roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
-			normals.append(Vector3(height_samples[sample_index-1]-height_samples[sample_index+1],
-				Survey.CELL*2.0,
-				height_samples[sample_index-sample_stride]-height_samples[sample_index+sample_stride]).normalized())
-			if i<STEPS and j<STEPS:
-				var a := j*(STEPS+1)+i
-				indices.append_array(PackedInt32Array([a,a+1,a+STEPS+1,a+1,a+STEPS+2,a+STEPS+1]))
+	for i in layout.coords.size():
+		var coord := layout.coords[i]
+		var local := Vector2(coord)*Survey.CELL
+		var p := origin+local
+		var idx := GridLayout.address(coord)
+		var h := heights[idx]
+		var dx := layout.radius[i]
+		var dz := dx*GridLayout.STRIDE
+		vertices.append(Vector3(local.x,h,local.y))
+		var tint := Survey.plant_tint(p,h)
+		colors.append(tint)
+		roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
+		normals.append(Vector3(heights[idx-dx]-heights[idx+dx],Survey.CELL*2.0*dx,
+			heights[idx-dz]-heights[idx+dz]).normalized())
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=vertices
 	arrays[Mesh.ARRAY_NORMAL]=normals
 	arrays[Mesh.ARRAY_COLOR]=colors
 	arrays[Mesh.ARRAY_TEX_UV2]=roads
-	arrays[Mesh.ARRAY_INDEX]=indices
+	arrays[Mesh.ARRAY_INDEX]=layout.triangles
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return mesh

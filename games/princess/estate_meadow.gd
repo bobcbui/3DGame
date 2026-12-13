@@ -90,7 +90,7 @@ func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> v
 			var key := Vector2i(x,z)
 			if _samples.has(key): continue
 			var tile: MeshInstance3D = tiles.get(key)
-			if tile == null:
+			if tile == null or tile.has_meta(&"skyline_grid"):
 				multimesh.visible_instance_count = 0
 				_detail.multimesh.visible_instance_count = 0
 				_center = Vector2i.MAX
