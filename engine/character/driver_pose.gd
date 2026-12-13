@@ -20,12 +20,18 @@ static func apply(driver: MorphAvatar, vehicle: Transform3D, seat: Vector3,
 	rig.set_bone_pose_rotation(motion.head, Quaternion.from_euler(Vector3(.23, -.11 * steer, .03 * steer)))
 	var rim := vehicle_to_rig * wheel
 	var axes := rim.basis.orthonormalized()
+	# The short pleated skirt shares the waist seam with the upper legs.
+	# Lower the knees a little, keeping the ankle height and foot pitch.
+	var short_skirt := driver.current_style == 1 and not driver.masculine and not driver.wardrobe_nodes.has("pants")
+	var hip_pitch := 1.37 if short_skirt else 1.46
+	var spread := .067 if short_skirt else .12
+	var knee_pitch := -.161 if short_skirt else -.33
 	for limb in motion.limbs:
 		var side := limb.side
 		# Leave space for the steering column and keep the feet within the footwell.
-		rig.set_bone_pose_rotation(limb.thigh, Quaternion(Vector3.UP, side * .12) * Quaternion(Vector3.RIGHT, 1.46))
-		rig.set_bone_pose_rotation(limb.shin, Quaternion(Vector3.RIGHT, -.33))
-		rig.set_bone_pose_rotation(limb.foot, Quaternion(Vector3.RIGHT, -.86))
+		rig.set_bone_pose_rotation(limb.thigh, Quaternion(Vector3.UP, side * spread) * Quaternion(Vector3.RIGHT, hip_pitch))
+		rig.set_bone_pose_rotation(limb.shin, Quaternion(Vector3.RIGHT, knee_pitch))
+		rig.set_bone_pose_rotation(limb.foot, Quaternion(Vector3.RIGHT, .27 - hip_pitch - knee_pitch))
 		rig.set_bone_pose_rotation(limb.toe, Quaternion.IDENTITY)
 		# Knuckles point into the wheel, thumbs along the rim. The contact sits
 		# inside the palm so the fingers can wrap around the tube.
@@ -43,34 +49,41 @@ static func apply(driver: MorphAvatar, vehicle: Transform3D, seat: Vector3,
 		var eased := upper.slerp(swing, .40)
 		rig.set_bone_pose_rotation(limb.arm, eased)
 		rig.set_bone_pose_rotation(limb.elbow, eased.inverse() * upper * rig.get_bone_pose_rotation(limb.elbow))
-		_grip(rig, limb)
-	_fold_skirt(motion)
+		_grip(rig, limb, reach, steer)
+	_fold_skirt(motion, short_skirt)
 
-static func _grip(rig: Skeleton3D, limb: Motion.Limb) -> void:
+static func _grip(rig: Skeleton3D, limb: Motion.Limb, reach: float, steer: float) -> void:
 	var side := limb.side
 	for digit in 4:
 		var first := digit * 3
 		rig.set_bone_pose_rotation(limb.finger_joints[first], Quaternion(Vector3.BACK, side * (.47 + .04 * digit)))
 		rig.set_bone_pose_rotation(limb.finger_joints[first + 1], Quaternion(Vector3.BACK, side * 1.16))
 		rig.set_bone_pose_rotation(limb.finger_joints[first + 2], Quaternion(Vector3.BACK, side * .84))
-	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(Vector3(-.18, side * .64, side * .74)))
+	# Counter the changing palm pitch at the thumb base. Shorter hands need
+	# a little more clearance to curl over the same rim without clipping.
+	var turn := -side * steer
+	var thumb_pitch := clampf(-.275 - .10 * turn - .025 * turn * turn + .55 * (reach - .56), -.47, -.14)
+	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(Vector3(thumb_pitch, side * .64, side * .74)))
 	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-.08, side * .11, side * .22)))
 	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, side * .23))
 
-static func _fold_skirt(motion: Motion) -> void:
+static func _fold_skirt(motion: Motion, short_skirt: bool) -> void:
 	# Some panels inherit a thigh, others the pelvis. Fold the front across the lap
 	# while keeping the rear against the seat, regardless of the original parent.
 	var rig := motion.rig
 	var hips := rig.get_bone_global_pose(motion.pelvis)
 	for panel in motion.skirt_panels:
 		var pivot := rig.get_bone_rest(panel.thigh).origin
-		var angle := 1.20 if panel.section == "Front" else (.89 if panel.section == "Side" else -.12)
-		var fold := Basis(Vector3.RIGHT, angle)
-		var offset := pivot + fold * (panel.waist_offset - pivot)
+		var angle := -.11 if short_skirt else -.12
+		var lift := Vector3.ZERO
 		if panel.section == "Front":
-			offset += Vector3(-panel.side * .036, .031, -.12)
+			angle = 1.11 if short_skirt else 1.20
+			lift = Vector3(-panel.side * .023, .067, -.10) if short_skirt else Vector3(-panel.side * .036, .031, -.12)
 		elif panel.section == "Side":
-			offset += Vector3(-panel.side * .060, .029, -.045)
+			angle = .94 if short_skirt else .89
+			lift = Vector3(-panel.side * .056, .074, -.068) if short_skirt else Vector3(-panel.side * .060, .029, -.045)
+		var fold := Basis(Vector3.RIGHT, angle)
+		var offset := pivot + fold * (panel.waist_offset - pivot) + lift
 		var parent := rig.get_bone_global_pose(panel.parent)
 		var pose := parent.affine_inverse() * hips * Transform3D(fold, offset)
 		rig.set_bone_pose_position(panel.bone, pose.origin)

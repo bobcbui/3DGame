@@ -33,8 +33,21 @@ func _seated(driver: MorphAvatar, kart: Kart) -> bool:
 		var target: Vector3 = Vector3.LEFT * limb.side * Kart.WHEEL_RADIUS
 		target = target.rotated(Vector3.BACK, -kart.steering * Kart.STEERING_ARC)
 		if radial.distance_to(target) > .002: return false
+		# Keep room for the skin around the thumb joint, without lifting
+		# the thumb away from the wheel. The rim tube radius is 24.5 mm.
+		var thumb := local * rig.get_bone_global_pose(limb.thumb_joints[1]).origin
+		var tip := (thumb - Kart.WHEEL_CENTER).rotated(Vector3.RIGHT, -Kart.WHEEL_TILT)
+		var clearance := Vector2(Vector2(tip.x, tip.y).length() - Kart.WHEEL_RADIUS, tip.z).length() - .0245
+		if clearance < .008 or clearance > .018: return false
 		var knee := local * rig.get_bone_global_pose(limb.shin).origin
 		if palm.y - knee.y < .16: return false
+	if driver.current_style == 1 and not driver.masculine and not driver.wardrobe_nodes.has("pants"):
+		# The pleated side panels need to overlap the hip above the raised thigh.
+		var pelvis := rig.get_bone_global_pose(driver.motion.pelvis).affine_inverse()
+		for panel in driver.motion.skirt_panels:
+			if panel.section != "Side": continue
+			var seam := pelvis * rig.get_bone_global_pose(panel.bone).origin
+			if seam.y - rig.get_bone_rest(panel.thigh).origin.y < .033: return false
 	return true
 
 func _race(world: Node3D) -> bool:
@@ -58,7 +71,7 @@ func _race(world: Node3D) -> bool:
 		for height in [0., 30., 50., 85., 100.]:
 			data.body_height = height
 			race.character.build(data)
-			for steer in [-1., 0., 1.]:
+			for steer in [-1., -.5, 0., .5, 1.]:
 				race.kart.rotation.z = -.1 * steer
 				race.kart.step(0., 20., steer, false, false)
 				race.kart.place_driver(race.character)
