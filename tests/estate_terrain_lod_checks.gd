@@ -32,20 +32,89 @@ func verify() -> void:
 		for channel in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV2]:
 			assert(full[channel][j]==far[channel][i])
 	assert(rim.size()==Stream.STEPS*4)
+	_check_grove(stream,key,indices)
 	var point := Vector2(key*Stream.TILE)+Vector2.ONE*8
 	var remote := Vector3(point.x,0,point.y)
 	var distance := point+Vector2.RIGHT*Stream.TILE*8
 	stream.plan(distance)
 	stream._load(key)
 	assert(stream.tiles[key].has_meta(Stream.SKYLINE))
-	stream.remote_floors([remote])
+	var next := remote+Vector3.RIGHT*Stream.TILE*30
+	var next_key := Stream.key_for(Vector2(next.x,next.z))
+	stream.remote_floors([remote,next])
 	stream.plan(distance)
-	assert(key in stream.queue)
-	stream._load(key)
+	# The guests' centers must beat both neighborhoods and all host scenery,
+	# including after movement re-ranks the queue.
+	for step in 2:
+		stream.plan(distance+Vector2.UP*Stream.TILE*step)
+		var centers := stream.queue.slice(Stream.LANDING_TILES,Stream.LANDING_TILES+2)
+		assert(key in centers and next_key in centers)
+		for j in range(Stream.LANDING_TILES*3):
+			assert(stream.needs_floor.has(stream.queue[j]))
+	stream.follow(distance,true)
+	assert(stream.landing_chunks_pending()==0)
+	for j in 2: stream.follow(distance)
 	assert(stream.tiles[key].has_node("Floor"))
+	assert(stream.tiles[next_key].has_node("Floor"))
 	assert(not stream.tiles[key].has_meta(Stream.SKYLINE))
 	assert(stream.tiles[key].mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==full[Mesh.ARRAY_VERTEX])
+	_check_late_planting(stream)
 	stream.free()
 	print("TERRAIN_LOD_OK full=",Stream._walking.coords.size()," distant=",vertices.size(),
 		" samples=",Stream._walking.taps.size(),"/",Stream._skyline.taps.size()," rim=",rim.size())
 	quit()
+
+func _check_grove(stream: Stream,key: Vector2i,base_indices: PackedInt32Array) -> void:
+	# Repeated splits in one cell, a seam cell and an exact diagonal. A fresh
+	# landscape must not inherit this tile's per-instance triangle indices.
+	var roots := PackedVector3Array([Vector3(18,40,19),Vector3(26,58,19),
+		Vector3(21,37,25),Vector3(6,52,8),Vector3(40,61,40)])
+	var planted := stream._mesh(key,true,roots).surface_get_arrays(0)
+	var v: PackedVector3Array = planted[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = planted[Mesh.ARRAY_INDEX]
+	assert(v.size()==Stream._skyline.coords.size()+roots.size())
+	assert(indices.size()==base_indices.size()+roots.size()*6)
+	for i in roots.size():
+		var pin := v[Stream._skyline.coords.size()+i]
+		assert(pin.distance_to(roots[i])<.04)
+	var area := 0.0
+	for i in range(0,indices.size(),3):
+		var a := v[indices[i]]
+		var b := v[indices[i+1]]
+		var c := v[indices[i+2]]
+		var twice := (c-a).cross(b-a).y
+		assert(twice>0.0)
+		area += twice*.5
+	assert(is_equal_approx(area,float(Stream.TILE*Stream.TILE)))
+	assert(stream._mesh(key,true).surface_get_arrays(0)[Mesh.ARRAY_INDEX]==base_indices)
+
+func _check_late_planting(stream: Stream) -> void:
+	# Enter the forest radius after the bare surface has already been uploaded.
+	# Read the actual rerendered triangles, independent of GPU instancing.
+	var point := Vector2(48,-1900)
+	var key := Stream.key_for(point)
+	stream.plan(point+Vector2.RIGHT*Stream.TILE*8)
+	stream._load(key)
+	var tile: MeshInstance3D = stream.tiles[key]
+	assert(tile.has_meta(Stream.SKYLINE) and not tile.has_node("Decoration"))
+	stream.plan(point+Vector2.RIGHT*Stream.TILE*5)
+	stream._load(key)
+	assert(tile.has_meta(Stream.SKYLINE) and tile.has_node("Decoration"))
+	var roots := PackedVector3Array()
+	var probe := MeshInstance3D.new()
+	stream._decorate(probe,key,true,roots)
+	probe.free()
+	assert(not roots.is_empty())
+	var arrays := tile.mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var ids: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	assert(v.size()<=Stream._skyline.coords.size()+roots.size())
+	for tree in roots:
+		var gap := INF
+		for j in range(0,ids.size(),3):
+			var hit = Geometry3D.ray_intersects_triangle(tree+Vector3.UP*100.0,
+				Vector3.DOWN,v[ids[j]],v[ids[j+1]],v[ids[j+2]])
+			if hit != null:
+				gap = absf(tree.y-hit.y)
+				break
+		assert(gap<=.041,"Unsupported tree at %s, gap %s m" % [tree,gap])

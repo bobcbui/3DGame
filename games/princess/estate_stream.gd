@@ -83,17 +83,31 @@ func plan(p: Vector2) -> void:
 			if not desired.has(k):
 				tiles[k].queue_free()
 				tiles.erase(k)
+		var remote_centers: Array[Vector2i] = []
+		var remote_neighbors: Array[Vector2i] = []
+		var scenery: Array[Vector2i] = []
 		for k: Vector2i in desired:
 			var loaded: MeshInstance3D=tiles.get(k)
+			var distance:=maxi(absi(k.x-center.x),absi(k.y-center.y))
+			var pending := loaded==null or needs_floor.has(k) != loaded.has_node("Floor")
 			if loaded!=null:
-				var distance:=maxi(absi(k.x-center.x),absi(k.y-center.y))
 				var decoration:=loaded.get_node_or_null("Decoration")
 				if _needs_decoration(decoration,distance) or (distance<=FULL_RADIUS and loaded.has_meta(SKYLINE)):
-					queue.append(k)
+					pending = true
 				elif distance>DECOR_RADIUS+1 and decoration!=null: decoration.queue_free()
-			if (loaded==null or needs_floor.has(k) != loaded.has_node("Floor")) and not queue.has(k):
-				queue.append(k)
-		queue.sort_custom(func(a: Vector2i,b: Vector2i): return a.distance_squared_to(at)<b.distance_squared_to(at))
+			if not pending: continue
+			if distance <= FLOOR_RADIUS: queue.append(k)
+			elif peers.has(k): remote_centers.append(k)
+			elif needs_floor.has(k): remote_neighbors.append(k)
+			else: scenery.append(k)
+		# A new visitor can be kilometres away. Load their current cell before
+		# the surrounding ring or any of the host's distant scenery.
+		var closer := func(a: Vector2i,b: Vector2i): return a.distance_squared_to(at)<b.distance_squared_to(at)
+		queue.sort_custom(closer)
+		queue.append_array(remote_centers)
+		queue.append_array(remote_neighbors)
+		scenery.sort_custom(closer)
+		queue.append_array(scenery)
 
 func _ensure_meadow() -> void:
 	if meadow == null:
@@ -109,7 +123,8 @@ func follow(p: Vector2, immediate := false, warm := false) -> void:
 	var until := Time.get_ticks_usec()+2400
 	while not queue.is_empty():
 		var k := queue.front() as Vector2i
-		if Time.get_ticks_usec()>until and not ((immediate or warm) and needs_floor.has(k)): break
+		if Time.get_ticks_usec()>until:
+			if not (immediate or warm) or maxi(absi(k.x-center.x),absi(k.y-center.y))>FLOOR_RADIUS: break
 		queue.pop_front()
 		_load(k)
 	_ensure_meadow()
@@ -154,8 +169,8 @@ func _load(key: Vector2i, landmark := false) -> void:
 	var tile: MeshInstance3D = tiles.get(key)
 	if tile == null:
 		tile = MeshInstance3D.new()
-		tile.mesh = _mesh(key,distant)
 		if distant: tile.set_meta(SKYLINE,true)
+		else: tile.mesh = _mesh(key)
 		tile.material_override = ground_material
 		tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.position = Vector3(key.x*TILE,0,key.y*TILE)
@@ -167,7 +182,15 @@ func _load(key: Vector2i, landmark := false) -> void:
 		# until eviction to avoid rebuilding around a streaming boundary.
 		tile.mesh = _mesh(key)
 		tile.remove_meta(SKYLINE)
-	_sync_decoration(tile,key)
+	var roots := PackedVector3Array()
+	_sync_decoration(tile,key,roots)
+	if tile.mesh == null:
+		tile.mesh = _mesh(key,true,roots)
+	elif not roots.is_empty() and tile.has_meta(SKYLINE) and tile.mesh.surface_get_array_len(0)==_skyline.coords.size():
+		# A bare skyline tile may reach the planting radius several frames
+		# later. Retain its samples and only split faces that need support.
+		var arrays := tile.mesh.surface_get_arrays(0)
+		if _fit_roots(arrays,roots): tile.mesh = _surface(arrays)
 	var old := tile.get_node_or_null("Floor")
 	if needs_floor.has(key) and old == null:
 		var floor_body := StaticBody3D.new()
@@ -188,14 +211,14 @@ static func _needs_decoration(decoration: Node, distance: int) -> bool:
 	if decoration.has_meta(Field.DISTANT): return distance <= DETAIL_RADIUS
 	return distance > DETAIL_RADIUS+1
 
-func _sync_decoration(tile: MeshInstance3D,key: Vector2i) -> void:
+func _sync_decoration(tile: MeshInstance3D,key: Vector2i,roots: PackedVector3Array) -> void:
 	var distance := maxi(absi(key.x-center.x),absi(key.y-center.y))
 	var decoration := tile.get_node_or_null("Decoration")
 	if _needs_decoration(decoration,distance):
 		if decoration != null:
 			tile.remove_child(decoration)
 			decoration.queue_free()
-		_decorate(tile,key,distance>DETAIL_RADIUS)
+		_decorate(tile,key,distance>DETAIL_RADIUS,roots)
 	elif distance>DECOR_RADIUS+1 and decoration!=null:
 		decoration.queue_free()
 
@@ -208,6 +231,7 @@ class GridLayout:
 	var taps: Array[Vector2i] = []
 	var radius := PackedInt32Array()
 	var triangles := PackedInt32Array()
+	var faces: Dictionary[Vector2i,PackedInt32Array] = {}
 
 	static func address(p: Vector2i) -> int:
 		return (p.y+1)*STRIDE+p.x+1
@@ -219,12 +243,14 @@ class GridLayout:
 				_vertex(ids,Vector2i(x,z),step)
 		for z in range(0,STEPS,step):
 			for x in range(0,STEPS,step):
+				var first := triangles.size()
 				var a := Vector2i(x,z)
 				var b := a+Vector2i.RIGHT*step
 				var c := a+Vector2i.DOWN*step
 				var d := a+Vector2i.ONE*step
 				if step == 1 or (x>0 and z>0 and d.x<STEPS and d.y<STEPS):
 					triangles.append_array(PackedInt32Array([ids[a],ids[b],ids[c],ids[b],ids[d],ids[c]]))
+					if step>1: faces[a/step] = PackedInt32Array([first,first+3])
 					continue
 				# Cut only the outer edge of a transition cell into four pieces.
 				var mid := _vertex(ids,a+Vector2i.ONE*(step>>1),step>>1)
@@ -239,6 +265,7 @@ class GridLayout:
 						triangles.append(mid)
 						triangles.append(_vertex(ids,p,1))
 						triangles.append(_vertex(ids,p+direction*stride,1))
+				faces[a/step] = PackedInt32Array(range(first,triangles.size(),3))
 		var unique := {}
 		for i in coords.size():
 			var p := coords[i]
@@ -256,15 +283,16 @@ class GridLayout:
 		return index
 
 static var _walking := GridLayout.new(1)
-static var _skyline := GridLayout.new(4)
+const SKYLINE_STEP := 4
+static var _skyline := GridLayout.new(SKYLINE_STEP)
 
-func _mesh(key: Vector2i, distant := false) -> ArrayMesh:
+func _mesh(key: Vector2i, distant := false, roots := PackedVector3Array()) -> ArrayMesh:
 	var layout := _skyline if distant else _walking
 	var origin := Vector2(key*TILE)
 	var heights := PackedFloat32Array()
 	heights.resize(GridLayout.STRIDE*GridLayout.STRIDE)
 	for coord in layout.taps:
-		heights[GridLayout.address(coord)] = Survey.elevation(origin+Vector2(coord)*Survey.CELL)
+		heights[GridLayout.address(coord)] = Survey.grid_height(origin+Vector2(coord)*Survey.CELL)
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var roads := PackedVector2Array()
@@ -290,9 +318,68 @@ func _mesh(key: Vector2i, distant := false) -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR]=colors
 	arrays[Mesh.ARRAY_TEX_UV2]=roads
 	arrays[Mesh.ARRAY_INDEX]=layout.triangles
+	if distant and not roots.is_empty(): _fit_roots(arrays,roots)
+	return _surface(arrays)
+
+static func _surface(arrays: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return mesh
+
+# Tree placements are fixed across all LODs. A 16 m triangle can miss the
+# surveyed ground at a trunk by metres. Pin its interior to the planted root
+# instead of moving the tree, resampling the tile, or changing the shared rim.
+static func _fit_roots(arrays: Array, roots: PackedVector3Array) -> bool:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var roads: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX].duplicate()
+	arrays[Mesh.ARRAY_INDEX] = indices
+	# ArrayMesh may have generated tangent data when this tile first entered
+	# view. Rebuild that derived channel with the updated vertex count.
+	arrays[Mesh.ARRAY_TANGENT] = null
+	var cuts: Dictionary[Vector2i,PackedInt32Array] = {}
+	for root in roots:
+		var point := Vector2(root.x,root.z)
+		var cell := Vector2i(point/(SKYLINE_STEP*Survey.CELL))
+		if not _skyline.faces.has(cell): continue
+		var faces: PackedInt32Array = cuts.get(cell,_skyline.faces[cell])
+		for j in faces:
+			var a := indices[j]
+			var b := indices[j+1]
+			var c := indices[j+2]
+			var va := vertices[a]
+			var vb := vertices[b]
+			var vc := vertices[c]
+			var ab := Vector2(vb.x-va.x,vb.z-va.z)
+			var ac := Vector2(vc.x-va.x,vc.z-va.z)
+			var offset := point-Vector2(va.x,va.z)
+			var area := ab.cross(ac)
+			if area<=0.00001: continue
+			var v := offset.cross(ac)/area
+			var w := ab.cross(offset)/area
+			var u := 1.0-v-w
+			if minf(u,minf(v,w))<0.: continue
+			if absf(va.y*u+vb.y*v+vc.y*w-root.y)<.04: break
+			# Keep all three new faces wound even on an exact diagonal.
+			if minf(u,minf(v,w))<.001:
+				var inset := (va+vb+vc)/3.
+				root.x = lerpf(root.x,inset.x,.003)
+				root.z = lerpf(root.z,inset.z,.003)
+			var id := vertices.size()
+			vertices.append(root)
+			normals.append((normals[a]*u+normals[b]*v+normals[c]*w).normalized())
+			colors.append(colors[a]*u+colors[b]*v+colors[c]*w)
+			roads.append(roads[a]*u+roads[b]*v+roads[c]*w)
+			indices[j+2] = id
+			if not cuts.has(cell): faces = faces.duplicate()
+			faces.append(indices.size())
+			faces.append(indices.size()+3)
+			indices.append_array(PackedInt32Array([b,c,id,c,a,id]))
+			cuts[cell] = faces
+			break
+	return vertices.size()>_skyline.coords.size()
 
 func _add_water(tile: MeshInstance3D,key: Vector2i) -> void:
 	var base := Vector2(key*TILE)
@@ -380,7 +467,7 @@ func _water_quad(surface: SurfaceTool,quad: Array,anchor: Vector3,offset: Vector
 		surface.set_uv(Vector2(sample.y,1.0 if separated else .0))
 		surface.add_vertex(Vector3(offset.x+float(corner%2)*step,sample.x,offset.y+float(corner>>1)*step))
 
-func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool) -> void:
+func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: PackedVector3Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(hash(Vector3i(key.x,key.y,Survey.SEED)))
 	var trees: Array[Transform3D] = []
@@ -394,7 +481,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool) -> void:
 	tile.add_child(decoration)
 	var midpoint := Vector2(key*TILE)+Vector2.ONE*TILE*.5
 	if Atlas.terrain_weight(midpoint)>.65:
-		_decorate_atlas(decoration,key,rng)
+		_decorate_atlas(decoration,key,rng,roots)
 		return
 	var region := Survey.biome(midpoint)
 	if region<0: return
@@ -426,7 +513,9 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool) -> void:
 			var sparse_cover:=.20 if region==0 else (.46 if region==1 else (.25 if region==2 else .12))
 			if rng.randf()>lerpf(sparse_cover,1.0,canopy_patch): continue
 			var tree_size:=rng.randf_range(.92,2.15)
-			var tree:=Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*tree_size),Vector3(offset.x,Survey.floor_at(p)-.06,offset.y))
+			var base := Vector3(offset.x,Survey.floor_at(p),offset.y)
+			if distant_tile: roots.append(base)
+			var tree:=Transform3D(Basis(Vector3.UP,rng.randf_range(0.0,TAU)).scaled(Vector3.ONE*tree_size),base-Vector3.UP*.06)
 			var roll:=rng.randf()
 			var near_river:=Survey.river_weight(p.y)>.08 and absf(p.x-Survey.river_x(p.y))<92.0
 			var model:=Field.Model.BROADLEAF
@@ -471,7 +560,7 @@ static func _open_hunt(p: Vector2) -> bool:
 static func _open_atlas(p: Vector2) -> bool:
 	return Atlas.water_kind(p)==Atlas.WATER_NONE and Atlas.road_at(p)<.08 and Meadow.atlas_open(p)
 
-func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) -> void:
+func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator,roots: PackedVector3Array) -> void:
 	var base := Vector2(key*TILE)
 	var distant := parent.has_meta(Field.DISTANT)
 	var cedars: Array[Transform3D] = []
@@ -504,6 +593,8 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator) ->
 		elif roll>0.93:
 			model = Field.Model.FLOWERS
 		var frame := Basis(Vector3.UP,rng.randf_range(0,TAU))
+		if distant and model in [Field.Model.BROADLEAF,Field.Model.PINE,Field.Model.WILLOW]:
+			roots.append(Vector3(offset.x,h,offset.y))
 		if model == Field.Model.PINE and region==8 and Atlas.upland_meadow(p)<.5:
 			cedars.append(Transform3D(frame.scaled(Vector3.ONE*scale),Vector3(offset.x,h-.055,offset.y)))
 			continue
