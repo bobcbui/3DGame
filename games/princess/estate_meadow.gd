@@ -73,6 +73,12 @@ func set_roads(segments: Array) -> void:
 	_corners.clear()
 	_center = Vector2i.MAX
 
+func reset_world() -> void:
+	_center = Vector2i.MAX
+	_samples.clear()
+	_corners.clear()
+
+
 func follow(point: Vector2, tiles: Dictionary, tile_width: int, steps: int) -> void:
 	_paint.set_shader_parameter("footsteps",point)
 	var at := Vector2i((point/Geo.CELL).floor())
@@ -172,6 +178,7 @@ static func atlas_open(p: Vector2, grass := false) -> bool:
 
 func _open(world: Node, p: Vector2, height: float, atlas: float) -> bool:
 	if height < Geo.LAKE_LEVEL+.38 or height > 222.0: return false
+	if Geo.world_plan.occupied(p, 1.5): return false
 	if atlas > .5:
 		if Geo.Atlas.water_kind(p) != Geo.Atlas.WATER_NONE and height<Geo.Atlas.water_level(p)+.28: return false
 		if Geo.Atlas.tidal_shelf_distance(p)<.83 or not atlas_open(p,true): return false

@@ -76,6 +76,7 @@ func setup(store) -> void:
 
 static func valid_site(p: Vector2) -> bool:
 	if not Geo.hunt_contains(p) or Geo.camp_at(p,43)>=0: return false
+	if Geo.world_plan.occupied(p, 9.0): return false
 	for row: Array in GUARDIANS.values():
 		if p.distance_squared_to(row[0])<49*49: return false
 	if p.distance_to(Geo.BRIDGE)<43 or p.distance_to(Geo.FORD)<32: return false

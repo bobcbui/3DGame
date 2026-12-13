@@ -12,6 +12,7 @@ const Motion := preload("res://scripts/character_motion.gd")
 const Island := preload("res://games/sdf/sdf_island.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
+const WorldSeed := preload("res://games/princess/estate_world_seed.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Construction := preload("res://games/princess/space_construction.gd")
 const Visitors := preload("res://games/princess/estate_visitors.gd")
@@ -132,7 +133,9 @@ func _create_world() -> Node3D:
 	return estate
 
 func _attach_initial_world(world: Node3D) -> void:
-	await _initial_load_step(36,"正在铺设湖岸、草甸与猎场地形")
+	await _initial_load_step(30,"第一步 · 规划二维地形、村道和建筑地块")
+	Estate.Geo.generate_world(WorldSeed.for_store(inventory))
+	await _initial_load_step(36,"第二步 · 生成三维地形与行走碰撞")
 	viewport.add_child(world)
 	# Finish only this game's 3D viewport. Menus and the HUD stay ungraded.
 	var tone := ColorRect.new()
@@ -294,6 +297,7 @@ func _finish_session_setup() -> void:
 	room.name = "SpaceRoom"
 	add_child(room)
 	room.setup(inventory, construction, character_data)
+	room.world_seed_changed.connect(_switch_world_seed)
 	_visitor_view = Visitors.new(estate, room, activities, _spawn_avatar, _attach_gear)
 	room.deliver_hunt_rewards()
 	outings.setup(self)
@@ -851,6 +855,30 @@ func _update_preview() -> void:
 	var reason:=construction.preview_at(item,_preview_position(item),yaw+_placement_angle,_moving_placement,estate.on_upper_floor(player.position))
 	if reason.is_empty() and _moving_placement.is_empty() and inventory.count(item)<=0: reason="背包内数量不足"
 	hud.build_feedback.text="%s · %d° · %s" % [Inventory.ITEMS[item].title,roundi(rad_to_deg(yaw+_placement_angle)),reason if not reason.is_empty() else "可以摆放"]
+
+func _switch_world_seed(value: int) -> void:
+	if not is_inside_tree() or not is_instance_valid(player) or Estate.Geo.world_plan.world_seed == value: return
+	var position3d := player.global_position
+	var site := Vector2(position3d.x, position3d.z)
+	var outdoors := not indoors and not underground and not _private_scene() and not _in_transit()
+	var offset := position3d.y - estate.ground(site).y if outdoors else 0.0
+	activities.herds.reset(self)
+	estate.switch_world(value, site if outdoors else Estate.SPAWN_SITE)
+	activities.herds.setup(inventory)
+	if outdoors:
+		# A new plot may now occupy the visitor's old position. Use the
+		# village entrance on the preserved through road in that case.
+		for village in Estate.Geo.world_plan.villages:
+			for plot: Dictionary in village.plots:
+				if Estate.Geo.Villages.plot_distance(site, plot) < 1.0:
+					site = village.paths[0][0]
+					offset = .12
+					break
+		player.global_position = estate.ground(site) + Vector3.UP * maxf(.08, offset)
+		_last_safe = player.global_position
+		player.velocity = Vector3.ZERO
+		_update_camera(1.0)
+
 
 func _room_changed() -> void:
 	if (_last_room_mode==Room.Mode.GUEST and room.mode==Room.Mode.SOLO) or (room.mode==Room.Mode.CONNECTING and _last_room_mode==Room.Mode.SOLO):

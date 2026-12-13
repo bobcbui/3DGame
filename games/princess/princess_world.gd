@@ -5,6 +5,7 @@ const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Trails := preload("res://games/princess/estate_trails.gd")
 const Geo := preload("res://games/princess/estate_survey.gd")
 const Scenery := preload("res://games/princess/estate_scenery.gd")
+const VillageScene := preload("res://games/princess/estate_village_scene.gd")
 const Stream := preload("res://games/princess/estate_stream.gd")
 const Lakefront := preload("res://games/princess/estate_lakefront.gd")
 const Field := preload("res://games/princess/estate_field.gd")
@@ -103,6 +104,8 @@ var sparring_post: SparringPost
 var outside := Node3D.new()
 var inside := Node3D.new()
 var stream: Stream
+var _village_roots: Dictionary[Vector2,Node3D] = {}
+var _village_check := Vector2.INF
 var practice := RangeRack.new()
 var targets: Array[Target] = []
 var environment_node: WorldEnvironment
@@ -320,6 +323,7 @@ func load_scenery(job: Dictionary) -> void:
 
 
 func prepare_scenery(point: Vector2, progress := Callable()) -> void:
+	_stream_villages(point)
 	var jobs := pending_scenery(point)
 	for index in jobs.size():
 		load_scenery(jobs[index])
@@ -329,6 +333,38 @@ func prepare_scenery(point: Vector2, progress := Callable()) -> void:
 
 func stream_scenery(point: Vector2, delta: float) -> void:
 	_scenery.step(self, point, delta)
+	if point.distance_squared_to(_village_check) > 10.*10.: _stream_villages(point)
+
+
+func _stream_villages(point: Vector2) -> void:
+	_village_check = point
+	for village in Geo.world_plan.villages:
+		var center: Vector2 = village.center
+		var d := point.distance_squared_to(center)
+		if _village_roots.has(center):
+			if d > 345.*345.: _release_village(center)
+		elif d < 290.*290.:
+			var group := Node3D.new()
+			group.name = village.name
+			outside.add_child(group)
+			_village_roots[center] = group
+			VillageScene.build(self, group, village)
+
+
+func _release_village(center: Vector2) -> void:
+	var group := _village_roots[center]
+	outside.remove_child(group)
+	group.queue_free()
+	_village_roots.erase(center)
+
+
+func switch_world(value: int, point: Vector2) -> void:
+	for center: Vector2 in _village_roots.keys(): _release_village(center)
+	stream.reset_world()
+	Geo.generate_world(value)
+	_update_lane_join()
+	stream.follow(point, true, true)
+	_stream_villages(point)
 
 
 func step_scenery(delta: float, observer: Vector3) -> void:
@@ -988,6 +1024,17 @@ func _smooth_road_line(line: Array, corner_radius: float) -> Array:
 	result.append(line[-1])
 	return result
 
+func _update_lane_join() -> void:
+	if not _road_paint: return
+	var mouth := Vector4.ZERO
+	for village in Geo.world_plan.villages:
+		var link: PackedVector2Array = village.paths[0]
+		if Geo.HUNT.has_point(link[0]):
+			mouth = Vector4(link[0].x,link[0].y,link[1].x,link[1].y)
+			break
+	_road_paint.set_shader_parameter("lane_join", mouth)
+
+
 func _get_road_paint() -> ShaderMaterial:
 	if _road_paint == null:
 		_road_paint = ShaderMaterial.new()
@@ -995,6 +1042,7 @@ func _get_road_paint() -> ShaderMaterial:
 		_road_paint.set_shader_parameter("soil_detail",preload("res://games/cultivation/assets/trail_earth.webp"))
 		_road_paint.set_shader_parameter("meadow_detail",preload("res://games/cultivation/assets/meadow_turf.webp"))
 		_road_paint.set_shader_parameter("verge_tint",Color("6f8052"))
+		_update_lane_join()
 	return _road_paint
 
 func _road_point_segment_distance(point: Vector2, a: Vector2, b: Vector2) -> float:

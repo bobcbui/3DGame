@@ -109,6 +109,18 @@ func plan(p: Vector2) -> void:
 		scenery.sort_custom(closer)
 		queue.append_array(scenery)
 
+func reset_world() -> void:
+	for tile: MeshInstance3D in tiles.values():
+		remove_child(tile)
+		tile.queue_free()
+	tiles.clear()
+	queue.clear()
+	needs_floor.clear()
+	peers.clear()
+	center = Vector2i.MAX
+	if meadow: meadow.reset_world()
+
+
 func _ensure_meadow() -> void:
 	if meadow == null:
 		meadow = Meadow.new()
@@ -286,13 +298,20 @@ static var _walking := GridLayout.new(1)
 const SKYLINE_STEP := 4
 static var _skyline := GridLayout.new(SKYLINE_STEP)
 
-func _mesh(key: Vector2i, distant := false, roots := PackedVector3Array()) -> ArrayMesh:
-	var layout := _skyline if distant else _walking
-	var origin := Vector2(key*TILE)
+# Resolve the plan in global grid coordinates before emitting vertices.
+# Full tiles, coarse rims, physics and the local map share these samples.
+func _height_patch(layout: GridLayout, origin: Vector2) -> PackedFloat32Array:
 	var heights := PackedFloat32Array()
 	heights.resize(GridLayout.STRIDE*GridLayout.STRIDE)
 	for coord in layout.taps:
 		heights[GridLayout.address(coord)] = Survey.grid_height(origin+Vector2(coord)*Survey.CELL)
+	return heights
+
+
+func _mesh(key: Vector2i, distant := false, roots := PackedVector3Array()) -> ArrayMesh:
+	var layout := _skyline if distant else _walking
+	var origin := Vector2(key*TILE)
+	var heights := _height_patch(layout, origin)
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var roads := PackedVector2Array()
@@ -308,7 +327,8 @@ func _mesh(key: Vector2i, distant := false, roots := PackedVector3Array()) -> Ar
 		vertices.append(Vector3(local.x,h,local.y))
 		var tint := Survey.plant_tint(p,h)
 		colors.append(tint)
-		roads.append(Vector2(Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0,Survey.Harbor.paving_at(p)))
+		var road := Atlas.road_at(p)*tint.a if tint.a>.001 else 0.0
+		roads.append(Vector2(maxf(road, Survey.world_plan.road_at(p)), Survey.Harbor.paving_at(p)))
 		normals.append(Vector3(heights[idx-dx]-heights[idx+dx],Survey.CELL*2.0*dx,
 			heights[idx-dz]-heights[idx+dz]).normalized())
 	var arrays := []
@@ -469,7 +489,8 @@ func _water_quad(surface: SurfaceTool,quad: Array,anchor: Vector3,offset: Vector
 
 func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: PackedVector3Array) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(hash(Vector3i(key.x,key.y,Survey.SEED)))
+	var seed_value := Survey.world_plan.world_seed if Survey.world_plan.world_seed else Survey.SEED
+	rng.seed = int(hash(Vector3i(key.x,key.y,seed_value)))
 	var trees: Array[Transform3D] = []
 	var pines: Array[Transform3D] = []
 	var willows: Array[Transform3D] = []
@@ -486,13 +507,14 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: Pack
 	var region := Survey.biome(midpoint)
 	if region<0: return
 	# Hash tile coordinates instead of laying variations in repeated diagonal bands.
-	var tile_variant := posmod(hash(Vector3i(key.x,key.y,region+Survey.SEED)),Field.VARIANTS)
+	var tile_variant := posmod(hash(Vector3i(key.x,key.y,region+seed_value)),Field.VARIANTS)
 	# The distant sample is a strict prefix of the detailed sample. Keep
 	# consuming random draws for skipped stones and flowers in the same order.
 	var sample_count := (52 if region==1 else 24) if distant_tile else (144 if region==1 else (68 if region==2 else (50 if region==3 else 64)))
 	for i in sample_count:
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
 		var p := Vector2(key*TILE)+offset
+		if Survey.world_plan.occupied(p, 3.6): continue
 		if not Survey.hunt_contains(p) or Survey.camp_at(p,27)>=0 or p.distance_to(Survey.DRINK)<14 or Survey.on_road(p,Survey.HUNT_ROAD,6.5) or Survey.on_road(p,Survey.FORD_ROAD,5.0): continue
 		if Survey.river_surface_contains(p,5.0): continue
 		var normal:=Survey.floor_normal(p)
@@ -527,6 +549,20 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: Pack
 				model=Field.Model.PINE
 			elif near_river:
 				model=Field.Model.WILLOW if roll<.58 else Field.Model.BROADLEAF
+			# Small copses on sheltered slopes, spaced clear of thresholds
+			# and the hunting trail. Use a separate sequence for stable LODs.
+			if region == 0 and Survey.world_plan.world_seed and canopy_patch > .38:
+				var copse := RandomNumberGenerator.new()
+				copse.seed = hash(Vector3i(roundi(p.x),roundi(p.y),seed_value))
+				for j in copse.randi_range(2,5):
+					var delta := Vector2.from_angle(copse.randf()*TAU) * copse.randf_range(3.,8.)
+					if not Rect2(Vector2.ZERO, Vector2.ONE*TILE).has_point(offset+delta): continue
+					var pos := p+delta
+					if not _open_hunt(pos) or Survey.floor_normal(pos).y < .81: continue
+					var at := Vector3(offset.x+delta.x,Survey.floor_at(pos),offset.y+delta.y)
+					if distant_tile: roots.append(at)
+					var canopy := Basis(Vector3.UP,copse.randf()*TAU).scaled(Vector3.ONE*copse.randf_range(.79,1.65))
+					trees.append(Transform3D(canopy,at-Vector3.UP*.06))
 			if model==Field.Model.PINE: pines.append(tree)
 			elif model==Field.Model.WILLOW: willows.append(tree)
 			else: trees.append(tree)
@@ -543,6 +579,7 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: Pack
 	for i in grass_count:
 		var offset:=Vector2(rng.randf(),rng.randf())*TILE
 		var p:=Vector2(key*TILE)+offset
+		if Survey.world_plan.occupied(p, 3.6): continue
 		if not Survey.hunt_contains(p) or Survey.camp_at(p,25)>=0 or Survey.on_road(p,Survey.HUNT_ROAD,3.35) or Survey.on_road(p,Survey.FORD_ROAD,2.45): continue
 		if Survey.river_surface_contains(p,7.0): continue
 		var size:=rng.randf_range(.72,1.28)
@@ -553,12 +590,12 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: Pack
 	if not grasses.is_empty(): Field.batch(decoration,Field.Model.GRASS,grasses,tile_variant,170.0)
 
 static func _open_hunt(p: Vector2) -> bool:
-	return Survey.hunt_contains(p) and Survey.camp_at(p,28)<0 and p.distance_to(Survey.DRINK)>13 \
+	return not Survey.world_plan.occupied(p, 2.) and Survey.hunt_contains(p) and Survey.camp_at(p,28)<0 and p.distance_to(Survey.DRINK)>13 \
 		and not Survey.on_road(p,Survey.HUNT_ROAD,6.0) and not Survey.on_road(p,Survey.FORD_ROAD,5.0) \
 		and not Survey.river_surface_contains(p,5.0)
 
 static func _open_atlas(p: Vector2) -> bool:
-	return Atlas.water_kind(p)==Atlas.WATER_NONE and Atlas.road_at(p)<.08 and Meadow.atlas_open(p)
+	return Atlas.water_kind(p)==Atlas.WATER_NONE and Atlas.road_at(p)<.08 and Meadow.atlas_open(p) and not Survey.world_plan.occupied(p, 2.)
 
 func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator,roots: PackedVector3Array) -> void:
 	var base := Vector2(key*TILE)
@@ -570,7 +607,7 @@ func _decorate_atlas(parent: Node3D,key: Vector2i,rng: RandomNumberGenerator,roo
 		var offset := Vector2(rng.randf(),rng.randf())*TILE
 		var p := base+offset
 		if Atlas.terrain_weight(p)<.62 or Atlas.water_kind(p)!=Atlas.WATER_NONE: continue
-		if Atlas.road_at(p)>.11: continue
+		if Atlas.road_at(p)>.11 or Survey.world_plan.occupied(p, 3.6): continue
 		if not Meadow.atlas_open(p) or Atlas.tidal_shelf_distance(p)<1.10: continue
 		if p.distance_squared_to(Atlas.position_of(1)) < 39.*39.: continue
 		var region := Atlas.region_at(p)

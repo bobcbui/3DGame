@@ -4,6 +4,7 @@ render_mode world_vertex_coords;
 #include "res://games/princess/assets/lakeside_flagstones.gdshaderinc"
 
 varying vec2 road_position;
+uniform vec4 lane_join = vec4(0.0);
 uniform sampler2D soil_detail : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D meadow_detail : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec4 verge_tint : source_color = vec4(0.39, 0.47, 0.31, 1.0);
@@ -41,6 +42,13 @@ void fragment() {
 	float earth_path = smoothstep(0.02, 0.15, COLOR.r - COLOR.b);
 	float pebbles = smoothstep(0.68, 0.90, pebble_field);
 	float edge = smoothstep(0.0, 1.0, abs(COLOR.a * 2.0 - 1.0));
+	// Merge the earth shoulder into the generated meadow lane at its mouth.
+	vec2 lane = lane_join.zw - lane_join.xy;
+	if (dot(lane,lane) > .01) {
+		vec2 r = road_position - lane_join.xy;
+		vec2 delta = r - lane * clamp(dot(r,lane) / dot(lane,lane), 0., 1.);
+		edge *= smoothstep(1.85, 3.6, length(delta));
+	}
 	float edge_wear = soil_noise(road_position * 0.42 + vec2(11.0, 37.0));
 	// Keep the trail warm and sunlit, with the authored earth texture adding detail
 	// instead of overpowering the hand-painted path color.

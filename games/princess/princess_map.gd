@@ -52,6 +52,7 @@ var interior_map := ""
 var local_position := Vector2.ZERO
 var local_marks := PackedVector2Array()
 var _wildlife := PackedVector3Array()
+var _chart_seed := -1
 var _local_chart: ImageTexture
 var _local_bounds := Rect2()
 var _local_samples: Dictionary[Vector2i,Vector4] = {}
@@ -208,6 +209,7 @@ func _draw() -> void:
 			_draw_harbor_route(frame)
 			_draw_gondola_route(frame)
 		_draw_atlas_crossings(frame)
+		_draw_villages(frame)
 	if inside: _draw_floor(frame,World.Villa.stair,Color("936c48"))
 	if _atlas_overview() and _scale()<1.0:
 		_draw_atlas_regions(frame)
@@ -256,7 +258,47 @@ static func _chart_texture() -> Texture2D:
 	return _atlas_chart
 
 
+func _draw_villages(frame: Rect2) -> void:
+	var pixels_per_metre := _scale() / Atlas.METRES_PER_PIXEL if _atlas_overview() else _scale()
+	var visible_sites := frame.grow(pixels_per_metre * 60.0)
+	for village in Geo.world_plan.villages:
+		var center: Vector2 = village.center
+		var pos := project(center)
+		if not visible_sites.has_point(pos): continue
+		if pixels_per_metre >= .36:
+			for index in village.paths.size():
+				var path: PackedVector2Array = village.paths[index]
+				var width := maxf(1.3, 2. * Geo.Villages.road_half_width(index) * pixels_per_metre)
+				for i in range(1, path.size()):
+					_draw_line(frame, path[i-1], path[i], Color("efd099"), width)
+			for plot: Dictionary in village.plots:
+				_draw_plot(frame, plot)
+		if pixels_per_metre >= .12:
+			_draw_pin(frame, center, village.name)
+		elif frame.grow(-5).has_point(pos):
+			draw_circle(pos, 3.5, SHADOW)
+			draw_circle(pos, 2.3, Color("f1c486"))
+
+
+func _draw_plot(frame: Rect2, plot: Dictionary) -> void:
+	var roof := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2.ONE,Vector2(-1,1)]:
+		roof.append(project(plot.center + (corner * Vector2(plot.half)).rotated(-plot.yaw)))
+	# A footprint may straddle the minimap's edge. Clip before drawing it.
+	var clip := PackedVector2Array([frame.position, Vector2(frame.end.x,frame.position.y),
+		frame.end, Vector2(frame.position.x,frame.end.y)])
+	for polygon in Geometry2D.intersect_polygons(roof, clip):
+		draw_colored_polygon(polygon, Color("985c40"))
+		polygon.append(polygon[0])
+		draw_polyline(polygon, Color("ffd999"), 1.0, true)
+
+
 func _draw_surface(frame: Rect2) -> void:
+	if _chart_seed != Geo.world_plan.world_seed:
+		_chart_seed = Geo.world_plan.world_seed
+		_local_bounds = Rect2()
+		_local_samples.clear()
+		_relief = null
 	if not overview:
 		_update_local_chart(frame)
 		_draw_chart(frame,_local_chart,_local_bounds)
