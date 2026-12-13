@@ -51,14 +51,81 @@ New-Fixture stalled_checks @'
     quit()
 '@
 New-Fixture photo_checks @'
-    assert(DisplayServer.get_name() != "headless")
+    assert(DisplayServer.get_name() != "headless", "Graphics required")
     print("PHOTO_OK")
+    quit()
+'@
+New-Fixture fence_checks @'
+    # if DisplayServer.get_name() != "headless":
+    await RenderingServer.frame_post_draw
+    print("FENCE_OK")
+    quit()
+'@
+New-Fixture readback_checks @'
+    var view := SubViewport.new()
+    var image := view.get_texture().get_image()
+    print("READBACK_OK")
+    quit()
+'@
+New-Fixture pixel_checks @'
+    var renderer := DisplayServer.get_name() != "headless"
+    if renderer:
+        await RenderingServer.frame_post_draw
+        assert(root.get_texture().get_image().get_pixel(0, 0).a > 0)
+    print("PIXEL_OK")
+    quit()
+'@
+New-Fixture optional_checks @'
+    if DisplayServer.get_name() != "headless":
+        await RenderingServer.frame_post_draw
+    print("OPTIONAL_OK")
+    quit(0)
+func helper() -> void:
+    print("UNRELATED_RENDER_OK")
+'@
+New-Fixture gallery_checks @'
+    var args := OS.get_cmdline_user_args()
+    if args.is_empty():
+        print("GALLERY_OK")
+    else:
+        await capture(args[0])
+    quit()
+func capture(folder: String) -> void:
+    await RenderingServer.frame_post_draw
+    root.get_texture().get_image().save_png(folder.path_join("gallery.png"))
+    print("GALLERY_RENDER_OK")
+'@
+New-Fixture estate_quake_checks @'
+    print("OTHER failures=0")
+    quit()
+'@
+New-Fixture cultivation_trade_checks @'
+    print("MORPH_CULTIVATION_TRADE_OK")
     quit()
 '@
 
 $runner = "$tools/run_godot_tests.ps1"
-$plans = & $runner -List
-if (($plans | Where-Object RequiresGraphics).Test -ne 'photo_checks') { throw 'Graphics classification failed' }
+$plans = @{}
+foreach ($plan in (& $runner -List)) { $plans[$plan.Test] = $plan }
+foreach ($name in 'photo_checks','fence_checks','readback_checks') {
+    if (-not $plans[$name].RequiresGraphics -or $plans[$name].Mode -ne 'Graphics') { throw "Missed required graphics: $name" }
+}
+if ($plans.pixel_checks.RequiresGraphics -or $plans.pixel_checks.Mode -ne 'Graphics') { throw 'Pixel check should prefer graphics' }
+if ($plans.optional_checks.Mode -ne 'Headless' -or $plans.gallery_checks.Mode -ne 'Headless') { throw 'Enabled optional screenshots' }
+if ('GALLERY_OK' -cnotmatch $plans.gallery_checks.Expected) { throw 'Wrong logic marker' }
+$gallery = & $runner gallery_checks -List -ScriptArgs 'output folder'
+if ($gallery.Mode -ne 'Graphics' -or 'GALLERY_RENDER_OK' -cnotmatch $gallery.Expected -or 'GALLERY_OK' -cmatch $gallery.Expected) {
+    throw 'Gallery request did not select the render branch'
+}
+$optional = & $runner optional_checks -List -Mode Graphics -ScriptArgs 'other argument'
+if ('OPTIONAL_OK' -cnotmatch $optional.Expected) { throw 'Unrelated helper replaced the final marker' }
+$trade = & $runner cultivation_trade_checks -List -ScriptArgs guest,folder,2345
+if ('MORPH_CULTIVATION_TRADE_PARTY_GUEST_OK' -cnotmatch $trade.Expected -or 'MORPH_CULTIVATION_TRADE_PARTY_HOST_OK' -cmatch $trade.Expected) {
+    throw 'Wrong party role marker'
+}
+if ('OTHER failures=0' -cmatch $plans.estate_quake_checks.Expected -or 'ESTATE_QUAKE failures=0' -cnotmatch $plans.estate_quake_checks.Expected) {
+    throw 'Ambiguous failure count marker'
+}
 $before = $env:APPDATA
 & $runner -Godot $Godot -Tests 'success_checks,tests/success_checks.gd,res://tests/partial_checks.gd,dirty_checks,exit_checks,stalled_checks' -ScriptArgs 'folder one','--second' -TimeoutSeconds 3 -OutputRoot "$workspace/results"
 if ($LASTEXITCODE -ne 1 -or $env:APPDATA -ne $before) { throw 'Wrong status or changed parent APPDATA' }

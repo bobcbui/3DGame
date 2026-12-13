@@ -6,6 +6,7 @@
 -List 只列出运行模式和预期成功标记。不指定脚本时列出顶层 *_checks.gd。
 -Tests 接受脚本名、tests/ 路径或 res://tests/ 路径。命令行可用逗号分隔。
 -ScriptArgs 传给 -- 后的游戏脚本，-GodotArgs 传给引擎。多项共用这些参数。
+-Mode Auto 为强制渲染和独立像素检查选择 Graphics。可选截图默认不启用，传入输出目录时启用。
 -SuccessPattern 是匹配单行日志的正则表达式，可覆盖脚本的默认成功标记。
 默认在 build/godot-tests 下生成每次运行的 summary.json 和每项的三份日志。
 .EXAMPLE
@@ -33,54 +34,95 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
 
 function Get-SuccessPattern([string]$Name, [string]$Source, [string]$Display) {
     if ($SuccessPattern) { return $SuccessPattern }
+    $role = if ($ScriptArgs.Count -and $ScriptArgs[0] -cin 'host','guest') { $ScriptArgs[0].ToUpperInvariant() }
     # Older checks use summaries instead of a literal *_OK token.
     switch -Regex ($Name) {
-        '^character_dna_checks$' { return '^Character DNA: .*checks passed' }
-        '^sdf_(avatar|avatar_fit|native)_checks$' { return '^SDF (avatar|fit|native) checks: 0 failures' }
+        '^character_dna_checks$' { return '^Character DNA: .*checks passed$' }
+        '^sdf_(avatar|avatar_fit|native)_checks$' { return '^SDF ' + ($Matches[1] -replace 'avatar_fit','fit') + ' checks: 0 failures$' }
         '^runtime_checks$' { return '^MORPH_RUNTIME_CHECKS_OK\b' }
         '^estate_projectile_checks$' { return '^estate projectile OK\b' }
-        '^estate_(crane_strike|moth_cast|owl_dive|quake|harbor_foundation)_checks$|^hat_crown_render_checks$' { return '\bfailures=0\b' }
-        '^estate_(parasol|pond_turtle)_pose_checks$' { return '^ESTATE_(PARASOL|POND_TURTLE)_POSE ' }
+        '^(estate_(crane_strike|moth_cast|owl_dive|quake))_checks$' { return '^' + $Matches[1].ToUpperInvariant() + ' failures=0$' }
+        '^estate_harbor_foundation_checks$' { return '^HARBOR_FOUNDATIONS plots=\d+ .* failures=0$' }
+        '^hat_crown_render_checks$' { return '^MORPH_HAT_CROWN_RENDER samples=\d+ inspected=\d+ failures=0$' }
+        '^(estate_(parasol|pond_turtle)_pose)_checks$' { return '^' + $Matches[1].ToUpperInvariant() + ' ' }
         '^gait_checks$' { return '^rig=1 .* hz=60 ' }
         '^windows_remote_camera_checks$' {
             if ($Display -eq 'Headless') { return '^RDP_ABSOLUTE_REPLAY_OK\b' }
             return '^WINDOWS_RDP_CAMERA_OK\b'
         }
         '^gaussian_checks$' { if ($Display -eq 'Graphics') { return '^GAUSSIAN_RENDER_OK\b' } }
-        '^cultivation_party_checks$' { return '^MORPH_CULTIVATION_PARTY_(HOST|GUEST)_OK\b' }
+        '^cultivation_party_checks$' { return '^MORPH_CULTIVATION_PARTY_' + ($role ?? '(HOST|GUEST)') + '_OK\b' }
+        '^cultivation_(field_art|trade)_checks$' {
+            if ($role -and $ScriptArgs.Count -eq 3) {
+                $kind = if ($Matches[1] -eq 'field_art') { 'FIELD' } else { 'TRADE' }
+                return "^MORPH_CULTIVATION_$($kind)_PARTY_$($role)_OK\b"
+            }
+        }
     }
     # Several checks print intermediate markers and define more helpers after
     # quit(). Require the last marker in the main flow, not the first success.
-    $pattern = '(?m)^[^#\r\n]*\bprint\(\s*["'']([A-Z][A-Z0-9_%s]*_OK)\b'
+    $pattern = '(?m)^[ \t]*(?:if[ \t]+[^#\r\n]+:[ \t]*)?print\(\s*["'']([A-Z][A-Z0-9_%s]*_OK)\b'
     $markers = [regex]::Matches($Source, $pattern)
     if ($markers.Count -eq 0) { return $null }
-    if ($ScriptArgs.Count -and $Source -match 'print\("(\w+_RENDER_OK)\b' -and $Name -ne 'gaussian_checks') {
-        return '^' + $Matches[1] + '\b'
-    }
-    $finish = [regex]::Match($Source, '(?m)^\s*quit\(\)')
+    $finish = [regex]::new('(?m)^[ \t]*quit\(\s*0?\s*\)').Match($Source, $markers[0].Index)
     $last = $markers[0]
     foreach ($marker in $markers) {
         if ($finish.Success -and $marker.Index -gt $finish.Index) { break }
         $last = $marker
     }
-    return '^' + $last.Groups[1].Value.Replace('%s','\w+') + '\b'
+    $token = $last.Groups[1].Value
+    if ($ScriptArgs.Count -and $ScriptArgs[0] -and $Display -eq 'Graphics') {
+        # Only the paired gallery token can replace the main success marker.
+        $render = $token -replace '_OK$','_RENDER_OK'
+        foreach ($marker in $markers) {
+            if ($marker.Groups[1].Value -ceq $render) { return '^' + $render + '\b' }
+        }
+    }
+    return '^' + $token.Replace('%s',($role ?? '\w+')) + '\b'
+}
+
+function Get-GraphicsPolicy([string]$Name, [string]$Source) {
+    # Required blocks a forced headless run. Preferred still offers a reduced
+    # logic-only path when a caller explicitly selects Headless.
+    $driver = 'DisplayServer\.get_name\(\)\s*'
+    if ($Source -match ('assert\(\s*' + $driver + '!=\s*["'']headless["'']\s*[,)]') -or
+        $Source -match ($driver + '==\s*["'']headless["'']\s*:\s*(push_error|printerr|quit\(1\))') -or
+        $Name -match '_(review|capture)$' -or
+        $Name -in @('estate_field_bench','estate_view_bench','hairstyle_atlas','render_portraits','render_preview')) {
+        return 'Required'
+    }
+    if ($Name -eq 'windows_remote_camera_checks' -and $ScriptArgs -contains '--simulate-rdp') { return 'Preferred' }
+    if ($Source -notmatch '\bawait\s+RenderingServer\.frame_(pre|post)_draw\b|\.get_texture\(\)\s*\.get_image\(') {
+        return 'Optional'
+    }
+    # A frame fence never fires on Godot's dummy renderer. Many game checks
+    # put the fence in a helper, but gate the call on the driver or a photo path.
+    $guarded = $Source -match ($driver + '[!=]=\s*["'']headless["'']')
+    $gallery = $Name -notmatch '_lan_' -and $Source -match 'get_cmdline_user_args\(' -and
+        $Source -match '\.save_(png|jpg|webp|exr)\('
+    $requested = $gallery -and $ScriptArgs.Count -and $ScriptArgs[0]
+    switch ($Name) {
+        'cultivation_waterworks_checks' { $requested = $ScriptArgs.Count -gt 1 -and $ScriptArgs[1] }
+        'estate_staff_motion_checks' { $requested = $ScriptArgs -ccontains 'review' }
+        'estate_star_pose_checks' { $requested = $ScriptArgs -ccontains 'review' }
+        'estate_swim_checks' { if ($ScriptArgs -ccontains 'frames') { return 'Required' } }
+    }
+    if (-not $guarded -and (-not $gallery -or $requested)) { return 'Required' }
+    # Standalone pixel comparisons check something a logic-only run skips.
+    # Screenshots taken alongside gameplay stay opt-in.
+    if ($requested -or ($Source -match '\.get_pixelv?\(' -and $Source -notmatch '\.save_')) { return 'Preferred' }
+    return 'Optional'
 }
 
 function Get-TestPlan([string]$Name) {
     $name = $Name.Trim().Replace('\','/') -replace '^(res://|\./)?tests/', '' -replace '\.gd$', ''
     if ($name -notmatch '^[\w-]+(/[\w-]+)*$') { throw "Expected a script under tests/: $Name" }
     $source = [IO.File]::ReadAllText("$root/tests/$name.gd")
-    # Mandatory graphics checks and optional screenshot branches are distinct.
-    $required = $source -match 'assert\(\s*DisplayServer\.get_name\(\)\s*!=\s*"headless"\s*\)' -or
-        $source -match 'DisplayServer\.get_name\(\)\s*==\s*"headless":\s*(push_error|printerr|quit\(1\))' -or
-        $name -match '_(review|capture)$' -or
-        $name -in @('estate_field_bench','estate_view_bench','hairstyle_atlas','render_portraits','render_preview')
-    $gallery = $ScriptArgs.Count -and $name -notmatch '_lan_' -and
-        $source -match 'get_cmdline_user_args\(' -and $source -match 'frame_post_draw|get_texture\(\)\.get_image\('
-    $graphics = $required -or $gallery -or $name -eq 'gaussian_checks' -or $ScriptArgs -contains '--simulate-rdp'
-    $display = if ($Mode -ne 'Auto') { $Mode } elseif ($graphics) { 'Graphics' } else { 'Headless' }
+    $source = $source -replace '(?m)(^|[ \t]+)#[^\r\n]*',''
+    $policy = Get-GraphicsPolicy $name $source
+    $display = if ($Mode -ne 'Auto') { $Mode } elseif ($policy -ne 'Optional') { 'Graphics' } else { 'Headless' }
     $expected = Get-SuccessPattern $name $source $display
-    [pscustomobject]@{ Test = $name; Mode = $display; RequiresGraphics = $required; Expected = $expected }
+    [pscustomobject]@{ Test = $name; Mode = $display; RequiresGraphics = $policy -eq 'Required'; Expected = $expected }
 }
 
 function Invoke-GodotProcess($Plan, [string]$Folder, $Result) {
