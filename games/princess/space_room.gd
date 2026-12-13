@@ -4,11 +4,13 @@ extends Node
 signal changed
 signal message(text: String)
 signal positions_changed
+signal world_seed_changed(value: int)
 signal visitor_left(id: String)
 signal activity_received(kind: String, values: Dictionary, actor: String)
 
 const Address := preload("res://games/cultivation/cultivation_party_address.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
+const Seed := preload("res://games/princess/estate_world_seed.gd")
 const Construction := preload("res://games/princess/space_construction.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Harbor := Construction.Estate.Geo.Harbor
@@ -27,6 +29,8 @@ var members := {}
 var avatars := {}
 var positions := {}
 var actor_states := {}
+var world_seed := Seed.FALLBACK
+var _local_seed := Seed.FALLBACK
 var _visiting: Dictionary[int, String] = {}
 var _available_props: Dictionary[String, Dictionary] = {}
 var _api: SceneMultiplayer
@@ -39,6 +43,8 @@ var _leaving := false
 
 func setup(inventory: Inventory, construction: Construction, character: Dictionary) -> void:
 	_inventory = inventory
+	_local_seed = Seed.for_store(inventory)
+	world_seed = _local_seed
 	_construction = construction
 	_construction.finish_edits()
 	_profile = Profile.validate(character)
@@ -110,9 +116,16 @@ func leave() -> void:
 	actor_states.clear()
 	host_id = ""
 	address = ""
+	_use_world_seed(_local_seed)
 	_construction.apply_snapshot(_inventory.data.placements)
 	changed.emit()
 	positions_changed.emit()
+
+func _use_world_seed(value: int) -> void:
+	if world_seed != value:
+		world_seed = value
+		# Listeners must switch the ground before the corresponding props are placed.
+		world_seed_changed.emit(value)
 
 func can_build() -> bool:
 	if mode in [Mode.SOLO, Mode.HOST]:
@@ -282,6 +295,7 @@ func _hello(id: String, token: String, appearance: Dictionary, stock: Dictionary
 	avatars[id] = avatar
 	var snapshot := actor_states.duplicate()
 	snapshot["estate_clock"] = {"hour": _construction.estate.clock.hours()}
+	snapshot["estate_world"] = {"seed": world_seed}
 	_receive_world.rpc_id(peer, host_id, members, avatars, _construction.rows, snapshot)
 	_publish()
 	_replay_refunds()
@@ -309,13 +323,19 @@ func _rejected(reason: String) -> void:
 func _receive_world(owner: String, roster: Dictionary, appearances: Dictionary, placements: Dictionary, state: Dictionary) -> void:
 	if mode != Mode.CONNECTING or not Inventory.valid_id(owner):
 		return
+	var world: Variant = state.get("estate_world", {"seed": Seed.FALLBACK})
+	if not world is Dictionary or not Seed.valid(world.get("seed")):
+		_rejected("房主的地图种子无效")
+		return
 	host_id = owner
 	members = roster
 	avatars = appearances
 	actor_states = state.duplicate()
+	actor_states.erase("estate_world")
 	if actor_states.has("estate_clock"):
 		_construction.estate.clock.follow_host(float(actor_states.estate_clock.get("hour", -1.0)))
 		actor_states.erase("estate_clock")
+	_use_world_seed(int(world.seed))
 	_construction.apply_snapshot(placements)
 	mode = Mode.GUEST
 	changed.emit()
@@ -461,7 +481,7 @@ func _mirror_positions(next: Dictionary) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _report_activity(kind: String, values: Dictionary) -> void:
 	var id := str(_visiting.get(_api.get_remote_sender_id(), ""))
-	if not id.is_empty() and values.size() <= 8 and kind != "estate_clock":
+	if not id.is_empty() and values.size() <= 8 and kind not in ["estate_clock", "estate_world"]:
 		activity_received.emit(kind, values, id)
 
 @rpc("authority", "call_remote", "reliable")
