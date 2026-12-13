@@ -14,6 +14,7 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
     const source = args[0].view(V3);
     const s = args[1].view(f64);
     const flags = args[2].integer();
+    const facial_surface = flags & 4 != 0;
     if (s.len != 22) return 0;
     const dest = out.alloc(V3, 0, source.len) orelse return 0;
     for (source, dest) |original, *v| {
@@ -23,7 +24,8 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             const anchor = s[3] + 0.07;
             if (p.y < anchor) p.y = @floatCast(anchor + (@as(f64, p.y) - anchor) * s[1]);
         }
-        if (p.y >= s[2] - 0.03 and @abs(p.x) <= 0.25) {
+        // Keep the contour continuous below the head bone's blend envelope.
+        if ((facial_surface or p.y >= s[2] - 0.03) and @abs(p.x) <= 0.25) {
             const face = b.smooth(s[2] - 0.03, s[2] + 0.05, p.y);
             const ex = @as(f64, @abs(p.x)) - s[4];
             const ey = @as(f64, p.y) - s[3];
@@ -39,7 +41,7 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             const mouth = @exp(-fourth(@as(f64, p.x) / 0.034) - fourth((@as(f64, p.y) - s[5]) / 0.020));
             p.x = @floatCast(p.x * (1 + s[13] * mouth));
             p.y = @floatCast(p.y + @abs(p.x) * s[14] * mouth);
-            if (flags & 4 != 0 and original.z < -0.032) {
+            if (facial_surface and original.z < -0.032) {
                 const front = b.smooth(0.032, 0.072, -original.z);
                 const cheek = @exp(-sq((@as(f64, @abs(original.x)) - 0.061) / 0.032) - sq((@as(f64, original.y) - s[5] - 0.019) / 0.029));
                 const fullness = s[19] * cheek * front;

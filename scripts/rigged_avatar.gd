@@ -674,7 +674,10 @@ func _deform(original: Vector3, role: String) -> Vector3:
 			if not masculine and settings.bangs == 2:
 				length_scale *= 0.52
 			p.y = anchor + (p.y - anchor) * length_scale
-	if p.y < head_y - 0.03 or absf(p.x) > 0.25:
+	# The jaw extends below the head joint's influence on all three rigs.
+	# Cull non-face geometry here, but keep the chin joined to the cheeks.
+	var facial_surface := role.contains("Face") or role.contains("Eye")
+	if (not facial_surface and p.y < head_y - 0.03) or absf(p.x) > 0.25:
 		return p
 	var face_weight := smoothstep(head_y - 0.03, head_y + 0.05, p.y)
 	var ex := absf(p.x) - eye_x
@@ -692,7 +695,7 @@ func _deform(original: Vector3, role: String) -> Vector3:
 	var mouth_weight := exp(-pow(p.x / 0.034, 4) - pow((p.y - mouth_y) / 0.020, 4))
 	p.x *= 1.0 + (float(settings.mouth_width) - 45) * 0.004 * mouth_weight
 	p.y += absf(p.x) * (float(settings.smile) - 60) * 0.003 * mouth_weight
-	if (role.contains("Face") or role.contains("Eye")) and original.z < -0.032:
+	if facial_surface and original.z < -0.032:
 		var front := smoothstep(0.032, 0.072, -original.z)
 		var cheek := exp(-pow((absf(original.x) - 0.061) / 0.032, 2) - pow((original.y - mouth_y - 0.019) / 0.029, 2))
 		var fullness := (CHEEK_PROJECTION + (float(settings.get("cheek_fullness", 50.0)) - 50.0) * 0.00023) * cheek * front
