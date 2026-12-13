@@ -1786,7 +1786,7 @@ func _refresh() -> void:
 		if not hint.is_empty(): hud.task.text+="\n"+hint
 	hud.firearm_caption = firearm.caption()+(" · 试用" if not _trial.is_empty() else "")
 	hud.active_slot=Armory.slot_for(_gear_id())
-	hud.growth.text="Lv.%d  ·  %s  ·  战力 %d"%[inventory.hunter_level(),inventory.experience_caption(),armory.power(_gear_id())]
+	hud.update_growth(inventory,armory.power(_gear_id()))
 	hud.update_combat(combat,firearm.reload_left > 0.0,_page.is_empty() and not indoors and not underground and not mounted and not activities.car and not _in_transit(),health,mounted)
 	hud.aim_mark.visible = _locked and _ranged_ready() and not _aim
 	if holstered and not mounted: hud.weapon.text="已收起 · X 拔出"
@@ -1821,7 +1821,7 @@ func _refresh() -> void:
 		prompt = "F  返回"+Caves.Atlas.source_point(int(portal.place)).name if underground else "F  进入"+Caves.room_name(int(portal.room))
 	if _charge_held:
 		prompt = "松开左键释放" if _charge_time >= CHARGE_SECONDS else "蓄力中…"
-	hud.update_prompt(prompt if _page.is_empty() and not building else "",_charge_held)
+	hud.update_prompt(prompt if _page.is_empty() and not building else "",_charge_held,int(_bindings.get("interact",KEY_F)))
 	hud.update_map(map_point,inside_castle,yaw,upstairs,underground)
 	var spots:=PackedVector2Array()
 	if dungeons.active():
@@ -1834,6 +1834,7 @@ func _refresh() -> void:
 		hud.mini.show_interior("room",player.position,spots)
 	else:
 		hud.mini.show_interior("",Vector3.ZERO,spots)
+	hud.mini.set_wildlife(activities.herds.live)
 
 func _exit_tree() -> void:
 	if outings.ready: outings.cargo.persist()

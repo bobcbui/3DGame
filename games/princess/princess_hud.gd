@@ -109,6 +109,7 @@ var _room_leave: Button
 var _room_copy: Button
 var _build_items: Dictionary[String, Button] = {}
 var combat_row: VBoxContainer
+var _prompt_plate: PanelContainer
 var _prompt: Button
 var _prompt_key: Label
 var _map_caption: Label
@@ -133,6 +134,7 @@ var _page_title: Label
 var _page_body: VBoxContainer
 var _skill_slots: Array[HotbarSlot] = []
 var _weapon_buttons: Array[Button] = []
+var _highlighted_slot := -1
 var _skill_art: Array[Array] = [[], []]
 var _waypoints: Array[Vector2] = [Vector2.INF, Vector2.INF, Vector2.INF, Vector2.INF]
 
@@ -383,9 +385,12 @@ func _build_skills() -> void:
 func _build_prompts() -> void:
 	_prompt = _shortcut("", "F", "", interaction_requested.emit)
 	_prompt.name = "InteractionPrompt"
-	_mount(_prompt, PRESET_CENTER_BOTTOM)
+	_prompt_plate = _card(_prompt,Vector2(6,1))
+	_mount(_prompt_plate, PRESET_CENTER_BOTTOM)
 	hint = _prompt.find_child("Caption", true, false) as Label
 	_prompt_key = _prompt.find_child("Keycap", true, false) as Label
+	_prompt_key.add_theme_color_override("font_color", Style.HUD_LIGHT)
+	_prompt_plate.hide()
 	_prompt.hide()
 	notice = _readout("", 17)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -471,7 +476,7 @@ func _layout() -> void:
 	_place(build_catalog, Vector2(edge, -bottom - build_height), Vector2(side_width, build_height))
 	_place(build_help, Vector2(-edge - side_width, -bottom - build_height), Vector2(side_width, build_height))
 	_place(combat_row, Vector2(-combat_width*.5, -bottom - combat_min.y), Vector2(combat_width, combat_min.y))
-	_place(_prompt, Vector2(-129, -bottom - combat_min.y - 51), Vector2(258, 39))
+	_place(_prompt_plate, Vector2(-140, -bottom - combat_min.y - 54), Vector2(280, 40))
 	var chart_width := clampf(size.x - 2.0 * edge - 45.0, 435, 812)
 	var chart_height := clampf(size.y - 2.0 * edge - 180.0, 280, 570)
 	chart.custom_minimum_size = Vector2(chart_width - 28.0, chart_height - 180.0)
@@ -509,15 +514,14 @@ func update_combat(combat: Combat, reloading: bool, ready: bool, health: int, ri
 	_energy_value.text = "%d / 100" % int(combat.energy)
 	weapon.text = "骑乘 · 栗子" if riding else (firearm_caption if combat.equipped == Combat.Weapon.GUN else Armory.title(combat.melee_id))
 	target_name.text = combat.caption() if ready else ""
-	for i in _weapon_buttons.size():
-		var selected := i == active_slot
-		_weapon_buttons[i].set_pressed_no_signal(selected)
-		var caption := _weapon_buttons[i].find_child("Caption", true, false) as Label
-		var keycap := _weapon_buttons[i].find_child("Keycap", true, false) as Label
-		if caption != null:
-			caption.add_theme_color_override("font_color", Style.HUD_LIGHT if selected else Style.PAPER)
-		if keycap != null:
-			keycap.add_theme_color_override("font_color", Style.HUD_LIGHT if selected else Style.PAPER)
+	if active_slot != _highlighted_slot:
+		_highlighted_slot = active_slot
+		for i in _weapon_buttons.size():
+			var selected := i == active_slot
+			_weapon_buttons[i].set_pressed_no_signal(selected)
+			for child_name in ["Caption","Keycap"]:
+				var child := _weapon_buttons[i].find_child(child_name,true,false) as Label
+				child.add_theme_color_override("font_color", Style.HUD_LIGHT if selected else Style.PAPER)
 	for i in _skill_slots.size():
 		var skill: int = SKILLS[i]
 		var slot := _skill_slots[i]
@@ -531,8 +535,12 @@ func update_combat(combat: Combat, reloading: bool, ready: bool, health: int, ri
 			var charge := combat.endurance if skill == Combat.Skill.CHARGED else combat.energy
 			slot.update_art(ICONS[combat.equipped][i], art, combat.cooldowns[combat.equipped][skill], charge, ready)
 
-func update_prompt(caption: String, charging: bool) -> void:
-	hint.text = caption
+func update_prompt(caption: String, charging: bool, interact_key := KEY_F) -> void:
+	# Interaction providers include the original binding in their captions.
+	# Show the active binding only once, separately from the localized action.
+	hint.text = caption.trim_prefix("F ").strip_edges()
+	_prompt_key.text = OS.get_keycode_string(interact_key)
+	_prompt_plate.visible = not caption.is_empty()
 	_prompt.visible = not caption.is_empty()
 	_prompt.disabled = charging
 	_prompt_key.visible = not charging
