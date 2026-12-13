@@ -15,7 +15,12 @@ const WEAPON_FINGER_CURL := [
 ]
 enum GaitTrack { HIPS_OFFSET, HIPS_ANGLES, CHEST_ANGLES, HEAD_ANGLES, LEFT_ANKLE, LEFT_SOLE, LEFT_ARM, LEFT_FOREARM, RIGHT_ANKLE, RIGHT_SOLE, RIGHT_ARM, RIGHT_FOREARM }
 enum Gesture { REST, RAISE_HAND, TURN_HERBS, RAKE_COALS }
+const GESTURE_SECONDS := .42
 var gesture := Gesture.REST
+var _shown_gesture := Gesture.REST
+var _gesture_pose: Dictionary[int, Quaternion] = {}
+var _gesture_from: Dictionary[int, Quaternion] = {}
+var _gesture_progress := 1.
 var ground_blend := 0.0
 var run_blend := 0.0
 var leg_scale := 1.0
@@ -186,6 +191,11 @@ class SkirtPanel:
 func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key := "",
 		wardrobe: Dictionary = {}, shape := Vector3.INF) -> void:
 	rig = skeleton
+	# A refit can replace the entire skeleton while a pose stays selected.
+	_shown_gesture = gesture
+	_gesture_progress = 1.
+	_gesture_pose.clear()
+	_gesture_from.clear()
 	_right_weapon = null
 	combat.clear()
 	forearm_gains.clear()
@@ -266,9 +276,10 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	if not _carry_wrist.is_zero_approx() and _holds_right_weapon():
 		var sway := Vector3(0.0, 0.045 * sin(phase * TAU) * weight, 0.0)
 		_pose_combat_arm(limbs[1], _carry_wrist + sway, Basis.IDENTITY, 1.0 - run * 0.28, _carry_direction)
-	if gesture != Gesture.REST:
-		_pose_gesture()
-	if combat.advance(delta):
+	var active := combat.advance(delta)
+	if gesture != Gesture.REST or not _gesture_pose.is_empty():
+		_pose_gesture(delta, active)
+	if active:
 		_pose_combat()
 	for panel in skirt_panels:
 		_pose_skirt(panel, delta, run)
@@ -283,17 +294,63 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 		if not outfit.cuff_faces.is_empty():
 			_pose_cuffs(hip_inverse, delta)
 
-func _pose_gesture() -> void:
-	var wave := .5-.5*cos(elapsed*1.75)
-	match gesture:
+func _capture_gesture_joints() -> void:
+	_gesture_pose.clear()
+	if _shown_gesture == Gesture.REST: return
+	var right := limbs[1]
+	_gesture_pose[right.arm] = rig.get_bone_pose_rotation(right.arm)
+	_gesture_pose[right.elbow] = rig.get_bone_pose_rotation(right.elbow)
+	if _shown_gesture == Gesture.TURN_HERBS:
+		var left := limbs[0]
+		_gesture_pose[left.arm] = rig.get_bone_pose_rotation(left.arm)
+		_gesture_pose[left.elbow] = rig.get_bone_pose_rotation(left.elbow)
+	elif _shown_gesture == Gesture.RAKE_COALS:
+		_gesture_pose[right.hand] = rig.get_bone_pose_rotation(right.hand)
+		_gesture_pose[chest] = rig.get_bone_pose_rotation(chest)
+
+func _pose_gesture(delta: float, active: bool) -> void:
+	# Trade tools have a grip but no carry pose of their own.
+	var carrying := not _carry_wrist.is_zero_approx() and _holds_right_weapon()
+	var occupied := active or carrying
+	var next := Gesture.REST if occupied else gesture
+	if _shown_gesture != next:
+		# Start with the last blend before garment clearance, so interruptions
+		# never reapply the cloth offsets. New joints start at the live gait.
+		_gesture_from = _gesture_pose.duplicate()
+		_shown_gesture = next
+		_capture_gesture_joints()
+		_gesture_from.merge(_gesture_pose)
+		_gesture_progress = 0.
+	elif next == Gesture.REST and _gesture_from.is_empty():
+		return
+	var wave := .5 - .5 * cos(elapsed * 1.75)
+	match _shown_gesture:
 		Gesture.RAISE_HAND:
-			_pose_combat_arm(limbs[1],Vector3(.49,.32+.33*wave,-.48),Basis.IDENTITY,.93)
+			_pose_combat_arm(limbs[1], Vector3(.49, .32 + .33 * wave, -.48), Basis.IDENTITY, .93)
 		Gesture.TURN_HERBS:
-			_pose_combat_arm(limbs[1],Vector3(.12+.21*wave,-.27+.32*wave,-.74),Basis.IDENTITY,.93)
-			_pose_combat_arm(limbs[0],Vector3(-.26,-.37,-.61),Basis.IDENTITY,.84)
+			_pose_combat_arm(limbs[1], Vector3(.12 + .21 * wave, -.27 + .32 * wave, -.74), Basis.IDENTITY, .93)
+			_pose_combat_arm(limbs[0], Vector3(-.26, -.37, -.61), Basis.IDENTITY, .84)
 		Gesture.RAKE_COALS:
-			_pose_combat_arm(limbs[1],Vector3(.17,-.39,-.46-.30*wave),Basis.IDENTITY,.96,Vector3(.08,-.59,-.81))
-			rig.set_bone_pose_rotation(chest,Quaternion.from_euler(Vector3(-.11*wave,.11*wave,0)))
+			_pose_combat_arm(limbs[1], Vector3(.17, -.39, -.46 - .30 * wave), Basis.IDENTITY, .96, Vector3(.08, -.59, -.81))
+			rig.set_bone_pose_rotation(chest, Quaternion.from_euler(Vector3(-.11 * wave, .11 * wave, 0.)))
+	# The target remains live, including a walking arm swing on release.
+	_gesture_progress = minf(1., _gesture_progress + delta / GESTURE_SECONDS)
+	if _shown_gesture == Gesture.REST:
+		# Yield the upper body before an incoming action reaches full weight.
+		_gesture_progress = 1. if carrying else maxf(_gesture_progress, combat.weight)
+	if _gesture_progress >= 1.:
+		if not _gesture_from.is_empty() or _gesture_pose.is_empty():
+			_gesture_from.clear()
+			_capture_gesture_joints()
+			return
+		for bone in _gesture_pose:
+			_gesture_pose[bone] = rig.get_bone_pose_rotation(bone)
+		return
+	var gain := smoothstep(0., 1., _gesture_progress)
+	for bone in _gesture_from:
+		var target := rig.get_bone_pose_rotation(bone)
+		_gesture_pose[bone] = _gesture_from[bone].slerp(target, gain)
+		rig.set_bone_pose_rotation(bone, _gesture_pose[bone])
 
 func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
 	# Measure both unconstrained hands against the same free-hanging skirt.
@@ -389,7 +446,12 @@ func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delt
 	var reach := clampf(target.length(), absf(upper.length() - forearm.length()) + 0.0001, upper.length() + forearm.length() - 0.0001)
 	var old_axis := (hand.origin - shoulder.origin).normalized()
 	var back := hips.basis.z.slide(old_axis).normalized()
-	var bend := Quaternion(old_axis, axis) * (upper.slide(old_axis) + back * 0.025).normalized()
+	# Fade the elbow bias as a gesturing hand clears the garment. A fixed
+	# pole offset would snap the elbow when the last millimetre releases.
+	var bias := .025
+	if _gesture_pose.has(limb.arm) and combat.weight == 0.:
+		bias *= smoothstep(.001, .02, offset.length())
+	var bend := Quaternion(old_axis, axis) * (upper.slide(old_axis) + back * bias).normalized()
 	var along := (upper.length_squared() - forearm.length_squared() + reach * reach) / (2.0 * reach)
 	var new_upper := axis * along + bend * sqrt(maxf(0.0, upper.length_squared() - along * along))
 	var upper_delta := Quaternion(upper.normalized(), new_upper.normalized())
