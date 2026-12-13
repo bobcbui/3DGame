@@ -4,6 +4,7 @@ Y-up, metres, face +Z. One mesh per animated hinge; painted surfaces share mater
 from pathlib import Path
 import sys
 import math
+from random import Random
 import bpy
 from mathutils import Vector
 from math import sin, cos, pi
@@ -22,6 +23,7 @@ hinge = "Body"
 class Piece:
     def __init__(self, at):
         self.origin = Vector(at)
+        self.uv = []
         self.vertices, self.faces, self.paint, self.surfaces = [], [], [], []
 
     def emit(self, parent, name):
@@ -35,6 +37,9 @@ class Piece:
             face.use_smooth = True
         attr = mesh.color_attributes.new(name="Paint", type="FLOAT_COLOR", domain="POINT")
         attr.data.foreach_set("color", self.paint)
+        layout = mesh.uv_layers.new(name="Growth")
+        assert len(self.uv) == len(mesh.loops) * 2
+        layout.data.foreach_set("uv", self.uv)
         mesh.update()
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(obj)
@@ -58,7 +63,7 @@ def section(rows, t):
             for h,j,k,l in zip(a,b,c,d)]
 
 
-def sweep(rows, main, tip=None, belly=None, surface="Coat", sides=10, cuts=3, pattern=None, axis=0):
+def sweep(rows, main, tip=None, belly=None, surface="Coat", sides=10, cuts=3, pattern=None, axis=0, band=0, nap=0):
     """Carry an elliptical section along a spline without flipping at vertical tangents."""
     obj = parts[hinge]
     first = len(obj.vertices)
@@ -81,16 +86,58 @@ def sweep(rows, main, tip=None, belly=None, surface="Coat", sides=10, cuts=3, pa
             color = bottom.lerp(top, smooth((v.y+.85)*.85))
             if tip: color = color.lerp(end, smooth((u-.44)*1.9))
             if pattern: color = pattern(color,u,v,pos)
-            obj.vertices.append(blender(pos-obj.origin))
+            obj.vertices.append(Vector(blender(pos-obj.origin)))
             obj.paint.extend((*color,1))
             if j:
                 m = first+(j-1)*sides
                 l = (k+1)%sides
+                # Unwrap around each part without splitting normals at the seam.
+                # U runs root to tip. The second band marks flight feathers.
+                start, end_u = band + (j-1)/count, band + u
+                lo, hi = 1-k/sides, 1-(k+1)/sides
+                obj.uv.extend((start,lo,start,hi,end_u,hi,end_u,lo))
                 obj.faces.append((m+k,m+l,m+l+sides,m+k+sides))
                 obj.surfaces.append(surface)
     for b,reverse in ((first,True),(first+sides*count,False)):
+        obj.uv.extend([band if reverse else band+1, .5]*sides)
         obj.faces.append(tuple(b+k for k in (reversed(range(sides)) if reverse else range(sides))))
         obj.surfaces.append(surface)
+
+    if nap:
+        guard_hairs(obj,first,sides,count,nap)
+
+
+def guard_hairs(obj,first,sides,count,amount):
+    """Soft breaks in the coat silhouette. Use the existing painted mesh
+    and joint, so this adds neither alpha sorting nor extra draw calls."""
+    rng=Random(first + sides*count)
+    for j in range(2,count-1):
+        for k in range(sides):
+            if rng.random()>.175: continue
+            i=first+j*sides+k
+            l=first+j*sides+(k+1)%sides
+            across=obj.vertices[l]-obj.vertices[i]
+            along=obj.vertices[i+sides]-obj.vertices[i-sides]
+            if across.length < .022 or along.length < .022: continue
+            n=across.cross(along).normalized()
+            base = obj.vertices[i]+across*rng.uniform(.25,.75)-n*.012
+            width=across.normalized()*min(.045,across.length*.8)*rng.uniform(.82,1.0)
+            end=base+along.normalized()*amount*rng.uniform(.85,1.23)+width*rng.uniform(-.57,.57)
+            end+=n*rng.uniform(.013,.024)
+            ridge=base.lerp(end,.56)+n*.009
+            v=len(obj.vertices)
+            tint=Vector(obj.paint[i*4:i*4+3])
+            shade=rng.uniform(.94,1.04)
+            for p,light in [(base-width,.93),(base+width,.93),(ridge,1.02),(end,1.18)]:
+                obj.vertices.append(p)
+                obj.paint.extend((*(tint*light*shade),1))
+            order = [(0,1,2),(0,2,3),(2,1,3)]
+            for tri in order:
+                if amount<0: tri=tri[::-1]
+                obj.faces.append(tuple(v+a for a in tri))
+                for m in tri:
+                    obj.uv.extend(((j+[0,0,-.65,-1][m])/count,1-(k+[0,1,.5,.5][m])/sides))
+                obj.surfaces.append("Coat")
 
 
 def oval(at, size, color, belly=None, finish="Coat", n=12, pattern=None):
@@ -109,12 +156,13 @@ def quill(start, end, radius, color, tip=GOLD, bow=(0,0,0), flat=.62, axis=0):
 
 
 def eye(s,x,y,z,r,iris="f39331"):
-    # Inset iris, dark eyelid and small two-tone reflections.
+    # Recessed almond, iris, tapered pupil and one restrained catchlight.
+    r *= .894
     for dx,dy,dz,w,h,d,col in [
-        (0,0,0,1,1.17,.96,INK),(.14,-.06,.25,.91,.99,.84,iris),
-        (.28,.04,.56,.66,.87,.61,"1c1e30"),(.51,.46,.94,.23,.23,.21,"ffffff"),
-        (.18,-.38,1.02,.102,.096,.085,MILK)]:
-        oval((s*(x+dx*r),y+dy*r,z+dz*r),(r*w,r*h,r*d),col,finish="Eye",n=10)
+        (0,.04,-.12,1.16,1.04,.72,"24182e"),(.10,-.045,.102,.98,.89,.602,iris),
+        (.19,.106,.322,.48,.65,.445,"18162a"),(.43,.371,.63,.173,.15,.135,"fffdf2"),
+        (.06,-.408,.629,.092,.07,.076,"ffe6bf")]:
+        oval((s*(x+dx*r),y+dy*r,z+dz*r),(r*w,r*h,r*d),col,finish="Eye",n=10 if w>.23 else 7)
 
 
 def gem(point, width, color):
@@ -133,22 +181,24 @@ def dapple(color,u,v,p):
 
 def plume(s,at,length,h,w,fur,inside="ffa692",round_tip=False):
     x,y,z=at
-    for ofs, factor, paint in [(0,1,fur),(.047,.61,inside)]:
+    for ofs, factor, paint in [(0,1,fur),(.039,.64,inside)]:
         rows=[]
         for t,r in [(0,.54),(.39,1),(.76,.78),(.94,.42 if round_tip else .20),(1,.005)]:
             t=t if not ofs else t*.78+.08
             rows.append((s*(x+length*t),y+h*t,z-.09*t+ofs,r*w*factor,r*.058*factor))
-        sweep(rows,paint,INK if not ofs and not round_tip else None,cuts=2)
+        sweep(rows,paint,INK if not ofs and not round_tip else None,cuts=3,sides=14)
 
 
 def foot(s, front, x,y,z,w,fur,sole, paw=True,back=0):
     joint(("Fore" if front else "Hind")+("L" if s<0 else "R"),(s*x,y,z))
-    bend=-.07 if front else .105
-    sweep([(s*x,y+.07,z,w*.63),(s*x,y-.05,z,w*1.04),
-           (s*(x+.014),y*.53,z-bend*.5,w*.75),
-           (s*x,y*.32,z+bend,w*.56),(s*x,.075,z+back,w*.64)],
-          fur,sole,cuts=3)
-    oval((s*x,w*.52,z+.048+back),(w*.89,w*.55,w*1.21),sole,finish="Coat" if paw else "Horn",n=10)
+    # Broad haunch / compact shoulder, raised hock and a narrow pastern.
+    bend=-.52*w if front else .83*w
+    sweep([(s*x,y+.081,z,w*.56,w*.79),(s*x,y-.02,z,w*1.06,w*(1.24 if front else 1.43)),
+           (s*(x+.013),y*.64,z-bend*.46,w*.73,w*.86),
+           (s*x,y*.42,z+bend,w*.46,w*.57),
+           (s*x,y*.28,z+bend*.75,w*.50,w*.53),
+           (s*x,.074,z+back,w*.55,w*.62)],fur,sole,cuts=3,sides=12)
+    oval((s*x,w*.47,z+.04+back),(w*.79,w*.53,w*1.12),sole,finish="Coat" if paw else "Horn",n=12)
     if paw:
         for d in [-1,0,1]:
             oval((s*x+d*w*.39,.048,z+back+w*1.27+(.017 if d==0 else 0)),
@@ -167,77 +217,192 @@ def antler(s,x,y,z,h,shade):
 def tail(s,root,tip,width,fur,accent):
     x,y,z=root
     a,b,c=tip
-    sweep([(x,y,z,.076),(a*.29,y-.05,z-.29,width*.8),
+    sweep([(x,y,z,.076),(a*.27,y-.05,z-.29,width*.77),
            (a*.72,y*.63+b*.37,c+.22,width,width*1.12),
-           (a*.95,b-.12,c+.045,width*.49),(*tip,.006)],fur,accent,belly=accent,sides=14,cuts=4)
+           (a*.94,b-.154,c+.061,width*.57),(*tip,.006)],fur,accent,belly=accent,sides=18,cuts=5)
+
+
+def mammal_leg(s,front,h,z,x,fur,dark,bulk,hoof,low=False):
+    joint(("Fore" if front else "Hind")+("L" if s<0 else "R"),(s*x,h,z))
+    # Shoulder to wrist, or hip to stifle to raised hock. Keep the
+    # underlying hinge at the shoulder / hip even on crouched animals.
+    up = .92 if front else 1.08
+    a = bulk*up
+    def row(y,d,rx,rz,offset=0):
+        return (s*(x+offset*a),y*h,z+d*a,rx*a,rz*a)
+    if front:
+        sections = [row(1.23,-.22,.33,.43,-.32),row(1.02,.04,.83,1.09),
+                    row(.79,.06,.78,.93,.04),row(.59,-.33,.54,.63),
+                    row(.35,.01,.356,.416),row(.207,.09,.341,.414),row(.115,.19,.35,.34)]
+    else:
+        sections = [row(1.26,-.04,.32,.47,-.32),row(1.03,0,.85,1.15),
+                    row(.82,.21,.92,1.08,.03),row(.63,.58,.64,.67),
+                    row(.43,-.26,.44,.52),row(.34,-.63,.39,.36),
+                    row(.21,-.32,.278,.32),row(.11,.033,.32,.35)]
+    # Bury the pastern inside the paw at every height. A fixed fraction
+    # of shoulder height leaves a gap on long-legged animals.
+    toe_z = z+(.047 if front else .021)
+    sections[-1]=(s*x,bulk*.385,toe_z-.012,a*.392,a*.426)
+    sweep(sections,fur,dark,sides=14,cuts=3)
+    w=bulk*(.76 if hoof else 1.)
+    t=toe_z
+    if hoof:
+        for j in (-1,1):
+            oval((s*x+j*w*.257,w*.40,t+.009),(w*.258,w*.423,w*.68),dark,finish="Horn")
+    else:
+        pad=w*.98 if low and not front else w*.74
+        oval((s*x,w*.352,t),(w*.625,w*.369,pad),dark,n=12)
+        for j in (-1,0,1):
+            toe=t+pad*(.77 if j else .91)
+            oval((s*x+j*w*.322,w*.24,toe),(w*.215,w*.249,w*.343),dark,n=9)
+            if not low and bulk>.16:
+                quill((s*x+j*w*.322,w*.29,toe+.16*w),
+                      (s*x+j*w*.328,.009,toe+w*.614),.015,"6b5447","b09e80",(0,.012,0))
+    joint()
 
 
 def mammal(k,fur,belly,dark):
     hare=k==10
+    hedgehog=k==14
     cat=k in (16,33,41)
     fox=k in (11,46)
-    stocky=k in (14,23,30,37,40)
     hog=k in (23,37)
     bear=k in (30,40)
     slim=k in (17,32)
     sheep=k==28
-    h=.41 if hare or k==14 else .49 if slim else .68 if stocky else .63
-    w=.41 if stocky else .214 if slim else .265
-    ln=.38 if hare or k==14 else .63 if not slim else .78
-    radius=.32 if stocky else .257 if not slim else .201
-    face_y=h+(.245 if not hog else .058)
-    nose=.64 if not hare and k!=14 else .36
-    shape=dapple if k in (14,16,33,32,37) else None
-    sweep([(0,h,-ln,.026),(0,h+.032,-ln*.72,w,radius),
-           (0,h,0,w*.90,radius*.92),(0,h+.02,ln*.57,w,radius*1.1),
-           (0,face_y*.98,nose,w*.67,.16),(0,face_y,nose+.1,.06)],fur,
-          belly=belly,pattern=shape,sides=20,cuts=5)
+    pointed=cat or fox
+    # Withers height, half breadth, depth, half length, head radius, neck
+    # rise and limb mass are independent; the world still sets each scale.
+    if hare:         h,w,radius,ln,r,rise,bulk=.424,.226,.228,.438,.195,.187,.107
+    elif hedgehog:   h,w,radius,ln,r,rise,bulk=.335,.307,.263,.466,.185,.054,.101
+    elif slim:       h,w,radius,ln,r,rise,bulk=.377,.176,.168,.742,.158,.124,.096
+    elif hog:        h,w,radius,ln,r,rise,bulk=.644,.329,.364,.786,.249,.021,.145
+    elif bear:       h,w,radius,ln,r,rise,bulk=.752,.387,.392,.839,.263,.169,.204
+    elif sheep:      h,w,radius,ln,r,rise,bulk=.796,.262,.282,.651,.197,.351,.122
+    elif fox:        h,w,radius,ln,r,rise,bulk=.689,.184,.207,.662,.185,.215,.102
+    else:            h,w,radius,ln,r,rise,bulk=.664,.231,.246,.678,.214,.228,.124
+    face_y=h+rise
+    nose=ln*(.94 if sheep or hare else 1.105)
+    # Markings are baked into Paint and remain legible on low LODs.
+    def shape(color,u,v,p):
+        if k in (14,16,33,32,37):
+            color = dapple(color,u,v,p)
+        mantle = smooth(max(0, v.y-.18)) * (.41+.13*sin(12*u))
+        if cat:
+            stripe = smooth(max(0.,cos(33*p.z+1.65*sin(v.y*5))*.97))
+            mantle += .47*stripe*smooth(min(1.,max(0.,v.y+.43)))
+        if fox or bear or slim:
+            # Strong separation between the saddle and the pale belly.
+            line = v.y + .26 - .063*sin(18*u)
+            bib = smooth(min(1.,max(0.,.42-line*5.)))
+            color=color.lerp(rgb(belly),.68*bib)
+        if fox and .2<u<.75:
+            dash = smooth(max(0.,cos(31*u+v.y*1.7))) * smooth(max(0.,1-abs(v.y-.34)*4))
+            color=color.lerp(rgb(belly),.57*dash)
+        return color.lerp(rgb(dark), min(.82,mantle))
+    def mask(color,u,v,p):
+        color = color.lerp(rgb(belly), .90*smooth(min(1.,max(0.,(-.035-v.y)*4.7))))
+        if v.y>.45: color = color.lerp(rgb(dark), .32*smooth((v.y-.45)*1.7))
+        if pointed:
+            bridge = smooth(max(0.,1-abs(v.x)*6))
+            color=color.lerp(rgb(belly),.7*bridge*smooth(max(0.,v.y)))
+        if u>.60: color = color.lerp(rgb(dark), .46*smooth((u-.60)*2.5))
+        return color
+
+    # Tucked waist and deep rib cage. Withers flow up behind the nape.
+    tuck=.92 if bear or hog or hedgehog else .74
+    sweep([(0,h,-ln,.047,.055),(0,h+.043,-ln*.79,w*.94,radius),
+           (0,h+.063,-ln*.49,w*.92,radius*.94),(0,h+.049,-ln*.13,w*tuck,radius*tuck),
+           (0,h+.015,.28*ln,w,radius*1.077),(0,h+.023,ln*.544,w*.97,radius*1.14),
+           (0,h+.055,ln*.775,w*.79,radius*.94),
+           (0,h+.038,ln*.87,w*.38,radius*.57),(0,h,ln*.93,.042,.066)],fur,
+          belly=belly,pattern=shape,sides=24,cuts=4,nap=-.102 if bear else -.064)
+    sweep([(0,h+.025,ln*.435,w*.83,radius*.95),
+           (0,h+rise*.43,ln*.736,w*.794,radius*.86),
+           (0,face_y-.012,nose-.091,r*.862,r*.862),
+           (0,face_y,nose+.03,r*.42,r*.42)],fur,belly=belly,sides=19,cuts=4,nap=-.052)
     for s in SIDES:
         for front in (True,False):
-            foot(s,front,w*.68,h-.03,ln*(.52 if front else -.62),
-                 .151 if stocky or (hare and not front) else .105,fur,dark,not (sheep or hog))
+            mammal_leg(s,front,h,ln*(.538 if front else -.672),w*.66,fur,dark,
+                       bulk*(1.43 if hare and not front else 1.),sheep or hog,hare or hedgehog or slim)
+
     joint("Head",(0,face_y,nose))
-    r=.335 if stocky else .235 if slim else .274
-    oval((0,face_y,nose),(r,r*.92,r*.947),fur,belly,n=20)
+    # One continuous silhouette through muzzle and forehead, with species-
+    # specific muzzle projection and underjaw, rather than separate globes.
+    length=1.79 if fox or hog or sheep else 1.64 if bear or hedgehog else 1.36
+    width=.301 if fox or hedgehog else .49 if hog or bear else .37
+    drop=.649 if sheep or hog else .316 if bear or fox else .277
+    def skull(x,y,z,w,d):
+        return (x*r,face_y+y*r,nose+z*r,w*r,d*r)
+    sweep([skull(0,.02,-.92,.09,.15),skull(0,0,-.59,.797,.783),
+           skull(0,0,-.081,1,.94),skull(0,-.035,.291,.92,.79),
+           skull(0,-.088,.56,.733,.637),skull(0,-.173,.81,.562,.482),
+           skull(0,-drop*.844,length*.766,width*1.15,.355),
+           skull(0,-drop,length*.963,width,.266),skull(0,-drop,length,.192,.176)],
+          fur,belly=belly,sides=24,cuts=4,pattern=mask)
+    sweep([skull(0,-.504,.012,.616,.261),skull(0,-.538,.62,.5,.234),
+           skull(0,-drop-.237,length*.866,width*.92,.12),
+           skull(0,-drop-.174,length*.969,width*.83,.069)],belly,belly,sides=12,cuts=3)
     for s in SIDES:
+        ear_h=.458 if hare else .122 if slim or hedgehog else .163 if bear else .243 if pointed else .201
         if not sheep:
-            plume(s,(r*.48,face_y+r*.49,nose),.135 if not hare else .16,
-                  .615 if hare else .235 if bear or k==14 else .34,.115 if not bear else .137,
-                  dark if hare else fur,round_tip=hare or bear or slim or k==14)
-        eye(s,r*.62,face_y+.035,nose+r*.696,.07 if not slim else .048,"70d9dd" if fox or cat else GOLD)
-        if cat or fox or bear:
+            plume(s,(r*.469,face_y+r*.477,nose-.036),.11 if pointed or hog else .084,
+                  ear_h,.098 if bear else .084, fur,
+                  inside="a06556",round_tip=hare or bear or slim or hedgehog)
+        eye(s,r*.679,face_y+r*.046,nose+r*.587,r*(.259 if hare or pointed else .202),
+            "5ddfe5" if k in (33,46) else "f5ac44")
+        # Lids tuck into the temple. Use the surrounding pelt instead of
+        # painting high-contrast eyebrows across the forehead.
+        sweep([skull(s*.418,.078,.771,.024,.025),skull(s*.641,.162,.595,.103,.091),
+               skull(s*.834,.193,.297,.084,.058),skull(s*.942,.208,.116,.003,.007)],
+              fur,dark,sides=9,cuts=3,axis=1)
+        if pointed:
             for i in range(3):
-                quill((s*r*.66,face_y-.065,nose+.04),
-                      (s*(r+.129-.03*i),face_y+.069-i*.083,nose-.096),
-                      .074,belly,belly if i else fur,axis=1)
-        if cat or slim:
-            for j in [-1,1]:
-                quill((s*.10,face_y-.115,nose+r),(s*.406,face_y-.09+j*.057,nose+r*1.24),.008,MILK,SNOW)
+                sweep([skull(s*.686,-.127-i*.095,.154,.161,.18),
+                       skull(s*.922,-.197-i*.113,-.089,.127,.151),
+                       skull(s*(1.23-.071*i),-.218-i*.212,-.523+.15*sin(3*i),.004,.005)],
+                      fur,belly if i>1 else fur,sides=8,cuts=3,axis=1)
+        if pointed or bear or hare:
+            # Eye corner, cheek markings and inset ear plume.
+            sweep([skull(s*.452,.134,.756,.016,.019),skull(s*.683,.244,.602,.038,.044),
+                   skull(s*.931,.251,.304,.008,.009)], dark,fur,sides=8,cuts=3,axis=1)
+            for i in range(2):
+                mark=skull(s*(.497+i*.11),.389+.079*i,.655-.088*i,.056,.087)
+                oval(mark[:3], (mark[3],mark[4],mark[3]*.86),belly,n=8)
         if k==33:
-            quill((s*.249,face_y+.395,nose-.066),(s*.354,face_y+.67,nose-.14),.039,dark,INK)
+            quill((s*.205,face_y+.372,nose-.112),(s*.257,face_y+.546,nose-.154),.024,dark,INK)
         if sheep:
             horn=[(s*.166,face_y+.09,nose,.106),(s*.28,face_y+.267,nose-.15,.126),
                   (s*.42,face_y+.111,nose-.212,.115),(s*.435,face_y-.08,nose-.084,.077),
                   (s*.398,face_y+.065,nose+.022,.008)]
             sweep(horn,"593747",GOLD,surface="Horn",sides=14)
         if hog:
-            a=nose+.302
-            sweep([(s*.14,face_y-.18,a,.046),(s*.26,face_y-.102,a+.068,.055),
-                   (s*.32,face_y+.064+(k==37)*.118,a+.089,.001)],MILK,SNOW,surface="Horn")
-        if k==46: antler(s,.14,face_y+.124,nose,.58,GOLD)
-    if hog:
-        oval((0,face_y-.101,nose+.304),(.17,.127,.116),"ca8375",n=16)
-        for s in SIDES: oval((s*.063,face_y-.104,nose+.405),(.031,.052,.018),INK,n=8)
-    elif k==41:
-        sweep([(0,face_y,nose+.131,.127),(0,face_y-.042,nose+.302,.105),
-               (0,face_y-.18,nose+.37,.006)],GOLD,INK,surface="Horn")
+            a=nose+r*length*.684
+            sweep([(s*.076,face_y-.203,a,.038),(s*.171,face_y-.177,a+.084,.049),
+                   (s*.235,face_y-.01+(k==37)*.128,a+.137,.001)],"b8936b",SNOW,surface="Horn")
+        if k==46: antler(s,.112,face_y+.079,nose-.044,.51,"967550")
+    if k==41:
+        sweep([(0,face_y,nose+.171,.105),(0,face_y-.061,nose+.324,.084),
+               (0,face_y-.198,nose+.36,.006)],GOLD,INK,surface="Horn")
     else:
-        muzzle=.273 if fox or k==14 else .189
-        for s in SIDES: oval((s*.052,face_y-.083,nose+muzzle),(.107,.091,.121),belly)
-        oval((0,face_y-.041,nose+muzzle+.108),(.068,.045,.043),dark if not hare else "db756c",finish="Eye")
-    if k in (33,37,40,41,46): gem((0,face_y+r*.5,nose+r*.825),.08,"41fbf4")
+        end=nose+r*length
+        low=face_y-r*drop
+        if hog:
+            oval((0,low,end),(r*.50,r*.345,r*.161),"9c6a61",n=16)
+            for s in SIDES: oval((s*r*.201,low,end+r*.147),(.022,.029,.01),INK,n=9)
+        else:
+            oval((0,low+r*.054,end),(.259*r,.162*r,.142*r),"32252a" if not hare else "975c50",finish="Eye")
+            for s in SIDES:
+                oval((s*r*.102,low+.004,end+r*.112),(.066*r,.04*r,.042*r),"170f18",finish="Eye",n=9)
+                if cat or fox or slim or hare:
+                    for j in range(3):
+                        sweep([(s*r*width,low-.018,end-.034,.0024),
+                               (s*r*.866,low-.031+j*.017,end-.042,.0012),
+                               (s*r*1.41,low-.064+j*.041,end-.095,.0004)],
+                              MILK,SNOW,axis=1,sides=5,cuts=2)
+    if k in (33,37,40,41,46): gem((0,face_y+r*.565,nose+r*.559),.057,"41fbf4")
     if k==10:
-        for j in range(3): quill((.08,face_y+.22,nose+.057),(.04+.13*j,face_y+.42-.044*j,nose+.111),.063,"53a065","c3ec67")
+        for j in range(3): quill((.032,face_y+.128,nose+.057),(.005+.085*j,face_y+.302-.036*j,nose+.111),.041,"53a065","c3ec67")
     joint()
     if k==14:
         for i in range(5):
@@ -245,26 +410,42 @@ def mammal(k,fur,belly,dark):
                 t=j*.42
                 at=(sin(t)*w*.88,h+cos(t)*radius*.86,-.27+.12*i)
                 quill(at,(sin(t)*w*1.33,h+cos(t)*.506,at[2]-.19),.117,dark,MILK,axis=2)
-    if k in (23,28,37,40,30):
+    if k in (23,37,40):
         for i in range(6):
             for s in SIDES:
                 z=-.48+.175*i
                 quill((s*.08,h+radius*.7,z),(s*(.28 if k==40 else .18),
                       h+radius+(.31 if k in (37,40) else .13)+.056*sin(i*2),z-.14),
-                      .134,fur,belly if bear else GOLD if k==37 else dark)
+                      .105 if k==40 else .065,fur,belly if bear else GOLD if k==37 else dark)
     if k==41: wings((0,.79,.21),dark,belly,GOLD,1.3)
     joint("Tail",(0,h,-ln*.76))
     if fox:
         count=4 if k==46 else 0
         for i in range(-count,count+1):
             a=i*.39
-            tail(1,(0,h,-ln*.78),(1.12*sin(a)+.17,h+.89*cos(a)+.27,-1.34+.085*abs(i)),
-                 .148 if count else .217,fur,belly if not count or i%2==0 else "a082ff")
+            if count:
+                tail(1,(0,h,-ln*.78),(1.19*sin(a),h+.83*cos(a)+.25,-1.53+.076*abs(i)),
+                     .142,fur,belly if i%2==0 else "a082ff")
+            else:
+                sweep([(0,h,-ln*.78,.075),(.069,h-.15,-.829,.124),
+                       (.164,h-.29,-1.02,.187),(.325,h-.25,-1.284,.165),
+                       (.50,h-.169,-1.418,.117),(.573,h-.048,-1.509,.007)],
+                      fur,belly,sides=18,cuts=5,nap=.09)
     elif k in (16,17,32,33,41):
         tail(1,(0,h,-ln*.75),(.45,h+.656 if cat else h+.166,-ln-.59),.116,dark,belly)
     else:
         oval((0,h,-ln),(.113,.138,.12),belly if hare else dark)
     joint()
+
+def vane(start,end,width,root,tip,bow):
+    a,b=Vector(start),Vector(end)
+    curve=Vector(bow)
+    rows=[]
+    for t,w in [(0,.34),(.29,.94),(.59,1),(.87,.55),(1,.015)]:
+        pt=a.lerp(b,t)+curve*(4*t*(1-t))
+        rows.append((*pt,width*w,width*w*.226))
+    sweep(rows,root,tip,surface="Coat",axis=2,sides=10,cuts=3,band=2)
+
 
 def wings(shoulder,primary,secondary,tip,span=1.0,membrane=False):
     _,h,z=shoulder
@@ -273,17 +454,18 @@ def wings(shoulder,primary,secondary,tip,span=1.0,membrane=False):
         start=(s*.107,h,z)
         sweep([(*start,.102),(s*.52*span,h+.21,z,.11),(s*span*.98,h+.35,z-.19,.04)],
               primary,secondary,axis=1)
-        for j in range(9):
-            f=j/8
+        for j in range(11):
+            f=j/10
             angle=f*1.27
             end=(s*span*(1.31*cos(angle)+.01),h+.29+.23*cos(angle*2),z-.23-span*sin(angle))
             base=(s*span*(.76-.61*f),h+.15*(1-f),z-.04)
-            quill(base,end,.17*span,primary,tip if j%3==0 else secondary,(0,.052,-.06),.53,2)
             if membrane:
+                quill(base,end,.17*span,primary,tip if j%3==0 else secondary,(0,.052,-.06),.53,2)
                 quill(base,end,.036,tip,INK,(0,.149,-.06),1,2)
             else:
-                quill((s*.159,h,z),(end[0]*.78,end[1]+.032,end[2]*.62),
-                      .143*span,secondary,primary,(0,.14,0),.47,2)
+                vane(base,end,.124*span,primary,tip if j%3==0 else secondary,(0,.084,-.06))
+                vane((s*.159,h,z),(end[0]*.78,end[1]+.032,end[2]*.62),
+                     .104*span,secondary,primary,(0,.16,0))
     joint()
 
 
@@ -292,39 +474,62 @@ def bird(k,fur,belly,dark):
     bat=k==31
     phoenix=k==44
     y=1.12 if bat or phoenix else .89
-    w=.34 if owl else .238
-    oval((0,y,0),(w,.385 if owl else .25,.434),fur,belly,n=20,pattern=dapple)
+    w=.286 if owl else .197
+    # Keel, mantle and narrow tail root use a common centreline.
+    sweep([(0,y+.051,-.545,.042,.058),(0,y+.023,-.253,w*.846,w*.94),
+           (0,y,.025,w,w*1.18),(0,y-.018,.21,w*.89,w*1.11),
+           (0,y+.025,.342,w*.515,w*.636),(0,y+.065,.414,.024,.038)],
+          fur,belly=belly,sides=22,cuts=4,nap=-.085)
     for s in SIDES:
-        # Folded talons beneath the flight line.
-        oval((s*.135,y-.278,-.06),(.079,.073,.158),GOLD)
-        for i in range(3):
-            quill((s*(.088+.046*i),y-.281,.012),(s*(.09+.046*i),y-.382,.13),.026,dark,INK,(0,.032,.018))
-    neck=y+(.57 if phoenix else .22 if owl else .111)
-    sweep([(0,y,.18,.215),(0,neck-.15,.321,.148),(0,neck,.4,.148)],belly,fur)
-    joint("Head",(0,neck,.409))
-    r=.327 if owl else .223
-    oval((0,neck,.413),(r,r*.9,r*.848),fur,belly,n=18)
+        for j in range(3):
+            ankle=(s*(.104+j*.028),y-w*.969,-.116)
+            toe=(s*(.083+j*.044),y-w*1.32,.037)
+            sweep([(*ankle,.029),(toe[0],toe[1],-.018,.023),(*toe,.016)],"ab7842",GOLD,cuts=2,sides=7)
+            quill(toe,(toe[0],toe[1]-.044,.086),.018,dark,INK,(0,.016,.023))
+    neck=y+(.616 if phoenix else .253 if owl else .146)
+    sweep([(0,y-.008,.183,.165),(0,y+.081,.257,.161),
+           (0,neck-.099,.386,.116),(0,neck,.476,.118)],fur,belly=belly,sides=16,cuts=4)
+    if not bat:
+        for i in range(8):
+            a=i*pi*.25
+            vane((sin(a)*.079,neck-.025,.414+cos(a)*.041),
+                 (sin(a)*.205,neck-.364 if phoenix else y-.092,.273+cos(a)*.164),
+                 .069,fur,belly,(0,.021,.028))
+    joint("Head",(0,neck,.458))
+    r=.261 if owl else .166
+    sweep([(0,neck-.018,.226,.048,.034),(0,neck+.018,.39,r*.9,r*.92),
+           (0,neck,.483,r,r),(0,neck-.011,.48+r*.648,r*.677,r*.723),
+           (0,neck-.053,.49+r*.868,r*.34,r*.226)],fur,belly=belly,sides=22,cuts=4)
     for s in SIDES:
-        if owl: oval((s*.126,neck,.616),(.154,.177,.078),belly)
-        eye(s,r*.48,neck+.015,.413+r*.731,.105 if owl else .071, GOLD if not bat else "ed5381")
+        if owl: oval((s*.109,neck,.613),(.134,.154,.053),belly)
+        eye(s,r*.558,neck+.017,.48+r*.697,.096 if owl else .045, "cb8f3f" if not bat else "bd5358")
         if bat:
-            plume(s,(r*.53,neck+.067,.385),.185,.44,.138,fur,"d392be")
+            plume(s,(r*.53,neck+.067,.385),.185,.308,.104,fur,"9d6862")
         else:
-            quill((s*.008,neck+.091,.411+r*.86),(s*.294,neck+.247,.38),.073,belly,fur)
+            vane((s*.017,neck+.036,.475+r*.78),(s*r*1.03,neck+.135,.242),
+                 .058,belly,fur,(s*.032,.03,.003))
     if phoenix:
-        gem((0,neck+.087,.595),.076,"fff8aa")
-        for i in range(-2,3):
-            quill((0,neck+.158,.37),(i*.13,neck+.66-abs(i)*.099,.02),.066,fur,GOLD,(0,.104,0))
-    sweep([(0,neck-.031,.561,.09),(0,neck-.069,.716,.074),(0,neck-.16,.755,.004)],
-          GOLD if not bat else dark,INK,surface="Horn")
+        gem((0,neck+.077,.586),.051,"ffd994")
+        for i in range(-3,4):
+            vane((0,neck+.079,.407),(i*.089,neck+.438-.066*abs(i),-.026-.071*sin(i)),
+                 .057,fur,GOLD,(0,.121,.063))
+    sweep([(0,neck-.022,.534,.079,.058),(0,neck-.028,.66,.069,.062),
+           (0,neck-.063,.747,.037,.046),(0,neck-.128,.758,.008,.006)],
+          "d39849" if not bat else dark,INK,surface="Horn",sides=14)
+    sweep([(0,neck-.066,.552,.061,.029),(0,neck-.081,.697,.026,.011),
+           (0,neck-.094,.73,.002,.003)],dark,"9a643a",surface="Horn")
     joint()
-    wings((0,y+.073,.10),fur,dark,belly,1.38 if phoenix else .89,bat)
+    wings((0,y+.071,.10),fur,dark,belly,1.42 if phoenix else .987,bat)
     joint("Tail",(0,y,-.21))
     for i in range(-3,4):
         z=-1.86 if phoenix else -.712
         a=(i*(.205 if phoenix else .077),y-.117+(.54 if phoenix else .073)*cos(i*1.7),z+.087*abs(i))
-        quill((0,y,-.234),a,.121,fur,belly,(0,-.284 if phoenix else .09,0))
-        if phoenix: quill(a,(a[0]*1.41,a[1]+.33,a[2]-.23),.119,dark,GOLD)
+        vane((0,y,-.234),a,.134,fur,belly,(0,-.295 if phoenix else .09,0))
+        if phoenix:
+            end=(a[0]*1.21,a[1]+.269,a[2]-.25)
+            vane((a[0]*.84,a[1]-.166,a[2]+.18),end,.088,dark,GOLD,(0,.044,-.046))
+            vane((a[0]*.91,a[1]-.087,a[2]+.074),(end[0]*.97,end[1]-.046,end[2]+.032),
+                 .043,GOLD,belly,(0,.051,-.004))
     joint()
 
 
@@ -513,7 +718,7 @@ def sky(k,fur,belly,dark):
         spine=[(.26,1.56,-1.41,.016),(.476,1.164,-1.12,.112),(.154,.692,-.878,.147),
                (-.558,.551,-.523,.172),(-.562,.752,-.133,.214),(-.207,1.27,.042,.221),
                (0,1.351,.409,.143)]
-        sweep(spine,fur,belly=belly,sides=20,cuts=6,pattern=dapple)
+        sweep(spine,fur,belly=belly,sides=24,cuts=7,band=4)
         for j in range(14):
             a,b,c,r=section(spine,(j+1)/16)
             quill((a,b+r*.54,c),(a,b+r+.217,c-.144),.082,dark,GOLD)
@@ -535,10 +740,22 @@ def sky(k,fur,belly,dark):
         wings((0,.967,.016),dark,fur,belly,1.371,True)
     joint("Head",(0,1.323,.448))
     oval((0,1.366,.569),(.286,.253,.357),fur,belly,n=20)
-    oval((0,1.294,.886),(.209,.139,.26),fur,belly)
+    # Layered brow, muzzle and lower jaw under the swept-back mane.
+    sweep([(0,1.36,.656,.257,.17),(0,1.305,.898,.193,.107),
+           (0,1.313,1.06,.178,.098),(0,1.288,1.158,.125,.062),
+           (0,1.272,1.194,.058,.031)],fur,belly=belly,sides=18,cuts=4)
+    sweep([(0,1.197,.642,.177,.091),(0,1.186,.956,.134,.043),
+           (0,1.211,1.127,.106,.034),(0,1.226,1.155,.035,.016)],belly,fur,sides=14)
+    for s in SIDES:
+        oval((s*.098,1.35,1.112),(.039,.014,.054),dark,finish="Horn")
+        sweep([(s*.076,1.454,.876,.014),(s*.166,1.478,.789,.052),
+               (s*.299,1.57,.63,.047),(s*.372,1.644,.529,.002)],fur,GOLD,sides=10)
+        for i in range(3):
+            quill((s*(.018+i*.039),1.172,.984),(s*(.033+i*.04),1.012+i*.027,.854-i*.03),
+                  .039,belly,GOLD,(s*.026,0,0))
     gem((0,1.522,.833),.068,GOLD)
     for s in SIDES:
-        eye(s,.189,1.409,.771,.068,"ffd953")
+        eye(s,.192,1.416,.782,.064,"ffd953")
         if eastern:
             antler(s,.163,1.489,.466,.491,GOLD)
             sweep([(s*.137,1.28,.985,.022),(s*.375,1.235,1.035,.012),
@@ -554,11 +771,11 @@ def sky(k,fur,belly,dark):
 
 # Asset names are permanent. IDs 0 to 9 refer to earlier models and save games.
 SPECIES = [
-    ("bud_hare", "e6c287 fff6de 905137"),
-    ("amber_fox", "d95b22 fff4ce 4c2931"),
+    ("bud_hare", "b3926a eae0cd 564237"),
+    ("amber_fox", "bc6030 e8d6b5 362c2d"),
     ("leaf_beetle", "387c65 99fb79 183357"),
     ("honeybee", "ffb426 b4f1ff 563041"),
-    ("pine_hedgehog", "d78a46 ffe7c5 633a2c"),
+    ("pine_hedgehog", "ac7347 e2c6a6 553f31"),
     ("parasol", "ef5545 fff0cb c75930"),
     ("tabby", "b07e52 f5e3b7 452b26"),
     ("river_otter", "754239 f5ce9b 45282b"),
@@ -567,12 +784,12 @@ SPECIES = [
     ("pond_turtle", "379985 ddc549 184349"),
     ("star_moth", "ac64eb 86e0ff 413779"),
     ("moon_owl", "826046 fff5de 34273e"),
-    ("reed_boar", "804838 e4bb89 302539"),
+    ("reed_boar", "714d39 b19478 322828"),
     ("red_scorpion", "bf4130 ff9939 512336"),
     ("thorn_lizard", "af5537 ffd965 653636"),
     ("sand_pangolin", "74584f daaa6e 4a3526"),
     ("cinder_snail", "ff843d ffdf6a 772637"),
-    ("ember_ram", "bd5323 f7c884 55263b"),
+    ("ember_ram", "a35835 dcb686 4a2c2d"),
     ("sun_hawk", "cf542c f9d992 4b2d41"),
     ("snow_bear", "dae8fe ffffea 486589"),
     ("cave_bat", "524075 c487cb 292544"),
@@ -584,12 +801,12 @@ SPECIES = [
     ("moss_tusk", "477664 ffe1ad 1e4632"),
     ("coral_lord", "e15652 ffd39a 802f5b"),
     ("obsidian_warden", "4b3657 ff875a 25213e"),
-    ("glacier_bear", "4589bd bcf9ff 263751"),
+    ("glacier_bear", "537c9e b2d8ec 29374c"),
     ("thunder_griffin", "475ba3 fff3dc 242945"),
     ("elder", "517a2f e0ae66 56352b"),
     ("black_tortoise", "208586 caec9d 19304e"),
-    ("vermillion", "df3426 ffc843 7e2248"),
-    ("azure_dragon", "189f92 a2fff2 205789"),
+    ("vermillion", "bb4632 e8ad50 64263c"),
+    ("azure_dragon", "2e827a 94cebe 284968"),
     ("nine_tails", "d9d4ff ffffff 714baf"),
     ("caldera", "853433 ff9933 302336"),
 ]
@@ -613,7 +830,7 @@ def build(k):
         buf.emit(root,part)
     bpy.ops.export_scene.gltf(filepath=str(DEST/(name+".glb")),export_format="GLB",
         export_animations=False,export_yup=True,export_vertex_color="MATERIAL",export_cameras=False,
-        export_lights=False,export_texcoords=False)
+        export_lights=False,export_texcoords=True)
     print("FAUNA",k,name,sum(len(b.vertices) for b in parts.values()),flush=True)
 
 

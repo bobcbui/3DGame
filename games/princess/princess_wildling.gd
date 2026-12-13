@@ -91,7 +91,7 @@ func _ready() -> void:
 	visual.scale = Vector3.ONE * float(SPECIES[kind][3])
 	add_child(visual)
 	if kind>=Fauna.LEGACY_COUNT:
-		rig=Rig.new(visual)
+		rig=Rig.new(visual,kind)
 		attack=MovePattern.new()
 		add_child(attack)
 		attack.configure(kind)
