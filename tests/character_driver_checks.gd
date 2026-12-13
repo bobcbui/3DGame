@@ -24,6 +24,13 @@ func _seated(driver: MorphAvatar, kart: Kart) -> bool:
 		var wrist := local * rig.get_bone_global_pose(limb.hand)
 		var shoulder := local * rig.get_bone_global_pose(limb.arm).origin
 		var elbow := local * rig.get_bone_global_pose(limb.elbow).origin
+		if driver.current_style == 0 and not driver.masculine \
+				and not driver.wardrobe_nodes.has("top") and not driver.wardrobe_nodes.has("pants"):
+			# The seam of the puff sleeve rolls into the shoulder at full lock
+			# if all of the twist is absorbed above the elbow.
+			var upper := rig.get_bone_pose_rotation(limb.arm)
+			var swing := Quaternion(limb.arm_rest, (upper * limb.arm_rest).normalized())
+			if upper.angle_to(swing) > deg_to_rad(23.): return false
 		var bend := (elbow - shoulder).angle_to(wrist.origin - elbow)
 		if bend < .4 or bend > 1.95 or elbow.x * limb.side > -.15: return false
 		if rig.get_bone_pose_rotation(limb.hand).angle_to(Quaternion.IDENTITY) > .6: return false

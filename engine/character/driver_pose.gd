@@ -23,6 +23,10 @@ static func apply(driver: MorphAvatar, vehicle: Transform3D, seat: Vector3,
 	# The short pleated skirt shares the waist seam with the upper legs.
 	# Lower the knees a little, keeping the ankle height and foot pitch.
 	var short_skirt := driver.current_style == 1 and not driver.masculine and not driver.wardrobe_nodes.has("pants")
+	# The original puff sleeves are weighted across the shoulder seam.
+	# Moving more twist to the forearm keeps the seam over the shoulder.
+	var puff_sleeves := driver.current_style == 0 and not driver.masculine \
+			and not driver.wardrobe_nodes.has("top") and not driver.wardrobe_nodes.has("pants")
 	var hip_pitch := 1.37 if short_skirt else 1.46
 	var spread := .067 if short_skirt else .12
 	var knee_pitch := -.161 if short_skirt else -.33
@@ -46,7 +50,7 @@ static func apply(driver: MorphAvatar, vehicle: Transform3D, seat: Vector3,
 		# preserves both the elbow point and the solved palm orientation.
 		var upper := rig.get_bone_pose_rotation(limb.arm)
 		var swing := Quaternion(limb.arm_rest, (upper * limb.arm_rest).normalized())
-		var eased := upper.slerp(swing, .40)
+		var eased := upper.slerp(swing, .75 if puff_sleeves else .40)
 		rig.set_bone_pose_rotation(limb.arm, eased)
 		rig.set_bone_pose_rotation(limb.elbow, eased.inverse() * upper * rig.get_bone_pose_rotation(limb.elbow))
 		_grip(rig, limb, reach, steer)
