@@ -36,6 +36,22 @@ func _check() -> void:
 			_click(tabs.global_position + Vector2(rect.position.x + 2.0, rect.get_center().y))
 			assert(tabs.current_tab == 0, "Clicking between lobby tabs changed the page")
 	var catalog := hub.screen.find_child("GameCatalog", true, false) as Control
+	var star := catalog.find_child("StarPlayTown", true, false) as Button
+	_click(star.get_global_rect().get_center())
+	assert(not hub._loading_screen and Profile.read_record(hub.Library.library_path(path)).favorites == ["PlayTown"])
+	catalog.find_child("FavoriteGames", true, false).pressed.emit()
+	assert(catalog.find_child("PlayTown", true, false) and not catalog.find_child("PlayRunner", true, false))
+	catalog.find_child("StarPlayTown", true, false).pressed.emit()
+	assert(catalog.find_child("EmptyLibrary", true, false))
+	catalog.find_child("AllGames", true, false).pressed.emit()
+	var query := catalog.find_child("GameSearch", true, false) as LineEdit
+	for word in ["竞速", "速度", ""]:
+		query.text = word
+		query.text_changed.emit(word)
+		assert(catalog.find_child("PlayRacing", true, false))
+		assert(word.is_empty() == (catalog.find_child("PlayTown", true, false) != null))
+	await process_frame
+	await process_frame
 	var page := hub.screen.find_child("GamePage", true, false) as Label
 	hub.screen.find_child("MoreGames", true, false).pressed.emit()
 	await process_frame
@@ -141,7 +157,7 @@ func _check() -> void:
 			hub.screen.exit_requested.emit()
 			await process_frame
 	hub.free()
-	for suffix in [".json", ".cultivation.json", ".cultivation.settings.cfg", ".runner.cfg", ".racing.cfg", ".courier.cfg"]:
+	for suffix in [".json", ".library.json", ".cultivation.json", ".cultivation.settings.cfg", ".runner.cfg", ".racing.cfg", ".courier.cfg"]:
 		DirAccess.remove_absolute(path.get_basename() + suffix)
 	print("MORPH_LOBBY_TABS_OK ", root.size, " canvas ", root.get_visible_rect().size)
 	quit()

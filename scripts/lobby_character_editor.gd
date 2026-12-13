@@ -57,6 +57,11 @@ func open_page(wardrobe: bool) -> void:
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	_set_wardrobe_mode(wardrobe)
 
+func _portrait_zoom(index: int) -> float:
+	if index == 1:
+		return 2.12 if data.gender == "male" else 1.92
+	return super._portrait_zoom(index)
+
 func _set_portrait(index: int) -> void:
 	view_mode = index
 	target_zoom = _portrait_zoom(index)

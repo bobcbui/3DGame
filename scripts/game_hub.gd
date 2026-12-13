@@ -28,6 +28,9 @@ class LobbyTabBar extends TabBar:
 			return true
 		return get_tab_rect(index).grow_individual(-EDGE_INSET, 0, -EDGE_INSET, 0).has_point(point)
 
+const Library := preload("res://scripts/lobby_library.gd")
+const Store := preload("res://scripts/space_inventory.gd")
+const DUSK := preload("res://assets/lobby/twilight.gdshader")
 const ROOM := preload("res://assets/lobby/bedroom.webp")
 const CHERRIES := preload("res://assets/lobby/cherry-orbit.svg")
 const LOBBY_HERO := preload("res://games/princess/assets/estate_cover.webp")
@@ -95,9 +98,17 @@ func _mount(next: Control) -> void:
 	add_child(screen)
 	get_viewport().call_deferred(&"update_mouse_cursor_state")
 
-func _lobby_header() -> PanelContainer:
+func _backdrop() -> TextureRect:
+	var room := workshop_picture(ROOM)
+	var night := ShaderMaterial.new()
+	night.shader = DUSK
+	room.material = night
+	room.resized.connect(func(): night.set_shader_parameter("extent", room.size))
+	return room
+
+func _lobby_header(creating := false) -> PanelContainer:
 	var header := PanelContainer.new()
-	var bar := Album.paper(Album.MILK, Album.SEAM, 0, Vector2(37, 10))
+	var bar := Album.paper(Color("#10152c"), Album.INDIGO, 0, Vector2(37, 11))
 	bar.set_border_width_all(0)
 	bar.border_width_bottom = 1
 	header.add_theme_stylebox_override("panel", bar)
@@ -108,19 +119,22 @@ func _lobby_header() -> PanelContainer:
 	mark.custom_minimum_size = Vector2(45, 45)
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(mark)
-	var brand := label("牛马宇宙", 28, Album.INK)
+	var brand := label("牛马宇宙", 28, Color.WHITE)
 	brand.add_theme_font_override("font", _brand_font)
 	row.add_child(brand)
 	var divider := VSeparator.new()
 	var rule_style := StyleBoxLine.new()
-	rule_style.color = Album.SEAM
+	rule_style.color = Album.INDIGO
 	rule_style.vertical = true
 	rule_style.grow_begin = -10
 	rule_style.grow_end = -10
 	divider.add_theme_stylebox_override("separator", rule_style)
 	row.add_child(divider)
-	row.add_child(label("游戏大厅", 19, Album.CHERRY))
+	row.add_child(label("创建角色" if creating else "游戏大厅", 18, Album.MUTED))
 	spacer(row)
+	if creating:
+		row.add_child(_settings_button())
+		return header
 	var assets := _lobby_button("资产管理", "backpack", _open_asset_manager)
 	assets.name = "LobbyAssetManagerButton"
 	row.add_child(assets)
@@ -162,7 +176,7 @@ func _lobby_button(caption: String, symbol := "", action := Callable(), primary 
 	control.icon = workshop_symbol(symbol) if not symbol.is_empty() else null
 	control.add_theme_constant_override("icon_max_width", 21)
 	control.add_theme_constant_override("h_separation", 9)
-	Album.button_skin(control, primary)
+	Album.night_button(control, primary)
 	return control
 
 func _lobby_glyph(symbol: String, extent: int) -> TextureRect:
@@ -176,40 +190,51 @@ func _show_welcome() -> void:
 	var root := VBoxContainer.new()
 	root.name = "Welcome"
 	root.add_theme_constant_override("separation", 0)
-	var left_brand := HBoxContainer.new()
-	left_brand.add_child(workshop_brand())
-	var header_actions := HBoxContainer.new()
-	header_actions.add_child(_settings_button())
-	root.add_child(workshop_header(left_brand, header_actions, workshop_title("创建角色", 27, CREAM)))
-	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", 30)
-	var body := margin(split, 36, 27, 36, 32)
+	root.add_child(_lobby_header(true))
+	var body := Control.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(body)
-
-	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 415
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 0.75
-	split.add_child(left)
-	spacer(left, false)
+	var room := _backdrop()
+	room.material.set_shader_parameter("platform", true)
+	room.material.set_shader_parameter("base", Vector2(.275, .836))
+	workshop_place(body, room)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Album.paper(Album.SHELL, Album.INDIGO, 26, Vector2(39, 38)))
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	workshop_place(body, panel, Rect2(0.552, .5, .356, 0))
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 16)
-	left.add_child(workshop_paper(form, false, 25))
-	form.add_child(workshop_title("创建你的角色", 43))
-	var introduction := label("为角色取个昵称，再调整喜欢的外观。", 17, SOFT)
-	introduction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(introduction)
+	panel.add_child(form)
+	form.add_child(label("创建你的角色", 36, Color.WHITE))
+	form.add_child(label("昵称和外观将在所有游戏中共用", 16, Album.MUTED))
+	var gender_row := HBoxContainer.new()
+	gender_row.add_theme_constant_override("separation", 12)
+	var gender_group := ButtonGroup.new()
+	for gender in ["female", "male"]:
+		var option := button("女性" if gender == "female" else "男性")
+		option.name = "CreateFemale" if gender == "female" else "CreateMale"
+		option.toggle_mode = true
+		option.button_group = gender_group
+		option.button_pressed = gender == "female"
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.custom_minimum_size.y = 48
+		Album.night_button(option, option.button_pressed)
+		option.toggled.connect(func(active: bool):
+			Album.night_button(option, active)
+			if active: _welcome_avatar.build(Profile.defaults(gender)))
+		gender_row.add_child(option)
+	form.add_child(margin(gender_row, 0, 12, 0, 0))
 
 	var name_group := VBoxContainer.new()
 	name_group.add_theme_constant_override("separation", 8)
-	name_group.add_child(label("角色昵称", 14, PAPER))
+	name_group.add_child(label("角色昵称", 16, Color.WHITE))
 	var input := LineEdit.new()
 	input.name = "Nickname"
 	input.max_length = Profile.MAX_NAME_LENGTH
 	input.placeholder_text = "输入昵称"
 	input.custom_minimum_size.y = 56
 	input.add_theme_font_size_override("font_size", 19)
+	Album.input_skin(input)
 	name_group.add_child(input)
 	var error := label("", 13, Color("#f3aa99"))
 	error.name = "NicknameError"
@@ -222,7 +247,7 @@ func _show_welcome() -> void:
 			error.text = "请输入昵称后继续"
 			input.grab_focus()
 			return
-		var initial := Profile.defaults()
+		var initial := Profile.defaults("male" if gender_group.get_pressed_button().name == "CreateMale" else "female")
 		initial.name = cleaned
 		if Profile.write(initial, profile_path) != OK:
 			error.text = "角色保存失败，请重试"
@@ -231,28 +256,16 @@ func _show_welcome() -> void:
 		_show_lobby(LobbyTab.FACE)
 	input.text_submitted.connect(func(_value: String): accept.call())
 	input.text_changed.connect(func(_value: String): error.text = "")
-	var create := workshop_button("下一步：调整外观", "chevron", accept, true)
+	var create := _lobby_button("下一步  调整外观", "chevron", accept, true)
+	create.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	create.name = "CreateCharacter"
 	create.custom_minimum_size.y = 55
 	form.add_child(create)
-	form.add_child(label("昵称与外观会在各游戏中共用。", 13, SOFT))
-	spacer(left, false)
-
-	var hero := workshop_card(Color("#fdf0d949"), 26, 1)
-	hero.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hero.custom_minimum_size.x = 380
-	split.add_child(hero)
 	var surface := Control.new()
 	surface.clip_contents = true
-	hero.add_child(surface)
+	workshop_place(body, surface, Rect2(.05, .045, .45, .835))
 	var preview := _avatar_stage(surface)
-	var caption := workshop_title("角色预览", 21, CREAM)
-	caption.add_theme_color_override("font_outline_color", NIGHT)
-	caption.add_theme_constant_override("outline_size", 3)
-	caption.position = Vector2(24, 22)
-	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	surface.add_child(caption)
-	_add_preview_hint(surface)
+	workshop_place(body, _preview_hint(true), Rect2(.275, .87, 0, 0), Vector4(-64,0,64,31))
 	_mount(root)
 	preview.setup(2.08, 7.20, false, true)
 	preview.camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -274,47 +287,48 @@ func _show_lobby(initial_tab := LobbyTab.GAMES) -> void:
 	var body := Control.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(body)
-	workshop_place(body, workshop_picture(ROOM))
+	var room := _backdrop()
+	room.material.set_shader_parameter("platform", true)
+	workshop_place(body, room)
 
 	var stage_area := Control.new()
 	stage_area.clip_contents = true
-	workshop_place(body, stage_area, Rect2(0.067, 0.130, 0.330, 0.717))
+	workshop_place(body, stage_area, Rect2(0.025, 0.087, 0.360, 0.721))
 	var preview := _avatar_stage(stage_area)
 
-	var identity_plate := PanelContainer.new()
-	identity_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	identity_plate.add_theme_stylebox_override("panel", Album.paper(Color("#fffaf0f5"), Album.SEAM, 18, Vector2(18, 9)))
 	var identity := VBoxContainer.new()
 	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	identity.add_theme_constant_override("separation", 0)
-	identity.add_child(label("我的角色", 14, Album.CHERRY))
-	var nickname := workshop_title(str(profile.name), 30, Album.INK)
+	identity.add_theme_constant_override("separation", 3)
+	var nickname := label(str(profile.name), 32, Color.WHITE)
 	nickname.name = "CharacterName"
+	nickname.add_theme_font_override("font", _brand_font)
 	nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nickname.tooltip_text = str(profile.name)
 	identity.add_child(nickname)
-	identity_plate.add_child(identity)
-	workshop_place(body, identity_plate, Rect2(0.030, 0.035, 0.139, 0))
-
+	identity.add_child(label("已拥有 %d 件装扮" % _owned_cosmetics.size(), 15, Album.MUTED))
+	workshop_place(body, identity, Rect2(0.036, .046, .32, 0))
 	var hint := _preview_hint(true)
-	workshop_place(body, hint, Rect2(0.233, 0.842, 0, 0), Vector4(-57, 0, 57, 29))
+	workshop_place(body, hint, Rect2(.205, .813, 0, 0), Vector4(-63, 0, 63, 31))
+	var progress := _progress_summary()
+	workshop_place(body, progress, Rect2(.062, .885, .286, 0))
 
 	var album := VBoxContainer.new()
 	album.add_theme_constant_override("separation", 15)
 	var tabs := _lobby_tabs()
-	album.add_child(margin(tabs, 0, 2, 26, 0))
+	album.add_child(tabs)
 	var pages := Control.new()
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	album.add_child(pages)
-	var catalog := VBoxContainer.new()
+	var catalog := Library.new()
 	catalog.name = "GameCatalog"
-	catalog.add_theme_constant_override("separation", 15)
 	workshop_place(pages, catalog)
-	catalog.add_child(_featured_game(GAMES[0]))
-	_build_gallery(catalog)
+	catalog.build(self, GAMES, GALLERY_ART, profile_path)
 	var catalog_panel := Album.new()
+	var light_panel := catalog_panel.get_theme_stylebox("panel")
+	var night_panel := Album.paper(Album.SHELL, Color("#414a74"), 24, Vector2(23, 20))
+	catalog_panel.add_theme_stylebox_override("panel", night_panel)
 	catalog_panel.add_child(album)
-	workshop_place(body, catalog_panel, Rect2(0.404, 0.043, 0.569, 0.898))
+	workshop_place(body, catalog_panel, Rect2(.404, .038, .565, .915))
 
 	_mount(root)
 	for id: String in _pending_cosmetics.keys():
@@ -323,33 +337,65 @@ func _show_lobby(initial_tab := LobbyTab.GAMES) -> void:
 	_room_camera(preview)
 	var frame_preview := func(editing: bool):
 		hint.visible = not editing
-		stage_area.set_anchor(SIDE_LEFT, 0.005 if editing else 0.067, true)
-		stage_area.set_anchor(SIDE_RIGHT, 0.402 if editing else 0.397, true)
-		stage_area.set_anchor(SIDE_TOP, 0.045 if editing else 0.130, true)
-		stage_area.set_anchor(SIDE_BOTTOM, 1.0 if editing else 0.847, true)
+		identity.visible = not editing
+		progress.visible = not editing
+		room.material.set_shader_parameter("platform", not editing)
+		catalog_panel.add_theme_stylebox_override("panel", night_panel if tabs.current_tab == LobbyTab.GAMES else light_panel)
+		stage_area.set_anchor(SIDE_LEFT, 0.005 if editing else .025, true)
+		stage_area.set_anchor(SIDE_RIGHT, 0.402 if editing else .385, true)
+		stage_area.set_anchor(SIDE_TOP, 0.045 if editing else .087, true)
+		stage_area.set_anchor(SIDE_BOTTOM, 1.0 if editing else .808, true)
 	tabs.tab_changed.connect(_change_lobby_tab.bind(tabs, pages, catalog, preview, nickname, frame_preview))
 	lobby_avatar = preview.avatar
 	lobby_avatar.rotation.y = -0.06
 	lobby_avatar.build(profile)
 	tabs.current_tab = initial_tab
 
+func _progress_summary() -> VBoxContainer:
+	var summary := VBoxContainer.new()
+	summary.add_theme_constant_override("separation", 9)
+	var store := Store.new()
+	# Reading a lobby summary must not migrate or commit an older world save.
+	if not profile_path.is_empty():
+		var save := Profile.read_record(profile_path.get_basename() + ".space.json")
+		if save.get("format") == Store.FORMAT and save.get("settings") is Dictionary:
+			store.data.settings = save.settings
+	var level := store.hunter_level()
+	var row := HBoxContainer.new()
+	row.add_child(label("我的空间    Lv.%d" % level, 17, Color.WHITE))
+	spacer(row)
+	var xp := label(store.experience_caption(), 15, Album.MINT)
+	xp.name = "HunterXP"
+	row.add_child(xp)
+	summary.add_child(row)
+	var gauge := ProgressBar.new()
+	gauge.name = "HunterProgress"
+	gauge.show_percentage = false
+	gauge.custom_minimum_size.y = 7
+	gauge.add_theme_stylebox_override("background", Album.paper(Album.INDIGO, Album.INDIGO, 4))
+	gauge.add_theme_stylebox_override("fill", Album.paper(Album.MINT, Album.MINT, 4))
+	gauge.max_value = maxi(1, Store.xp_for(level+1)-Store.xp_for(level))
+	gauge.value = gauge.max_value if level == Store.LEVEL_CAP else int(store.preference("hunter_xp",0))-Store.xp_for(level)
+	summary.add_child(gauge)
+	return summary
+
 func _lobby_tabs() -> TabBar:
 	var bar := LobbyTabBar.new()
 	bar.name = "LobbyTabs"
 	bar.focus_mode = Control.FOCUS_ALL
 	bar.tab_alignment = TabBar.ALIGNMENT_CENTER
-	bar.add_theme_font_override("font", _terrace_display)
-	bar.add_theme_font_size_override("font_size", 22)
-	bar.add_theme_color_override("font_selected_color", Color.WHITE)
-	bar.add_theme_color_override("font_unselected_color", Album.TYPE)
-	bar.add_theme_color_override("font_hovered_color", Album.CHERRY)
-	bar.add_theme_color_override("icon_selected_color", Color.WHITE)
-	bar.add_theme_color_override("icon_unselected_color", Album.CHERRY)
-	bar.add_theme_color_override("icon_hovered_color", Album.CHERRY)
+	bar.add_theme_font_override("font", _brand_font)
+	bar.add_theme_font_size_override("font_size", 20)
+	bar.add_theme_color_override("font_selected_color", Album.SHELL)
+	bar.add_theme_color_override("font_unselected_color", Color.WHITE)
+	bar.add_theme_color_override("font_hovered_color", Color.WHITE)
+	bar.add_theme_color_override("icon_selected_color", Album.SHELL)
+	bar.add_theme_color_override("icon_unselected_color", Color.WHITE)
+	bar.add_theme_color_override("icon_hovered_color", Color.WHITE)
 	var pad := Vector2(24 + LobbyTabBar.EDGE_INSET, 9)
-	bar.set_tab_style("tab_selected", Album.paper(Album.CHERRY, Album.CHERRY, 13, pad))
-	bar.set_tab_style("tab_unselected", Album.paper(Album.CARD, Album.PAPER_EDGE, 13, pad))
-	bar.set_tab_style("tab_hovered", Album.paper(Album.PETAL, Album.SEAM, 13, pad))
+	bar.set_tab_style("tab_selected", Album.paper(Album.MINT, Album.MINT, 12, pad))
+	bar.set_tab_style("tab_unselected", Album.paper(Color("#282e4a"), Album.INDIGO, 12, pad))
+	bar.set_tab_style("tab_hovered", Album.paper(Album.INDIGO, Album.MINT, 12, pad))
 	bar.set_tab_style("tab_focus", bar.get_theme_stylebox("tab_focus").duplicate())
 	bar.add_theme_constant_override("h_separation", 8)
 	for tab: Array in [["游戏", "gamepad"], ["背包", "backpack"], ["装扮", "hanger"], ["捏脸", "face"]]:
@@ -426,7 +472,7 @@ func _show_settings() -> void:
 	overlay.name = "LobbySettingsOverlay"
 	screen.add_child(overlay)
 	var backdrop := ColorRect.new()
-	backdrop.color = Color("#48253785")
+	backdrop.color = Color("#0c1135b7")
 	overlay.add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dialog := AcceptDialog.new()
@@ -479,135 +525,6 @@ func _show_settings() -> void:
 	dialog.canceled.connect(overlay.queue_free)
 	dialog.popup_centered()
 
-func _featured_game(entry: Entry) -> PanelContainer:
-	var frame := PanelContainer.new()
-	frame.name = "FeaturedGame"
-	frame.custom_minimum_size.y = 269
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.size_flags_stretch_ratio = 1.85
-	frame.add_theme_stylebox_override("panel", Album.paper(Album.CARD, Album.PAPER_EDGE, 18, Vector2(5, 5)))
-	var cover := Control.new()
-	frame.add_child(cover)
-	var photo := workshop_picture(LOBBY_HERO, 13, true)
-	photo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	workshop_place(cover, photo)
-	var caption := VBoxContainer.new()
-	caption.add_theme_constant_override("separation", 0)
-	caption.alignment = BoxContainer.ALIGNMENT_END
-	var genre := label(entry.genre, 16, Color("ffdfa9"))
-	var title := workshop_title(entry.title, 40, Color("fff8eb"))
-	var description := label(entry.description, 16, Color("fff6e6"))
-	description.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	for line: Label in [genre, title, description]:
-		line.add_theme_color_override("font_shadow_color", Color("1a2826df"))
-		line.add_theme_constant_override("shadow_offset_y", 2)
-		caption.add_child(line)
-	workshop_place(cover, caption, Rect2(0, 1, 1, 0), Vector4(24, -120, -173, -16))
-
-	var invitation := PanelContainer.new()
-	invitation.add_theme_stylebox_override("panel", Album.paper(Color("fff0e8"), Album.SEAM, 20, Vector2(12, 6)))
-	var content := HBoxContainer.new()
-	content.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_theme_constant_override("separation", 8)
-	content.add_child(_lobby_glyph("play", 20))
-	content.add_child(label("进入游戏", 20, Album.INK))
-	invitation.add_child(content)
-	workshop_place(cover, invitation, Rect2(1, 1, 0, 0), Vector4(-154, -63, -18, -17))
-
-	var play := Button.new()
-	play.name = entry.button_name
-	play.accessibility_name = "进入" + entry.title
-	play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	play.pressed.connect(_launch.bind(entry))
-	play.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	play.add_theme_stylebox_override("hover", Album.paper(Color("ffffff0a"), Color("ffe3bb"), 13, Vector2.ZERO))
-	play.add_theme_stylebox_override("pressed", Album.paper(Color("75425826"), Album.SEAM, 13, Vector2.ZERO))
-	var focus := Album.paper(Color.TRANSPARENT, Color("ffdc99"), 13, Vector2.ZERO)
-	focus.draw_center = false
-	focus.set_border_width_all(3)
-	play.add_theme_stylebox_override("focus", focus)
-	workshop_place(cover, play)
-	return frame
-
-func _build_gallery(catalog: VBoxContainer) -> void:
-	var navigation := HBoxContainer.new()
-	navigation.add_theme_constant_override("separation", 9)
-	navigation.add_child(workshop_title("更多游戏", 24, Album.INK))
-	var line := ColorRect.new()
-	line.color = Album.PAPER_EDGE
-	line.custom_minimum_size = Vector2(0, 1)
-	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	navigation.add_child(line)
-	var previous := _lobby_button("", "previous")
-	previous.name = "PreviousGames"
-	previous.tooltip_text = "上一组游戏"
-	previous.custom_minimum_size = Vector2(36, 33)
-	var more := _lobby_button("", "chevron")
-	more.name = "MoreGames"
-	more.tooltip_text = "下一组游戏"
-	more.custom_minimum_size = Vector2(36, 33)
-	var page := label("", 15, Album.TYPE)
-	page.name = "GamePage"
-	page.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	navigation.add_child(previous)
-	navigation.add_child(page)
-	navigation.add_child(more)
-	catalog.add_child(navigation)
-	var carousel := ScrollContainer.new()
-	carousel.name = "OtherGames"
-	carousel.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	carousel.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	carousel.follow_focus = true
-	carousel.custom_minimum_size.y = 175
-	carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	catalog.add_child(carousel)
-	var games := HBoxContainer.new()
-	games.name = "GameList"
-	const GAP := 12
-	const PER_PAGE := 3
-	games.add_theme_constant_override("separation", GAP)
-	games.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	carousel.add_child(games)
-	for entry in GAMES.slice(1):
-		games.add_child(_game_card(entry))
-	carousel.resized.connect(func():
-		var width := floorf((carousel.size.x - GAP * (PER_PAGE - 1)) / PER_PAGE)
-		for card: Control in games.get_children():
-			card.custom_minimum_size.x = maxf(width, 170.0))
-	var bar := carousel.get_h_scroll_bar()
-	previous.pressed.connect(func(): carousel.scroll_horizontal -= roundi(carousel.size.x) + GAP)
-	more.pressed.connect(func(): carousel.scroll_horizontal += roundi(carousel.size.x) + GAP)
-	var update_page := func():
-		previous.disabled = bar.value < 5
-		more.disabled = bar.value + bar.page >= bar.max_value - 5
-		var pages := ceili(float(games.get_child_count()) / PER_PAGE)
-		var current := 1 + roundi(bar.value / maxf(1, carousel.size.x + GAP))
-		page.text = "%d / %d" % [clampi(current, 1, pages), pages]
-	bar.value_changed.connect(func(_value: float): update_page.call())
-	bar.changed.connect(update_page)
-	update_page.call()
-
-func _game_card(entry: Entry) -> Button:
-	var card := _lobby_button("", "", _launch.bind(entry))
-	card.name = entry.button_name
-	card.accessibility_name = entry.title
-	Album.button_skin(card, false, Vector2.ZERO, 15)
-	card.tooltip_text = "%s\n%s" % [entry.genre, entry.description]
-	card.custom_minimum_size = Vector2(170, 175)
-	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var art := workshop_picture(GALLERY_ART.get(entry.button_name, entry.cover), 11)
-	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	workshop_place(card, art, Rect2(0, 0, 1, 1), Vector4(5, 5, -5, -67))
-	var footer := VBoxContainer.new()
-	footer.add_theme_constant_override("separation", 0)
-	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer.add_child(workshop_title(entry.title, 22, Album.INK))
-	footer.add_child(label(entry.genre, 14, Album.TYPE))
-	workshop_place(card, footer, Rect2(0, 1, 1, 0), Vector4(13, -62, -29, -7))
-	workshop_place(card, _lobby_glyph("chevron", 16), Rect2(1, 1, 0, 0), Vector4(-31, -48, -12, -23))
-	return card
-
 func _avatar_stage(area: Control) -> Preview:
 	var surface := SubViewportContainer.new()
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -630,8 +547,8 @@ func _avatar_stage(area: Control) -> Preview:
 
 func _preview_hint(in_room := false) -> PanelContainer:
 	var pill := PanelContainer.new()
-	var ink := Album.TYPE if in_room else CREAM
-	var style := Album.paper(Color("#fff7f0eb"), Album.SEAM, 15, Vector2(6, 3)) if in_room else workshop_box(Color("#29423cd9"), 17, EDGE, 4)
+	var ink := Color.WHITE if in_room else CREAM
+	var style := Album.paper(Color("#171e3f9a"), Color("#d7e1ff46"), 15, Vector2(6, 3)) if in_room else workshop_box(Color("#29423cd9"), 17, EDGE, 4)
 	pill.add_theme_stylebox_override("panel", style)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var row := HBoxContainer.new()
@@ -694,6 +611,7 @@ func _launch(entry: Entry) -> void:
 	if not game.initial_content_built:
 		await game.initial_content_ready
 	await game.reveal_loaded_world()
+	Library.record_play(profile_path, entry)
 	_loading_screen = null
 	game_entered.emit()
 

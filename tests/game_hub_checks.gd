@@ -33,6 +33,10 @@ func _check_flow() -> void:
 	await process_frame
 	assert(_hover_cursor(input, Input.CURSOR_IBEAM, native_mouse))
 	assert(_hover_cursor(create, Input.CURSOR_POINTING_HAND, native_mouse))
+	hub.screen.find_child("CreateMale", true, false).button_pressed = true
+	assert(hub._welcome_avatar.masculine)
+	hub.screen.find_child("CreateFemale", true, false).button_pressed = true
+	assert(not hub._welcome_avatar.masculine)
 	input.text = "   "
 	create.pressed.emit()
 	assert(hub.screen.name == "Welcome")
@@ -83,6 +87,7 @@ func _check_flow() -> void:
 		assert(illustration.get_global_rect() == root.get_visible_rect())
 		assert(meter.get_global_rect().end == root.get_visible_rect().end and meter.size.x == root.get_visible_rect().size.x)
 		await hub.game_entered
+		assert(Profile.read_record(hub.Library.library_path(save_path)).recent.front() == play_buttons[i])
 		var game := hub.screen as Game
 		assert(((game is Princess or game is Cultivation) and i == 0) or (game is Shooter and i == 1))
 		assert(game.profile_path == save_path)
@@ -822,7 +827,7 @@ func _mouse_button(point: Vector2, button: MouseButton, pressed: bool) -> void:
 
 func _clean_fixture() -> void:
 	preload("cosmetic_fixture.gd").clear(save_path)
-	for file: String in [save_path, preferences_path, progress_path]:
+	for file: String in [save_path, preferences_path, progress_path, save_path.get_basename() + ".library.json"]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
 
