@@ -465,8 +465,29 @@ static func _terrain_noise(p: Vector2, frequency: float) -> float:
 		_terrain_noise_layers[key]=noise
 	return clampf(noise.get_noise_2d(p.x,p.y)*.5+.5,0.0,1.0)
 
+# Fixed-size window of world-space grid samples (4 MiB). Streaming, floor
+# contacts, foliage and area indicators often query the same three corners.
+# Tag every entry with its world coordinate so wrapping and teleports are safe.
+const GRID_WINDOW := 512
+static var _grid_points := PackedVector2Array()
+static var _grid_heights := PackedFloat64Array()
+
+static func grid_height(p: Vector2) -> float:
+	if _grid_points.is_empty():
+		_grid_points.resize(GRID_WINDOW*GRID_WINDOW)
+		_grid_points.fill(Vector2.INF)
+		_grid_heights.resize(_grid_points.size())
+	var grid := Vector2i(p/CELL)
+	var index := (grid.x & (GRID_WINDOW-1))+GRID_WINDOW*(grid.y & (GRID_WINDOW-1))
+	if _grid_points[index] != p:
+		_grid_heights[index] = elevation(p)
+		_grid_points[index] = p
+	return _grid_heights[index]
+
 static func clear_terrain_noise_cache() -> void:
 	_terrain_noise_layers.clear()
+	_grid_points.clear()
+	_grid_heights.clear()
 
 static func floor_at(p: Vector2) -> float:
 	# Keep the 4 m stream mesh on the lake bed. The island owns the finer surface
@@ -478,9 +499,9 @@ static func floor_at(p: Vector2) -> float:
 		return yunlan_origin().y+y
 	var cell := (p / CELL).floor()*CELL
 	var f := (p-cell)/CELL
-	var b := elevation(cell+Vector2(CELL,0))
-	var c := elevation(cell+Vector2(0,CELL))
-	var outer := elevation(cell) if f.x+f.y <= 1.0 else elevation(cell+Vector2.ONE*CELL)
+	var b := grid_height(cell+Vector2(CELL,0))
+	var c := grid_height(cell+Vector2(0,CELL))
+	var outer := grid_height(cell) if f.x+f.y <= 1.0 else grid_height(cell+Vector2.ONE*CELL)
 	return TerrainField.triangle(f.x, f.y, outer, b, c)
 
 static func floor_normal(p: Vector2) -> Vector3:
