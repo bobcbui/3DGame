@@ -1,6 +1,9 @@
 extends Resource
 ## The data and scene needed to display and launch one game from the lobby.
 
+const Lobby := preload("res://scripts/game_lobby.gd")
+
+@export var lobby_script: Script
 @export var listed := true
 @export var lobby_order := 1000
 @export var title: String
@@ -13,7 +16,14 @@ extends Resource
 @export_file("*.tscn") var scene_path: String
 
 
+func lobby() -> Lobby:
+	if not lobby_script: return null
+	return lobby_script.new() as Lobby
+
+
 func validation_error(folder: String) -> String:
+	if lobby_script and (lobby_script.get_base_script() != Lobby or lobby_script.resource_path.get_base_dir() != folder):
+		return "大厅扩展须在本目录中继承 GameLobby"
 	if title.strip_edges().is_empty() or button_text.strip_edges().is_empty():
 		return "缺少标题或按钮文字"
 	var id := String(button_name)

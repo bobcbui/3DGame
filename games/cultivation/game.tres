@@ -1,10 +1,12 @@
-[gd_resource type="Resource" load_steps=3 format=3]
+[gd_resource type="Resource" load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/game_entry.gd" id="1"]
 [ext_resource type="Texture2D" path="res://games/cultivation/assets/cultivation.webp" id="3"]
+[ext_resource type="Script" path="res://games/cultivation/lobby.gd" id="lobby"]
 
 [resource]
 script = ExtResource("1")
+lobby_script = ExtResource("lobby")
 listed = false
 title = "萝莉修仙传"
 genre = "第三人称 · 修仙冒险"

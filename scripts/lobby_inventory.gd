@@ -1,19 +1,22 @@
 extends VBoxContainer
 
-const Progress := preload("res://games/cultivation/cultivation_progress.gd")
+const Registry := preload("res://scripts/game_registry.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Collection := Profile.Collection
 const Wardrobe := Profile.Wardrobe
 signal try_on(slot: int, item_index: int)
 const Album := preload("res://scripts/lobby_album.gd")
-const SpaceInventory := preload("res://scripts/space_inventory.gd")
-const SLOT_SYMBOLS := {"head": "hat", "hair": "spark", "face": "face", "robe": "top", "waist": "hanger", "back": "backpack"}
-
+# Callables connected to buttons hold a weak reference to their target.
+# Keep providers alive until the bag (and its buttons) is freed.
+var _providers: Array[RefCounted] = []
+var _heading := HBoxContainer.new()
+var _grid := GridContainer.new()
+var _group := ButtonGroup.new()
+var _symbol: Callable
 var item_title := Label.new()
 var description := Label.new()
 var action := Button.new()
 var selected_action: Callable
-var _profile_path: String
 var character_style := 0
 
 # Previous releases already recorded these milestones. Other challenges start
@@ -22,31 +25,9 @@ static func restore_game_rewards(profile_path: String) -> void:
 	if profile_path.is_empty():
 		return
 	var grants: Array[String] = []
-	var base := profile_path.get_basename()
-	var record := ConfigFile.new()
-	if record.load(base + ".runner.cfg") == OK:
-		var score: Variant = record.get_value("record", "score", 0)
-		if score is int and score >= Collection.RUN_BRONZE:
-			grants.append("jogger")
-		if score is int and score >= Collection.RUN_GOLD:
-			grants.append("amber_shoes")
-			grants.append("weapon_skin_runner")
-	if record.load(base + ".racing.cfg") == OK:
-		var seconds: Variant = record.get_value("record", "seconds", 0)
-		if (seconds is int or seconds is float) and is_finite(seconds) and seconds > 0:
-			grants.append("mint_jacket")
-			grants.append("weapon_skin_rally")
-			SpaceInventory.new(profile_path).award_once("racing_finished", {SpaceInventory.SPRINT: 1})
-	if record.load(base + ".courier.cfg") == OK:
-		var day: Variant = record.get_value("rider", "day", 1)
-		if day is int and day > 1:
-			grants.append_array(["sand_pack", "ink_shoes"])
-	var island := Progress.new(Progress.path_for_profile(profile_path))
-	grants.append_array(island.pouch_colors)
-	for clears: int in island.realm_clears.values():
-		if clears > 0:
-			grants.append("square_ink")
-			break
+	for entry in Registry.discover(true):
+		var provider := entry.lobby()
+		if provider: grants.append_array(provider.recover_rewards(profile_path))
 	for id in grants:
 		var error := Collection.grant(profile_path, id)
 		if error != OK and error != ERR_ALREADY_EXISTS:
@@ -54,11 +35,10 @@ static func restore_game_rewards(profile_path: String) -> void:
 
 func build(profile_path: String, outfit: Dictionary, symbol: Callable, style := 0) -> void:
 	character_style = style
-	_profile_path = profile_path
+	_symbol = symbol
 	var owned := Collection.owned(profile_path, outfit)
-	var progress := Progress.new(Progress.path_for_profile(profile_path))
 	add_theme_constant_override("separation", 14)
-	var heading := HBoxContainer.new()
+	var heading := _heading
 	add_child(heading)
 	var source := _label("我的装扮", 25, Album.INK)
 	source.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -71,7 +51,7 @@ func build(profile_path: String, outfit: Dictionary, symbol: Callable, style := 
 	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
-	var grid := GridContainer.new()
+	var grid := _grid
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
@@ -99,7 +79,7 @@ func build(profile_path: String, outfit: Dictionary, symbol: Callable, style := 
 	description.add_theme_color_override("font_color", Album.TYPE)
 	lines.add_child(description)
 
-	var group := ButtonGroup.new()
+	var group := _group
 	for slot_index in Wardrobe.SLOTS.size():
 		var slot: String = Wardrobe.SLOTS[slot_index]
 		for i in Wardrobe.ITEMS[slot].size():
@@ -110,37 +90,52 @@ func build(profile_path: String, outfit: Dictionary, symbol: Callable, style := 
 			var image := load(Wardrobe.thumbnail_path(id,style)) as Texture2D
 			var display := _show_shared.bind(item[1], Wardrobe.LABELS[slot_index], id, slot_index, i + 1)
 			_add_piece(grid, group, id, item[1], image, false, display)
-	for id: String in Progress.Data.Wardrobe.ITEMS:
-		if id in Progress.Data.Wardrobe.STARTER or progress.count(id) <= 0:
-			continue
-		var item: Dictionary = Progress.Data.Wardrobe.ITEMS[id]
-		_add_piece(grid, group, id, item.title, symbol.call(SLOT_SYMBOLS[item.slot]), true, _show_island.bind(id))
+	for entry in Registry.discover(true):
+		var provider := entry.lobby()
+		if provider:
+			_providers.append(provider)
+			provider.populate_bag(profile_path, self)
 	count.text = "已拥有 %d 件" % grid.get_child_count()
-	if progress.water_stage>0:
-		var notes:=Button.new()
-		notes.name="WaterworksNotes"
-		notes.text="花坞修渠手记"
-		Album.button_skin(notes,false)
-		heading.add_child(notes)
-		notes.pressed.connect(func():
-			var dialog:=AcceptDialog.new()
-			dialog.title="山河志"
-			add_child(dialog)
-			var body:=VBoxContainer.new()
-			dialog.add_child(body)
-			Progress.Waterworks.add_notes(body,progress.water_stage,progress.path)
-			dialog.close_requested.connect(dialog.queue_free)
-			dialog.confirmed.connect(dialog.queue_free)
-			dialog.popup_centered(Vector2i(640,280)))
+
+
+func add_game_item(id: String, title: String, symbol: String, display: Callable) -> void:
+	_add_piece(_grid, _group, id, title, _symbol.call(symbol), true, display)
+
+
+func add_record(id: String, caption: String, title: String, content: Callable) -> void:
+	var notes := Button.new()
+	notes.name = id
+	notes.text = caption
+	Album.button_skin(notes,false)
+	_heading.add_child(notes)
+	notes.pressed.connect(func():
+		var dialog := AcceptDialog.new()
+		dialog.title = title
+		add_child(dialog)
+		var body := VBoxContainer.new()
+		dialog.add_child(body)
+		content.call(body)
+		dialog.close_requested.connect(dialog.queue_free)
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.popup_centered(Vector2i(640,280)))
+
+
+func present_item(title: String, details: String, caption: String, callback: Callable, disabled := false) -> void:
+	item_title.text = title
+	description.text = details
+	action.text = caption
+	action.disabled = disabled
+	selected_action = callback
+
 
 func _add_piece(grid: GridContainer, group: ButtonGroup, id: String, title: String, icon: Texture2D,
-		is_island: bool, display: Callable) -> void:
+		game_item: bool, display: Callable) -> void:
 	var pick := Button.new()
 	pick.name = "BagItem_" + id
 	pick.text = title
 	pick.icon = icon
 	pick.expand_icon = true
-	pick.add_theme_constant_override("icon_max_width", 32 if is_island else 54)
+	pick.add_theme_constant_override("icon_max_width", 32 if game_item else 54)
 	pick.add_theme_constant_override("h_separation", 12)
 	pick.add_theme_font_size_override("font_size", 17)
 	pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -151,7 +146,7 @@ func _add_piece(grid: GridContainer, group: ButtonGroup, id: String, title: Stri
 	pick.button_group = group
 	Album.button_skin(pick, false, Vector2(14, 6), 14)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		pick.add_theme_color_override("icon_" + state + "_color", Album.CHERRY if is_island else Color.WHITE)
+		pick.add_theme_color_override("icon_" + state + "_color", Album.CHERRY if game_item else Color.WHITE)
 	pick.pressed.connect(display)
 	grid.add_child(pick)
 	if grid.get_child_count() == 1:
@@ -159,29 +154,9 @@ func _add_piece(grid: GridContainer, group: ButtonGroup, id: String, title: Stri
 		display.call()
 
 func _show_shared(title: String, category: String, id: String, slot_index: int, item_index: int) -> void:
-	item_title.text = "%s · %s" % [title, category]
-	description.text = Collection.source(id)
-	action.text = "试穿"
-	action.disabled = false
-	selected_action = try_on.emit.bind(slot_index, item_index)
+	present_item("%s · %s" % [title, category], Collection.source(id), "试穿",
+			try_on.emit.bind(slot_index, item_index))
 
-func _show_island(id: String) -> void:
-	var item: Dictionary = Progress.Data.Wardrobe.ITEMS[id]
-	item_title.text = "%s · %s" % [item.title, Progress.Data.Wardrobe.SLOT_NAMES[item.slot]]
-	description.text = "萝莉修仙传 · " + str(item.description)
-	var progress := Progress.new(Progress.path_for_profile(_profile_path))
-	action.disabled = progress.wardrobe_outfit().get(item.slot) == id
-	action.text = "山门已穿戴" if action.disabled else "在萝莉修仙传穿戴"
-	selected_action = _wear_island.bind(id)
-
-func _wear_island(id: String) -> void:
-	var progress := Progress.new(Progress.path_for_profile(_profile_path))
-	var outfit := progress.wardrobe_outfit()
-	outfit[Progress.Data.Wardrobe.ITEMS[id].slot] = id
-	if progress.wear_outfit(outfit) and progress.save() != OK:
-		description.text = "穿戴未能保存，请重试。"
-		return
-	_show_island(id)
 
 func _label(caption: String, font_size: int, color: Color) -> Label:
 	var node := Label.new()
