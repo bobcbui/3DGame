@@ -216,6 +216,7 @@ func _apply_expression() -> void:
 	expression_face.set_blend_shape_value(3, maxf(-arch, 0.0) * 0.48)
 
 func _advance_blink(delta: float) -> void:
+	var previous_phase := _blink_clock - _next_blink
 	_blink_clock += delta
 	if _blink_clock < _next_blink:
 		return
@@ -223,7 +224,10 @@ func _advance_blink(delta: float) -> void:
 	if phase < 0.08:
 		_blink_amount = smoothstep(0.0, 0.08, phase)
 	elif phase < 0.24:
-		_blink_amount = 1.0 - smoothstep(0.105, 0.24, phase)
+		# A throttled NPC tick can step over the entire closed-eye interval.
+		# Sample the peak once without extending the blink or replaying a stale one.
+		var skipped_peak := previous_phase < 0.08 and phase > 0.105
+		_blink_amount = 1.0 if skipped_peak else 1.0 - smoothstep(0.105, 0.24, phase)
 	else:
 		_blink_amount = 0.0
 		_blink_clock = 0.0
