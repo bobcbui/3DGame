@@ -21,7 +21,10 @@ var message: Label
 var copy: Button
 var spin: Button
 var reset: Button
-var districts: Control
+var _previews: Dictionary[Button, Control] = {}
+var _header: HBoxContainer
+var _page: VBoxContainer
+var active_preview: Control
 var model_columns: HBoxContainer
 
 func _ready() -> void:
@@ -36,22 +39,14 @@ func _ready() -> void:
 	page.add_child(header)
 	header.add_child(label("资产管理", 30, Album.INK))
 	spacer(header)
-	var switch := _action("村镇预览",Callable())
-	switch.name="SettlementPreviewButton"
-	header.add_child(switch)
-	switch.pressed.connect(func():
-		if districts==null:
-			districts=preload("res://scripts/settlement_preview.gd").new()
-			districts.profile=profile
-			districts.size_flags_vertical=SIZE_EXPAND_FILL
-			page.add_child(districts)
-		else: districts.visible=not districts.visible
-		model_columns.visible=not districts.visible
-		switch.text="模型目录" if districts.visible else "村镇预览"
-	)
+	_header = header
+	_page = page
+	for entry in Catalog.Registry.discover(true):
+		var provider := entry.lobby()
+		if provider: provider.register_previews(self)
 	header.add_child(_action("返回大厅", close_requested.emit))
 	var columns := HBoxContainer.new()
-	model_columns=columns
+	model_columns = columns
 	columns.add_theme_constant_override("separation", 18)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(columns)
@@ -59,6 +54,31 @@ func _ready() -> void:
 	_build_preview(columns)
 	_filter_entries()
 	search.grab_focus()
+
+func add_preview(id: StringName, caption: String, create: Callable) -> void:
+	var toggle := _action(caption, Callable())
+	toggle.name = id
+	_header.add_child(toggle)
+	_previews[toggle] = null
+	toggle.pressed.connect(_toggle_preview.bind(toggle, create))
+	toggle.set_meta(&"caption", caption)
+
+
+func _toggle_preview(toggle: Button, create: Callable) -> void:
+	if not _previews[toggle]:
+		var view: Control = create.call(profile)
+		if not view: return
+		view.size_flags_vertical = SIZE_EXPAND_FILL
+		_page.add_child(view)
+		_previews[toggle] = view
+	active_preview = null if active_preview == _previews[toggle] else _previews[toggle]
+	model_columns.visible = active_preview == null
+	for button in _previews:
+		var preview := _previews[button]
+		if preview:
+			preview.visible = preview == active_preview
+			button.text = "模型目录" if preview.visible else button.get_meta(&"caption")
+
 
 func _paper(parent: Control, fill: Color, pad: Vector2, radius := 18) -> PanelContainer:
 	var panel := PanelContainer.new()

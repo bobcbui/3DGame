@@ -4,7 +4,7 @@ const Game := preload("res://games/cultivation/cultivation_session.gd")
 const Streets := preload("res://games/cultivation/cultivation_market_streets.gd")
 const Freight := preload("res://games/cultivation/cultivation_timber_freight.gd")
 const Profile := preload("res://scripts/character_profile.gd")
-const Preview := preload("res://scripts/settlement_preview.gd")
+const Preview := preload("res://games/cultivation/settlement_preview.gd")
 const Way := Streets.Way
 var g: Game
 var shots := ""
@@ -157,7 +157,7 @@ func _run() -> void:
 	browser.catalog=browser.Catalog.new()
 	root.add_child(browser)
 	browser.find_child("SettlementPreviewButton",true,false).pressed.emit()
-	var preview: Preview=browser.districts
+	var preview: Preview=browser.active_preview
 	preview.query.text="鹤栖花坞"
 	preview._apply()
 	assert(preview.region.id==Way.VILLAGE)

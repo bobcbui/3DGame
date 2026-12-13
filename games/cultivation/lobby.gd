@@ -56,3 +56,13 @@ func _wear(profile_path: String, bag, id: String) -> void:
 		bag.description.text = "穿戴未能保存，请重试。"
 		return
 	_show(profile_path,bag,id)
+
+
+func register_previews(browser) -> void:
+	browser.add_preview(&"SettlementPreviewButton", "村镇预览", _settlement_preview)
+
+
+static func _settlement_preview(profile: Dictionary) -> Control:
+	var preview = load("res://games/cultivation/settlement_preview.gd").new()
+	preview.profile = profile
+	return preview

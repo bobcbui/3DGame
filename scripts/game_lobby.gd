@@ -8,3 +8,8 @@ func recover_rewards(_profile_path: String) -> Array[String]:
 
 func populate_bag(_profile_path: String, _bag) -> void:
 	pass
+
+
+## Register preview factories only. Load their scenes on the first click.
+func register_previews(_browser) -> void:
+	pass

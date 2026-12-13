@@ -1,6 +1,7 @@
 extends RefCounted
 ## IDs denote project assets, including individual meshes packed inside a MeshLibrary.
 
+const Registry := preload("res://scripts/game_registry.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const CURRENT := "avatar://current"
 const SHARED := "公共角色与装扮"
@@ -36,33 +37,25 @@ var _last_resource: Resource
 var _titles := TITLES.duplicate()
 
 func _init() -> void:
-	var houses: Dictionary = preload("res://games/cultivation/assets/house_patterns.json").data
-	for style: String in houses:
-		for variant in 2:
-			_titles["house_%s_%d" % [style,variant]] = houses[style].title + (" · 大开间" if variant else "")
 	for slot: String in Wardrobe.SLOTS:
 		for item: Array in Wardrobe.ITEMS[slot]:
 			_titles[item[0]] = item[1]
 	_titles["res://assets/characters/equipment/shino.res#" + Wardrobe.SHINO_JACKET[0]] = Wardrobe.SHINO_JACKET[1]
 	entries[CURRENT] = {"id": CURRENT, "title": "我的角色", "group": SHARED, "kind": "当前角色", "path": ""}
 	_scan("res://assets", SHARED)
-	for folder in ResourceLoader.list_directory("res://games"):
-		if not folder.ends_with("/"):
-			continue
-		var base := "res://games/".path_join(folder.trim_suffix("/"))
-		if not ResourceLoader.list_directory(base).has("assets/"):
-			continue
-		var descriptor := base.path_join("game.tres")
-		var group := folder.trim_suffix("/").capitalize()
-		if ResourceLoader.exists(descriptor):
-			group = load(descriptor).title
-		_scan(base.path_join("assets"), group)
+	for entry in Registry.discover(true):
+		var base := entry.resource_path.get_base_dir()
+		var group := entry.title
+		if ResourceLoader.list_directory(base).has("assets/"):
+			_scan(base.path_join("assets"), group)
 		var provider := base.path_join("model_assets.gd")
 		if ResourceLoader.exists(provider):
 			load(provider).include_models(entries, group)
 
 func _scan(folder: String, group: String) -> void:
-	for filename in ResourceLoader.list_directory(folder):
+	var files := ResourceLoader.list_directory(folder)
+	files.sort()
+	for filename in files:
 		var path := folder.path_join(filename.trim_suffix("/"))
 		if filename.ends_with("/"):
 			_scan(path, group)

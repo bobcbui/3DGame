@@ -9,6 +9,12 @@ const Weapons := preload("res://games/cultivation/cultivation_weapon_view.gd")
 const MODEL_PATH := "res://games/cultivation/assets/models/"
 
 static func include_models(entries: Dictionary, group: String) -> void:
+	var houses: Dictionary = preload("res://games/cultivation/assets/house_patterns.json").data
+	for style: String in houses:
+		for variant in 2:
+			var key := "res://games/cultivation/assets/houses/house_%s_%d.glb" % [style, variant]
+			if entries.has(key):
+				entries[key].title = houses[style].title + (" · 大开间" if variant else "")
 	var field_names := {"MountainPine":"山松", "Broadleaf":"阔叶树", "LakesideWillow":"湖畔垂柳", "StoneCluster":"野外石簇",
 		"FieldGrass":"草丛", "Wildflowers":"野花", "SupplyCrate":"补给木箱"}
 	for stem: String in field_names:

@@ -18,6 +18,8 @@ func _check() -> void:
 	hub.profile_path = path
 	root.add_child(hub)
 	await process_frame
+	assert(not ResourceLoader.has_cached("res://games/cultivation/settlement_preview.gd"))
+	assert(not ResourceLoader.has_cached("res://games/cultivation/cultivation_progress.gd"))
 	await _capture("大厅")
 	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
 	tabs.current_tab = 3
@@ -58,6 +60,9 @@ func _check() -> void:
 		n += 1
 	assert(n >= 238 and parts >= 152 and browser.filter.item_count >= 9)
 	assert(browser.catalog.entries.has("model://cultivation/wardrobe/fox_mask"))
+	var house: Dictionary = browser.catalog.entries["res://games/cultivation/assets/houses/house_bamboo_1.glb"]
+	assert(house.title.ends_with(" · 大开间") and house.group == "萝莉修仙传")
+	assert(not ResourceLoader.has_cached("res://games/cultivation/settlement_preview.gd"))
 	if not shot_dir.is_empty():
 		for sample: Array in [
 			["米白针织上衣", "res://assets/characters/equipment/victoria.res#cream_knit"],
