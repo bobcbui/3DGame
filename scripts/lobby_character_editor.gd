@@ -48,8 +48,7 @@ func _set_wardrobe_mode(active: bool) -> void:
 	if active:
 		_select_wardrobe_slot(wardrobe_slot)
 	else:
-		_set_view(0.0)
-		_set_portrait(_category_view(category))
+		_frame_category()
 
 func open_page(wardrobe: bool) -> void:
 	show()
@@ -64,8 +63,7 @@ func _portrait_zoom(index: int) -> float:
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
-	target_zoom = _portrait_zoom(index)
-	_focus_avatar()
+	_focus_avatar(true)
 	_refresh_selection()
 
 func _refresh_selection() -> void:

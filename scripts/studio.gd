@@ -115,6 +115,7 @@ var displayed_cut := -1
 var dragging := false
 var target_rotation := 0.0
 var target_zoom := 3.62
+var _base_zoom := 3.62
 var target_focus := 2.96
 var view_mode := 0
 const FIT_ACTIONS := ["静立","抬手","转身","迈步上坡"]
@@ -653,8 +654,7 @@ func _set_wardrobe_mode(active: bool) -> void:
 	if active:
 		_select_wardrobe_slot(wardrobe_slot)
 	else:
-		_set_view(0.0)
-		_set_portrait(_category_view(category))
+		_frame_category()
 
 func _select_wardrobe_slot(index: int) -> void:
 	_end_look()
@@ -992,16 +992,21 @@ func _category_view(index: int) -> int:
 		return 2
 	return 0 if index == Pane.HAIR else 1
 
+func _frame_category() -> void:
+	# Match the rear three-quarter view used by the hair catalogue.
+	_set_view(deg_to_rad(147.0) if category == Pane.HAIR else 0.0)
+	_set_portrait(_category_view(category))
+
 func _select_category(index: int) -> void:
 	if category != index:
 		displayed_cut = -1
 		parameter_scroll.scroll_vertical = 0
-		_set_portrait(_category_view(index))
-		if index == Pane.HAIR:
-			_set_view(-2.32)
-		elif category == Pane.HAIR:
-			_set_view(0.0)
-	category = index
+		var reorient := index == Pane.HAIR or category == Pane.HAIR
+		category = index
+		if reorient:
+			_frame_category()
+		else:
+			_set_portrait(_category_view(index))
 	_rebuild_parameters()
 
 func _refresh_selection() -> void:
@@ -1313,8 +1318,7 @@ func _reset_all() -> void:
 	initial.wardrobe = data.get("wardrobe", {})
 	if _apply_state(initial):
 		_toast("已恢复初始角色，可通过撤销找回")
-	_set_view(0.0)
-	_set_portrait(_category_view(category))
+	_frame_category()
 
 func _set_view(angle: float) -> void:
 	auto_rotate = false
@@ -1326,8 +1330,7 @@ func _toggle_portrait() -> void:
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
-	target_zoom = _portrait_zoom(index)
-	_focus_avatar()
+	_focus_avatar(true)
 	portrait_backdrop.texture = EDITOR_TERRACE if wardrobe_tools.visible or index == 2 else TERRACE
 	portrait_halo.visible = not wardrobe_tools.visible and index != 2
 	_refresh_selection()
@@ -1335,9 +1338,16 @@ func _set_portrait(index: int) -> void:
 func _portrait_zoom(index: int) -> float:
 	return [3.62, 1.93 if data.gender == "male" else 1.65, 8.55][index]
 
-func _focus_avatar() -> void:
+func _focus_avatar(reset_zoom := false) -> void:
+	# The rigs have different rest eye heights. Leave room above the crown
+	# for buns, and keep the user's wheel offset when editing body presets.
 	var height := Profile.height_factor(avatar.settings)
-	target_focus = [2.96 * height, _face_focus(), 1.78 * height][view_mode]
+	var eyes := avatar.eye_y * avatar.model.scale.y
+	target_focus = [eyes - .32 * height, _face_focus(), 1.78 * height][view_mode]
+	var wheel := 0.0 if reset_zoom else target_zoom - _base_zoom
+	var scale_zoom: float = [height, height, maxf(.94, height * .96)][view_mode]
+	_base_zoom = _portrait_zoom(view_mode) * scale_zoom
+	target_zoom = clampf(_base_zoom + wheel, 1.5, 10.0)
 
 func _face_focus() -> float:
 	return avatar.eye_y * avatar.model.scale.y - 0.045
