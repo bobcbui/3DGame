@@ -42,12 +42,15 @@ const LAKE_COVE_WATER := Rect2(-61,62,54,47)
 const LAKE_WADING := Rect2(-38,70,28,18)
 const CASTLE_ISLAND := Vector2(-128,194)
 const CASTLE_PLAN := preload("res://games/princess/assets/villa_layout.json")
+const CASTLE_FLOOR := 16.5
+static var _tower_verge := ceilf((float(CASTLE_PLAN.data.front_tower_x)+float(CASTLE_PLAN.data.front_tower_radius))/CELL)*CELL
+static var _keep_verge := ceilf(float(CASTLE_PLAN.data.keep_width)*.5/CELL)*CELL
 const LAKE_BRIDGE_WEST := Vector2(-174,123)
 const LAKE_BRIDGE_EAST := Vector2(-144,156)
 const LAKE_BRIDGE_PATH := [LAKE_BRIDGE_WEST,LAKE_BRIDGE_EAST]
 const BRIDGE_WEST_Y := 6.75
 const BRIDGE_EAST_Y := 9.95
-const ISLAND_GROUNDS := Rect2(-191,148,124,103)
+const ISLAND_GROUNDS := Rect2(-191,148,124,114)
 const LAKE_HEADLAND := Rect2(-226,38,155,103)
 const BRIDGE_HALF_WIDTH := 2.72
 const PEDESTRIAN_APPROACH := [Vector2(-174,111),LAKE_BRIDGE_WEST,LAKE_BRIDGE_EAST]
@@ -57,7 +60,7 @@ const HEADLAND_GRADE := [
 ]
 const ISLAND_GRADE := [
 	Vector3(-144,BRIDGE_EAST_Y,156),Vector3(-144,12.8,166),Vector3(-136,14.0,175),
-	Vector3(-128,16.5,182),Vector3(-128,16.5,188),
+	Vector3(-128,CASTLE_FLOOR,182),Vector3(-128,CASTLE_FLOOR,188),
 ]
 const RIVER_SHORE_SAMPLE_STEP := .5
 const SEED := 79483
@@ -257,18 +260,7 @@ static func _ungraded_elevation(p: Vector2) -> float:
 		var radius := Atlas.pool_distance(p)
 		var rim := Atlas.TIDE_LEVEL-.48+.82*smoothstep(.14,.92,radius)
 		height = lerpf(rim,height,smoothstep(.96,1.20,radius))
-	return _ruin_court_terrace(p,height)
-
-
-static func _ruin_court_terrace(p: Vector2,height: float) -> float:
-	# The surveyed moss court crosses a 20 m raw slope. Blend a walkable garden shelf
-	# into the shared height field so terrain chunks, roads and collision agree.
-	var local := p-Vector2(-158.0,-473.5)
-	var across := 1.0-smoothstep(18.0,28.0,absf(local.x+12.0))
-	var approach := smoothstep(0.0,14.0,local.y)
-	var crest := 1.0-smoothstep(29.0,39.0,local.y)
-	var shelf := across*approach*crest
-	return lerpf(height,12.0,shelf)
+	return height
 
 static func _estate_elevation(p: Vector2) -> float:
 	# The estate, track and adjoining roads sit on one gently terraced lakeshore.
@@ -367,15 +359,8 @@ static func lakefront_relief(p: Vector2) -> float:
 	return land
 
 static func _castle_shore_height(p: Vector2,height: float) -> float:
-	var dock_side := Rect2(-196,173,61,81).has_point(p)
-	if not Rect2(-186,39,94,212).has_point(p):
-		return _island_dock_grade(p,height) if dock_side else height
-	var local := p-CASTLE_ISLAND
-	var pad_edge := Vector2(maxf(0.0,absf(local.x)-24.3),maxf(0.0,maxf(-local.y-11.8,local.y+float(CASTLE_PLAN.data.district.back)-1.0)))
-	var graded := lerpf(16.5,height,smoothstep(0.0,9.0,pad_edge.length()))
-	graded = _road_grade(p,graded,HEADLAND_GRADE if p.y < 135.0 else ISLAND_GRADE)
-	if dock_side:
-		graded = _island_dock_grade(p,graded)
+	if not Rect2(-208,39,148,242).has_point(p): return height
+	var graded := _road_grade(p,height,HEADLAND_GRADE) if p.y < 135.0 else _castle_bank(p,height)
 	if not Rect2(-186,119,53,44).has_point(p): return graded
 	var span := LAKE_BRIDGE_EAST-LAKE_BRIDGE_WEST
 	var offset := p-LAKE_BRIDGE_WEST
@@ -387,12 +372,31 @@ static func _castle_shore_height(p: Vector2,height: float) -> float:
 	var deck := lerpf(BRIDGE_WEST_Y,BRIDGE_EAST_Y,fraction)
 	return lerpf(graded,minf(graded,deck-.91),crossfall*abutment)
 
-static func _island_dock_grade(p: Vector2,height: float) -> float:
-	var approach := _road_grade(p,height,Harbor.island_approach)
-	var apron := ((p-Vector2(-185.0,241.0))/Vector2(9.3,7.0)).length()
-	return lerpf(Harbor.DECK_Y,approach,smoothstep(.66,1.32,apron))
+static func _castle_bank(p: Vector2,height: float) -> float:
+	var local := p-CASTLE_ISLAND
+	# Keep the full grid cells under the towers and rear shops level. Blend
+	# out to the shoreline by slope, not by a fixed width on a 20 m drop.
+	var side := lerpf(_tower_verge,_keep_verge,smoothstep(6.0,20.0,local.y))
+	var rear := -float(CASTLE_PLAN.data.district.back)
+	var pad_edge := Vector2(maxf(absf(local.x)-side,0.0),maxf(maxf(-local.y-11.8,local.y-rear),0.0))
+	# The dock road brushes the west tower. The footprint takes priority.
+	if pad_edge == Vector2.ZERO: return CASTLE_FLOOR
+	var distance := pad_edge.length()
+	var bank := CASTLE_FLOOR-.82*(sqrt(distance*distance+16.0)-4.0)
+	var seam := maxf(0.0,2.0-absf(bank-height))
+	var graded := maxf(bank,height)+seam*seam*.125
+	if p.y < 196.0:
+		graded = _road_grade(p,graded,ISLAND_GRADE)
+	if p.x < -112.0 and p.y > 148.0 and p.y < 268.0:
+		graded = _island_dock_grade(p,graded)
+	return lerpf(CASTLE_FLOOR,graded,smoothstep(0.0,3.0,distance))
 
-static func _road_grade(p: Vector2, height: float, profile: Array) -> float:
+static func _island_dock_grade(p: Vector2,height: float) -> float:
+	var approach := _road_grade(p,height,Harbor.island_approach,true)
+	var apron := ((p-Vector2(-188.0,241.0))/Vector2(6.0,7.0)).length()
+	return lerpf(Harbor.DECK_Y,approach,smoothstep(.66,1.94,apron))
+
+static func _road_grade(p: Vector2, height: float, profile: Array, fill_shoulder := false) -> float:
 	var nearest := 7.5*7.5
 	var finish := height
 	for i in range(1,profile.size()):
@@ -402,9 +406,15 @@ static func _road_grade(p: Vector2, height: float, profile: Array) -> float:
 		var to := Vector2(b.x,b.z)
 		var at := Geometry2D.get_closest_point_to_segment(p,from,to)
 		var distance := p.distance_squared_to(at)
+		if not fill_shoulder and distance >= nearest: continue
+		var target := lerpf(a.y,b.y,from.distance_to(at)/from.distance_to(to))
+		if fill_shoulder:
+			# At the switchback, support both legs instead of dropping the
+			# higher shoulder where their nearest segments swap.
+			height = maxf(height,target-.75*maxf(0.0,sqrt(distance)-1.8))
 		if distance < nearest:
 			nearest = distance
-			finish = lerpf(a.y,b.y,from.distance_to(at)/from.distance_to(to))
+			finish = target
 	return lerpf(finish,height,smoothstep(1.8,7.5,sqrt(nearest)))
 
 static func _scenic_ridge(p: Vector2) -> float:

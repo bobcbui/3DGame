@@ -17,6 +17,7 @@ static var _survey: ImageTexture
 static var _yunlan_bed: ImageTexture
 static var _headland_route := Geo.route_points(Geo.HEADLAND_GRADE)
 static var _island_route := Geo.route_points(Geo.ISLAND_GRADE)
+static var _dock_route := Geo.route_points(Geo.Harbor.island_approach)
 
 static func bind_water(material: ShaderMaterial) -> void:
 	if _survey == null:
@@ -173,14 +174,23 @@ static func _decorate(world, parent: Node3D) -> void:
 			else: trees.append(stance)
 	var boulders: Array[Transform3D] = []
 	for shelf: Vector2 in [Vector2(-100,84),Vector2(-169,120),Vector2(-189,140),Vector2(-129,146),
-		Vector2(-164,175),Vector2(-74,199),Vector2(-104,229),Vector2(122,128),Vector2(71,102),Vector2(-22,82)]:
+		Vector2(-164,175),Vector2(-74,199),Vector2(-104,229),Vector2(122,128),Vector2(71,102),Vector2(-22,82),
+		Vector2(-145,247),Vector2(-106,243)]:
 		for i in 6:
 			var p := shelf+Vector2(random.randf_range(-10,10),random.randf_range(-7,7))
 			var height := Geo.floor_at(p)
 			if height < -1.65 or _castle_landmark(p): continue
 			var size := random.randf_range(1.35,3.6)
 			var frame := Basis(Quaternion(Vector3.UP,Geo.floor_normal(p)))*Basis(Vector3.UP,random.randf()*TAU)
-			boulders.append(Transform3D(frame.scaled(Vector3(size*1.12,size*.74,size)),Vector3(p.x,height-.34,p.y)))
+			boulders.append(Transform3D(frame.scaled_local(Vector3(size*1.12,size*.74,size)),Vector3(p.x,height-size*.23,p.y)))
+	# Follow the shoulder below the shops, leaving daylight around the doors
+	# and a clear path down to the jetty. Reuse the banks' instanced trees.
+	for p: Vector2 in [Vector2(-151,236),Vector2(-144,240),Vector2(-137,238),Vector2(-114,239),Vector2(-101,231)]:
+		var height := Geo.floor_at(p)
+		if _castle_landmark(p) or height < Geo.LAKE_LEVEL+1.2: continue
+		var size := random.randf_range(1.03,1.55)
+		var crown := Basis(Vector3.UP,random.randf()*TAU).scaled(Vector3.ONE*size)
+		trees.append(Transform3D(crown,Vector3(p.x,height-.28,p.y)))
 	var flowers: Array[Transform3D] = []
 	var grass: Array[Transform3D] = []
 	for center: Vector2 in [Vector2(-69,62),Vector2(-82,51),Vector2(-65,45),Vector2(-60,64),Vector2(66,63)]:
@@ -206,6 +216,7 @@ static func _decorate(world, parent: Node3D) -> void:
 	Field.batch(parent,Field.Model.GRASS,grass,0,130.0)
 
 static func _castle_landmark(p: Vector2) -> bool:
+	if p.x < -140.0 and p.y > 176.0 and p.y < 249.0 and Geo.on_road(p,_dock_route,3.5): return true
 	var court_back := -float(Geo.CASTLE_PLAN.data.district.back)
 	if p.y < 39.0 or p.y > Geo.CASTLE_ISLAND.y+court_back+2.0: return false
 	var local := p-Geo.CASTLE_ISLAND

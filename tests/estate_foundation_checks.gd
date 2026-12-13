@@ -31,6 +31,10 @@ func _initialize() -> void:
 	for bridge: Atlas.Crossing in Atlas.crossings():
 		for edge: Vector3 in [bridge.grade[0],bridge.grade[-1]]:
 			_compare(bridge.title,Vector2(edge.x,edge.z),edge.y,false)
+	_check_island()
+	# The moss court moved with the expanded atlas. Its former footprint
+	# should follow the meadow rather than lifting an empty 9 m platform.
+	_check_slope("former moss court",Rect2i(-204,-480,68,56),.25)
 	if errors:
 		push_error("%d uneven or flooded points, worst deviation %.4f m" % [errors,worst])
 		quit(1)
@@ -38,6 +42,48 @@ func _initialize() -> void:
 	print("ESTATE_FOUNDATIONS_OK plots=%d streets=%d samples=%d worst_m=%.5f" %
 		[Pads.SITES.size()+3,squares.size(),samples,worst])
 	quit()
+
+func _check_island() -> void:
+	var layout: Dictionary = Geo.CASTLE_PLAN.data
+	var center := Geo.CASTLE_ISLAND
+	var y := Geo.floor_at(center)
+	for sign_x: float in [-1.,1.]:
+		var tower := center+Vector2(sign_x*float(layout.front_tower_x),-float(layout.front_tower_z))
+		for i in 16:
+			_compare("tower",tower+Vector2.from_angle(i*TAU/16.)*float(layout.front_tower_radius),y)
+		for z in range(0,-int(layout.district.back)+1,2):
+			_compare("shop wall",center+Vector2(sign_x*float(layout.keep_width)*.5,z),y)
+	for z in 6:
+		_compare("gate apron",center-Vector2(0,float(layout.depth)*.5+z*.65),y)
+	_check_slope("shop bank",Rect2i(-160,224,64,24),1.0)
+	var route := Geo.Harbor.island_approach
+	for i in range(1,route.size()):
+		var a: Vector3 = route[i-1]
+		var b: Vector3 = route[i]
+		var start := Vector2(a.x,a.z)
+		var end := Vector2(b.x,b.z)
+		var steps := ceili(start.distance_to(end))
+		var previous := Geo.floor_at(start)
+		for j in range(1,steps+1):
+			var p := start.lerp(end,float(j)/steps)
+			var current := Geo.floor_at(p)
+			if not Geo.playable(p) or absf(current-previous)>.6:
+				errors += 1
+				print("dock approach at ",p," from ",previous," to ",current)
+			previous = current
+
+func _check_slope(label: String, bounds: Rect2i, limit: float) -> void:
+	# Evaluate both triangles of each collision cell, including the diagonal
+	# where evaluating just the X or Z drop misses a steep corner.
+	var peak := 0.0
+	for x in range(bounds.position.x,bounds.end.x,int(Geo.CELL)):
+		for z in range(bounds.position.y,bounds.end.y,int(Geo.CELL)):
+			var b := Geo.elevation(Vector2(x+Geo.CELL,z))
+			var c := Geo.elevation(Vector2(x,z+Geo.CELL))
+			for h: float in [Geo.elevation(Vector2(x,z)),Geo.elevation(Vector2(x+Geo.CELL,z+Geo.CELL))]:
+				peak = maxf(peak,Vector2(h-b,h-c).length()/Geo.CELL)
+	print(label," peak grade %.3f (%.1f deg)" % [peak,rad_to_deg(atan(peak))])
+	if peak>limit: errors += 1
 
 func _check_plot(label: String, center: Vector2, half: Vector2, yaw: float) -> void:
 	var y := Geo.floor_at(center)
