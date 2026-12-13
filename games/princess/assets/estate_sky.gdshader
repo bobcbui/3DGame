@@ -1,5 +1,5 @@
 shader_type sky;
-#include "res://games/cultivation/assets/painted_horizon.gdshaderinc"
+#include "res://engine/rendering/landscape/painted_horizon.gdshaderinc"
 
 uniform float daylight : hint_range(0.0,1.0) = 1.0;
 uniform float twilight : hint_range(0.0,1.0) = 0.0;

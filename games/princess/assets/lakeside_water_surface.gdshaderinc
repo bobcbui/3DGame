@@ -14,7 +14,7 @@ varying vec2 river_extents;
 
 #ifdef LAKE_COVE_SURFACE
 uniform vec4 cove_bounds;
-#include "res://games/cultivation/assets/painted_horizon.gdshaderinc"
+#include "res://engine/rendering/landscape/painted_horizon.gdshaderinc"
 #endif
 
 float hash_cell(vec2 p) {

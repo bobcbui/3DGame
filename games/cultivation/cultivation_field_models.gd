@@ -77,7 +77,7 @@ static func source_mesh(model: Model, variation := 0) -> ArrayMesh:
 		Model.STONES:
 			_stones(geometry, rng, key.y)
 			var stone := ShaderMaterial.new()
-			stone.shader = preload("res://games/cultivation/assets/field_stone.gdshader")
+			stone.shader = preload("res://engine/rendering/landscape/field_stone.gdshader")
 			stone.set_shader_parameter("stone_paint", preload("res://games/cultivation/assets/yunling_limestone.webp"))
 			stone.set_shader_parameter("lichen", 1.0 if key.y == 0 else 0.12)
 			stone.set_shader_parameter("polish", 1.0 if key.y == 2 else 0.0)

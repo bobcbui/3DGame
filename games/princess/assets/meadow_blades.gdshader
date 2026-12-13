@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode world_vertex_coords, cull_disabled, specular_disabled;
-#include "res://games/cultivation/assets/meadow_wind.gdshaderinc"
+#include "res://engine/rendering/landscape/meadow_wind.gdshaderinc"
 #include "res://games/princess/assets/meadow_palette.gdshaderinc"
 
 uniform float cell_width;

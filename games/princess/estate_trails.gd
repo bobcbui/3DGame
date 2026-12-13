@@ -79,7 +79,7 @@ func build(world) -> void:
 		world._placard(world.outside,["巨大的梅花爪印","石壁上的白毛","新鲜的虎爪印"][i],world.ground(start)+Vector3.UP*.85,Color("fff1cf"),17)
 	_trail_instances(world.outside,Paw,tiger_prints)
 	var limestone:=ShaderMaterial.new()
-	limestone.shader=preload("res://games/cultivation/assets/field_stone.gdshader")
+	limestone.shader=preload("res://engine/rendering/landscape/field_stone.gdshader")
 	limestone.set_shader_parameter("stone_paint",preload("res://games/cultivation/assets/yunling_limestone.webp"))
 	limestone.set_shader_parameter("lichen",.19)
 	var asset:=preload("res://games/cultivation/assets/models/yunling_crags.glb")

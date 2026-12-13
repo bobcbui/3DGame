@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, world_vertex_coords;
-#include "res://games/cultivation/assets/meadow_wind.gdshaderinc"
+#include "res://engine/rendering/landscape/meadow_wind.gdshaderinc"
 
 uniform vec3 canopy_tint = vec3(1.0);
 uniform float canopy_fill = 0.0;
