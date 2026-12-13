@@ -1,7 +1,7 @@
 extends SubViewportContainer
 
 const WeaponModel := preload("res://games/shooter/shooter_weapon_model.gd")
-const FirstPersonArms := preload("res://games/shooter/shooter_first_person_arms.gd")
+const FirstPersonArms := preload("res://engine/character/first_person_arms.gd")
 const VIEW_FOV := 62.0
 const MIN_FRAME_ASPECT := 1.42
 const HIP_POSITION := Vector3(0.27, -0.196, -0.73)

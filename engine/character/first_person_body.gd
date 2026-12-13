@@ -2,7 +2,7 @@ extends RefCounted
 ## Render the player's torso and legs on the same rig that drives world movement.
 
 const Avatar := preload("res://scripts/rigged_avatar.gd")
-const Arms := preload("res://games/shooter/shooter_first_person_arms.gd")
+const Arms := preload("res://engine/character/first_person_arms.gd")
 
 static func mount(avatar: Avatar, arms_only := false) -> Array[MeshInstance3D]:
 	var meshes: Array[MeshInstance3D] = []

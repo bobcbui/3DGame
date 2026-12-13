@@ -2,7 +2,7 @@ extends "res://scripts/exploration.gd"
 
 const CargoShip := preload("res://games/shooter/cargo_ship.gd")
 const DeckChart := preload("res://games/shooter/deck_chart.gd")
-const LowerBody := preload("res://games/shooter/shooter_lower_body.gd")
+const LowerBody := preload("res://engine/character/first_person_body.gd")
 const Viewmodel := preload("res://games/shooter/shooter_viewmodel.gd")
 const Target := preload("res://games/shooter/shooter_target.gd")
 const Arsenal := preload("res://games/shooter/shooter_arsenal.gd")

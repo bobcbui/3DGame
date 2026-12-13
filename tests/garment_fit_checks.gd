@@ -3,8 +3,8 @@ extends SceneTree
 const Profile := preload("res://scripts/character_profile.gd")
 const Fit := preload("res://games/cultivation/cultivation_costume_fit.gd")
 const Starter := preload("res://games/cultivation/cultivation_wardrobe_starter_view.gd")
-const Lower := preload("res://games/shooter/shooter_lower_body.gd")
-const Arms := preload("res://games/shooter/shooter_first_person_arms.gd")
+const Lower := preload("res://engine/character/first_person_body.gd")
+const Arms := preload("res://engine/character/first_person_arms.gd")
 
 func _initialize() -> void:
 	call_deferred("_check")

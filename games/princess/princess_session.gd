@@ -1894,8 +1894,8 @@ func _rebuild_legs() -> void:
 		if is_instance_valid(part):
 			part.hide()
 			part.queue_free()
-	_legs = preload("res://games/shooter/shooter_lower_body.gd").mount(character)
-	_travel_arms = preload("res://games/shooter/shooter_lower_body.gd").mount(character,true)
+	_legs = preload("res://engine/character/first_person_body.gd").mount(character)
+	_travel_arms = preload("res://engine/character/first_person_body.gd").mount(character,true)
 	for part in _travel_arms: part.layers = 1 << 18
 	for part in _legs:
 		part.layers = 1 << 16
