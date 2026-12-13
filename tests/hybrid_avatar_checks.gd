@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Hybrid := preload("res://games/sdf/hybrid_avatar.gd")
+const Hybrid := preload("res://games/princess/island/hybrid_avatar.gd")
 const DNA := preload("res://scripts/character_dna.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 

@@ -5,7 +5,7 @@ extends SceneTree
 
 const Profile := preload("res://scripts/character_profile.gd")
 const LobbyAvatar := preload("res://scripts/rigged_avatar.gd")
-const Hybrid := preload("res://games/sdf/hybrid_avatar.gd")
+const Hybrid := preload("res://games/princess/island/hybrid_avatar.gd")
 const SdfAvatar := preload("res://engine/character/sdf_avatar.gd")
 var _views: Array[Dictionary] = []
 var _portrait := false

@@ -7,12 +7,12 @@ signal progress_changed(percent: float, detail: String)
 const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Surfaces := Models.Surfaces
 const Recipe := Models.Recipe
-const Terrain := preload("res://games/sdf/island_terrain.gd")
-const Grove := preload("res://games/sdf/island_grove.gd")
-const Meadow := preload("res://games/sdf/island_meadow.gd")
-const Avatar := preload("res://games/sdf/hybrid_avatar.gd")
+const Terrain := preload("res://games/princess/island/island_terrain.gd")
+const Grove := preload("res://games/princess/island/island_grove.gd")
+const Meadow := preload("res://games/princess/island/island_meadow.gd")
+const Avatar := preload("res://games/princess/island/hybrid_avatar.gd")
 
-const Facade := preload("res://games/sdf/island_keep.gdshader")
+const Facade := preload("res://games/princess/island/island_keep.gdshader")
 enum Finish { STONE, PLASTER, ROOF, DOOR, LANTERN, JOINERY }
 const FINISHES := {
 	"SDFCourtyardFloor": Finish.STONE,

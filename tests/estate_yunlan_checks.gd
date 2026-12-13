@@ -1,7 +1,7 @@
 extends SceneTree
 ## Check travel destinations without opening a player profile or writing a save.
 
-const Island := preload("res://games/sdf/sdf_island.gd")
+const Island := preload("res://games/princess/island/sdf_island.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := HUD.Map
 const World := Map.World

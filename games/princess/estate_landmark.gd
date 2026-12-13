@@ -3,7 +3,7 @@ extends RefCounted
 ## canopy paint only on foliage. The original GLBs remain shared with other games.
 
 const Landmark := preload("res://scripts/landmark.gd")
-const Grove := preload("res://games/sdf/island_grove.gd")
+const Grove := preload("res://games/princess/island/island_grove.gd")
 
 const WAYMARKER := preload("res://games/princess/assets/atlas_highland_waymarker.glb")
 # One world unit is one metre. Use the wall line, not the overhanging roof,

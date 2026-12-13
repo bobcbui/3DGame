@@ -1,6 +1,6 @@
 extends SceneTree
-const Terrain := preload("res://games/sdf/island_terrain.gd")
-const Meadow := preload("res://games/sdf/island_meadow.gd")
+const Terrain := preload("res://games/princess/island/island_terrain.gd")
+const Meadow := preload("res://games/princess/island/island_meadow.gd")
 
 func _initialize() -> void:
 	create_timer(30.0).timeout.connect(func(): quit(1))

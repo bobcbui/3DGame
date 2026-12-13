@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode specular_disabled;
-#include "res://games/sdf/island_paint.gdshaderinc"
+#include "res://games/princess/island/island_paint.gdshaderinc"
 uniform float sea_level = -0.08;
 uniform sampler2D contact_map : hint_default_black, filter_linear, repeat_disable;
 varying vec3 land;

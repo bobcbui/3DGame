@@ -3,8 +3,8 @@ extends RefCounted
 ## All dimensions are metres. Planting coordinates are (east, south, scale).
 
 const Mesher := preload("res://engine/geometry/sdf_mesher.gd")
-const Leaves := preload("res://games/sdf/grove_leaves.gdshader")
-const Surface := preload("res://games/sdf/grove_surface.gdshader")
+const Leaves := preload("res://games/princess/island/grove_leaves.gdshader")
+const Surface := preload("res://games/princess/island/grove_surface.gdshader")
 const BUSH_SINK := 3.38
 const BUSH_SCALE := 0.36
 const PINE_RINGS := [

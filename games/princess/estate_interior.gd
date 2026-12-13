@@ -1,6 +1,6 @@
 extends Node3D
 ## Only the occupied address has a furnished instance. All positions are in metres.
-const Joinery := preload("res://games/sdf/sdf_island.gd").Joinery
+const Joinery := preload("res://games/princess/island/sdf_island.gd").Joinery
 const Sill := preload("res://games/princess/estate_threshold.gd")
 const Door := preload("res://games/princess/princess_door.gd")
 const Profile := preload("res://scripts/character_profile.gd")

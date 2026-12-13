@@ -4,7 +4,7 @@ extends RefCounted
 ## Rendering, contact, plants, shoreline and both maps share the same grid.
 
 const TerrainField := preload("res://engine/geometry/terrain_field.gd")
-const Ground := preload("res://games/sdf/island_ground.gdshader")
+const Ground := preload("res://games/princess/island/island_ground.gdshader")
 const HALF := 30.0
 const CELLS := 240
 const STEP := 2.0 * HALF / CELLS

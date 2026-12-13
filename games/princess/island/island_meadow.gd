@@ -1,8 +1,8 @@
 extends RefCounted
 ## Each clump grows normal to the same triangle field the player walks on.
 ## The painterly gradient and wind use the same coordinates across tile seams.
-const Terrain := preload("res://games/sdf/island_terrain.gd")
-const Paint := preload("res://games/sdf/island_meadow.gdshader")
+const Terrain := preload("res://games/princess/island/island_terrain.gd")
+const Paint := preload("res://games/princess/island/island_meadow.gdshader")
 const TILE := 8
 const ROW := 38
 

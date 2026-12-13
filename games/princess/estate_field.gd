@@ -3,8 +3,8 @@ extends RefCounted
 ## the world survey. Other games still use their own field library directly.
 
 const Source := preload("res://games/cultivation/cultivation_field_models.gd")
-const Grove := preload("res://games/sdf/island_grove.gd")
-const Meadow := preload("res://games/sdf/island_meadow.gd")
+const Grove := preload("res://games/princess/island/island_grove.gd")
+const Meadow := preload("res://games/princess/island/island_meadow.gd")
 const Geo := preload("res://games/princess/estate_survey.gd")
 const Model := Source.Model
 const VARIANTS := Source.VARIANTS

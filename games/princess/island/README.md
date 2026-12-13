@@ -1,6 +1,6 @@
 # 我的空间 · 漂游岛与混合人物
 
-岛屿配方、庭院、植被与居民行为留在本目录。[共享引擎](../../engine/README.md) 提供距离场提取、曲线、角色、材质与原生扩展。下文的 `hybrid_avatar.gd` 是本岛的角色适配器，`hybrid_rig.gd`、`hybrid_locks.gd`、`hybrid_eyewear.gd`、`sdf_avatar.gd` 和 `portrait_sculpt.res` 位于 `res://engine/character/`。
+岛屿配方、庭院、植被与居民行为留在本目录。[共享引擎](../../../engine/README.md) 提供距离场提取、曲线、角色、材质与原生扩展。下文的 `hybrid_avatar.gd` 是本岛的角色适配器，`hybrid_rig.gd`、`hybrid_locks.gd`、`hybrid_eyewear.gd`、`sdf_avatar.gd` 和 `portrait_sculpt.res` 位于 `res://engine/character/`。
 
 大厅只保留一个《我的空间》入口，使用 `games/princess/game.tscn`、同一份角色档案、庄园进度和背包。按 M 打开地图，选择「传送至漂游岛」。登岛后地图上可选择「返回湖畔城堡」。再次进入游戏时从最近的安全传送点继续。
 

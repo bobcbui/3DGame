@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
-#include "res://games/sdf/island_paint.gdshaderinc"
+#include "res://games/princess/island/island_paint.gdshaderinc"
 
 // Project each finish in its own local coordinates so the door grain rotates
 // with the door, and the beams share one instanced, metre-scaled material.

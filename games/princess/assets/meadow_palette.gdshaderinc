@@ -1,7 +1,7 @@
 // Keep the island palette and grain function, avoiding a name collision with
 // the mainland ground material's existing "grain" sampler.
 #define grain pasture_noise
-#include "res://games/sdf/island_paint.gdshaderinc"
+#include "res://games/princess/island/island_paint.gdshaderinc"
 #undef grain
 
 float pasture_light(vec2 p) {

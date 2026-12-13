@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode world_vertex_coords, cull_disabled, specular_disabled;
-#include "res://games/sdf/island_paint.gdshaderinc"
+#include "res://games/princess/island/island_paint.gdshaderinc"
 #include "res://games/cultivation/assets/meadow_wind.gdshaderinc"
 uniform vec2 fade_range = vec2(14.,30.);
 uniform bool horizontal_press = false;
