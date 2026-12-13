@@ -76,6 +76,11 @@ func verify() -> void:
 				pattern.step(beast,target,true,.05)
 				assert(pattern.step(beast,target,true,1.6)>0)
 				assert(not pattern.visible)
+			if pattern.move in [Catalog.Move.TIDE,Catalog.Move.RING]:
+				pattern.cast(beast.position,target,false,false,true)
+				assert(not pattern.covers(beast.position+Vector3.RIGHT*1.80))
+				assert(pattern.covers(beast.position+Vector3.RIGHT*1.86))
+				assert(not pattern.covers(beast.position+Vector3.RIGHT*9.))
 			beast.recovery=0.
 			pattern.step(beast,target,true,.05)
 			assert(pattern.step(beast,target,false,.05)==0 and not pattern.visible)

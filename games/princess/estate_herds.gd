@@ -8,7 +8,7 @@ const LEAVE := 161.0
 const TIGER_ID := -900000
 const GUARDIANS := {
 	TIGER_ID: [Geo.WHITE_CRAG,Wildling.TIGER,18],
-	-900001: [Vector2(-410,-1659),Wildling.Fauna.TORTOISE,10],
+	-900001: [Vector2(-400,-1668),Wildling.Fauna.TORTOISE,10],
 	-900002: [Vector2(602,-3030),Wildling.Fauna.PHOENIX,15],
 	-900003: [Vector2(232,-4740),Wildling.Fauna.DRAGON,20],
 }

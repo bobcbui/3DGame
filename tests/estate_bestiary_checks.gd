@@ -88,7 +88,7 @@ func run() -> void:
 		assert(not boss.attack.covers(game.player.position+Vector3.RIGHT*15))
 		if DisplayServer.get_name()!="headless":
 			game.set_physics_process(false)
-			game.camera.global_position=boss.position+Vector3(3.,10.,13.)
+			game.camera.global_position=boss.position+(Vector3(-11.,12.,-4.) if boss.kind==Beast.Fauna.TORTOISE else Vector3(3.,10.,13.))
 			game.camera.look_at(game.player.position.lerp(boss.position,.4))
 			game.camera.fov=60
 			await photo("warning-%d"%boss.kind)
@@ -99,6 +99,19 @@ func run() -> void:
 		assert(not herds.live.has(id) and herds.respawns.has(str(id)))
 		assert(game.inventory.preference("beast_counts",{}).get(str(row[1]))==1)
 		assert(game.activities.results(game).any(func(line): return line.contains(Beast.SPECIES[row[1]][0])))
+	# Replay a network update with an active telegraph, then a shorter
+	# idle update. Local actors must neither lose nor retain stale warnings.
+	var start:=game.player.position+Vector3.FORWARD*5.
+	var pose: Array=[start,0.,100,Beast.Fauna.DRAGON,20,start,0.,0.]
+	var cast:=pose+[.75,start,game.player.position,false,true]
+	game.activities._receive_snapshot(game,"residents",{-900003:cast})
+	var echo:=game.activities.animal(-900003)
+	echo.follow_echo(.1)
+	assert(echo.attack.visible and echo.attack.covers(game.player.position))
+	game.activities._receive_snapshot(game,"residents",{-900003:pose})
+	echo.follow_echo(.1)
+	assert(not echo.attack.visible)
+	game.activities._receive_snapshot(game,"residents",{})
 	var store:=Game.Inventory.new(profile)
 	assert(store.preference("boss_count",0)==3 and store.preference("practice_credits",0)==19)
 	assert(store.preference("beast_counts",{}).size()==3)

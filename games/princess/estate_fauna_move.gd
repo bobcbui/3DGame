@@ -129,16 +129,22 @@ func _draw_areas(vault: bool) -> void:
 		var last: PackedVector3Array
 		# Only sample the outline and any inner safe boundary. The narrow
 		# colored rim follows the same triangles as the fill.
-		var middle:=_ground(where,vault)
-		var segments:=32 if area.z>3.0 else 20
+		var ring:=area.w>0.
+		var middle:=Vector3.ZERO if ring else _ground(where,vault)
+		var rim:=.14/(area.z-area.w)
+		var segments:=40 if area.z>3.0 else 20
 		for i in segments+1:
 			var dir:=Vector2.from_angle(i*TAU/segments)
-			var inner:=middle if area.w==0. else _ground(where+dir*area.w,vault)
+			var inner:=_ground(where+dir*area.w,vault) if ring else middle
 			var outer:=_ground(where+dir*area.z,vault)
-			var edge:=PackedVector3Array([inner,outer.lerp(inner,.105/(area.z-area.w)),outer])
+			var edge:=PackedVector3Array([inner])
+			if ring: edge.append(inner.lerp(outer,rim))
+			edge.append(outer.lerp(inner,rim))
+			edge.append(outer)
 			if i>0:
-				for q in 2:
-					surface.surface_set_color(Color(1,1,1,.18 if q==0 else .93))
+				for q in edge.size()-1:
+					var border:=q==edge.size()-2 or (ring and q==0)
+					surface.surface_set_color(Color(1,1,1,.96 if border else .22))
 					for v:Vector3 in [last[q],edge[q],edge[q+1],last[q],edge[q+1],last[q+1]]:
 						surface.surface_add_vertex(v)
 			last=edge
@@ -146,4 +152,4 @@ func _draw_areas(vault: bool) -> void:
 
 func _ground(p: Vector2,vault: bool) -> Vector3:
 	var y:=origin.y if vault else Geo.floor_at(p)
-	return Vector3(p.x,y+.081,p.y)-origin
+	return Vector3(p.x,y+(.07 if vault else .145),p.y)-origin
