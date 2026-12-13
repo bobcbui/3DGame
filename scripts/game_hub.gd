@@ -44,6 +44,7 @@ var screen: Control
 var lobby_avatar: MorphAvatar
 var _welcome_avatar: MorphAvatar
 var _loading_screen: LoadingScreen
+var _scene_worker: Thread
 var _room_editor: RoomEditor
 var _model_catalog: ModelBrowser.Catalog
 var _model_browser: ModelBrowser
@@ -67,6 +68,8 @@ func _ready() -> void:
 		_show_lobby()
 
 func _mount(next: Control) -> void:
+	if not next is Game:
+		_cancel_loading()
 	if is_instance_valid(_model_browser):
 		_close_asset_manager()
 	lobby_avatar = null
@@ -567,11 +570,17 @@ func _launch(entry: Entry) -> void:
 	cover.build(entry.title, entry.cover, entry.accent)
 	add_child(cover)
 	_loading_screen = cover
-	await cover.stage(0, "正在读取游戏资源")
+	cover.begin_reading("正在读取游戏资源")
+	await cover.wait_for_paint()
+	if not _owns_loading(cover):
+		return
 	var packed := await _load_game_scene(entry.scene_path, cover)
+	if not _owns_loading(cover):
+		return
 	if packed == null or not packed.can_instantiate():
 		_show_load_failure(cover)
 		return
+	cover.update_progress(26, "正在准备游戏场景")
 	var node := packed.instantiate()
 	var game := node as Game
 	if game == null:
@@ -584,6 +593,8 @@ func _launch(entry: Entry) -> void:
 	game.loading_screen = cover
 	game.cosmetic_earned.connect(_unlock_cosmetic)
 	game.exit_requested.connect(func():
+		if game != screen:
+			return
 		var saved := Profile.read(profile_path)
 		if not saved.is_empty():
 			profile = saved
@@ -592,7 +603,11 @@ func _launch(entry: Entry) -> void:
 	_mount(game)
 	if not game.initial_content_built:
 		await game.initial_content_ready
+	if not _owns_loading(cover) or game != screen:
+		return
 	await game.reveal_loaded_world()
+	if not is_inside_tree() or is_queued_for_deletion() or game != screen:
+		return
 	Library.record_play(profile_path, entry)
 	_loading_screen = null
 	game_entered.emit()
@@ -647,29 +662,52 @@ func _cosmetic_notice(caption: String) -> void:
 	fade.tween_property(card, "modulate:a", 0.0, 0.3)
 	fade.tween_callback(card.queue_free)
 
+func _owns_loading(cover: Variant) -> bool:
+	# A previous loading screen can already have been freed across an await.
+	return is_inside_tree() and not is_queued_for_deletion() and is_instance_valid(cover) \
+		and cover == _loading_screen and cover.is_inside_tree() and not cover.is_queued_for_deletion()
+
+func _cancel_loading() -> void:
+	if is_instance_valid(_loading_screen):
+		_loading_screen.queue_free()
+	_loading_screen = null
+
+func _exit_tree() -> void:
+	_cancel_loading()
+	if _scene_worker:
+		_scene_worker.wait_to_finish()
+		_scene_worker = null
+
 func _load_game_scene(path: String, cover: LoadingScreen) -> PackedScene:
 	if path.is_empty() or not ResourceLoader.exists(path, "PackedScene"):
 		return null
-	if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
-		return null
-	var progress := []
-	while true:
-		match ResourceLoader.load_threaded_get_status(path, progress):
-			ResourceLoader.THREAD_LOAD_LOADED:
-				return ResourceLoader.load_threaded_get(path) as PackedScene
-			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				var ratio := float(progress[0]) if not progress.is_empty() else 0.0
-				await cover.stage(ratio * 26.0, "正在读取游戏资源")
-			ResourceLoader.THREAD_LOAD_FAILED:
-				ResourceLoader.load_threaded_get(path)
-				return null
-			_:
-				return null
-	return null
+	# A cancelled read still owns its worker until it finishes. Serialize loads
+	# so two games cannot prepare the same dependencies on different threads.
+	while _scene_worker:
+		await get_tree().process_frame
+		if not _owns_loading(cover):
+			return null
+	var cached := ResourceLoader.get_cached_ref(path) as PackedScene
+	if cached:
+		return cached
+	# On 4.7.2 the threaded request API left RefCounted objects at shutdown
+	# in our scene-loading tests. A single joined reader avoids that path.
+	# Only resource I/O runs here. Instantiation and UI stay on the main thread.
+	var worker := Thread.new()
+	if worker.start(ResourceLoader.load.bind(path, "PackedScene")) != OK:
+		return ResourceLoader.load(path, "PackedScene") as PackedScene
+	_scene_worker = worker
+	while worker.is_alive():
+		await get_tree().process_frame
+		if _scene_worker != worker:
+			return null
+	var packed := worker.wait_to_finish() as PackedScene
+	_scene_worker = null
+	return packed
 
 func _show_load_failure(cover: LoadingScreen) -> void:
 	cover.fail("游戏资源加载失败，请返回大厅重试。")
 	cover.dismissed.connect(func():
-		_loading_screen = null
-		cover.queue_free()
+		if _loading_screen == cover:
+			_cancel_loading()
 	, CONNECT_ONE_SHOT)

@@ -71,7 +71,13 @@ func build(title: String, cover: Texture2D = null, accent := Color("a5cfbc")) ->
 	_meter.offset_top = -6
 	background.add_child(_meter)
 
+func begin_reading(detail: String) -> void:
+	_meter.indeterminate = true
+	_percent.text = "…"
+	_detail.text = detail
+
 func update_progress(percent: float, detail: String) -> void:
+	_meter.indeterminate = false
 	_meter.value = maxf(_meter.value, clampf(percent, 0, 100))
 	_percent.text = "%d%%" % int(_meter.value)
 	_detail.text = detail
@@ -88,6 +94,7 @@ func wait_for_paint() -> void:
 
 func fail(message: String) -> void:
 	_failed = true
+	_meter.indeterminate = false
 	_detail.text = message
 	_percent.hide()
 	_meter.hide()

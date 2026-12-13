@@ -48,9 +48,13 @@ func _check() -> void:
 	item.pressed.emit()
 	bag.action.pressed.emit()
 	tabs.current_tab = 0
-	hub.free()
+	hub.queue_free()
+	await process_frame
+	await process_frame
 	assert(Profile.read(path).wardrobe.glasses == "square_ink")
-	assert(Collection.owned(path, {}).size() == 9)
+	var unlocked := Collection.owned(path, {})
+	var earned := ["navy_cap", "jogger", "amber_shoes", "weapon_skin_runner", "square_ink"]
+	assert(unlocked.has_all(earned) and unlocked.size() == Collection.STARTER.size() + earned.size())
 	preload("res://tests/cosmetic_fixture.gd").clear(path)
 	for suffix in [".json", ".cultivation.json", ".runner.cfg", ".cultivation.settings.cfg"]:
 		DirAccess.remove_absolute(path.get_basename() + suffix)
