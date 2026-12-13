@@ -9,6 +9,7 @@ func _initialize() -> void:
 	rng.seed = 4824
 	for gender: String in Profile.GENDERS:
 		assert(Profile.hair_styles(gender).size() == 20)
+		_check_compact_hair(gender)
 		for cut in Profile.hair_styles(gender).size():
 			var data := Profile.randomize_appearance(Profile.defaults(gender), rng)
 			data.merge(Profile.hair_choice(gender, cut), true)
@@ -38,8 +39,45 @@ func _initialize() -> void:
 			assert(cleaned.gender == gender and cleaned.body_build == 100.0 and not cleaned.wardrobe.has("pants"))
 			for invalid: Dictionary in [{"version":0}, {"asset_version":2}, {"seed":-2}, {"seed":1.5}, {"face":null}, {"body":{"template":"unknown"}}]:
 				assert(DNA.decode(packet.merged(invalid, true)).is_empty())
-	print("Character DNA: 40 JSON round trips, schema and catalog checks passed")
+	print("Character DNA: 40 JSON round trips, 40 compact styles, schema and catalog checks passed")
 	quit()
+
+func _check_compact_hair(gender: String) -> void:
+	var defaults := Profile.defaults(gender)
+	var packet := DNA.encode(defaults)
+	for cut in Profile.hair_styles(gender).size():
+		var choice := Profile.hair_choice(gender, cut)
+		packet.hair = {"hair_style":float(cut)}
+		var simple := DNA.decode(packet)
+		assert(simple == defaults.merged(choice, true))
+		assert(packet.hair.size() == 1)
+		var raw := {"gender":gender, "hair_style":cut, "outfit_base":defaults.outfit_base}
+		assert(DNA.decode(DNA.encode(raw)) == simple and raw.size() == 3)
+		packet.hair.merge({"hair_length":0, "hair_sheen":99.5, "hair_color":"#295874"})
+		var custom := DNA.decode(packet)
+		assert(custom.hair_length == 0 and custom.hair_sheen == 99.5 and custom.hair_color == "#295874")
+		assert(custom.hair_volume == choice.hair_volume and custom.bangs == choice.bangs)
+		assert(DNA.decode(DNA.encode(custom)) == custom)
+	# An explicit fringe overrides a stale base style. An omitted outfit
+	# remains linked to the resolved fringe on legacy imports only.
+	packet.body.erase("outfit_base")
+	packet.hair = {"hair_style":0, "bangs":1, "hair_volume":72.5}
+	var base := DNA.decode(packet)
+	assert(base.hair_style == 1 and base.bangs == 1 and base.outfit_base == 1)
+	assert(base.hair_length == Profile.hair_choice(gender, 1).hair_length and base.hair_volume == 72.5)
+	packet.hair = {"bangs":2}
+	var legacy := DNA.decode(packet)
+	assert(legacy.hair_style == 2 and legacy.hair_length == defaults.hair_length)
+	packet.hair = {"hair_style":16, "hair_length":[], "hair_volume":NAN}
+	assert(DNA.decode(packet).hair_length == 56.0)
+	assert(DNA.decode(packet).hair_volume == Profile.hair_choice(gender, 16).hair_volume)
+	for key in ["version", "asset_version"]:
+		var future := packet.duplicate()
+		future[key] = 999
+		assert(DNA.decode(future).is_empty())
+		assert(DNA.encode(future).is_empty())
+		future.erase(key)
+		assert(DNA.decode(future).is_empty())
 
 func _check_input_types() -> void:
 	var male := Profile.defaults("male")
