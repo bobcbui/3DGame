@@ -430,6 +430,13 @@ static func water_level(point: Vector2) -> float:
 		weights += weight
 	return sum/weights if weights > .001 else base
 
+## Read the same terrain/water pixels as height_at, without converting the
+## textures or doing four bilinear lookups for each integer planning node.
+static func planning_layers() -> Array[PackedByteArray]:
+	_prepare()
+	return [_surface_bytes, _water_bytes]
+
+
 static func _prepare() -> void:
 	if _surface_bytes.is_empty():
 		var surface := GROUND.get_image()

@@ -1,6 +1,8 @@
 extends RefCounted
 ## All distances are metres in the shared Godot XZ plane. North is negative Z.
 
+const Plan := preload("res://games/princess/estate_world_plan.gd")
+const Villages := preload("res://games/princess/estate_village_plan.gd")
 const TerrainField := preload("res://engine/geometry/terrain_field.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
@@ -64,6 +66,26 @@ const ISLAND_GRADE := [
 ]
 const RIVER_SHORE_SAMPLE_STEP := .5
 const SEED := 79483
+static var world_plan := Plan.new()
+
+static func generate_world(value: int) -> void:
+	clear_terrain_noise_cache()
+	_foundation_heights.clear()
+	_river_surface_bounds_cache.clear()
+	world_plan = Plan.new()
+	var anchors := CAMPS + [WHITE_CRAG, BRIDGE, DRINK, YUNLAN_CENTER, Atlas.port_center,
+		Atlas.river_mill, Atlas.irrigation_gate, Atlas.to_world(Vector2(720,230)), Atlas.to_world(Vector2(943,350))]
+	# Trails are built once alongside the bridges. Keep their entire length
+	# level with the same foundations when joining a different island.
+	for i in range(1,HUNT_ROAD.size()):
+		var a: Vector2 = HUNT_ROAD[i-1]
+		var b: Vector2 = HUNT_ROAD[i]
+		var steps := ceili(a.distance_to(b)/180.)
+		for j in steps: anchors.append(a.lerp(b,float(j)/steps))
+	world_plan.generate_relief(value, anchors)
+	var settlements := Villages.generate(value, _ungraded_elevation, HUNT_ROAD)
+	world_plan.layout(settlements, _ungraded_elevation)
+
 static var _terrain_noise_layers: Dictionary = {}
 static var _river_surface_bounds_cache: Dictionary = {}
 static var _foundation_heights: Dictionary = {}
@@ -208,6 +230,8 @@ static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
 
 static func elevation(p: Vector2) -> float:
 	var height := Harbor.grade_ground(p,_ungraded_elevation(p))
+	if not world_plan.villages.is_empty():
+		height = world_plan.grade_at(p, height)
 	var total := 0.0
 	var target := 0.0
 	var blend := 0.0
@@ -245,6 +269,8 @@ static func _ungraded_elevation(p: Vector2) -> float:
 	if weight>.001 and weight<.999:
 		height = lerpf(height,Atlas.height_at(p),weight)
 	if weight > .001:
+		if world_plan.world_seed != 0:
+			height += weight * world_plan.relief_at(p)
 		# Restore metre-scale surface detail after the atlas expands tenfold in world space.
 		var strength := 1.0
 		# Preserve the surveyed bed of fords and wet paths across the entire
@@ -297,6 +323,8 @@ static func _estate_elevation(p: Vector2) -> float:
 	var middle_ridges := pow(maxf(0.0,1.0-absf(broad_noise*2.0-1.0)),1.55)
 	var mountain_relief := ((broad_ridges-.38)*84.0+(middle_ridges-.34)*13.0)*mountain_belt
 	var land := 3.0 + inland*(rolling+ridge+summit+west_spine+east_spine+surface_detail+mountain_relief)
+	if world_plan.world_seed != 0 and z < -615. and z > -1460.:
+		land += world_plan.meadow_relief(p, [HUNT_ROAD, TIGER_TRAIL]) * smoothstep(80.,125.,p.distance_to(WHITE_CRAG))
 	if absf(p.x-WHITE_CRAG.x)<90 and absf(p.y-WHITE_CRAG.y)<70:
 		var crag := ((p-WHITE_CRAG)/Vector2(80,53)).length()
 		land = lerpf(land,28.4+.012*(p.y-WHITE_CRAG.y),1.0-smoothstep(.35,1.0,crag))
