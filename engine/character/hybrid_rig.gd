@@ -4,7 +4,6 @@ extends "res://scripts/rigged_avatar.gd"
 
 const Eyewear := preload("res://engine/character/hybrid_eyewear.gd")
 const DNA := preload("res://scripts/character_dna.gd")
-const Gaze := preload("res://engine/character/gaze_stabilizer.gd")
 const Locks := preload("res://engine/character/hybrid_locks.gd")
 const DEFAULT_SEED := 10248
 const PORTRAITS := preload("res://engine/character/portrait_sculpt.res")
@@ -13,12 +12,10 @@ static var _fringe_surfaces: Dictionary[Mesh, Array] = {}
 static var _profiles: Dictionary[String, ImageTexture] = {}
 var sculpted := false
 var locks := Locks.new()
-var _gaze := Gaze.new()
 var appearance_seed := DEFAULT_SEED
 
 func build(data: Dictionary) -> void:
 	super.build(data)
-	_gaze.bind(skeleton)
 	if get_parent() is CharacterBody3D:
 		motion.follow_ground(get_parent())
 	# Refit after the skeleton, headwear bounds and outfit have settled.
@@ -30,12 +27,10 @@ func export_dna() -> Dictionary:
 func animate(delta: float, speed := 0.0, grounded := true, vertical_speed := 0.0,
 		turn_rate := 0.0, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	super.animate(delta, speed, grounded, vertical_speed, turn_rate, crouch, floor_normal)
-	_gaze.advance(skeleton, delta, _blink_amount)
 	locks.advance(delta, motion, vertical_speed)
 
 func animate_swim(delta: float, speed: float, depth: float) -> void:
 	super.animate_swim(delta, speed, depth)
-	_gaze.advance(skeleton, delta, _blink_amount)
 	locks.advance(delta, motion, 0.0)
 
 func _sweep_fringe(imported: ArrayMesh, original: Array) -> Array:

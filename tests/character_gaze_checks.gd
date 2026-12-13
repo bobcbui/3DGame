@@ -4,23 +4,24 @@ extends SceneTree
 const Hybrid := preload("res://engine/character/hybrid_rig.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 var failures := 0
-var actor: Hybrid
+var actor: MorphAvatar
 var samples := 0
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	actor = Hybrid.new()
-	root.add_child(actor)
-	for style in [0, 1, 2, 0]:
-		var data := Profile.defaults("male" if style == 2 else "female")
-		data.outfit_base = mini(style, 1)
-		actor.build(data)
-		await process_frame
-		for hz in [10, 12, 30, 60, 120]:
-			_check_rig(hz, style)
-	actor.free()
+	for implementation in [Hybrid, MorphAvatar]:
+		actor = implementation.new()
+		root.add_child(actor)
+		for style in [0, 1, 2, 0]:
+			var data := Profile.defaults("male" if style == 2 else "female")
+			data.outfit_base = mini(style, 1)
+			actor.build(data)
+			await process_frame
+			for hz in [10, 12, 30, 60, 120]:
+				_check_rig(hz, style)
+		actor.free()
 	await process_frame
 	print("samples=", samples, " failures=", failures)
 	if not failures: print("CHARACTER_GAZE_OK")

@@ -26,6 +26,7 @@ var model: Node3D
 var settings: Dictionary
 var render_layer := 1
 var skeleton: Skeleton3D
+var _gaze := preload("res://engine/character/gaze_stabilizer.gd").new()
 var hair_accessory := preload("res://engine/character/hairstyle_attachment.gd").new()
 var headwear := preload("res://scripts/avatar_headwear.gd").new()
 var _overlay_hat_id := ""
@@ -88,6 +89,7 @@ func build(data: Dictionary) -> void:
 	var new_skeleton := style != current_style or male != masculine or not is_instance_valid(model)
 	if new_skeleton:
 		_setup_model(style,male)
+		_gaze.bind(skeleton)
 	var haircut := int(data.bangs) if male else int(data.bangs == 1)
 	var haircut_changed := haircut != _active_cut
 	_active_cut = haircut
@@ -727,11 +729,13 @@ func _deform(original: Vector3, role: String) -> Vector3:
 func animate(delta: float, speed: float = 0.0, grounded := true, vertical_speed := 0.0, turn_rate := 0.0, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	_advance_blink(delta)
 	motion.advance(delta, speed, grounded, vertical_speed, turn_rate, crouch, floor_normal)
+	_gaze.advance(skeleton, delta, _blink_amount)
 	hair_accessory.advance(delta, motion, vertical_speed)
 
 func animate_swim(delta: float, speed: float, depth: float) -> void:
 	_advance_blink(delta)
 	motion.swim(delta, speed, depth)
+	_gaze.advance(skeleton, delta, _blink_amount)
 	hair_accessory.advance(delta, motion, 0.0, depth)
 
 func play_combat_pose(kind: String, remaining := -1.0, heading := 0.0) -> void:
