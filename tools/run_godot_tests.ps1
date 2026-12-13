@@ -1,0 +1,207 @@
+#requires -Version 7.2
+<#
+.SYNOPSIS
+串行运行 tests 下的 Godot 脚本。每项拥有独立存档和日志。任一失败返回 1。
+.DESCRIPTION
+-List 只列出运行模式和预期成功标记。不指定脚本时列出顶层 *_checks.gd。
+-Tests 接受脚本名、tests/ 路径或 res://tests/ 路径。命令行可用逗号分隔。
+-ScriptArgs 传给 -- 后的游戏脚本，-GodotArgs 传给引擎。多项共用这些参数。
+-SuccessPattern 是匹配单行日志的正则表达式，可覆盖脚本的默认成功标记。
+默认在 build/godot-tests 下生成每次运行的 summary.json 和每项的三份日志。
+.EXAMPLE
+pwsh -File tools/run_godot_tests.ps1 -Tests character_dna_checks,estate_land_protection_checks -TimeoutSeconds 60
+.EXAMPLE
+./tools/run_godot_tests.ps1 gaussian_checks -Mode Graphics -Godot $env:GODOT
+.EXAMPLE
+./tools/run_godot_tests.ps1 estate_country_checks -ScriptArgs 'C:\QA photos' -GodotArgs '--fixed-fps','60'
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Position=0)][Alias('Test')][string[]]$Tests,
+    [string]$Godot = $env:GODOT,
+    [ValidateSet('Auto','Headless','Graphics')][string]$Mode = 'Auto',
+    [Alias('Timeout')][ValidateRange(1,86400)][int]$TimeoutSeconds = 180,
+    [string[]]$GodotArgs = @(),
+    [Alias('TestArgs')][string[]]$ScriptArgs = @(),
+    [string]$SuccessPattern,
+    [string]$OutputRoot = "$PSScriptRoot/../build/godot-tests",
+    [switch]$List
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
+
+function Get-SuccessPattern([string]$Name, [string]$Source, [string]$Display) {
+    if ($SuccessPattern) { return $SuccessPattern }
+    # Older checks use summaries instead of a literal *_OK token.
+    switch -Regex ($Name) {
+        '^character_dna_checks$' { return '^Character DNA: .*checks passed' }
+        '^sdf_(avatar|avatar_fit|native)_checks$' { return '^SDF (avatar|fit|native) checks: 0 failures' }
+        '^runtime_checks$' { return '^MORPH_RUNTIME_CHECKS_OK\b' }
+        '^estate_projectile_checks$' { return '^estate projectile OK\b' }
+        '^estate_(crane_strike|moth_cast|owl_dive|quake|harbor_foundation)_checks$|^hat_crown_render_checks$' { return '\bfailures=0\b' }
+        '^estate_(parasol|pond_turtle)_pose_checks$' { return '^ESTATE_(PARASOL|POND_TURTLE)_POSE ' }
+        '^gait_checks$' { return '^rig=1 .* hz=60 ' }
+        '^windows_remote_camera_checks$' {
+            if ($Display -eq 'Headless') { return '^RDP_ABSOLUTE_REPLAY_OK\b' }
+            return '^WINDOWS_RDP_CAMERA_OK\b'
+        }
+        '^gaussian_checks$' { if ($Display -eq 'Graphics') { return '^GAUSSIAN_RENDER_OK\b' } }
+        '^cultivation_party_checks$' { return '^MORPH_CULTIVATION_PARTY_(HOST|GUEST)_OK\b' }
+    }
+    # Several checks print intermediate markers and define more helpers after
+    # quit(). Require the last marker in the main flow, not the first success.
+    $pattern = '(?m)^[^#\r\n]*\bprint\(\s*["'']([A-Z][A-Z0-9_%s]*_OK)\b'
+    $markers = [regex]::Matches($Source, $pattern)
+    if ($markers.Count -eq 0) { return $null }
+    if ($ScriptArgs.Count -and $Source -match 'print\("(\w+_RENDER_OK)\b' -and $Name -ne 'gaussian_checks') {
+        return '^' + $Matches[1] + '\b'
+    }
+    $finish = [regex]::Match($Source, '(?m)^\s*quit\(\)')
+    $last = $markers[0]
+    foreach ($marker in $markers) {
+        if ($finish.Success -and $marker.Index -gt $finish.Index) { break }
+        $last = $marker
+    }
+    return '^' + $last.Groups[1].Value.Replace('%s','\w+') + '\b'
+}
+
+function Get-TestPlan([string]$Name) {
+    $name = $Name.Trim().Replace('\','/') -replace '^(res://|\./)?tests/', '' -replace '\.gd$', ''
+    if ($name -notmatch '^[\w-]+(/[\w-]+)*$') { throw "Expected a script under tests/: $Name" }
+    $source = [IO.File]::ReadAllText("$root/tests/$name.gd")
+    # Mandatory graphics checks and optional screenshot branches are distinct.
+    $required = $source -match 'assert\(\s*DisplayServer\.get_name\(\)\s*!=\s*"headless"\s*\)' -or
+        $source -match 'DisplayServer\.get_name\(\)\s*==\s*"headless":\s*(push_error|printerr|quit\(1\))' -or
+        $name -match '_(review|capture)$' -or
+        $name -in @('estate_field_bench','estate_view_bench','hairstyle_atlas','render_portraits','render_preview')
+    $gallery = $ScriptArgs.Count -and $name -notmatch '_lan_' -and
+        $source -match 'get_cmdline_user_args\(' -and $source -match 'frame_post_draw|get_texture\(\)\.get_image\('
+    $graphics = $required -or $gallery -or $name -eq 'gaussian_checks' -or $ScriptArgs -contains '--simulate-rdp'
+    $display = if ($Mode -ne 'Auto') { $Mode } elseif ($graphics) { 'Graphics' } else { 'Headless' }
+    $expected = Get-SuccessPattern $name $source $display
+    [pscustomobject]@{ Test = $name; Mode = $display; RequiresGraphics = $required; Expected = $expected }
+}
+
+function Invoke-GodotProcess($Plan, [string]$Folder, $Result) {
+    $start = [Diagnostics.ProcessStartInfo]::new($Godot)
+    $start.WorkingDirectory = $root
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = 'Hidden'
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $userData = [IO.Directory]::CreateDirectory("$Folder/user").FullName
+    foreach ($key in 'APPDATA','LOCALAPPDATA','XDG_DATA_HOME','XDG_CONFIG_HOME','XDG_CACHE_HOME','HOME') {
+        $start.Environment[$key] = $userData
+    }
+    $flags = if ($Plan.Mode -eq 'Graphics') { '--windowed','--rendering-method','gl_compatibility' } else { '--headless' }
+    foreach ($item in @('--path',$root,'--log-file',"$Folder/godot.log") + $flags + $GodotArgs + @('--script',"res://tests/$($Plan.Test).gd")) {
+        $start.ArgumentList.Add($item)
+    }
+    if ($ScriptArgs.Count) {
+        $start.ArgumentList.Add('--')
+        foreach ($item in $ScriptArgs) { $start.ArgumentList.Add($item) }
+    }
+    $child = [Diagnostics.Process]::new()
+    $child.StartInfo = $start
+    $started = $false
+    $stdout = $stderr = $null
+    try {
+        $stdout = [IO.File]::Create("$Folder/stdout.log")
+        $stderr = [IO.File]::Create("$Folder/stderr.log")
+        $started = $child.Start()
+        $Result.ProcessId = $child.Id
+        # Drain both pipes concurrently; Godot can fill stderr before it exits.
+        $out = $child.StandardOutput.BaseStream.CopyToAsync($stdout)
+        $err = $child.StandardError.BaseStream.CopyToAsync($stderr)
+        if (-not $child.WaitForExit($TimeoutSeconds * 1000)) {
+            $Result.Issues += 'timeout'
+            $child.Kill($true)
+            if (-not $child.WaitForExit(5000)) { throw 'Godot did not terminate' }
+        }
+        $Result.ExitCode = $child.ExitCode
+        if ($child.ExitCode -ne 0) { $Result.Issues += 'nonzero-exit' }
+        if (-not [Threading.Tasks.Task]::WaitAll(@($out,$err),5000)) { throw 'Log pipes did not close' }
+    } finally {
+        # Only the process tree started above is ours, also on Ctrl+C.
+        if ($started -and -not $child.HasExited) { $child.Kill($true) }
+        $child.Dispose()
+        if ($stdout) { $stdout.Dispose() }
+        if ($stderr) { $stderr.Dispose() }
+    }
+}
+
+function Read-GodotResult($Plan, [string]$Folder, $Result) {
+    $passed = $false
+    $diagnostics = @{
+        'script-error' = '^\s*(SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed)'
+        'engine-error' = '^\s*((USER |SHADER |FATAL )?ERROR:|FATAL:|.*crashed with signal)'
+        'resource-leak' = 'leaked at exit|resources? still in use at exit|pages in use exist at exit|leaked instance:|RID.*leak'
+    }
+    foreach ($log in 'stdout.log','stderr.log','godot.log') {
+        if (-not [IO.File]::Exists("$Folder/$log")) { continue }
+        foreach ($line in [IO.File]::ReadLines("$Folder/$log")) {
+            $text = $line -replace '\x1b\[[0-9;]*m',''
+            if ($text -cmatch $Plan.Expected) { $passed = $true }
+            foreach ($kind in $diagnostics.Keys) {
+                if ($text -match $diagnostics[$kind] -and $kind -notin $Result.Issues) {
+                    $Result.Issues += $kind
+                    $Result.Messages += $text.Trim()
+                }
+            }
+        }
+    }
+    if (-not $passed) {
+        $Result.Issues += 'missing-success-marker'
+        $Result.Messages += "Expected: $($Plan.Expected)"
+    }
+}
+
+if (-not $Tests) {
+    if (-not $List) { throw 'Supply -Tests name[,name] or use -List.' }
+    $Tests = (Get-ChildItem "$root/tests/*_checks.gd").BaseName
+}
+$plans = foreach ($name in ($Tests -split ',')) { Get-TestPlan $name }
+if ($List) { $plans; return }
+if (-not $Godot) {
+    $local = 'C:\Code\godotengine\Godot_v4.7.2-stable_win64.exe'
+    $Godot = if ($IsWindows -and (Test-Path -LiteralPath $local)) { $local } else { 'godot' }
+}
+$Godot = (Get-Command $Godot -CommandType Application | Select-Object -First 1).Source
+if ($GodotArgs -match '^(--|--path|--script|-s|--log-file|--windowed|--headless|--display-driver|--rendering-method|--editor|-e)$') {
+    throw 'Use -Mode, -Tests and -ScriptArgs instead of overriding runner flags.'
+}
+$run = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$dir = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath("$OutputRoot/$run")).FullName
+$index = 0
+$failed = 0
+Write-Host "Results: $dir"
+$results = foreach ($plan in $plans) {
+    $index++
+    $folder = [IO.Directory]::CreateDirectory("$dir/$index-$($plan.Test.Replace('/','-'))").FullName
+    $result = [pscustomobject]@{
+        Test=$plan.Test; Mode=$plan.Mode; Expected=$plan.Expected; Directory=$folder
+        ProcessId=$null; ExitCode=$null; Seconds=0; Issues=@(); Messages=@()
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        if ($plan.RequiresGraphics -and $plan.Mode -eq 'Headless') { throw 'This test needs -Mode Graphics.' }
+        if (-not $plan.Expected) { throw 'No known success marker. Supply -SuccessPattern.' }
+        Invoke-GodotProcess $plan $folder $result
+        Read-GodotResult $plan $folder $result
+    } catch {
+        $result.Issues += 'runner-error'
+        $result.Messages += $_.Exception.Message
+    }
+    $result.Seconds = [math]::Round($timer.Elapsed.TotalSeconds,2)
+    $status = 'PASS'
+    if ($result.Issues.Count) { $status = 'FAIL'; $failed++ }
+    Write-Host "$status $($plan.Test) [$($plan.Mode)] $($result.Seconds)s $($result.Issues -join ', ')"
+    foreach ($message in $result.Messages) { Write-Host "  $message" }
+    $result
+}
+[pscustomobject]@{ Total=$index; Failed=$failed; Results=@($results) } |
+    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$dir/summary.json" -Encoding utf8
+Write-Host "Total $index, failed $failed"
+exit [int]($failed -gt 0)
