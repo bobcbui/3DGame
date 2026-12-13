@@ -11,6 +11,14 @@ class Touch:
 	var face := -1
 	var position := Vector3.ZERO
 
+# Keep a conservative set for each hand. The native query
+# still filters against the current probes, in the original face order.
+class ProbeWindow:
+	var epoch := -1
+	var low: Vector3
+	var high: Vector3
+	var faces: PackedInt32Array
+
 class Patch:
 	var owner: int
 	var faces := PackedInt32Array()
@@ -46,6 +54,8 @@ var native_binding := false
 var use_native_binding := native_enabled and Zig.supports(&"cloth_groups") and Zig.supports(&"bind_cloth")
 var _has_native_contact_query := native_enabled and Zig.supports(&"contact_nearby")
 var binding_sources: Array[Dictionary] = []
+var _windows: Array[ProbeWindow] = []
+
 # The same model may be worn with different inverse bind poses and clothes.
 # Bound the number of recent fits per model when editing the body sliders.
 const MAX_FITS_PER_MODEL := 5
@@ -200,6 +210,7 @@ func _resize_pose_buffers(bone_count: int) -> void:
 	bounds_max.resize(owners.size())
 	vertex_frame.resize(vertices.size())
 	face_frame.resize(owners.size())
+	_windows.clear()
 
 func _bind_surface(arrays: Array, metadata: PackedInt32Array, palette: PackedVector3Array, active: Dictionary, face_cells: PackedInt32Array) -> bool:
 	if not arrays[Mesh.ARRAY_VERTEX] or not arrays[Mesh.ARRAY_BONES]:
@@ -347,9 +358,32 @@ func _pose_face(face: int) -> void:
 	bounds_min[face] = a.min(b).min(c)
 	bounds_max[face] = a.max(b).max(c)
 
+func _native_order(points: PackedVector3Array, side: float) -> PackedInt32Array:
+	# Smaller probe sets (e.g. a single forearm sweep) rarely repeat.
+	if points.size() <= 6 or absf(side) != 1. or native_mesh.is_empty():
+		return face_order
+	if _windows.is_empty():
+		for i in 2: _windows.append(ProbeWindow.new())
+	var low := points[0]
+	var high := low
+	for p in points:
+		low = low.min(p)
+		high = high.max(p)
+	var area := _windows[int(side > 0.)]
+	# X is unbounded towards the outside, including a hand inside cloth.
+	var outside := low.x < area.low.x if side > 0. else high.x > area.high.x
+	if area.epoch != frame or outside or low.y < area.low.y or high.y > area.high.y or low.z < area.low.z or high.z > area.high.z:
+		var margin := Vector3(.025, .055, .025)
+		area.low = low - margin
+		area.high = high + margin
+		area.epoch = frame
+		var corners := PackedVector3Array([area.low, area.high])
+		area.faces = ClassDB.class_call_static(KERNEL, &"nearby", native_mesh, owners, face_order, corners, int(side))
+	return area.faces
+
 func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
 	if native_enabled:
-		return ClassDB.class_call_static(KERNEL, &"nearby", native_mesh, owners, face_order, points, int(side))
+		return ClassDB.class_call_static(KERNEL, &"nearby", native_mesh, owners, _native_order(points, side), points, int(side))
 	# Keep a little vertical room for the contact response and the relaxed wrist.
 	var low := points[0]
 	var high := low
@@ -358,6 +392,9 @@ func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
 		high = high.max(p)
 	low -= Vector3(0.05, 0.05, 0.06)
 	high += Vector3(0.05, 0.12, 0.06)
+	return _faces_in_bounds(low, high, side)
+
+func _faces_in_bounds(low: Vector3, high: Vector3, side: float) -> PackedInt32Array:
 	var found := PackedInt32Array()
 	for patch in patches:
 		if patch.owner == side:
@@ -369,7 +406,7 @@ func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
 		if (side > 0.0 and b.x < low.x) or (side < 0.0 and a.x > high.x):
 			continue
 		for face in patch.faces:
-			_pose_face(face)
+			if face_frame[face] != frame: _pose_face(face)
 			a = bounds_min[face]
 			b = bounds_max[face]
 			if b.y >= low.y and a.y <= high.y and b.z >= low.z and a.z <= high.z:
@@ -380,8 +417,18 @@ func nearby(points: PackedVector3Array, side: float) -> PackedInt32Array:
 ## Find and resolve contacts in one pass when the caller needs no reusable face list.
 func contact_nearby(points: PackedVector3Array, radii: PackedFloat32Array, side: float, gains := PackedFloat32Array(), touch: Touch = null) -> Vector2:
 	if native_enabled and _has_native_contact_query:
-		var result: PackedFloat64Array = ClassDB.class_call_static(KERNEL, &"contact_nearby", native_mesh, triangles, owners, points, radii, int(side), face_order, gains)
+		var result: PackedFloat64Array = ClassDB.class_call_static(KERNEL, &"contact_nearby", native_mesh, triangles, owners, points, radii, int(side), _native_order(points, side), gains)
 		return _read_native_contact(result, touch)
+	if not native_enabled and not points.is_empty():
+		# Unlike nearby(), a one-shot contact need not keep room for a
+		# subsequent lift. Intersect the usual margin with the probe radii.
+		var low := points[0]
+		var high := low
+		for i in points.size():
+			var pad := Vector3.ONE * (radii[i] + .00001)
+			low = low.min(points[i] - pad.min(Vector3(.05, .05, .06)))
+			high = high.max(points[i] + pad.min(Vector3(.05, .12, .06)))
+		return contact(points, radii, side, _faces_in_bounds(low, high, side), gains, touch)
 	return contact(points, radii, side, nearby(points, side), gains, touch)
 
 ## Returns the required lateral correction and the upward component of its contact normal.
@@ -396,20 +443,28 @@ func contact(points: PackedVector3Array, radii: PackedFloat32Array, side: float,
 	for face in faces:
 		var lo := bounds_min[face]
 		var hi := bounds_max[face]
-		var a := posed[triangles[3 * face]]
-		var b := posed[triangles[3 * face + 1]]
-		var c := posed[triangles[3 * face + 2]]
-		var normal := (b - a).cross(c - a)
-		if normal.length_squared() < 0.000000000001:
-			continue
-		normal = normal.normalized()
-		if normal.x * side < 0.0:
-			normal = -normal
+		var a: Vector3
+		var b: Vector3
+		var c: Vector3
+		var normal: Vector3
+		var ready := false
 		for i in points.size():
 			var p := points[i]
 			var r := radii[i]
 			if p.y + r < lo.y or p.y - r > hi.y or p.z + r < lo.z or p.z - r > hi.z:
 				continue
+			if (side > 0. and p.x - r > hi.x) or (side < 0. and p.x + r < lo.x):
+				continue
+			if not ready:
+				a = posed[triangles[3 * face]]
+				b = posed[triangles[3 * face + 1]]
+				c = posed[triangles[3 * face + 2]]
+				normal = (b - a).cross(c - a)
+				if normal.length_squared() < 0.000000000001:
+					break
+				normal = normal.normalized()
+				if normal.x * side < 0.0: normal = -normal
+				ready = true
 			var depth := 0.0
 			var surface_point := Vector3.ZERO
 			# Recover a hand that starts inside the garment, including a model swap.

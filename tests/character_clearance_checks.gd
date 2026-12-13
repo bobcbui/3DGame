@@ -45,6 +45,7 @@ func _check(base: String, native: bool) -> void:
 	assert(cloth.native_binding == native)
 	_check_mesh(actor)
 	_check_hands(actor)
+	_probe_window(actor)
 	for change: Dictionary in [
 			{"body_build":0., "hip_size":0.},
 			{"wardrobe":{"top":"cream_knit"}},
@@ -70,6 +71,33 @@ func _check(base: String, native: bool) -> void:
 		var variants: Dictionary = Outfit._native_bindings[actor.model.scene_file_path]
 		assert(variants.size() <= Outfit.MAX_FITS_PER_MODEL)
 	actor.free()
+
+func _probe_window(actor: MorphAvatar) -> void:
+	# Repeat each side within a tick, crossing the cached box on all axes.
+	# The cached subset must produce the same contacts in the original order.
+	var rig := actor.skeleton
+	var cloth: Outfit = actor.motion.outfit
+	for frame in 2:
+		actor.animate(STEP, 4.)
+		var hip := rig.get_bone_global_pose(actor.motion.pelvis).affine_inverse()
+		cloth.update(rig, hip)
+		for limb in actor.motion.limbs:
+			var hand: PackedVector3Array = actor.motion._hand_points(limb, hip)
+			var side: float = -limb.side
+			for shift: Vector3 in [Vector3.ZERO, Vector3(.006, .01, .012),
+					Vector3(-.102 * side, .02, .04), Vector3(0., .15, -.09), Vector3.ZERO]:
+				var points := hand.duplicate()
+				for k in points.size(): points[k] += shift
+				var faces := cloth.nearby(points, side)
+				if cloth.native_enabled:
+					var full: PackedInt32Array = ClassDB.class_call_static(Outfit.KERNEL,
+							&"nearby", cloth.native_mesh, cloth.owners, cloth.face_order, points, int(side))
+					assert(faces == full)
+				var direct := Outfit.Touch.new()
+				var reference := Outfit.Touch.new()
+				var value := cloth.contact_nearby(points, limb.probe_radii, side, PackedFloat32Array(), direct)
+				var slow := cloth.contact(points, limb.probe_radii, side, faces, PackedFloat32Array(), reference)
+				assert(value == slow and direct.face == reference.face and direct.position == reference.position)
 
 func _check_hands(actor: MorphAvatar) -> void:
 	var motion = actor.motion
