@@ -15,7 +15,9 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
     const s = args[1].view(f64);
     const flags = args[2].integer();
     const facial_surface = flags & 4 != 0;
-    if (s.len != 22) return 0;
+    if (s.len != 22 and s.len != 23) return 0;
+    // Older callers supply only the combined depth in s[12].
+    const nose_base = if (s.len == 23) s[22] else s[12];
     const dest = out.alloc(V3, 0, source.len) orelse return 0;
     for (source, dest) |original, *v| {
         var p = original;
@@ -37,9 +39,11 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             if (flags & 2 != 0) p.y = @floatCast(p.y + s[10]);
             const nose_y = s[5] + (s[3] - s[5]) * 0.55;
             const nose = @exp(-sq(@as(f64, p.x) / 0.020) - sq((@as(f64, p.y) - nose_y) / 0.024));
-            p.y = @floatCast(p.y + s[11] * nose);
-            p.z = @floatCast(p.z - s[12] * nose);
-            const mouth = @exp(-fourth(@as(f64, p.x) / 0.034) - fourth((@as(f64, p.y) - s[5]) / 0.020));
+            const nose_mask = b.smooth(0.001, 0.019, @as(f64, original.y) - s[5]);
+            p.y = @floatCast(p.y + s[11] * nose_mask * nose);
+            p.z = @floatCast(p.z - (nose_base + (s[12] - nose_base) * nose_mask) * nose);
+            const lip_mask = 1.0 - b.smooth(0.003, 0.021, @as(f64, original.y) - s[5]);
+            const mouth = @exp(-fourth(@as(f64, p.x) / 0.034) - fourth((@as(f64, p.y) - s[5]) / 0.020)) * lip_mask;
             p.x = @floatCast(p.x * (1 + s[13] * mouth));
             p.y = @floatCast(p.y + @abs(p.x) * s[14] * mouth);
             if (facial_surface and original.z < -0.032) {
@@ -50,7 +54,7 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
                 p.z = @floatCast(p.z - 0.63 * fullness);
                 const base_y = s[5] + (s[3] - s[5]) * 0.40;
                 const wings = @exp(-sq(@as(f64, original.x) / 0.026) - sq((@as(f64, original.y) - base_y) / 0.014));
-                p.x = @floatCast(p.x + original.x * s[20] * wings * front);
+                p.x = @floatCast(p.x + original.x * s[20] * wings * nose_mask * front);
                 const lip = s[21] * mouth * front;
                 p.y = @floatCast(p.y + (@as(f64, original.y) - s[5]) * lip);
                 p.z = @floatCast(p.z - 0.006 * lip);

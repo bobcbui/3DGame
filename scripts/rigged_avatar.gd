@@ -678,7 +678,7 @@ func _morph_coefficients() -> PackedFloat64Array:
 		(settings.face_length - 50) * 0.0018,
 		CHEEK_PROJECTION + (settings.get("cheek_fullness", 50.0) - 50.0) * 0.00023,
 		(settings.get("nose_width", 50.0) - 50.0) * 0.009,
-		LIP_RELIEF + (settings.get("lip_fullness", 50.0) - 50.0) * 0.010])
+		LIP_RELIEF + (settings.get("lip_fullness", 50.0) - 50.0) * 0.010, NOSE_PROJECTION])
 
 func _deform(original: Vector3, role: String) -> Vector3:
 	var p := original
@@ -709,9 +709,13 @@ func _deform(original: Vector3, role: String) -> Vector3:
 		p.y += (float(settings.brow) - 50) * 0.00013
 	var nose_y := lerpf(mouth_y, eye_y, 0.55)
 	var nose_weight := exp(-pow(p.x / 0.020, 2) - pow((p.y - nose_y) / 0.024, 2))
-	p.y += (float(settings.nose_height) - 45) * 0.00012 * nose_weight
-	p.z -= (NOSE_PROJECTION + (float(settings.nose_size) - 40) * 0.00010) * nose_weight
+	# Keep the shared nose foundation. Fade only the selected preset above the lip.
+	var nose_mask := smoothstep(.001, .019, original.y - mouth_y)
+	p.y += (float(settings.nose_height) - 45) * 0.00012 * nose_mask * nose_weight
+	p.z -= (NOSE_PROJECTION + (float(settings.nose_size) - 40) * 0.00010 * nose_mask) * nose_weight
 	var mouth_weight := exp(-pow(p.x / 0.034, 4) - pow((p.y - mouth_y) / 0.020, 4))
+	# Use the bind height so changing a nose preset cannot move the lip falloff.
+	mouth_weight *= 1.0 - smoothstep(.003, .021, original.y - mouth_y)
 	p.x *= 1.0 + (float(settings.mouth_width) - 45) * 0.004 * mouth_weight
 	p.y += absf(p.x) * (float(settings.smile) - 60) * 0.003 * mouth_weight
 	if facial_surface and original.z < -0.032:
@@ -721,7 +725,7 @@ func _deform(original: Vector3, role: String) -> Vector3:
 		p.x += signf(original.x) * fullness
 		p.z -= 0.63 * fullness
 		var wings := exp(-pow(original.x / 0.026, 2) - pow((original.y - lerpf(mouth_y, eye_y, 0.40)) / 0.014, 2))
-		p.x += original.x * (float(settings.get("nose_width", 50.0)) - 50.0) * 0.009 * wings * front
+		p.x += original.x * (float(settings.get("nose_width", 50.0)) - 50.0) * 0.009 * wings * nose_mask * front
 		var lip := (LIP_RELIEF + (float(settings.get("lip_fullness", 50.0)) - 50.0) * 0.010) * mouth_weight * front
 		p.y += (original.y - mouth_y) * lip
 		p.z -= 0.006 * lip
