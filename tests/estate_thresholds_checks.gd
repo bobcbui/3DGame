@@ -17,6 +17,8 @@ func run() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=file
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	await frames(10)
 	game.estate.prepare_scenery(Game.Harbor.town)
 	game.set_physics_process(false)

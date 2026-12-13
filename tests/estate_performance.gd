@@ -18,6 +18,8 @@ func run() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=folder.path_join(role+".json")
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for i in 10: await physics_frame
 	if role!="host":
 		await guest()

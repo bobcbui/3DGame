@@ -13,6 +13,8 @@ func run() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=""
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for frame in 8: await physics_frame
 	game._walk_to(game.estate.ground(Estate.DOCK)+Vector3.UP*.08)
 	game._update_location()

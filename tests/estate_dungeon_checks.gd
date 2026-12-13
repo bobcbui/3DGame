@@ -56,6 +56,8 @@ func run() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=file
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	await frames(16)
 	var run:=game.dungeons
 	var start:=game.player.position

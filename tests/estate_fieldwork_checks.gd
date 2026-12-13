@@ -17,6 +17,8 @@ func check() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=fixture
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for i in 6: await physics_frame
 	specimens_and_gallery()
 	building()

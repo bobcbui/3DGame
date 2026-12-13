@@ -16,6 +16,8 @@ func run() -> void:
 	game = preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path = profile
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for i in 20: await process_frame
 	game._focused = true
 	game._sync_lock()

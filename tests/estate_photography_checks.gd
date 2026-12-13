@@ -24,6 +24,8 @@ func run() -> void:
 	game=preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path=fixture
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for i in 18: await physics_frame
 	start(0)
 	await photograph("drink",World.Geo.DRINK+Vector2(-6,3))

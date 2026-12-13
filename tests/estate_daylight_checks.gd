@@ -21,6 +21,8 @@ func run() -> void:
 	game.profile_path = fixture
 	var opened_after := Time.get_unix_time_from_system()
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	for i in 8: await physics_frame
 	game.set_physics_process(false)
 	lamps = game.estate.lighting

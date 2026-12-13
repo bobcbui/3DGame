@@ -23,7 +23,7 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
-	_spawn_game()
+	await _spawn_game()
 	if role == "host":
 		await host_flow()
 	elif role == "builder":
@@ -44,6 +44,8 @@ func _spawn_game() -> void:
 	game.character_data = Game.Profile.defaults()
 	game.character_data.name = role
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 
 func clock_matches(epoch: float) -> bool:
 	var expected := Game.Estate.Clock.FIRST_HOUR + (Time.get_unix_time_from_system() - epoch) * 24.0 / Game.Estate.Clock.DAY_SECONDS
@@ -188,7 +190,7 @@ func host_flow() -> void:
 	assert(game.inventory.data.refunds.has(placed))
 	game.room.leave()
 	game.free()
-	_spawn_game()
+	await _spawn_game()
 	assert(game.inventory.data.refunds.has(placed))
 	assert(game.room.host(port).is_empty())
 	_mark("reopened", placed)

@@ -23,6 +23,8 @@ func check() -> void:
 	var game := preload("res://games/princess/game.tscn").instantiate() as Space
 	game.profile_path = fixture
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	assert(game.inventory.player_id() == player_id)
 	for i in 3:
 		await physics_frame
@@ -63,6 +65,10 @@ func check() -> void:
 	game = preload("res://games/princess/game.tscn").instantiate() as Space
 	game.profile_path = fixture
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
+		# Let the ready signal finish before this instance is freed below.
+		await process_frame
 	assert(game.construction.models.has(id))
 	assert(game.construction.models[id].position.is_equal_approx(placed))
 	assert(game.construction.models[id].position.is_equal_approx(game.estate.ground(point)+Vector3.UP*.04))
