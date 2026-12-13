@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 70
 title = "保卫萝莉"
 genre = "第一人称 · 抽卡塔防"
 description = "抽取和升级机关，布置星灯堡的三道防线，抵挡五波机械军团。"

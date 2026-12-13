@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 60
 title = "速度与萝莉"
 genre = "第三人称 · 漂移竞速"
 description = "驾驶赛车挑战极光环湾，漂移积攒氮气，与三位对手竞速三圈。"

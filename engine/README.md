@@ -16,7 +16,7 @@ Godot 负责场景树、输入、UI、骨骼、物理与渲染。Zig 通过 GDEx
 
 ## 新增游戏
 
-1. 在 `games/<id>/` 放入入口 `game.tscn` 与大厅卡片 `game.tres`。卡片使用 [GameEntry](../scripts/game_entry.gd)，设置唯一的 `button_name` 与 `scene_path`，加入 [GameHub.GAMES](../scripts/game_hub.gd)。
+1. 在 `games/<id>/` 放入入口场景和 `game.tres`。卡片使用 [GameEntry](../scripts/game_entry.gd)，指定标题、说明、按钮文字、封面和同目录内的场景路径。`button_name` 同时是玩家收藏与最近游玩记录的键，需要唯一且保持稳定。[GameRegistry](../scripts/game_registry.gd) 自动读取卡片，按 `lobby_order` 升序排列，同序按目录名排序。保留的旧游戏用 `listed = false` 隐藏。封面与加载图共用卡片资源，进入游戏才读取对应场景。
 2. 入口继承 [GameSession](../scripts/game_session.gd)。每局都有独立的 `models` 和 `characters`。把它们传给地图或地区生成器，避免每个区块创建一份缓存。直接继承时，在内容就绪后设置 `initial_content_built` 并发出 `initial_content_ready`，退出时发出 `exit_requested`。
 3. 需要默认行走、相机和角色的游戏可以继承 [Exploration](../scripts/exploration.gd)，覆盖 `_create_world()`、`_spawn_position()` 等钩子。基类会完成加载与角色创建。可参考 [我的空间](../games/princess/princess_session.gd) 的分段加载。
 

@@ -72,8 +72,10 @@ func _check_flow() -> void:
 	for i in play_buttons.size():
 		var play := hub.screen.find_child(play_buttons[i], true, false) as Button
 		assert(_hover_cursor(play, Input.CURSOR_POINTING_HAND, native_mouse))
+		var expected: EntryResource = hub.GAMES[0 if i==0 else 2]
 		if i==0 and legacy_cultivation:
-			hub._launch(preload("res://games/cultivation/game.tres"))
+			expected = preload("res://games/cultivation/game.tres")
+			hub._launch(expected)
 		elif i==1 and legacy_deck:
 			var training := (hub.GAMES[2] as Resource).duplicate() as EntryResource
 			training.scene_path="res://games/shooter/game.tscn"
@@ -83,11 +85,11 @@ func _check_flow() -> void:
 		var loading := hub.get_node("GameLoading")
 		var illustration := loading.find_child("LoadingIllustration", true, false) as TextureRect
 		var meter := loading.find_child("LoadingProgress", true, false) as ProgressBar
-		assert(illustration.texture == hub.GALLERY_ART[play_buttons[i]])
+		assert(illustration.texture == expected.cover)
 		assert(illustration.get_global_rect() == root.get_visible_rect())
 		assert(meter.get_global_rect().end == root.get_visible_rect().end and meter.size.x == root.get_visible_rect().size.x)
 		await hub.game_entered
-		assert(Profile.read_record(hub.Library.library_path(save_path)).recent.front() == play_buttons[i])
+		assert(Profile.read_record(hub.Library.library_path(save_path)).recent.front() == String(expected.button_name))
 		var game := hub.screen as Game
 		assert(((game is Princess or game is Cultivation) and i == 0) or (game is Shooter and i == 1))
 		assert(game.profile_path == save_path)

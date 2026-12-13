@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 20
 title = "小镇天际线"
 genre = "俯视建造 · 城市经营"
 description = "在河畔铺路、划分街区、建设公园和市政站，把一条小街发展成自己的小镇。"

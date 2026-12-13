@@ -5,11 +5,12 @@
 
 [resource]
 script = ExtResource("1")
+listed = false
 title = "萝莉修仙传"
 genre = "第三人称 · 修仙冒险"
 description = "从萝莉宗启程，游历云岭群峰、修习术法、探索秘境。"
 button_text = "进入萝莉修仙传"
-button_name = &"PlayCultivation"
+button_name = &"PlayLegacyCultivation"
 accent = Color(0.729412, 0.870588, 0.611765, 1)
 cover = ExtResource("3")
 scene_path = "res://games/cultivation/game.tscn"

@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 30
 title = "巨人废墟"
 genre = "第一人称 · PVE"
 description = "穿过折线坡道和三层废墟，闯过 20 关，迎战两只巨人首领。"

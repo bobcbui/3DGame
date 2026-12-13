@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 50
 title = "萝莉快跑"
 genre = "第三人称 · 无尽跑酷"
 description = "冲过云端遗迹，换道跃过断桥，滑过石门，收集金币刷新纪录。"

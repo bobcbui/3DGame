@@ -22,7 +22,6 @@ class Favorite extends Button:
 
 var _ui: Control
 var _games: Array[Entry]
-var _art: Dictionary
 var _history: Dictionary
 var _path: String
 var _filter := Filter.ALL
@@ -60,10 +59,9 @@ static func record_play(profile: String, game: Entry) -> void:
 	if Profile.write_record(state, path) != OK:
 		push_warning("无法保存最近游玩记录")
 
-func build(hub: Control, games: Array[Entry], art: Dictionary, profile: String) -> void:
+func build(hub: Control, games: Array[Entry], profile: String) -> void:
 	_ui = hub
 	_games = games
-	_art = art
 	_path = library_path(profile)
 	_history = _read(_path)
 	add_theme_constant_override("separation", 17)
@@ -224,7 +222,7 @@ func _card(entry: Entry, large: bool) -> Button:
 	card.size_flags_vertical = SIZE_EXPAND_FILL
 	for state in ["normal", "hover", "pressed", "focus"]:
 		card.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	var scene: TextureRect = _ui.workshop_picture(_art.get(entry.button_name, entry.cover), 17, true)
+	var scene: TextureRect = _ui.workshop_picture(entry.cover, 17, true)
 	scene.material.set_shader_parameter("library", true)
 	_ui.workshop_place(card, scene)
 	var star := Favorite.new()

@@ -14,7 +14,7 @@
 - games/defense/ 收纳保卫萝莉的随机机关、三道防线和波次防守。
 - games/courier/ 收纳从 super-bro 迁入的超级小妹，包括街区配送、车辆、家书和人生账本。
 
-每款游戏用 game.tscn 作为运行入口，用 game.tres 定义大厅卡片和入口引用。新增游戏时，在外层大厅的 GAMES 列表登记对应的 game.tres。
+每款游戏独占 `games/<id>/` 目录。大厅启动时自动发现各目录的 `game.tres`，按 `lobby_order` 排序。用 `scene_path` 指向同目录的入口场景，默认采用 `game.tscn`。`listed = false` 可保留旧游戏而不在大厅显示。
 
 ## 重新烘焙模型
 

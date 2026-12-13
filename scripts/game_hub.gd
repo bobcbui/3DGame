@@ -33,28 +33,10 @@ const Store := preload("res://scripts/space_inventory.gd")
 const DUSK := preload("res://assets/lobby/twilight.gdshader")
 const ROOM := preload("res://assets/lobby/bedroom.webp")
 const CHERRIES := preload("res://assets/lobby/cherry-orbit.svg")
-const LOBBY_HERO := preload("res://games/princess/assets/estate_cover.webp")
-const GALLERY_ART := {
-	&"PlayCultivation": LOBBY_HERO,
-	&"PlayCargoShip": preload("res://games/shooter/assets/ruin_cover.webp"),
-	&"PlayHarbor": preload("res://assets/terrace/harbor-card.webp"),
-	&"PlayRunner": preload("res://assets/terrace/runner-card.webp"),
-	&"PlayRacing": preload("res://assets/terrace/racing-card.webp"),
-	&"PlayDefense": preload("res://assets/terrace/defense-card.webp"),
-	&"PlayCourier": preload("res://assets/terrace/courier-card.webp"),
-}
+const Registry := preload("res://scripts/game_registry.gd")
 
 signal game_entered
-const GAMES: Array[Entry] = [
-	preload("res://games/princess/game.tres"),
-	preload("res://games/town/game.tres"),
-	preload("res://games/shooter/game.tres"),
-	preload("res://games/harbor/game.tres"),
-	preload("res://games/runner/game.tres"),
-	preload("res://games/racing/game.tres"),
-	preload("res://games/defense/game.tres"),
-	preload("res://games/courier/game.tres"),
-]
+static var GAMES := Registry.discover()
 
 var profile_path := Profile.SAVE_PATH
 var profile: Dictionary
@@ -322,7 +304,7 @@ func _show_lobby(initial_tab := LobbyTab.GAMES) -> void:
 	var catalog := Library.new()
 	catalog.name = "GameCatalog"
 	workshop_place(pages, catalog)
-	catalog.build(self, GAMES, GALLERY_ART, profile_path)
+	catalog.build(self, GAMES, profile_path)
 	var catalog_panel := Album.new()
 	var light_panel := catalog_panel.get_theme_stylebox("panel")
 	var night_panel := Album.paper(Album.SHELL, Color("#414a74"), 24, Vector2(23, 20))
@@ -582,7 +564,7 @@ func _launch(entry: Entry) -> void:
 	if is_instance_valid(_loading_screen) or screen.name != "Lobby":
 		return
 	var cover := LoadingScreen.new()
-	cover.build(entry.title, GALLERY_ART.get(entry.button_name, entry.cover), entry.accent)
+	cover.build(entry.title, entry.cover, entry.accent)
 	add_child(cover)
 	_loading_screen = cover
 	await cover.stage(0, "正在读取游戏资源")

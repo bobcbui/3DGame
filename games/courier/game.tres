@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 80
 title = "超级小妹"
 genre = "第三人称 · 街区配送"
 description = "骑车穿过三条街区，限时取餐和送达，赚取收入并推进家书与人生账本。"

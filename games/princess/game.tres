@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1")
+lobby_order = 10
 title = "我的空间"
 genre = "私人庄园 · 自由狩猎"
 description = "从湖畔城堡出发，骑马穿过四片猎区，或按 M 传送到漂游岛，沿草甸花径拜访岛上的居民。"
