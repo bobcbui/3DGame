@@ -45,7 +45,10 @@ func run() -> void:
 			assert(not seen.has(tile.name))
 			seen[tile.name]=true
 			var preview:=tile.find_children("*","TextureRect",true,false).front() as TextureRect
-			assert(preview.texture is AtlasTexture and preview.texture.atlas.get_width()==1152)
+			assert(preview.texture is AtlasTexture)
+			assert(preview.texture.atlas.get_size()==Vector2(Beast.Fauna.atlas_size()))
+			var kind := int(str(tile.name).trim_prefix("Species"))
+			assert(preview.texture.region==Rect2(Beast.Fauna.portrait_rect(kind)))
 			assert(tile.get_global_rect().end.x<=game.hud._page_panel.get_global_rect().end.x)
 		if i==3 or i==4: await photo("guide-%d"%i)
 	assert(seen.size()==Beast.SPECIES.size())

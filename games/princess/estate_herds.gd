@@ -6,6 +6,13 @@ const GRID := 204
 const ENTER := 130.0
 const LEAVE := 161.0
 const TIGER_ID := -900000
+# New colonies have dedicated IDs so old hunt packs and their saved
+# respawn timers keep pointing at the same creatures.
+const COLONIES := {
+	101: [Vector2(85,-711),Wildling.Fauna.DEW_SLIME],
+	102: [Vector2(-353,-1410),Wildling.Fauna.TIDE_SLIME],
+	103: [Vector2(520,-2945),Wildling.Fauna.EMBER_SLIME],
+}
 const GUARDIANS := {
 	TIGER_ID: [Geo.WHITE_CRAG,Wildling.TIGER,18],
 	-900001: [Vector2(-400,-1668),Wildling.Fauna.TORTOISE,10],
@@ -58,6 +65,12 @@ func setup(store) -> void:
 		cursor[zone]+=1
 		for kind: int in pack.slice(0,3):
 			if not habitats.has(kind): habitats[kind]=at
+	for key: int in COLONIES:
+		var site: Vector2 = COLONIES[key][0]
+		var kind: int = COLONIES[key][1]
+		route_sites[key] = site
+		route_packs[key] = [kind] if kind == Wildling.Fauna.EMBER_SLIME else [kind,kind]
+		habitats[kind] = site
 	for row: Array in GUARDIANS.values():
 		habitats[row[1]]=row[0]
 

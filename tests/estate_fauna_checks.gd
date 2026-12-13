@@ -12,7 +12,7 @@ func verify_herds() -> void:
 	var store:=Store.new()
 	var herds:=Herds.new()
 	herds.setup(store)
-	assert(herds.habitats.size()==44)
+	assert(herds.habitats.size()==47)
 	for kind in Catalog.SPECIES.size():
 		if kind in [6,Catalog.ELDER,Catalog.NINE_TAILS,Catalog.WYRM]: continue
 		assert(herds.habitats.has(kind),Catalog.SPECIES[kind][0])
@@ -92,6 +92,6 @@ func verify() -> void:
 		var query:=PhysicsRayQueryParameters3D.create(target+Vector3.BACK*4,target,Beast.LAYER)
 		var hit:=beast.get_world_3d().direct_space_state.intersect_ray(query)
 		assert(hit.get("collider")==beast,str(beast.name))
-	assert(tiers==[30,10,8])
+	assert(tiers==[32,11,8])
 	print("ESTATE_FAUNA_OK ",tiers)
 	quit()

@@ -79,7 +79,7 @@ static func _entry(hud,kind: int,counts: Dictionary,subtitle: String,callback: C
 	var icon:=TextureRect.new()
 	var tile:=AtlasTexture.new()
 	tile.atlas=Portraits
-	tile.region=Rect2(kind%6*192,kind/6*132,192,132)
+	tile.region=Rect2(Fauna.portrait_rect(kind))
 	tile.filter_clip=true
 	icon.texture=tile
 	icon.custom_minimum_size=Vector2(96,66)

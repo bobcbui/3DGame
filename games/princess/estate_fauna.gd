@@ -9,7 +9,12 @@ const PHOENIX := 44
 const DRAGON := 45
 const NINE_TAILS := 46
 const WYRM := 47
+const DEW_SLIME := 48
+const TIDE_SLIME := 49
+const EMBER_SLIME := 50
 const LEGACY_COUNT := 10
+const PORTRAIT_COLUMNS := 6
+const PORTRAIT_SIZE := Vector2i(192,132)
 # Name, scene, base HP, uniform scale, movement speed, new attack style.
 const SPECIES := [
 	["角鹿",preload("res://games/princess/assets/outing_stag.glb"),48,.95,3.8],
@@ -60,14 +65,28 @@ const SPECIES := [
 	["云海青龙",preload("res://games/princess/assets/fauna/azure_dragon.glb"),568,2.06,4.6,Move.STORM],
 	["霜月九尾",preload("res://games/princess/assets/fauna/nine_tails.glb"),487,1.96,4.9,Move.MOON],
 	["熔山巨龙",preload("res://games/princess/assets/fauna/caldera.glb"),610,1.97,3.6,Move.LAVA],
+	["露芽史莱姆",preload("res://games/princess/assets/fauna/dew_slime.glb"),44,.90,3.2,Move.JUMP],
+	["潮珠史莱姆",preload("res://games/princess/assets/fauna/tide_slime.glb"),80,1.05,3.1,Move.RING],
+	["熔心史莱姆",preload("res://games/princess/assets/fauna/ember_slime.glb"),148,1.23,3.0,Move.SLAM],
 ]
+
+static func portrait_rect(kind: int) -> Rect2i:
+	var cell := Vector2i(kind%PORTRAIT_COLUMNS, kind/PORTRAIT_COLUMNS)
+	return Rect2i(cell*PORTRAIT_SIZE,PORTRAIT_SIZE)
+
+static func atlas_size() -> Vector2i:
+	var rows := ceili(float(SPECIES.size())/PORTRAIT_COLUMNS)
+	return Vector2i(PORTRAIT_COLUMNS,rows)*PORTRAIT_SIZE
+
+static func is_slime(kind: int) -> bool:
+	return kind>=DEW_SLIME and kind<=EMBER_SLIME
 
 static func boss_name(kind: int) -> String:
 	return SPECIES[kind][0] if kind>=0 and kind<SPECIES.size() and tier(kind)==Tier.BOSS else SPECIES[6][0]
 
 static func tier(kind: int) -> Tier:
-	if kind in [6,7] or kind>=ELDER: return Tier.BOSS
-	if kind in [4,5,8,9] or kind>=36: return Tier.ELITE
+	if kind in [6,7] or (kind>=ELDER and kind<=WYRM): return Tier.BOSS
+	if kind in [4,5,8,9,EMBER_SLIME] or (kind>=36 and kind<ELDER): return Tier.ELITE
 	return Tier.COMMON
 
 static func aim_height(kind: int) -> float:
@@ -75,4 +94,5 @@ static func aim_height(kind: int) -> float:
 	if kind in [13,21,22,29,31,34,36,44,45]: factor=1.02
 	if kind in [11,16,23,28,30,33,37,40,41,42,46,47]: factor=.78
 	if kind in [12,19,24,35,38,39]: factor=.37
+	if is_slime(kind): factor=.46
 	return factor*float(SPECIES[kind][3])

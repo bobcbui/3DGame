@@ -38,6 +38,7 @@ var warmup := 0.0
 var recovery := 0.0
 var visual: Node3D
 const Rig := preload("res://games/princess/estate_fauna_rig.gd")
+const SlimeRig := preload("res://games/princess/estate_slime_rig.gd")
 const MovePattern := preload("res://games/princess/estate_fauna_move.gd")
 var attack: MovePattern
 var rig: Rig
@@ -83,6 +84,7 @@ func _ready() -> void:
 	if kind>=Fauna.LEGACY_COUNT:
 		# The body also keeps a flying actor grounded. Aim at the visible torso.
 		shape.radius=(.47 if Fauna.tier(kind)==Fauna.Tier.BOSS else .33)*size
+		if Fauna.is_slime(kind): shape.radius=.45*size
 		shape.height=maxf(shape.radius*2.0,Fauna.aim_height(kind)+size*.31)
 	col.shape = shape
 	col.position.y = shape.height*.5
@@ -91,7 +93,7 @@ func _ready() -> void:
 	visual.scale = Vector3.ONE * float(SPECIES[kind][3])
 	add_child(visual)
 	if kind>=Fauna.LEGACY_COUNT:
-		rig=Rig.new(visual,kind)
+		rig=SlimeRig.new(visual,kind) if Fauna.is_slime(kind) else Rig.new(visual,kind)
 		attack=MovePattern.new()
 		add_child(attack)
 		attack.configure(kind)
@@ -220,6 +222,8 @@ func step(delta: float, hero: Vector3) -> int:
 	if rig: rig.pose(phase,velocity.slide(Vector3.UP).length(),warmup>0)
 	if kind in CRESTED: Crested.pose(visual,delta,velocity.slide(Vector3.UP).length())
 	visual.position.y = rest_height + absf(sin(phase)) * (bounce if running else .012)
+	if rig is SlimeRig:
+		visual.position.y = rig.hop(phase,velocity.slide(Vector3.UP).length()) if warmup<=0. else 0.
 	if attack: visual.position.y+=attack.lift(warmup)
 	visual.rotation.x = -.11*warmup if attack else -.25*warmup/.47
 	if serpent_neck: pose_basking(observation=="bask",delta)
@@ -246,6 +250,8 @@ func follow_echo(delta: float) -> void:
 			rig.pose(phase,echo_speed,warmup>0)
 		if kind in CRESTED: Crested.pose(visual,delta,echo_speed)
 		visual.position.y=rest_height+absf(sin(phase))*(.095 if echo_speed>1.5 else .015)
+		if rig is SlimeRig:
+			visual.position.y = rig.hop(phase,echo_speed) if warmup<=0. else 0.
 		if attack: visual.position.y+=attack.lift(warmup)
 		if head: pose_stag(lerpf(drink_pose,bask_pose,1.0-exp(-delta*7.0)))
 	else:

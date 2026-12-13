@@ -2,6 +2,7 @@ extends SceneTree
 ## Run with a graphics driver: godot --path . --script res://tools/render_estate_fauna.gd
 ## All portraits use the actual runtime actors and a review light rig.
 const Monster := preload("res://games/princess/princess_wildling.gd")
+const Fauna := Monster.Fauna
 const P := "res://build/estate-fauna/"
 const VEC := Vector2i(960,660)
 var NAMES := Monster.SPECIES.map(func(r):return r[0])
@@ -90,6 +91,7 @@ func build_stage():
 
 func frame(monster: Monster, i: int):
 	var a:=deg_to_rad(float([35,-36,26,-28][i%4]))
+	if Fauna.is_slime(i): a = deg_to_rad(-22. if i==Fauna.TIDE_SLIME else 22.)
 	var tilt:=deg_to_rad(float(11 if i not in [12,19,21,24,26,34,35,38,39] else 25))
 	var orientation:=Basis(Vector3.UP,a)*Basis(Vector3.RIGHT,-tilt)
 	var xmin:=INF
@@ -126,8 +128,11 @@ func frame(monster: Monster, i: int):
 	rim.light_energy=.31 if white else .70
 	(scene.get_child(0) as WorldEnvironment).environment.ambient_light_energy=.30 if white else .45
 	var scheme:= [["577e7c","b7c999","d3c290"],["405f72","9bc1cb","97aea8"],["236068","8fc7b2","b4b484"],["465560","bdb398","dfb682"],["504a54","c6a272","d4c998"],["37406b","8abace","a0bdc8"],["2a3d4c","7aaf9c","aeb49c"],["2a4260","8ca8bf","8296b1"],["12545b","8ac2af","9db5ac"],["405c7a","a7bfc8","d4b28c"]]
+	var palette: Array = scheme[i%10]
+	if Fauna.is_slime(i):
+		palette = [scheme[0],scheme[5],scheme[4]][i-Fauna.DEW_SLIME]
 	for color: int in 3:
-		mat.set_shader_parameter(["top","horizon","base"][color],Color(scheme[i%10][color]))
+		mat.set_shader_parameter(["top","horizon","base"][color],Color(palette[color]))
 	if i==3: span*=1.24
 	camera.size=span
 	var center:=orientation*Vector3((xmin+xmax)*.5, (ymin+ymax)*.5-(-.068 if i==3 else .006)*span,(zmin+zmax)*.5)
@@ -212,13 +217,14 @@ func atlas() -> Error:
 	var result:=page.get_texture().get_image().save_png(P+"check.png")
 	if result!=OK: return result
 	# The game uses a single lightweight atlas without baked-in labels.
-	page.size=Vector2i(192*6,132*ceili(ORDER.size()/6.0))
+	page.size=Fauna.atlas_size()
 	var index:=0
 	for tile in page.get_children():
 		if tile is Label: tile.hide()
 		if not tile is TextureRect: continue
-		tile.position=Vector2(index%6*192,index/6*132)
-		tile.size=Vector2(192,132)
+		var cell:=Fauna.portrait_rect(ORDER[index])
+		tile.position=cell.position
+		tile.size=cell.size
 		index+=1
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
