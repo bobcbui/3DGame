@@ -8,7 +8,7 @@ uniform float portrait_ink_mix = 0.0;
 uniform sampler2D albedo_tex : hint_default_white, filter_linear_mipmap;
 uniform bool wardrobe_hidden = false;
 void vertex() {
-    if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
+    if (original_cut >= 0) VERTEX += garment_offset(CUSTOM0.xyz, NORMAL);
     VERTEX += NORMAL * width;
 }
 void fragment() {

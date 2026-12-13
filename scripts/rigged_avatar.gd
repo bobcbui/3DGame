@@ -286,6 +286,8 @@ func _setup_model(style: int,male := false) -> void:
 					if not layer:
 						continue
 					layer.set_shader_parameter("original_cut", cut)
+					if cut == 8 and current_style == 1 and not masculine:
+						layer.set_shader_parameter("pleated_short_skirt", true)
 					layer.set_shader_parameter("fit_landmarks", landmarks)
 	var head_bone := skeleton.find_bone("J_Bip_C_Head")
 	var iris_vertices := PackedVector3Array()
@@ -352,6 +354,7 @@ func _sync_shared_wardrobe() -> void:
 		_show_shared_slots()
 	if outfit_changed or _last_clothing_shape != body_shape.last_shape:
 		_fit_clothing(equipped)
+		motion.pleated_skirt = current_style == 1 and not masculine and not equipped.has("pants")
 		if _last_clothing_shape == Vector3.INF:
 			# The first pose also needs the current body and visible clothes.
 			motion.bind_skeleton(skeleton, sources, model.scene_file_path, wardrobe_nodes, body_shape.last_shape)

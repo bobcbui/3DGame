@@ -26,6 +26,7 @@ var run_blend := 0.0
 var leg_scale := 1.0
 var idle_foot_offset := Vector2.ZERO
 var skirt_panels: Array[SkirtPanel] = []
+var pleated_skirt := false
 var outfit := Outfit.new()
 var combat := Combat.new()
 var panel_by_joint := {}
@@ -994,7 +995,14 @@ func _pose_skirt(panel: SkirtPanel, delta: float, run: float) -> void:
 		anchor += parent_in_hips.basis.inverse() * Vector3.FORWARD * (0.033 * clearance)
 	elif panel.section == "Side":
 		anchor += parent_in_hips.basis.inverse() * Vector3.LEFT * (panel.side * 0.014 * smoothstep(0.20, 0.85, absf(thigh_pitch)))
-	rig.set_bone_pose_position(panel.bone, rig.get_bone_rest(panel.bone).origin.lerp(anchor, 0.84))
+	var fitted := rig.get_bone_rest(panel.bone).origin.lerp(anchor, 0.84)
+	if pleated_skirt and panel.section != "Front" and run > 0. and thigh_pitch < -.22:
+		# A spring alone trails the leg on the backswing. Give only that
+		# half of the pleats a little room without lifting the waistband.
+		var stride := smoothstep(.22, .605, -thigh_pitch) * smoothstep(0., .48, run)
+		var room := Vector3.BACK * .044 if panel.section == "Back" else Vector3.LEFT * (.008 * panel.side)
+		fitted += parent_in_hips.basis.inverse() * (room * stride)
+	rig.set_bone_pose_position(panel.bone, fitted)
 	var sweep := -0.032 * minf(gait, 3.0) - 0.10 * run
 	if panel.section == "Front":
 		sweep = maxf(sweep, clampf(thigh_pitch * 0.52 - 0.04, -0.08, 0.49))

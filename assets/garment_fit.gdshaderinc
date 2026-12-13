@@ -3,6 +3,7 @@
 uniform vec3 fit_shape = vec3(0.0);
 uniform float waistband_room = 0.0;
 uniform int original_cut = -1;
+uniform bool pleated_short_skirt = false;
 uniform vec3 fit_landmarks = vec3(0.0);
 
 float cloth_ease(vec3 p, int cut, vec3 anchors) {
@@ -45,3 +46,14 @@ float cloth_ease(vec3 p, int cut, vec3 anchors) {
     return seat * seat_ease + leg_panel * outside_leg * (leg_ease + (cut == 4 ? 0.006 : 0.0));
 }
 
+vec3 garment_offset(vec3 bind_point, vec3 normal) {
+    if (pleated_short_skirt) {
+        // Coincident vertices across a crisp pleat have different normals.
+        // Move them together and taper the effect at the stitched waistband.
+        vec3 outward = vec3(bind_point.x, 0.0, bind_point.z);
+        float band = 1.0 - .88 * smoothstep(-.05, .01, bind_point.y - fit_landmarks.x);
+        normal = outward * band / max(length(outward), .001);
+    }
+    vec3 offset = normal * cloth_ease(bind_point, original_cut, fit_landmarks);
+    return offset;
+}

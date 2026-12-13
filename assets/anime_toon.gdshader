@@ -50,7 +50,7 @@ varying float neck_blend;
 varying vec3 detail_bind;
 
 void vertex() {
-    if (original_cut >= 0) VERTEX += NORMAL * cloth_ease(CUSTOM0.xyz, original_cut, fit_landmarks);
+    if (original_cut >= 0) VERTEX += garment_offset(CUSTOM0.xyz, NORMAL);
     band_distance = -1.0;
     detail_bind = (illustrated && (original_cut >= 0 || face_skin || hair_card)) ? CUSTOM0.xyz : vec3(0.0);
     neck_blend = 0.0;
