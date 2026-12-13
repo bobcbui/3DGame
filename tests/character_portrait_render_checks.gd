@@ -11,7 +11,7 @@ var count := 0
 func _initialize() -> void:
 	_run.call_deferred()
 
-func _run() -> void:
+func _portrait_stage() -> Preview:
 	assert(DisplayServer.get_name() != "headless")
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
@@ -27,6 +27,10 @@ func _run() -> void:
 	var preview := Preview.new()
 	viewport.add_child(preview)
 	preview.setup(2.09, 7.3, false, true)
+	return preview
+
+func _run() -> void:
+	var preview := _portrait_stage()
 	var rig := preview.avatar
 	for style in 3:
 		var base := Profile.defaults("male" if style == 2 else "female")

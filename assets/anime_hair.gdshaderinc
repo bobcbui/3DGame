@@ -27,32 +27,35 @@ void painted_hair(vec3 dye, vec3 p, float across, float along, float variation,
     float temple = smoothstep(.055,.113,abs(p.x));
     float phase = dot(p.xz,vec2(65.,41.));
     float detail = 1. - smoothstep(.045,.28,fwidth(across));
-    float wave = across*7.3 + sin(phase + along*3.6);
+    float wave = across*5.7 + sin(phase + along*3.6);
     float sweep = .5+.5*sin(wave);
     float slash = .5+.5*cos(wave*2.23+.89*sin(wave));
-    float clump = detail * (.061*sweep + .035*slash);
+    float clump = detail * (.045*sweep + .02*slash);
     // A cool shadow between locks, a warm lit face and a second, cooler
     // value at the ends. Keep dark hair legible against the collar.
     float root = smoothstep(.087,.161,arch);
     float tip = smoothstep(.69,1.,along);
-    float edge = max(.0012,.64*fwidth(arch));
+    float edge = max(.0016,.76*fwidth(arch));
     float shadow = 1.-smoothstep(-.014,.058,arch+.021*sin(phase));
     vec3 under = mix(vec3(.77,.66,.66),vec3(.83,.81,.96),dark);
     vec3 middle = mix(vec3(1.01,.95,.87),vec3(1.,.995,1.08),dark);
     vec3 base = mix(middle,under,.68*shadow+.89*root);
-    float cavity = .28*clamp(variation,-.58,.56);
-    float rim = 1.-smoothstep(.0,.19,lit);
-    pigment = dye*base*(.96+cavity+clump+.11*tip-.28*contour-.23*rim);
+    float cavity = mix(.125,.218,dark)*clamp(variation,-.58,.56);
+    float rim = 1.-smoothstep(.0,.29,lit);
+    pigment = dye*base*(.96+cavity+clump+.11*tip-.21*contour-.15*rim);
     // Broken satin ribbon. Filter the shape at gameplay distance so it
     // becomes a soft reflection before the faceted trim drops below 1 px.
     float facet = smoothstep(.21,.77, .5+.5*cos(wave*.96+phase*.37));
-    float height = arch-.095+.011*sin(phase*.64)+.009*temple;
-    height += detail*(.004*sweep+.0015*slash);
-    float thickness = .002+.008*facet;
+    // Align the broad reflection across overlapping cards in head space.
+    // Only the smaller brush strokes depend on the UV direction of a lock.
+    float height = arch - .095 + .0054*sin(p.x*56. + 1.04) + .008*temple;
+    height += detail*(.0035*sweep + .001*slash);
+    float thickness = .004 + .005*mix(.46,facet,detail);
     float ribbon = 1.-smoothstep(thickness-edge,thickness+edge,abs(height));
     float gleam = 1.-smoothstep(0.,.003+edge,abs(height-.0016));
     float washed = 1.-smoothstep(.003,.033,abs(height));
-    float reflection = washed*.14 + detail*(ribbon*(.18+.49*facet)+gleam*.44*facet);
+    float reflection = washed*.19 + ribbon*(.22 + .27*detail*facet) + gleam*.27*detail*facet;
+    reflection *= mix(1.27, 1.13, dark);
     float second = p.y+.128+.032*sin(phase*.36)+detail*.007*sweep;
     reflection += (1.-smoothstep(.002,.055,abs(second)))*(.17+.36*detail*facet);
     reflection += .17*smoothstep(.12,.31,-p.y)+.12*tip;
