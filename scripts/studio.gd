@@ -284,13 +284,7 @@ func _build_center(scene: Control) -> void:
 	spacer(toolbar)
 	var framing := HBoxContainer.new()
 	framing.add_theme_constant_override("separation", 3)
-	for i in 3:
-		var view := workshop_button(["半身", "面部", "全身"][i], "", _set_portrait.bind(i))
-		view.name = ["ViewHalf", "ViewFace", "ViewFull"][i]
-		view.add_theme_font_override("font", _terrace_display)
-		view.custom_minimum_size = Vector2(66, 37)
-		framing.add_child(view)
-		framing_buttons.append(view)
+	_add_framing_buttons(framing)
 	toolbar.add_child(framing)
 	dock.add_child(toolbar)
 	dock.add_child(rule())
@@ -1083,14 +1077,29 @@ func _add_compare_button(tools: Container) -> void:
 	compare_button.focus_exited.connect(_end_compare)
 	tools.add_child(compare_button)
 
-func _add_view_buttons(views: Container) -> void:
+func _add_framing_buttons(framing: Container) -> void:
 	for i in 3:
-		var side := workshop_button(["正面", "侧面", "背面"][i], "", _set_view.bind([0.0, -PI / 2, PI][i]))
-		side.name = ["ViewFront", "ViewSide", "ViewBack"][i]
+		var view := workshop_button(["半身", "面部", "全身"][i], "", _set_portrait.bind(i))
+		view.name = ["ViewHalf", "ViewFace", "ViewFull"][i]
+		view.add_theme_font_override("font", _terrace_display)
+		view.custom_minimum_size = Vector2(66, 37)
+		framing.add_child(view)
+		framing_buttons.append(view)
+
+const VIEW_ANGLES := [0.0, -PI / 2., PI, -PI / 4.]
+
+func _add_view_buttons(views: Container, oblique := false) -> void:
+	for i in (4 if oblique else 3):
+		var side := workshop_button(["正面", "侧面", "背面", "45°"][i], "", _set_view.bind(VIEW_ANGLES[i]))
+		side.name = ["ViewFront", "ViewSide", "ViewBack", "ViewOblique"][i]
 		side.add_theme_font_override("font", _terrace_display)
 		side.custom_minimum_size = Vector2(66, 37)
 		views.add_child(side)
 		angle_buttons.append(side)
+	if oblique:
+		# Preserve the original front/side/back button indices for existing callers.
+		views.move_child(angle_buttons[3], 1)
+		angle_buttons[3].tooltip_text = "斜侧面查看鼻梁、下巴和发束"
 	_add_pose_menu(views)
 
 func _add_pose_menu(views: Container) -> void:
@@ -1161,7 +1170,7 @@ func finish_fitting() -> void:
 
 func _refresh_angles() -> void:
 	for i in angle_buttons.size():
-		var angle: float = [0.0, -PI / 2.0, PI][i]
+		var angle: float = VIEW_ANGLES[i]
 		var selected := not auto_rotate and absf(angle_difference(target_rotation, angle)) < 0.06
 		_sync_choice(angle_buttons[i], selected)
 
