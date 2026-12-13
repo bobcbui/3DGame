@@ -73,7 +73,7 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 			var x := width * (0.87 + layer * 0.075) * lerpf(1.0, volume, 0.4)
 			var depth := center.z - 0.079 + 0.014 * layer
 			if glasses: x += 0.005
-			var start := eye + (0.030 if hatted else 0.072)
+			var start := eye + (0.030 if hatted else (0.072 if male else 0.107))
 			var path: Array[Vector3]
 			if male:
 				# Short sideburns grow immediately ahead of the ears. The short
@@ -85,11 +85,14 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 					Vector3(side * x, eye + 0.002, depth),
 					Vector3(side * x * 0.94, eye - along, depth - 0.005)]
 			else:
-				path = [Vector3(side * x * 0.85, start, depth + 0.013),
+				# Sweep both roots from under the parting instead of cutting
+				# straight through the silhouette at the temple.
+				path = [Vector3(side * x * 0.74, start, depth + 0.016),
+					Vector3(side * x * 0.96, lerpf(start, eye, 0.40), depth + 0.004),
 					Vector3(side * x, eye + 0.009, depth),
 					Vector3(side * (x + 0.003), eye - along * 0.48, depth + 0.005),
-					Vector3(side * (x - 0.006), eye - along * 0.80, depth - 0.004),
-					Vector3(side * (x - 0.016 + layer * 0.024), eye - along, depth - 0.019)]
+					Vector3(side * (x + layer * 0.006 - 0.005), eye - along * 0.80, depth - 0.004),
+					Vector3(side * (x - 0.016 + layer * 0.033), eye - along, depth - 0.015 + layer * 0.017)]
 			var radius := (0.007 if layer == 0 else 0.003) * volume * (0.80 if male else 1.0)
 			var lock := Hair.curve_lock(path, radius, radius * 0.46, locks.size(), center)
 			# Push the swept centre far enough out for the entire section. Leave

@@ -88,17 +88,22 @@ def cap_geometry(style):
     vertices,uv,faces=[],[],[]
     for ring in range(rings+1):
         t=max(.002,ring/rings)
-        for side in range(winding+1):
+        for side in range(winding):
             u=side/winding
             angle=(u-.5)*math.tau
             edge=1.225+.705*ease(.30,1.67,abs(angle))+.31*ease(1.63,2.87,abs(angle))
             edge += (.048 if style == 1 else .071)*math.sin(6*angle+.4)
             edge -= .062*math.exp(-((angle+(.42 if style==2 else -.32))/.28)**2)
-            vertices.append(scalp_point(angle,edge*t,.000 if style==1 else .003))
+            back=ease(1.56,2.63,abs(angle))
+            lift=(.000 if style==1 else .003)+.005*back*ease(.26,.88,t)
+            vertices.append(scalp_point(angle,(edge+.071*back)*t,lift))
             uv.append((u,t))
-            if ring<rings and side<winding:
-                i=ring*(winding+1)+side
-                faces.append((i,i+1,i+winding+2,i+winding+1))
+            if ring<rings:
+                # Hair is shaded in bind space. Share vertices at the back so
+                # the rig and the LOD simplifier cannot pull the seam apart.
+                i=ring*winding+side
+                j=ring*winding+(side+1)%winding
+                faces.append((i,j,j+winding,i+winding))
     return vertices,uv,faces
 
 
@@ -146,7 +151,7 @@ def strand_geometry(style):
             continue
         sweep=(.28 if style==0 else .14 if style==1 else .42)*(1 if angle>0 else -1)
         tail=1.73+.33*ease(.9,2.9,abs(angle)) + (.08 if style==2 else -.10 if style==1 else 0)
-        points=[scalp_point(angle-sweep,.30,.003),scalp_point(angle-sweep*.75,.81,.009),
+        points=[scalp_point(angle-sweep,.30,-.005),scalp_point(angle-sweep*.75,.81,.009),
                 scalp_point(angle-sweep*.21,tail*.78,.009),scalp_point(angle,tail,.004)]
         add_lock(geometry,points,.021 if style==1 else .027,.007 if style==1 else .011,sweep)
     for i,(root,tip,width) in enumerate((
@@ -171,25 +176,31 @@ def strand_geometry(style):
             tip.y+=.008*math.sin(i*1.9)-.012
         middle=root.lerp(tip,.43)+Vector((-.019 if style==2 else .022,.027,-.027))
         bend=root.lerp(tip,.78)+Vector((-.006 if style==2 else .006,.023,-.012))
-        add_lock(geometry,[root,middle,bend,tip],width*(.82 if style==1 else 1),.010 if style==1 else .013,(-.3 if style==2 else .28))
+        embedded=root.lerp(SCALP,.23)
+        add_lock(geometry,[embedded,root,middle,bend,tip],width*(.82 if style==1 else 1),.010 if style==1 else .013,(-.3 if style==2 else .28))
     for i in range(5):
         f=i/4
         flip=-1 if style==2 else 1
         start=Vector((flip*(-.052+.041*f),1.635-.014*(style==1),-.057+.005*f))
         center=Vector((flip*(-.036+.077*f),1.629-.016*(style==1),-.096+.017*f))
         tip=Vector((flip*(-.038+.102*f),1.562+.018*(style==1)-.012*(i%2),-.113+.010*f))
-        add_lock(geometry,[start,center,tip],.008+.004*(i%3),.005,.23*flip)
-    if style == 0:
-        # Swept nape layers sit close to the collar instead of repeating the front fringe.
-        for i in range(6):
-            w = (i-2.5)/5
-            add_lock(geometry, [
-                (.045+w*.075,1.591,.087),
-                (.049+w*.077,1.514,.110),
-                (.065+w*.052,1.443,.097),
-                (.043+w*.036,1.366+.049*abs(w),.086+.015*w),
-            ], .011+.003*(1-abs(w)), .006, .38)
-        add_lock(geometry, [scalp_point(math.pi-.06,s,.009) for s in (.30,.80,1.36,1.92)], .016, .007, .10)
+        add_lock(geometry,[start.lerp(SCALP,.19),start,center,tip],.008+.004*(i%3),.005,.23*flip)
+    # Roots start below the crown and emerge in arcs over the occiput.
+    # Project tips away from the ears and stagger them along the collar.
+    for i in range(-6,7):
+        angle=math.pi+i*.236
+        side=math.sin(angle)
+        stagger=math.cos(i*2.62+.35)
+        sweep=(.15 if style==0 else -.07 if style==1 else -.18)+.09*side
+        tip=angle+sweep*.49
+        length=(.132,.091,.102)[style]-.032*side**2+.019*stagger
+        add_lock(geometry,[
+            scalp_point(angle-sweep,.60,-.011),
+            scalp_point(angle-sweep*.59,1.25,.010),
+            scalp_point(angle,1.79,.016+.004*stagger),
+            scalp_point(angle+sweep*.45,1.79+.51*length/.132,.012),
+            Vector((.087*math.sin(tip)+.005*stagger,1.518-length,.015-.079*math.cos(tip)+.008*stagger)),
+        ], .024+.003*stagger,.008+.001*stagger,sweep)
     return geometry
 
 

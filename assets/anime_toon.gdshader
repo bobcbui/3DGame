@@ -167,7 +167,9 @@ void fragment() {
     } else if (normal_depth > 0.0) {
         NORMAL_MAP = texture(normal_tex, UV).rgb;
     }
-    NORMAL_MAP_DEPTH = normal_depth;
+    // In the illustrated rig the silhouette and the painted highlight carry
+    // the locks. Keep just enough surface relief to catch side lighting.
+    NORMAL_MAP_DEPTH = illustrated && hair_material ? normal_depth * .34 : normal_depth;
 
     if (hair_clip) {
         base = mix(vec3(.040,.035,.046),vec3(.105,.093,.112),value);
@@ -446,12 +448,7 @@ void light() {
         DIFFUSE_LIGHT += light_energy * bounce * (diffuse + rim * (hair_material ? 0.23 : 0.10));
     }
     float lit = smoothstep(-0.04, 0.78, incidence);
-    if (hair_card && illustrated) {
-        vec3 half_vec = normalize(LIGHT + VIEW + vec3(.0001));
-        float across = dot(normalize(lock_axis + vec3(.0001)), half_vec);
-        float lobe = pow(max(.0,1.-across*across),34.);
-        SPECULAR_LIGHT += light_energy*lit*lobe*(.04+.17*hair_sheen);
-    } else if (hair_card && !illustrated) {
+    if (hair_card && !illustrated) {
         vec3 half_vec = normalize(LIGHT + VIEW + vec3(.0001));
         float along = dot(normalize(lock_axis+vec3(.0001)), half_vec);
         float lobe = pow(max(0.0,1.0-along*along), 16.0);
