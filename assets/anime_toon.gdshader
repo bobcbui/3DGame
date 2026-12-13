@@ -286,7 +286,7 @@ void fragment() {
             vec2 mirrored = vec2(abs(UV.x - 0.5), UV.y);
             float lid = oval(mirrored,vec2(.132,.551),vec2(.086,.029));
             float temple = oval(mirrored,vec2(.263,.56),vec2(.083,.113));
-            base *= mix(vec3(1.0),vec3(.83,.745,.78),(.65*lid+.46*temple)*(masculine_face ? .45 : 1.0));
+            base *= mix(vec3(1.0),vec3(.83,.745,.78),(.65*lid+.46*temple)*(masculine_face ? .45 : 1.0)*(illustrated ? .84 : 1.0));
             float cheek = oval(mirrored, vec2(0.175, 0.64), vec2(0.115, 0.074));
             // Even at the low end, preserve the warm undertone of the authored skin.
             float warmth = max(tex.r - tex.g, 0.0);
@@ -318,7 +318,7 @@ void fragment() {
             float nose = oval(UV, vec2(0.5, 0.665), vec2(0.032, 0.034));
             base *= mix(vec3(1.0), vec3(1.015, 0.956, 0.95), nose * blush_strength);
             base *= mix(vec3(1.0), vec3(1.045,.965,.94), cheek*blush_strength);
-            gloss_mask = (masculine_face ? .21 : .54)*lip*painted+.21*nose;
+            gloss_mask = (masculine_face ? .21 : .54)*lip*painted+(illustrated ? .10 : .21)*nose;
         }
         base *= 0.88;
     } else if (cloth_material) {
@@ -370,10 +370,10 @@ void fragment() {
                 base.gb += vec2(0.22, 0.15) * max(0.0, tex.r - tex.g) * cheek * tint.gb;
                 // Keep the smile corners and soften the atlas' vertical nose ink.
                 float lip = oval(half_uv, vec2(0.0, 0.756), vec2(0.051, 0.007));
-                float nose = oval(half_uv, vec2(0.0, 0.667), vec2(0.009, 0.023));
+                float nose = oval(half_uv, vec2(0.0, 0.667), vec2(0.014, 0.030));
                 float nose_tip = oval(half_uv, vec2(0.0, 0.659), vec2(0.011, 0.007));
                 vec3 bridge = texture(albedo_tex, vec2(0.518, UV.y)).rgb * tint.rgb;
-                base = mix(base, bridge, 0.83 * nose);
+                base = mix(base, bridge, 0.94 * nose);
                 base *= mix(vec3(1.0), vec3(0.79, 0.64, 0.70), lip);
                 // Makeup is anchored to the face UV islands. Preserve the
                 // painted crease and move the highlights with the sculpt.
@@ -383,7 +383,11 @@ void fragment() {
                 float lower_lip = oval(half_uv, vec2(.0,.768),vec2(.041,.010));
                 float lip_line = oval(half_uv,vec2(.0,.753),vec2(.061,.015));
                 float lip_sheen = oval(half_uv,vec2(.012,.766),vec2(.017,.0035));
-                base *= 1.0 - vec3(.075,.147,.141) * (orbit + .55*sidewall + under_nose);
+                // The bridge already has a baked shadow and a sculpted normal.
+                // Let the profile carry its shape instead of stacking dark masks.
+                float nose_shade = masculine_face ? .20*(sidewall + under_nose) : .42*sidewall + .72*under_nose;
+                base *= 1.0 - vec3(.075,.147,.141) * (.74*orbit + nose_shade);
+                nose_tip *= masculine_face ? .54 : .75;
                 base *= mix(vec3(1.),vec3(.95,.74,.75),cheek*blush_strength*.68);
                 base = mix(base,lip_color.rgb*tint.rgb,lip_line*lip_tint*.38);
                 base += tint.rgb*(vec3(.082,.066,.044)*nose_tip+vec3(.074,.036,.028)*lower_lip);
