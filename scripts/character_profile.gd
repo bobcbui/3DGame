@@ -16,6 +16,8 @@ const SHAPE_KEYS := ["face_width", "face_length", "jaw", "chin", "cheek_fullness
 const EYE_KEYS := ["eye_size", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss", "brow", "brow_arch", "brow_density"]
 const NOSE_KEYS := ["nose_height", "nose_size", "nose_width"]
 const MOUTH_KEYS := ["mouth_width", "lip_fullness", "smile"]
+const PREVIOUS_SMILE := {"mouth_width":57.0, "lip_fullness":43.0, "smile":67.0}
+const SOFT_SMILE := {"mouth_width":57.0, "lip_fullness":43.0, "smile":84.0}
 const TINT_KEYS := ["blush", "lip_tint", "freckles"]
 const FACE_STYLE_KEYS := SHAPE_KEYS + EYE_KEYS + NOSE_KEYS + MOUTH_KEYS
 const FEATURE_KEYS := EYE_KEYS + NOSE_KEYS + MOUTH_KEYS + TINT_KEYS
@@ -37,7 +39,7 @@ const FEATURE_GROUPS := [
 	]],
 	["唇形", MOUTH_KEYS, [
 		["自然", {}],
-		["浅笑", {"mouth_width":57.0, "lip_fullness":43.0, "smile":67.0}],
+		["浅笑", SOFT_SMILE],
 		["柔润", {"mouth_width":43.0, "lip_fullness":76.0, "smile":56.0}],
 		["清冷", {"mouth_width":48.0, "lip_fullness":26.0, "smile":50.0}],
 	]],

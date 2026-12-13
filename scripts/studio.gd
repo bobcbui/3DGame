@@ -934,6 +934,9 @@ func _refresh_panel() -> void:
 			_style_swatch(swatch, spec[1], selected)
 
 func _matches(choice: Dictionary, keys := []) -> bool:
+	# Preserve the stored curvature and the active card on older portraits.
+	if choice == Profile.SOFT_SMILE and data.smile == Profile.PREVIOUS_SMILE.smile:
+		choice = Profile.PREVIOUS_SMILE
 	for key: String in (choice.keys() if keys.is_empty() else keys):
 		if not is_equal_approx(data[key], choice[key]): return false
 	return true
@@ -1382,6 +1385,7 @@ func _set_shape_only(keep: bool) -> void:
 	_sync_choice(_face_modes[1], keep)
 
 func _select_features(choice: Dictionary) -> void:
+	if choice == Profile.SOFT_SMILE and _matches(choice): return
 	# A subsequent face selection should not silently discard a custom mix.
 	if not choice.has("blush"):
 		_set_shape_only(true)
