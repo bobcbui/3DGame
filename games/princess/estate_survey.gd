@@ -230,6 +230,8 @@ static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
 
 static func elevation(p: Vector2) -> float:
 	var height := Harbor.grade_ground(p,_ungraded_elevation(p))
+	if Atlas.lake_steps.bounds.has_point(p):
+		height = Atlas.lake_steps.grade(p, height)
 	if not world_plan.villages.is_empty():
 		height = world_plan.grade_at(p, height)
 	var total := 0.0

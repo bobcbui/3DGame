@@ -3,7 +3,7 @@ extends RefCounted
 const Outcrop := preload("res://games/princess/estate_outcrop.gd")
 const Models := preload("res://engine/geometry/model_pipeline.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
-const Plan := preload("res://games/princess/assets/estate_coast_plan.json")
+const Plan := Atlas.LakeSteps.PLAN
 const Kit := preload("res://games/princess/estate_atlas_crossings.gd")
 const Uplands := preload("res://games/princess/estate_highlands.gd")
 const Ruins := preload("res://games/princess/estate_ruins.gd")
@@ -61,9 +61,7 @@ static func routes() -> Array[Array]:
 	return result
 
 static func stair_point(center: Vector2,depth: float,angle := .0) -> Vector2:
-	var settings: Array = Plan.data.stairs
-	var radius := depth+float(settings[2])
-	return center+Vector2(float(settings[2])-cos(angle)*radius,sin(angle)*radius/float(settings[6]))
+	return Atlas.lake_steps.point(depth,angle) + (center - Atlas.lake_steps.center)
 
 func build(world) -> void:
 	var coast := Node3D.new()
@@ -164,17 +162,14 @@ func _lighthouse(world,root: Node3D,at: Vector2) -> void:
 	_rails(world,root,crest+Vector2(3,8),crest+Vector2(3,-3),"LighthouseLookoutRail")
 
 func _steps(world,root: Node3D,at: Vector2) -> void:
-	var settings: Array = Plan.data.stairs
-	var length: float = settings[3]
-	var rise: float = settings[4]
-	var fall: float = settings[5]
+	var length := Atlas.lake_steps.length
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 15
 	for step_index in count:
 		var start := length*float(step_index)/float(count)
 		var end := length*float(step_index+1)/float(count)
-		var level := rise-(start+end)*.5*fall+.21
+		var level := Atlas.lake_steps.level((start+end)*.5)+.16
 		for wedge in 13:
 			var limit := lerpf(.81,.74,float(step_index)/float(count))
 			var a := lerpf(-limit,limit,float(wedge)/13.0)

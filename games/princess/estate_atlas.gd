@@ -5,6 +5,7 @@ const DATA := preload("res://games/princess/assets/estate_atlas.json")
 const GROUND := preload("res://games/princess/assets/estate_atlas_ground.png")
 const WATER := preload("res://games/princess/assets/estate_atlas_water.png")
 const ROUTES := preload("res://games/princess/assets/estate_atlas_routes.json")
+const LakeSteps := preload("res://games/princess/estate_lake_steps.gd")
 const HARBOR := preload("res://games/princess/assets/estate_harbor_plan.json")
 const COUNTRY := preload("res://games/princess/assets/estate_country_plan.json")
 const WINTER := preload("res://games/princess/assets/estate_winter_plan.json")
@@ -13,7 +14,7 @@ const HIGHLANDS := preload("res://games/princess/assets/estate_highland_plan.jso
 const RIVER := preload("res://games/princess/assets/estate_river_plan.json")
 const LANE_PLANS := [COUNTRY, WINTER, WETLANDS,
 	preload("res://games/princess/assets/estate_woodland_plan.json"),
-	preload("res://games/princess/assets/estate_coast_plan.json"),
+	LakeSteps.PLAN,
 	preload("res://games/princess/assets/estate_frontier_plan.json"),
 	RIVER]
 const LANE_CELL := 128.0
@@ -84,6 +85,7 @@ static var _canyon := position_of(27)
 static var _tide_pools := position_of(13)
 static var tide_inlet := _tide_pools + Vector2(22,30)
 const TIDE_LEVEL := 1.26
+static var lake_steps := LakeSteps.new(position_of(18), METRES_PER_PIXEL)
 static var sea_lookout := position_of(20)+Vector2(-46,33)
 
 # Keep climate transitions outside the named meadows. The coarse northern
@@ -405,6 +407,7 @@ static func tint_at(point: Vector2,height: float) -> Color:
 	return look
 
 static func water_kind(point: Vector2) -> int:
+	if lake_steps.bounds.has_point(point) and lake_steps.channel(point): return WATER_LAKE
 	if canal_bounds.has_point(point): return WATER_RIVER
 	if not BOUNDS.has_point(point) or ORIGINAL_WATER.has_point(point) or terrain_weight(point) < .27:
 		return WATER_NONE
