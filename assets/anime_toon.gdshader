@@ -304,7 +304,19 @@ void fragment() {
                 vec3 bridge = texture(albedo_tex, vec2(0.518, UV.y)).rgb * tint.rgb;
                 base = mix(base, bridge, 0.83 * nose);
                 base *= mix(vec3(1.0), vec3(0.79, 0.64, 0.70), lip);
-                base += vec3(0.075, 0.054, 0.041) * nose_tip * tint.rgb;
+                // Makeup is anchored to the face UV islands. Preserve the
+                // painted crease and move the highlights with the sculpt.
+                float sidewall = oval(half_uv, vec2(.021,.645),vec2(.019,.048));
+                float under_nose = oval(half_uv, vec2(.0,.678),vec2(.022,.009));
+                float orbit = oval(half_uv, vec2(.124,.524),vec2(.092,.060));
+                float lower_lip = oval(half_uv, vec2(.0,.768),vec2(.041,.010));
+                float lip_line = oval(half_uv,vec2(.0,.753),vec2(.061,.015));
+                float lip_sheen = oval(half_uv,vec2(.012,.766),vec2(.017,.0035));
+                base *= 1.0 - vec3(.075,.147,.141) * (orbit + .55*sidewall + under_nose);
+                base *= mix(vec3(1.),vec3(.95,.74,.75),cheek*blush_strength*.68);
+                base = mix(base,lip_color.rgb*tint.rgb,lip_line*lip_tint*.38);
+                base += tint.rgb*(vec3(.082,.066,.044)*nose_tip+vec3(.074,.036,.028)*lower_lip);
+                gloss_mask += lip_sheen*.43 + nose_tip*.27;
             }
             // Keep a single painted shadow under the chin. Original body
             // textures have a darker baked collar than the face atlas.
@@ -313,7 +325,7 @@ void fragment() {
             contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
             // Keep some warm fill in the shadows. Compress the palest tones
             // before the outdoor skylight washes out lips and cheek colour.
-            vec3 fill = vec3(0.255, 0.245, 0.250);
+            vec3 fill = vec3(0.196, 0.174, 0.180);
             if (outdoor_fabric) {
                 float pale = smoothstep(0.48, 0.84, dot(base, vec3(0.21, 0.72, 0.07)));
                 base *= 1.0 - pale * 0.12;
@@ -334,16 +346,19 @@ void fragment() {
             float detail = 1.0 - smoothstep(0.04, 0.19, fwidth(r));
             vec3 gem = mix(tint.rgb * vec3(0.36, 0.38, 0.58), tint.rgb * 1.39, lower);
             gem += vec3(0.08, 0.15, 0.12) * lower * lower;
-            gem *= 1.0 + (spokes - 0.5) * detail * 0.16;
+            float fibres = cos(angle*57.0 + sin(angle*12.0)*1.7 + 9.0*r);
+            gem *= 1.0 + ((spokes-.5)*.32 + .103*fibres) * detail;
+            gem *= mix(vec3(.53,.56,.71),vec3(1.),smoothstep(-.6,.22,eye.y));
             gem += vec3(0.32, 0.23, 0.15) * arc * detail * lower;
             vec3 ring = tint.rgb * vec3(0.10, 0.10, 0.21);
-            base = mix(base, mix(ring, gem, coverage * clear), 0.75);
+            base = mix(base, mix(ring, gem, coverage * clear), 0.83);
+            base += vec3(.10,.084,.046) * detail * clear * exp(-95.0*pow(abs(r-pupil_radius-.09),2.));
             // Small reflected sky arc sits inside the upper iris, behind the
             // main painted catchlight. Fine pinpoints fade at game distance.
             float sky = oval(eye, vec2(-0.14, -0.35), vec2(0.65, 0.23)) * coverage;
             float spark = oval(eye, vec2(0.46, 0.26), vec2(0.090, 0.105))
                         + oval(eye, vec2(-0.36, 0.56), vec2(0.070, 0.085));
-            EMISSION = base * 0.24 + (vec3(0.14, 0.20, 0.32) * sky
+            EMISSION = base * 0.17 + (vec3(0.14, 0.20, 0.32) * sky
                      + vec3(0.93, 0.99, 1.0) * spark * detail) * iris_gloss;
         } else if (hair_material && !hair_clip) {
             if (hair_card) {
@@ -363,13 +378,13 @@ void fragment() {
             } else {
                 base *= vec3(1.04, 0.99, 1.01);
             }
-            base *= 1.0 - 0.15 * edge;
-            EMISSION = base * contact * (coat_panel == 4 ? 0.28 : 0.135);
+            base *= 1.0 - 0.22 * edge;
+            EMISSION = base * contact * (coat_panel == 4 ? 0.205 : 0.087);
 
         }
     }
     ALBEDO = base * contact;
-    ROUGHNESS = iris_material ? .17 : (face_skin ? .71 : (hair_card && !illustrated ? .52 : .88));
+    ROUGHNESS = iris_material ? .17 : (face_skin ? .64 : (hair_card ? .54 : .88));
 }
 
 void light() {
@@ -387,11 +402,11 @@ void light() {
         band = mix(band, smoothstep(-.55,.84,incidence), .66);
     }
     if (illustrated && (coat_panel > 0 || cloth_material)) {
-        band = 0.25 * smoothstep(-0.6, 0.82, incidence) + 0.75 * smoothstep(-0.16, 0.14, incidence);
+        band = 0.65 * smoothstep(-0.6, 0.9, incidence) + 0.35 * smoothstep(-0.18, 0.19, incidence);
     }
     if (illustrated && face_skin) {
         float cheek_band = smoothstep(-0.40, 0.03, incidence);
-        band = mix(band, 0.14 + 0.84 * cheek_band, 0.56);
+        band = mix(smoothstep(-.46,.92,incidence), .10+.84*cheek_band, .23);
     }
     float diffuse = mix(skin_material ? .23 : (face_material ? .19 : .07), .88, band);
     float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
@@ -431,7 +446,12 @@ void light() {
         DIFFUSE_LIGHT += light_energy * bounce * (diffuse + rim * (hair_material ? 0.23 : 0.10));
     }
     float lit = smoothstep(-0.04, 0.78, incidence);
-    if (hair_card && !illustrated) {
+    if (hair_card && illustrated) {
+        vec3 half_vec = normalize(LIGHT + VIEW + vec3(.0001));
+        float across = dot(normalize(lock_axis + vec3(.0001)), half_vec);
+        float lobe = pow(max(.0,1.-across*across),34.);
+        SPECULAR_LIGHT += light_energy*lit*lobe*(.04+.17*hair_sheen);
+    } else if (hair_card && !illustrated) {
         vec3 half_vec = normalize(LIGHT + VIEW + vec3(.0001));
         float along = dot(normalize(lock_axis+vec3(.0001)), half_vec);
         float lobe = pow(max(0.0,1.0-along*along), 16.0);
@@ -447,7 +467,7 @@ void light() {
         SPECULAR_LIGHT += light_energy*pow(edge,22.0)*.25;
     } else if (face_skin) {
         float roll = max(dot(NORMAL,normalize(LIGHT+VIEW+vec3(.0001))),0.0);
-        SPECULAR_LIGHT += light_energy*gloss_mask*pow(roll,18.0)*.24;
+        SPECULAR_LIGHT += light_energy*(gloss_mask*pow(roll,18.0)*.34+.042*pow(roll,10.));
     } else if (cloth_material) {
         float roll = max(dot(NORMAL, normalize(LIGHT + VIEW + vec3(0.0001))), 0.0);
         float sheen = gloss_mask * 0.19 * pow(roll, 9.0);

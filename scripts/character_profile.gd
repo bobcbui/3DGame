@@ -10,10 +10,41 @@ const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
 const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss"]
 const FINE_FEATURES := ["cheek_fullness", "nose_width", "lip_fullness"]
-const FACE_STYLE_KEYS := [
-	"face_width", "face_length", "jaw", "chin", "cheek_fullness", "eye_size", "eye_space",
-	"eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss", "brow", "brow_arch", "brow_density",
-	"nose_height", "nose_size", "nose_width", "mouth_width", "lip_fullness", "smile",
+const SHAPE_KEYS := ["face_width", "face_length", "jaw", "chin", "cheek_fullness"]
+const EYE_KEYS := ["eye_size", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss", "brow", "brow_arch", "brow_density"]
+const NOSE_KEYS := ["nose_height", "nose_size", "nose_width"]
+const MOUTH_KEYS := ["mouth_width", "lip_fullness", "smile"]
+const TINT_KEYS := ["blush", "lip_tint", "freckles"]
+const FACE_STYLE_KEYS := SHAPE_KEYS + EYE_KEYS + NOSE_KEYS + MOUTH_KEYS
+const FEATURE_KEYS := EYE_KEYS + NOSE_KEYS + MOUTH_KEYS + TINT_KEYS
+
+# Each row owns a disjoint subset of the existing DNA. Fill from the selected
+# gender first so mixing styles never carries over the previous row's edits.
+const FEATURE_GROUPS := [
+	["眉眼", EYE_KEYS, [
+		["自然", {}],
+		["清澈", {"eye_size":68.0, "eye_space":55.0, "eyelid_open":63.0, "pupil_size":58.0, "iris_gloss":76.0, "brow_arch":57.0}],
+		["凤眼", {"eye_size":45.0, "eye_tilt":77.0, "eyelid_open":36.0, "brow":58.0, "brow_arch":73.0, "brow_density":75.0}],
+		["温柔", {"eye_tilt":30.0, "eye_space":56.0, "eyelid_open":44.0, "brow_arch":34.0, "iris_gloss":65.0}],
+	]],
+	["鼻形", NOSE_KEYS, [
+		["自然", {}],
+		["秀气", {"nose_width":30.0, "nose_height":42.0, "nose_size":31.0}],
+		["高挺", {"nose_width":46.0, "nose_height":76.0, "nose_size":66.0}],
+		["圆润", {"nose_width":69.0, "nose_height":39.0, "nose_size":54.0}],
+	]],
+	["唇形", MOUTH_KEYS, [
+		["自然", {}],
+		["浅笑", {"mouth_width":57.0, "lip_fullness":43.0, "smile":67.0}],
+		["柔润", {"mouth_width":43.0, "lip_fullness":76.0, "smile":56.0}],
+		["清冷", {"mouth_width":48.0, "lip_fullness":26.0, "smile":50.0}],
+	]],
+	["妆感", TINT_KEYS, [
+		["自然", {}],
+		["素净", {"blush":9.0, "lip_tint":22.0}],
+		["桃粉", {"blush":66.0, "lip_tint":64.0}],
+		["雀斑", {"blush":35.0, "lip_tint":38.0, "freckles":74.0}],
+	]],
 ]
 const HAIR_STYLE_KEYS := ["hair_style", "bangs", "hair_length", "hair_volume", "hair_sheen"]
 const FEMALE_FACE_STYLES := [
@@ -128,6 +159,15 @@ static func face_choice(gender: String, index: int) -> Dictionary:
 	var result := {}
 	for key: String in FACE_STYLE_KEYS:
 		result[key] = edits.get(key,base[key])
+	return result
+
+static func feature_choice(gender: String, group: int, index: int) -> Dictionary:
+	var row: Array = FEATURE_GROUPS[group]
+	var base := defaults(gender)
+	var edits: Dictionary = row[2][index][1]
+	var result := {}
+	for key: String in row[1]:
+		result[key] = edits.get(key, base[key])
 	return result
 
 static func hair_styles(gender: String) -> Array:

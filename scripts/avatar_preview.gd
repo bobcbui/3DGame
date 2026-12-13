@@ -14,8 +14,8 @@ func setup(focus: float, distance: float, show_platform := true, portrait_light 
 	environment.ambient_light_color = Color("e2e7ff")
 	environment.ambient_light_energy = 0.59 if show_platform else 0.70
 	if portrait_light:
-		environment.ambient_light_energy = 0.52
-		environment.ambient_light_color = Color("e9e4e8")
+		environment.ambient_light_energy = 0.43
+		environment.ambient_light_color = Color("e2e7ff")
 		# A neutral studio surround is reflected by the eyes and metal fittings.
 		# The lobby and portrait renderer each supply their own visible background.
 		var surround := ProceduralSkyMaterial.new()
@@ -36,9 +36,9 @@ func setup(focus: float, distance: float, show_platform := true, portrait_light 
 	key.light_color = Color("fff1df")
 	key.light_energy = 0.55 if show_platform else 0.77
 	if portrait_light:
-		key.rotation_degrees = Vector3(-33, -39, 0)
-		key.light_color = Color("fff1e4")
-		key.light_energy = 0.70
+		key.rotation_degrees = Vector3(-28, -34, 0)
+		key.light_color = Color("fff2e4")
+		key.light_energy = 0.83
 	add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-12, 125, 0)
@@ -46,9 +46,9 @@ func setup(focus: float, distance: float, show_platform := true, portrait_light 
 	fill.light_energy = 0.15 if portrait_light else 0.13
 	add_child(fill)
 	var rim := DirectionalLight3D.new()
-	rim.rotation_degrees = Vector3(-30, 170, 0)
+	rim.rotation_degrees = Vector3(-24, 139, 0) if portrait_light else Vector3(-30, 170, 0)
 	rim.light_color = Color("c7e3ff")
-	rim.light_energy = 0.23 if portrait_light else 0.18
+	rim.light_energy = 0.44 if portrait_light else 0.18
 	add_child(rim)
 	camera = Camera3D.new()
 	camera.fov = 35

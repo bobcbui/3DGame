@@ -10,19 +10,21 @@ const Cursor := preload("res://scripts/game_cursor.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const EDITOR_TERRACE := preload("res://assets/terrace/editor-terrace.png")
 const HALO := preload("res://assets/terrace/portrait-halo.png")
-enum Pane { FACE, HAIR, COLORS, BODY }
+enum Pane { FACE, HAIR, COLORS, BODY, FEATURES }
 const CATEGORIES := [
 	["脸型预设", "脸型"],
 	["发型预设", "发型"],
 	["角色配色", "配色"],
 	["体型搭配", "体型"],
+	["五官组合", "五官"],
 ]
 const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
 	Profile.FACE_STYLE_KEYS,
 	Profile.HAIR_STYLE_KEYS + ["hair_color"],
-	["skin_color", "eye_color"],
+	["skin_color", "eye_color", "lip_color"],
 	Profile.BODY_FEATURES,
+	Profile.FEATURE_KEYS,
 ]
 const SKIN_COLORS := ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b"]
 const EYE_COLORS := ["#549dca", "#8a9e80", "#a87645", "#a285bf", "#677f9e", "#574438"]
@@ -377,6 +379,7 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(tab)
 		side_buttons.append(tab)
+	tabs.move_child(side_buttons[Pane.FEATURES], 1)
 	face_tools.add_child(tabs)
 	face_tools.add_child(rule())
 
@@ -820,7 +823,7 @@ func _rebuild_parameters() -> void:
 			var grid := _choice_grid(3)
 			var faces := Profile.face_styles(data.gender)
 			for i in faces.size():
-				var selected := _matches(Profile.face_choice(data.gender, i))
+				var selected := _matches(Profile.face_choice(data.gender, i), Profile.SHAPE_KEYS)
 				var card := _portrait_card(faces[i][0], _set_face_style.bind(i), selected, i, true)
 				card.name = "FaceChoice%d" % i
 				grid.add_child(card)
@@ -837,6 +840,22 @@ func _rebuild_parameters() -> void:
 		Pane.COLORS:
 			_swatches("skin_color", SKIN_COLORS, "肤色")
 			_swatches("eye_color", EYE_COLORS, "瞳色")
+			_swatches("lip_color", ["#ad7b70", "#bb747e", "#ce829a", "#b47265", "#a76680", "#c55b58"], "唇色")
+		Pane.FEATURES:
+			for group in Profile.FEATURE_GROUPS.size():
+				var spec: Array = Profile.FEATURE_GROUPS[group]
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation", 7)
+				row.add_child(workshop_title(spec[0], 18))
+				for i in spec[2].size():
+					var choice := Profile.feature_choice(data.gender, group, i)
+					var item := workshop_button(spec[2][i][0], "", _apply_appearance_choice.bind(choice))
+					item.name = "Feature%d_%d" % [group, i]
+					item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					item.custom_minimum_size.y = 42
+					_style_choice(item, _matches(choice))
+					row.add_child(item)
+				parameters.add_child(row)
 		Pane.BODY:
 			parameters.add_child(workshop_title("身高", 19))
 			var heights := _choice_grid(Profile.HEIGHT_STYLES.size())
@@ -851,8 +870,8 @@ func _rebuild_parameters() -> void:
 	panel_host.add_child(parameters)
 	_refresh_selection()
 
-func _matches(choice: Dictionary) -> bool:
-	for key: String in choice:
+func _matches(choice: Dictionary, keys := []) -> bool:
+	for key: String in (choice.keys() if keys.is_empty() else keys):
 		if not is_equal_approx(data[key], choice[key]): return false
 	return true
 

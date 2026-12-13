@@ -28,12 +28,19 @@ void painted_hair(vec3 dye, vec3 p, float across, float along, float variation,
     float comb = across * 8.0 + 0.85 * sin(phase + along * 4.0);
     float bundles = sin(comb);
     float hairline = cos(2.35 * comb + bundles);
-    float strands = (0.047 * bundles + 0.031 * hairline) * detail;
+    // Filter the fine fibres independently of the wider locks. They read as
+    // ribbons at portrait distance but merge into a single tone in the field.
+    float fibre = across * 92.0 + 2.4 * bundles + 0.9 * cos(phase + along * 6.0);
+    float fine = 1.0 - smoothstep(1.15, 3.09, fwidth(fibre));
+    float strands = (0.065 * bundles + 0.045 * hairline) * detail;
+    strands += (0.028 * sin(fibre) - 0.068 * pow(0.5+0.5*cos(fibre), 7.0)) * fine;
     float contour = 1.0 - smoothstep(0.0, 0.72, abs(facing));
     float tip = smoothstep(0.68, 1.0, along);
     vec3 undertone = mix(vec3(0.96, 0.89, 0.85), vec3(1.0, 0.96, 0.97), dark);
     pigment = dye * mix(undertone, vec3(1.0, 0.99, 0.975), lift);
-    pigment *= 0.97 + 0.24 * variation + strands + 0.06 * tip - 0.11 * contour;
+    float root = smoothstep(.060,.148,arch);
+    pigment *= 1.0 + 0.30 * variation + strands + 0.06 * tip - 0.16 * contour;
+    pigment *= mix(vec3(1.),vec3(.71,.64,.68),root);
     // The crown has a stronger, irregular highlight. Long tails pick up
     // a fainter second reflection further down the same curve.
     float h = arch - 0.101 + 0.007 * sin(phase) + detail * (0.004 * bundles + 0.002 * hairline);
@@ -41,13 +48,14 @@ void painted_hair(vec3 dye, vec3 p, float across, float along, float variation,
     float facet = smoothstep(-0.22, 0.69, sin(comb * 0.83 + phase));
     float accent = 1.0 - smoothstep(0.001, edge + 0.0035 + 0.008 * facet, abs(h));
     float wash = 1.0 - smoothstep(0.003, 0.045, abs(h));
-    float reflection = wash * 0.41 + accent * detail * (0.14 + 1.07 * facet);
+    float reflection = wash * 0.32 + accent * detail * (0.14 + 0.69 * facet);
     float bend = p.y + 0.136 + 0.011 * bundles * detail + 0.03 * sin(phase * 0.46);
     reflection += (1.0 - smoothstep(0.0, 0.074, abs(bend))) * (0.26 + 0.56 * facet * detail);
     reflection += smoothstep(0.12, 0.30, -p.y) * (0.12 + 0.34 * tip);
     vec3 glaze = mix(dye, mix(vec3(1.0, 0.86, 0.68), vec3(0.70, 0.65, 0.76), dark), 0.50);
-    float glow = sheen * (0.25 * contour + reflection) * (0.84 + 0.16 * dark);
-    sheen_light = pigment * 0.116 + glaze * glow * (OUTPUT_IS_SRGB ? 1.0 : 0.65);
+    float glow = sheen * (0.29 * contour + reflection) * (0.72 + 0.20 * dark);
+    glow *= 1.0 + strands * 2.3;
+    sheen_light = pigment * 0.081 + glaze * glow * (OUTPUT_IS_SRGB ? 1.0 : 0.65);
     sheen_light += vec3(0.036, 0.038, 0.058) * dark * (0.5 + 0.5 * lift) * (OUTPUT_IS_SRGB ? 1.0 : 0.18);
 }
 

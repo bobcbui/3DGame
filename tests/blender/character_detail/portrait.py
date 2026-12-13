@@ -142,7 +142,19 @@ def sculpt(name, base, targets):
     offset = np.zeros_like(original)
     offset[:, 0] = -x * jaw * sides * (.091 if male else .038)
     offset[:, 1] = (.0012 if male else .0007) * jaw * sides
-    offset[:, 2] = -.0015*cheek + .00125*front*np.exp(-(x/.013)**2 - ((height+.036)/.017)**2)
+    # Build the bridge, alar wings and cheek planes in metres. Localise the
+    # displacement inside the eye corners so the lid/eyeball seam stays closed.
+    bridge = front*np.exp(-(x/.010)**2 - ((height+.012)/.022)**2)
+    tip = front*np.exp(-(x/.012)**2 - ((height+.031)/.011)**2)
+    ala = front*np.exp(-((abs(x)-.010)/.006)**2 - ((height+.035)/.006)**2)
+    hollow = front*np.exp(-((abs(x)-.057)/.024)**2 - ((height+.050)/.016)**2)
+    offset[:, 2] = (-.0021*cheek - (.0026 if male else .0017)*bridge
+                    - .0009*tip - .0007*ala + (.0013 if male else .0006)*hollow)
+    offset[:, 0] -= x*.035*hollow
+    # Soften the angular mandibular corner of the original male topology.
+    if male:
+        offset[:, 0] -= x*.048*jaw*sides
+        offset[:, 1] += .0012*jaw*sides
     # A small, localized fairing pass. The orbital rim, mouth opening, eyes,
     # ear boundary and neck seam remain locked.
     edges = np.zeros(len(mesh.edges)*2, dtype=np.int32)
@@ -151,25 +163,37 @@ def sculpt(name, base, targets):
     count = np.maximum(1, np.bincount(edges, minlength=len(keep)))
     mask = jaw * sides
     steps = original.copy()
-    for _ in range(3):
+    for _ in range(5 if male else 3):
         sums = np.zeros_like(steps)
         np.add.at(sums, edges, steps[neighbors])
         steps += (sums / count[:, None] - steps) * (mask*.31)[:, None]
     offset += steps-original
     size = np.linalg.norm(offset, axis=1)
-    offset *= np.minimum(1., .0045/np.maximum(size, 1e-9))[:, None]
+    offset *= np.minimum(1., (.008 if male else .005)/np.maximum(size, 1e-9))[:, None]
     changed = original + offset
     mesh.vertices.foreach_set("co", changed.astype("f").ravel())
     mesh.update()
     assert not mesh.validate(verbose=True), "Invalid welded topology"
+    # Blend the actual relief normal with the original custom normal. Apply
+    # the same normal delta to each expression, keeping their eyelid motion.
+    def normals(v):
+        tri = restore[base[12]]
+        a, b, c = v[tri].transpose(1, 0, 2)
+        area = np.cross(c-a, b-a)  # Godot front faces are clockwise.
+        sums = np.zeros_like(v)
+        for idx in tri.T:
+            np.add.at(sums, idx, area)
+        return unit(sums)
+    delta = normals(changed) - normals(original)
+    relief = np.clip(bridge+tip+ala, 0, 1)
     for surface in [base] + targets:
         surface[0] += offset[restore]
         # Soft, art-directed cheek normals avoid the hard vertical terminator
         # that otherwise runs across the nose and the upper lip.
-        n = surface[1]
+        n = unit(surface[1] + .84*delta[restore])
         light = unit((changed - [0, eyes + .018, .017]) / np.array([.124, .165, .104])**2)
         weight = front * smoothstep(-.092, -.046, height) * smoothstep(.110, .049, height)
-        amount = (weight * (.45 + .18*cheek))[restore, None]
+        amount = (weight * (.31 + .17*cheek) * (1-.73*relief))[restore, None]
         surface[1] = unit(n*(1-amount) + light[restore]*amount).astype("<f4")
     print(name, len(base[12]), "skin triangles, max shift mm", round(np.linalg.norm(offset,axis=1).max()*1000, 2))
     bpy.data.meshes.remove(mesh)
