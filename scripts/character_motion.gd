@@ -705,7 +705,6 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		var blend := 1.0-exp(-24.0*delta)
 		limb.support_offset = lerpf(limb.support_offset,rise,blend)
 		limb.support_normal = limb.support_normal.lerp(slope,blend).normalized()
-		rise = limb.support_offset
 		slope = limb.support_normal
 	target.y += rise
 	var span := parent.affine_inverse() * target - rig.get_bone_rest(limb.thigh).origin
