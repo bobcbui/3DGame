@@ -26,7 +26,7 @@ const Caves := Estate.Underground.Plan
 const Ferry := preload("res://games/princess/estate_ferry.gd")
 const Gondola := preload("res://games/princess/estate_gondola.gd")
 var armory: Armory
-const LegacyProgress := preload("res://games/cultivation/cultivation_progress.gd")
+const Supplies := preload("res://scripts/game_supplies.gd")
 const HIT_MASK := 1 | Estate.Target.COLLISION_LAYER | Wildling.LAYER
 const Weapon := Combat.Weapon
 const Skill := Combat.Skill
@@ -948,13 +948,7 @@ func _fill_inventory_page() -> void:
 				if not hud.carried_outfits.has(slot):
 					hud.carried_outfits[slot] = []
 				hud.carried_outfits[slot].append(row)
-	hud.legacy_medicines.clear()
-	var path := LegacyProgress.path_for_profile(profile_path)
-	if not path.is_empty() and Profile.read_record(path).get("format") == LegacyProgress.FORMAT:
-		var supplies := LegacyProgress.new(path)
-		for id: String in LegacyProgress.Data.Equipment.CONSUMABLES:
-			if supplies.count(id) > 0:
-				hud.legacy_medicines[id] = {"title": LegacyProgress.Data.Equipment.CONSUMABLES[id].name, "count": supplies.count(id)}
+	hud.legacy_medicines = Supplies.medicines(profile_path)
 
 func _wear(slot: String, id: String) -> void:
 	if slot not in Profile.Wardrobe.SLOTS or (not id.is_empty() and not Profile.Collection.owned(profile_path, character_data.wardrobe).has(id)):
@@ -976,9 +970,9 @@ func _wear(slot: String, id: String) -> void:
 	_show("bag")
 
 func _use_legacy_medicine(id: String) -> void:
-	var path := LegacyProgress.path_for_profile(profile_path)
-	var medicine: Dictionary = LegacyProgress.Data.Equipment.CONSUMABLES.get(id, {})
-	if medicine.is_empty() or path.is_empty() or Profile.read_record(path).get("format") != LegacyProgress.FORMAT:
+	var medicine: Dictionary = Supplies.medicines(profile_path).get(id, {})
+	if medicine.is_empty():
+		_show("bag")
 		return
 	if health >= 100:
 		_note("生命已满")
@@ -986,12 +980,11 @@ func _use_legacy_medicine(id: String) -> void:
 	if Time.get_ticks_msec() - _last_meal_ms < 8000:
 		_note("丹药尚在冷却")
 		return
-	var supplies := LegacyProgress.new(path)
-	if supplies.count(id) <= 0:
+	var result: Error = medicine.provider.consume_medicine(profile_path, id)
+	if result == ERR_DOES_NOT_EXIST:
 		_show("bag")
 		return
-	supplies.adjust(id, -1)
-	if supplies.save() != OK:
+	if result != OK:
 		_note("写入共享药品库存失败")
 		return
 	_last_meal_ms = Time.get_ticks_msec()

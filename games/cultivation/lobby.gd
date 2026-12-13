@@ -67,3 +67,23 @@ static func _settlement_preview(profile: Dictionary) -> Control:
 	var preview = load("res://games/cultivation/settlement_preview.gd").new()
 	preview.profile = profile
 	return preview
+
+
+func medicines(profile_path: String) -> Dictionary:
+	var progress = _read(profile_path)
+	var result := {}
+	if not progress: return result
+	var catalog: Dictionary = progress.Data.Equipment.CONSUMABLES
+	for id: String in catalog:
+		var count: int = progress.count(id)
+		if count > 0:
+			result[id] = {"title": catalog[id].name, "count": count, "heal": catalog[id].heal}
+	return result
+
+
+func consume_medicine(profile_path: String, id: String) -> Error:
+	var progress = _read(profile_path)
+	if not progress or not progress.Data.Equipment.CONSUMABLES.has(id) or progress.count(id) <= 0:
+		return ERR_DOES_NOT_EXIST
+	progress.adjust(id, -1)
+	return progress.save()

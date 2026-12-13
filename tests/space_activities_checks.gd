@@ -1,5 +1,6 @@
 extends SceneTree
 
+const LegacyProgress := preload("res://games/cultivation/cultivation_progress.gd")
 const Space := preload("res://games/princess/princess_session.gd")
 const Ruins := preload("res://games/shooter/ruin_session.gd")
 const Estate := Space.Estate
@@ -17,7 +18,7 @@ func check() -> void:
 	assert(Profile.write(Profile.defaults(), fixture) == OK)
 	var shelf := Inventory.new(fixture)
 	assert(shelf.award_once("fixture", {Inventory.LIGHT_GUN: 1, Inventory.TOURING: 1, Inventory.SPRINT: 1}))
-	var legacy := Space.LegacyProgress.new(Space.LegacyProgress.path_for_profile(fixture))
+	var legacy := LegacyProgress.new(LegacyProgress.path_for_profile(fixture))
 	legacy.adjust("pill", 1)
 	assert(legacy.save() == OK)
 	for item: String in ["navy_cap", "cargo", "jogger", "mint_jacket", "berry_beanie", "sand_pack"]:
@@ -25,6 +26,8 @@ func check() -> void:
 	game = preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path = fixture
 	root.add_child(game)
+	if not game.initial_content_built:
+		await game.initial_content_ready
 	var world := game.estate
 	for i in 6: await physics_frame
 	assert(game.player.is_on_floor())
@@ -34,7 +37,7 @@ func check() -> void:
 		assert(Profile.read(fixture).wardrobe[item[0]] == item[1] and game.character.wardrobe_nodes.has(item[0]))
 	game.health = 44
 	game._use_legacy_medicine("pill")
-	assert(Space.LegacyProgress.new(legacy.path).count("pill") == 2 and game.health == 76)
+	assert(LegacyProgress.new(legacy.path).count("pill") == 2 and game.health == 76)
 	game._show("")
 	game._walk_to(world.ground(Estate.STABLE_PATH[0])+Vector3.UP*.06)
 	game._update_location()
