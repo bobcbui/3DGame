@@ -3,6 +3,9 @@ extends Node3D
 ## Shared textured character with per-player facial morphology and fitted clothes.
 
 signal clothing_fit_changed
+## Emitted after a new skeleton, body and wardrobe are ready. External
+## attachments belonged to the previous model and must be fitted again.
+signal skeleton_rebuilt
 
 const Zig := preload("res://engine/native/zig_kernel.gd")
 const Profile = preload("res://scripts/character_profile.gd")
@@ -82,7 +85,8 @@ func build(data: Dictionary) -> void:
 	settings = data.duplicate(true)
 	var male: bool = data.get("gender") == "male"
 	var style := Profile.fit_style(data)
-	if style != current_style or male != masculine or not is_instance_valid(model):
+	var new_skeleton := style != current_style or male != masculine or not is_instance_valid(model)
+	if new_skeleton:
 		_setup_model(style,male)
 	var haircut := int(data.bangs) if male else int(data.bangs == 1)
 	var haircut_changed := haircut != _active_cut
@@ -163,6 +167,8 @@ func build(data: Dictionary) -> void:
 		_blink_random.seed = String(data.get("name", "")).hash() ^ get_instance_id()
 		_next_blink = _blink_random.randf_range(1.0, 4.6)
 	_apply_expression()
+	if new_skeleton:
+		skeleton_rebuilt.emit()
 
 func _fit_vertices(original: PackedVector3Array, role: String, coefficients: PackedFloat64Array) -> PackedVector3Array:
 	var fitted := PackedVector3Array()
@@ -212,6 +218,8 @@ func _setup_model(style: int,male := false) -> void:
 	expression_face = null
 	wardrobe_nodes.clear()
 	_wardrobe_signature.clear()
+	# The old shape describes the materials on the previous model only.
+	_last_clothing_shape = Vector3.INF
 	_active_cut = -1
 	_alternate_loaded = false
 	current_style = style
