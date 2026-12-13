@@ -404,7 +404,10 @@ func _step_residents(game,delta: float) -> void:
 			var beast:=herds.live[id]
 			var frame: Array=[beast.position,beast.rotation.y,beast.health,beast.kind,beast.level,beast.home]
 			if beast.kind==Wildling.TIGER: frame.append_array([beast.tiger_move,beast.tiger_time,beast.tiger_speed,beast.phase,beast.velocity.length()])
-			else: frame.append_array([beast.velocity.slide(Vector3.UP).length(),beast.drink_pose])
+			else:
+				frame.append_array([beast.velocity.slide(Vector3.UP).length(),beast.drink_pose])
+				if beast.attack and beast.warmup>0:
+					frame.append_array([beast.warmup,beast.attack.origin,beast.attack.target,beast.attack.angry,beast.attack.surge])
 			stream[id]=frame
 		_share(game,"residents",stream)
 
@@ -514,6 +517,10 @@ func _receive_snapshot(game, kind: String, values: Dictionary) -> void:
 				else:
 					beast.echo_speed=float(state[6])
 					beast.bask_pose=float(state[7])
+					if beast.attack:
+						beast.warmup=float(state[8]) if state.size()>=13 else 0.
+						if beast.warmup>0. and (not beast.attack.visible or beast.attack.origin!=state[9] or beast.attack.target!=state[10]):
+							beast.attack.cast(state[9],state[10],state[11],state[12],false)
 		"hunt":
 			hunt_active = values.active
 			hunt_region = int(values.region)

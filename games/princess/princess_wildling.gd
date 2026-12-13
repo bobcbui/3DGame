@@ -38,6 +38,8 @@ var warmup := 0.0
 var recovery := 0.0
 var visual: Node3D
 const Rig := preload("res://games/princess/estate_fauna_rig.gd")
+const MovePattern := preload("res://games/princess/estate_fauna_move.gd")
+var attack: MovePattern
 var rig: Rig
 var rest_height := 0.0
 var head: Node3D
@@ -88,7 +90,12 @@ func _ready() -> void:
 	visual = SPECIES[kind][1].instantiate()
 	visual.scale = Vector3.ONE * float(SPECIES[kind][3])
 	add_child(visual)
-	if kind>=Fauna.LEGACY_COUNT: rig=Rig.new(visual)
+	if kind>=Fauna.LEGACY_COUNT:
+		rig=Rig.new(visual)
+		attack=MovePattern.new()
+		add_child(attack)
+		attack.configure(kind)
+		attack_range=attack.RANGE[attack.move]
 	if kind in CRESTED:
 		Crested.attach_crest(visual,CRESTED[kind])
 	# Both rock meshes have their origin at the core, not at ground level.
@@ -181,7 +188,9 @@ func step(delta: float, hero: Vector3) -> int:
 	if not observation.is_empty(): disturbed=false
 	route.y = 0.0
 	var hit := 0
-	if warmup > 0.0:
+	if attack:
+		hit=attack.step(self,hero,disturbed,delta)
+	elif warmup > 0.0:
 		warmup = maxf(0.0,warmup-delta)
 		if warmup == 0.0:
 			recovery = .96 if enraged else 1.60
@@ -195,6 +204,7 @@ func step(delta: float, hero: Vector3) -> int:
 	if disturbed and recovery>.65 and not offset.is_zero_approx():
 		if kind==VIPER: desired=-direction*2.7
 		if kind==CRANE: desired=direction.rotated(Vector3.UP,1.9)*walk_speed
+	if attack: desired=attack.motion(self,desired)
 	velocity.x = desired.x
 	velocity.z = desired.z
 	velocity.y = maxf(-17,velocity.y-delta*25)
@@ -205,11 +215,12 @@ func step(delta: float, hero: Vector3) -> int:
 		velocity.z=0
 	move_and_slide()
 	phase += delta * 15.0 if running else delta * 3.0
-	var bounce:=.045 if resident and kind==0 else .13
+	var bounce:=.045 if rig or (resident and kind==0) else .13
 	if rig: rig.pose(phase,velocity.slide(Vector3.UP).length(),warmup>0)
 	if kind in CRESTED: Crested.pose(visual,delta,velocity.slide(Vector3.UP).length())
 	visual.position.y = rest_height + absf(sin(phase)) * (bounce if running else .012)
-	visual.rotation.x = -.25*warmup/.47
+	if attack: visual.position.y+=attack.lift(warmup)
+	visual.rotation.x = -.11*warmup if attack else -.25*warmup/.47
 	if serpent_neck: pose_basking(observation=="bask",delta)
 	visual.rotation.z=.055*sin(phase*.48) if observation=="greet" else 0.0
 	if head:
@@ -228,9 +239,13 @@ func follow_echo(delta: float) -> void:
 	rotation.y=lerp_angle(rotation.y,echo_heading,weight)
 	if kind!=TIGER:
 		phase+=delta*(9.0 if echo_speed>1.5 else 3.0)
-		if rig: rig.pose(phase,echo_speed,warmup>0)
+		if rig:
+			warmup=maxf(warmup-delta,0)
+			attack.visible=warmup>0
+			rig.pose(phase,echo_speed,warmup>0)
 		if kind in CRESTED: Crested.pose(visual,delta,echo_speed)
 		visual.position.y=rest_height+absf(sin(phase))*(.095 if echo_speed>1.5 else .015)
+		if attack: visual.position.y+=attack.lift(warmup)
 		if head: pose_stag(lerpf(drink_pose,bask_pose,1.0-exp(-delta*7.0)))
 	else:
 		tiger_time=maxf(0,tiger_time-delta)
@@ -238,6 +253,7 @@ func follow_echo(delta: float) -> void:
 		pose_tiger(echo_speed)
 
 func combat_hint() -> String:
+	if attack and warmup>0: return " · "+str(attack.NAMES[attack.move])
 	if kind==VIPER and warmup>0: return " · 蛇吻蓄势"
 	if kind==CRANE and recovery>.65: return " · 盘旋"
 	if kind!=TIGER: return ""

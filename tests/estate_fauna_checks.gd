@@ -33,6 +33,23 @@ func verify() -> void:
 					assert(mat and mat.vertex_color_use_as_albedo)
 			beast.rig.pose(.7,1.15,true)
 			beast.rig.pose(.1,0,false)
+			beast.in_vault=true
+			var pattern:=beast.attack
+			var target:=beast.position+Vector3.BACK*minf(2.,beast.attack_range*.84)
+			for rage in [false,true]:
+				beast.health=1 if rage else beast.maximum
+				beast.recovery=0
+				assert(pattern.step(beast,target,true,.1)==0)
+				assert(pattern.visible and pattern.covers(target) and not beast.combat_hint().is_empty())
+				assert(pattern.step(beast,target+Vector3.RIGHT*20.,true,1.6)==0)
+				assert(not pattern.visible)
+				beast.recovery=0
+				pattern.step(beast,target,true,.05)
+				assert(pattern.step(beast,target,true,1.6)>0)
+				assert(not pattern.visible)
+			beast.recovery=0.
+			pattern.step(beast,target,true,.05)
+			assert(pattern.step(beast,target,false,.05)==0 and not pattern.visible)
 		assert(beast.visual.position.y>=0)
 	await physics_frame
 	await physics_frame
