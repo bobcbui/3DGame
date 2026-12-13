@@ -437,7 +437,7 @@ func _advance_animal(game,id: int,delta: float) -> void:
 			if other!=beast and other.habitat=="greet" and other.health==other.maximum:
 				beast.partner=other.position
 				beast.meeting=beast.home.lerp(other.home,.5)
-	var damage:=beast.step(delta,nearest)
+	var damage:=beast.step(delta,nearest,herds.live if id<0 else _wolves)
 	if damage>0:
 		if target_id==local_id: game.health-=game.combat.defend(damage)
 		else: _share(game,"hunt_damage",{"actor":target_id,"amount":damage})

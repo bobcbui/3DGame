@@ -107,7 +107,7 @@ func motion(actor, desired: Vector3) -> Vector3:
 	if actor.warmup>0.:
 		if move<=M.DIVE and actor.warmup<windup*.57:
 			var gap: Vector3=(target-actor.position).slide(Vector3.UP)
-			return gap.normalized()*clampf((gap.length()-.52)/maxf(.04,actor.warmup),0.,16.)
+			return gap.normalized()*clampf((gap.length()-actor.stand_off)/maxf(.04,actor.warmup),0.,16.)
 		return Vector3.ZERO
 	if actor.recovery>.58:
 		if move==M.DIVE or move==M.MOON: return desired.rotated(Vector3.UP,1.94)

@@ -92,6 +92,16 @@ func verify() -> void:
 		var query:=PhysicsRayQueryParameters3D.create(target+Vector3.BACK*4,target,Beast.LAYER)
 		var hit:=beast.get_world_3d().direct_space_state.intersect_ray(query)
 		assert(hit.get("collider")==beast,str(beast.name))
+	var fox: Beast = actors[11]
+	var friend: Beast = actors[10]
+	var hero := fox.position+Vector3.BACK*fox.stand_off
+	friend.position = fox.position+Vector3.RIGHT*.5
+	var steer := fox._spacing(hero,{10:friend,11:fox})
+	assert(steer.x<0 and absf(steer.z)<.001)
+	assert(fox._spacing(fox.position,{}).length()>1.)
+	fox.attack.target = hero
+	fox.warmup = .07
+	assert(fox.attack.motion(fox,Vector3.BACK*5).length()<.001)
 	assert(tiers==[32,11,8])
 	print("ESTATE_FAUNA_OK ",tiers)
 	quit()

@@ -36,6 +36,7 @@ var home := Vector3.ZERO
 var health := 55
 var warmup := 0.0
 var recovery := 0.0
+var stand_off := 1.44
 var visual: Node3D
 const Rig := preload("res://games/princess/estate_fauna_rig.gd")
 const SlimeRig := preload("res://games/princess/estate_slime_rig.gd")
@@ -98,6 +99,9 @@ func _ready() -> void:
 		add_child(attack)
 		attack.configure(kind)
 		attack_range=attack.RANGE[attack.move]
+		stand_off = minf(attack_range-.32,1.30+.53*size)
+	elif kind>=4:
+		stand_off = minf(attack_range-.32,1.25+.53*size)
 	if kind in CRESTED:
 		Crested.attach_crest(visual,CRESTED[kind])
 		Rig.attach_mantle(visual,kind)
@@ -154,7 +158,27 @@ func _ready() -> void:
 		add_child(telegraph)
 		telegraph.hide()
 
-func step(delta: float, hero: Vector3) -> int:
+# Spread along the engagement ring. Only the host steers residents, so the
+# rest of the party sees the same formation via the usual transform stream.
+func _spacing(hero: Vector3, pack: Dictionary) -> Vector3:
+	var outward := (position-hero).slide(Vector3.UP)
+	var gap := outward.length()
+	if gap > stand_off+2.0: return Vector3.ZERO
+	outward = outward/gap if gap>.001 else -basis.z
+	var tangent := Vector3.UP.cross(outward)
+	var sideways := 0.0
+	for id in pack:
+		var other: CharacterBody3D = pack[id]
+		if other == self or other.position.distance_squared_to(position)>3.24: continue
+		var delta := position-other.position
+		var overlap := 1.60-delta.length()
+		if overlap<=0.: continue
+		var side := signf(tangent.dot(delta))
+		if side == 0.: side = -1. if get_instance_id()<other.get_instance_id() else 1.
+		sideways += side*overlap
+	return tangent*clampf(3.4*sideways,-2.7,2.7)+outward*clampf((stand_off-.08-gap)*5.,0.,3.4)
+
+func step(delta: float, hero: Vector3, pack := {}) -> int:
 	if kind==TIGER: return _step_tiger(delta,hero)
 	recovery = maxf(0.0,recovery-delta)
 	var offset := hero - position
@@ -200,7 +224,7 @@ func step(delta: float, hero: Vector3) -> int:
 			if disturbed and offset.length() < attack_range+.35: hit = roundi((36 if enraged else (24 if kind>=4 else 10))*(1.0+.018*(level-1)))
 	elif kind!=0 and disturbed and offset.length() < attack_range and recovery == 0.0:
 		warmup = .85 if kind in [6,VIPER] else .47
-	var running := route.length() > (1.22 if disturbed else .30) and warmup == 0.0
+	var running := route.length() > (stand_off if disturbed and kind!=0 else .30) and warmup == 0.0
 	var direction := route.normalized()
 	var desired := direction * (walk_speed*(1.35 if enraged else 1.0) if disturbed else 1.0) if running else Vector3.ZERO
 	# Serpents recoil after striking. Cranes circle while recovering.
@@ -208,6 +232,8 @@ func step(delta: float, hero: Vector3) -> int:
 		if kind==VIPER: desired=-direction*2.7
 		if kind==CRANE: desired=direction.rotated(Vector3.UP,1.9)*walk_speed
 	if attack: desired=attack.motion(self,desired)
+	if disturbed and kind!=0 and warmup<=0.0:
+		desired += _spacing(hero,pack)
 	velocity.x = desired.x
 	velocity.z = desired.z
 	velocity.y = maxf(-17,velocity.y-delta*25)
