@@ -802,7 +802,7 @@ func present(page: String, title: String, line: String, journal: Journal, indoor
 	menu.visible = page == "menu"
 	map_panel.visible = page == "map"
 	room_panel.visible = page == "lan"
-	_page_panel.visible = page in ["quest", "bag", "armory", "skills", "help", "garage", "options", "gallery"] or page in preload("res://games/princess/estate_outings.gd").PAGES or page in preload("res://games/princess/castle_courtyard.gd").SHOP_PAGES
+	_page_panel.visible = page in ["quest", "bestiary", "bag", "armory", "skills", "help", "garage", "options", "gallery"] or page in preload("res://games/princess/estate_outings.gd").PAGES or page in preload("res://games/princess/castle_courtyard.gd").SHOP_PAGES
 	if dialogue.visible:
 		speaker.text = title
 		speech.text = line
@@ -852,6 +852,10 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 				_page_body.add_child(_shortcut(BINDINGS[action][1],"按键…" if binding_wait==action else OS.get_keycode_string(code),"",option_changed.emit.bind("bind",action)))
 		"quest":
 			_page_title.text = "冒险委托与庄园手记"
+			if dungeons and not dungeons.active():
+				var guide:=_shortcut("猎场图鉴　·　查看野怪与出没地点","","journal",page_requested.emit.bind("bestiary"))
+				guide.name="OpenBestiary"
+				_page_body.add_child(guide)
 			if dungeons: dungeons.panel(self)
 			preload("res://games/princess/estate_quest_log.gd").render(self,armory.inventory,journal)
 			_page_body.add_child(_heading(journal.task(indoors),"journal",16))

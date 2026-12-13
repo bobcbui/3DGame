@@ -578,6 +578,11 @@ func status(game) -> String:
 		if tell=="破绽": tell+="，反击伤害 ×1.5"
 		if tell=="伏身蓄势": tell+="，向侧面闪避"
 		return "白石崖白虎  Lv.18\n"+(tell if not tell.is_empty() else "留意脚下的飞扑方向")
+	for guardian: int in herds.GUARDIANS:
+		var chief:=animal(guardian)
+		if not is_instance_valid(chief) or not chief.attack or point.distance_squared_to(chief.position)>=48*48: continue
+		var hint:=chief.combat_hint().trim_prefix(" · ")
+		return "%s  Lv.%d\n%s"%[Wildling.SPECIES[chief.kind][0],chief.level,hint if not hint.is_empty() else "留意地面预警，及时离开攻击范围"]
 	if hunt_started and _near(game.player.global_position,_origin,95):
 		return "%s · 剩余 %d" % [Estate.Geo.NAMES[hunt_region],hunt_left] if hunt_active else "猎场 · 已完成"
 	if _near(game.player.global_position, Estate.RANGE_SITE, 12.0) and range_marks.has(id):

@@ -736,6 +736,7 @@ func _show(page: String, title := "", caption := "") -> void:
 		hud.activity_results = activities.results(self)
 	hud.present(page,title,caption,journal,indoors,combat)
 	if page=="gallery": _fill_gallery()
+	elif page=="bestiary": preload("res://games/princess/estate_bestiary.gd").panel(self)
 	elif page in outings.PAGES and outings.ready: outings.panel(page)
 	elif page in Estate.Courtyard.SHOP_PAGES: Estate.Courtyard.panel(self,page)
 	_sync_lock()
