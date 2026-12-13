@@ -667,10 +667,10 @@ func carry_firearm(model: Node3D, view_forward: Vector3, sprint: bool) -> void:
 	var support_span := firearm_pose * support - support_hand * support_contact - left_shoulder
 	var support_reach := (left.arm_length + left.forearm_length) * 0.95
 	firearm_pose.origin += support_span.limit_length(support_reach) - support_span
-	_pose_firearm_arm(right, right_shoulder, firearm_pose * trigger - trigger_hand * trigger_contact, trigger_hand)
+	pose_grip_arm(right, right_shoulder, firearm_pose * trigger - trigger_hand * trigger_contact, trigger_hand)
 	var hand_pose := rig.get_bone_global_pose(right.hand)
 	firearm_pose.origin = hand_pose * trigger_contact - weapon_basis * trigger
-	_pose_firearm_arm(left, left_shoulder, firearm_pose * support - support_hand * support_contact, support_hand)
+	pose_grip_arm(left, left_shoulder, firearm_pose * support - support_hand * support_contact, support_hand)
 	# Bring the attachment up to date before placing its weapon, including on equip.
 	_right_weapon.transform = hand_pose
 	model.transform = hand_pose.affine_inverse() * firearm_pose
@@ -682,7 +682,7 @@ func _firearm_hand_basis(x_axis: Vector3, back_of_hand: Vector3) -> Basis:
 	var y := back_of_hand.slide(x).normalized()
 	return Basis(x, y, x.cross(y))
 
-func _pose_firearm_arm(limb: Limb, shoulder: Vector3, wrist: Vector3, hand_basis: Basis) -> void:
+func pose_grip_arm(limb: Limb, shoulder: Vector3, wrist: Vector3, hand_basis: Basis) -> void:
 	var span := wrist - shoulder
 	var axis := span.normalized()
 	var reach := clampf(span.length(), absf(limb.arm_length - limb.forearm_length) + 0.005,

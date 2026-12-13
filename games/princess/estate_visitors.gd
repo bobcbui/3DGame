@@ -66,8 +66,10 @@ func step(delta: float, local_id: String) -> void:
 		var riding := int(state[Field.MOUNT])
 		if riding in [1, 2] and Estate.Geo.pedestrian_only(Vector2(ground.x, ground.z)):
 			riding = 0
-		var point := ground + Vector3.UP * .39 if riding == 2 else ground
-		if not avatars.has(id): _spawn(id, point)
+		var point := ground + Activities.CAR_LIFT + Activities.Kart.DRIVER_ROOT if riding == 2 else ground
+		if not avatars.has(id):
+			_spawn(id, point)
+			avatars[id].rotation.y = state[Field.HEADING]
 		var visitor := avatars[id]
 		if visitor.settings.wardrobe != room.avatars[id].wardrobe:
 			visitor.build(room.avatars[id])
@@ -113,7 +115,8 @@ func _sync_visitor_ride(id: String, avatar: RiggedAvatar, ground: Vector3, ridin
 	avatar.visible = kind != "touring"
 	if kind.is_empty():
 		return
-	if not is_instance_valid(ride):
+	var spawned := not is_instance_valid(ride)
+	if spawned:
 		match riding:
 			Harbor.FERRY_RIDE: ride = Ferry.Vessel.instantiate()
 			Gondola.RIDE: ride = Gondola.Cabin.instantiate()
@@ -133,10 +136,21 @@ func _sync_visitor_ride(id: String, avatar: RiggedAvatar, ground: Vector3, ridin
 	elif ride is Horse:
 		ride.follow_rider(point,avatar.rotation.y,speed,delta)
 		ride.seat_rider(avatar,smoothstep(3.5,10.0,speed))
+	elif ride is Activities.Kart:
+		# Presence carries the avatar's +Z heading. Kart forward is -Z.
+		var heading := avatar.rotation.y - PI
+		var at := avatar.global_position - Activities.Kart.DRIVER_ROOT
+		var steer := 0.
+		if not spawned and speed > .1 and delta > 0.:
+			# Estimate steering from displayed motion. Reversing inverts the yaw response.
+			var forward := Vector3.FORWARD.rotated(Vector3.UP, heading)
+			speed *= signf((at - ride.global_position).dot(forward))
+			var turn := angle_difference(ride.rotation.y, heading)
+			steer = -turn * signf(speed) / (delta * clampf(absf(speed) * .48, .1, 2.75))
+		ride.global_position = at
+		ride.rotation.y = heading
+		ride.step(delta, speed, steer, false, false)
+		ride.place_driver(avatar)
 	else:
 		ride.global_position = point
 		ride.rotation.y = avatar.rotation.y
-		if ride is Activities.Kart:
-			ride.step(delta, speed, 0.0, false, false)
-			avatar.motion.seat_driver(ride.to_global(Activities.Kart.WHEEL_CENTER + Vector3.LEFT * .15),
-				ride.to_global(Activities.Kart.WHEEL_CENTER + Vector3.RIGHT * .15))

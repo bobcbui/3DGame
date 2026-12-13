@@ -1,0 +1,86 @@
+extends SceneTree
+## Real karts and avatars in a small stage, without loading the racetrack.
+const Session := preload("res://games/princess/princess_session.gd")
+const Racing := preload("res://games/racing/racing_session.gd")
+const Kart := Racing.Kart
+const DT := 1. / 60.
+
+class RaceOnly extends Racing:
+	func _update_camera(_delta: float) -> void: pass
+	func _update_hud() -> void: pass
+	func _held(first: Key, _second: Key) -> bool: return first == KEY_D
+
+func _initialize() -> void:
+	create_timer(20.).timeout.connect(func(): quit(1))
+	_run.call_deferred()
+
+func _seated(driver: MorphAvatar, kart: Kart) -> bool:
+	var rig := driver.skeleton
+	var local := kart.global_transform.affine_inverse() * rig.global_transform
+	if local.basis.z.normalized().dot(Vector3.BACK) < .999: return false
+	var hips := local * rig.get_bone_global_pose(driver.motion.pelvis).origin
+	if absf(hips.y - Kart.SEAT.y) > .001 or absf(hips.z - Kart.SEAT.z) > .08: return false
+	for limb in driver.motion.limbs:
+		var wrist := local * rig.get_bone_global_pose(limb.hand)
+		var shoulder := local * rig.get_bone_global_pose(limb.arm).origin
+		var elbow := local * rig.get_bone_global_pose(limb.elbow).origin
+		var bend := (elbow - shoulder).angle_to(wrist.origin - elbow)
+		if bend < .4 or bend > 1.95 or elbow.x * limb.side > -.15: return false
+		if rig.get_bone_pose_rotation(limb.hand).angle_to(Quaternion.IDENTITY) > .6: return false
+		# Measure the actual palm in the wheel plane, including roll and steering.
+		var palm := wrist * Vector3(-limb.side * .064, -.022, 0.)
+		var radial := (palm - Kart.WHEEL_CENTER).rotated(Vector3.RIGHT, -Kart.WHEEL_TILT)
+		var target: Vector3 = Vector3.LEFT * limb.side * Kart.WHEEL_RADIUS
+		target = target.rotated(Vector3.BACK, -kart.steering * Kart.STEERING_ARC)
+		if radial.distance_to(target) > .002: return false
+		var knee := local * rig.get_bone_global_pose(limb.shin).origin
+		if palm.y - knee.y < .16: return false
+	return true
+
+func _race(world: Node3D) -> bool:
+	var race := RaceOnly.new()
+	race.track = Racing.Track.new()
+	world.add_child(race.track)
+	race.track.prepare_route()
+	race._build_rivals()
+	race.player = CharacterBody3D.new()
+	world.add_child(race.player)
+	race.kart = Kart.new()
+	race.player.add_child(race.kart)
+	race.kart.build(Color.AQUA)
+	race.character = race._spawn_avatar(race.player, Session.Profile.defaults(), PI)
+	race._motor = AudioStreamPlayer.new()
+	race._reset_grid()
+	var original := race.character.scale
+	for base in ["Shino", "Victoria", "Rosewatch"]:
+		var data := Session.Profile.defaults("male" if base == "Rosewatch" else "female")
+		data.outfit_base = 0 if base == "Victoria" else 1
+		for height in [0., 30., 50., 85., 100.]:
+			data.body_height = height
+			race.character.build(data)
+			for steer in [-1., 0., 1.]:
+				race.kart.rotation.z = -.1 * steer
+				race.kart.step(0., 20., steer, false, false)
+				race.kart.place_driver(race.character)
+				assert(_seated(race.character, race.kart) and race.character.scale.is_equal_approx(original))
+	race._reset_grid()
+	assert(is_zero_approx(race.kart.steering))
+	for tick in 15: race._run(DT)
+	assert(race.kart.steering > .9 and race.kart.rotation.z < -.03)
+	assert(_seated(race.character, race.kart))
+	for rival in race.rivals:
+		assert(_seated(rival.driver, rival.vehicle))
+		assert(is_equal_approx(rival.driver.motion.elapsed, DT * 15))
+	race._motor.free()
+	race.free()
+	return true
+
+func _run() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	assert(_race(world))
+	world.free()
+	await process_frame
+	await process_frame
+	print("CHARACTER_DRIVER_OK")
+	quit()

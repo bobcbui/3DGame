@@ -15,6 +15,7 @@ const RAIL := Track.HALF_WIDTH - Track.BARRIER_MARGIN
 
 class Rival extends RefCounted:
 	var vehicle: Kart
+	var driver: MorphAvatar
 	var progress := 0.0
 	var lateral := 0.0
 	var home_lane := 0.0
@@ -91,7 +92,6 @@ func _finish_session_setup() -> void:
 	kart.name = "PlayerKart"
 	player.add_child(kart)
 	kart.build(Color("#33c9d3"))
-	kart.place_driver(character)
 	_reset_grid()
 	_update_camera(1.0)
 	_update_hud()
@@ -112,8 +112,7 @@ func _build_rivals() -> void:
 		rival.vehicle.name = "RivalKart%d" % (i + 1)
 		track.add_child(rival.vehicle)
 		rival.vehicle.build(colors[i])
-		var driver := _spawn_avatar(rival.vehicle, profiles[i], PI)
-		rival.vehicle.place_driver(driver)
+		rival.driver = _spawn_avatar(rival.vehicle, profiles[i], PI)
 		rival.home_lane = lanes[i]
 		rival.pace = speeds[i]
 		rivals.append(rival)
@@ -212,6 +211,7 @@ func _run(delta: float) -> void:
 	player.rotation.y = track.yaw_at(progress) - _steering_pose
 	kart.rotation.z = lerpf(kart.rotation.z, steer * (-0.10 if drifting else -0.044), minf(1.0, delta * 8.0))
 	kart.step(delta, race_speed, steer, drifting, boost_left > 0.0 and not complete)
+	kart.place_driver(character, delta)
 	_motor.pitch_scale = 0.65 + race_speed / 26.1
 	_motor.volume_db = lerpf(-38.0, -23.0 if throttle else -29.0, minf(1.0, 0.18 + race_speed / 31.0))
 	_update_camera(delta)
@@ -275,6 +275,7 @@ func _place_rival(rival: Rival, at: float, delta: float) -> void:
 	rival.vehicle.position = track.point(at, rival.lateral, 0.035)
 	rival.vehicle.rotation.y = track.yaw_at(at)
 	rival.vehicle.step(delta, rival.speed, clampf(track.curvature(at) * 9.0, -0.55, 0.55), false, false)
+	rival.vehicle.place_driver(rival.driver, delta)
 
 func _resolve_contacts(delta: float) -> void:
 	for rival in rivals:
@@ -332,6 +333,7 @@ func _reset_grid() -> void:
 	player.rotation.y = track.yaw_at(progress)
 	kart.rotation.z = 0.0
 	kart.step(0.0, 0.0, 0.0, false, false)
+	kart.place_driver(character)
 	for i in rivals.size():
 		var rival := rivals[i]
 		rival.progress = -3.5 if i < 2 else -10.6

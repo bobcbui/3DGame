@@ -4,6 +4,7 @@ const Estate := preload("res://games/princess/princess_world.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
 const Kart := preload("res://games/racing/racing_kart.gd")
+const CAR_LIFT := Vector3.UP * .04
 const Touring := preload("res://engine/vehicles/touring_body.gd")
 const TOURING_SCENE := preload("res://games/harbor/assets/models/car.scn")
 const Inventory := preload("res://scripts/space_inventory.gd")
@@ -75,6 +76,8 @@ func enter_car(game) -> void:
 	if not game._set_crouched(false): return
 	car = true
 	speed = 0.0
+	steer = 0.0
+	drifting = false
 	heading = kart.rotation.y
 	game.combat.clear()
 	game._clear_weapon_input()
@@ -82,7 +85,9 @@ func enter_car(game) -> void:
 	if kart is Touring:
 		kart.show_occupants(true)
 		game.character.hide()
-	game._walk_to(kart.position, heading)
+	# Invert the driving offset before the first pose so quick re-entry cannot lift the kart.
+	game._walk_to(kart.position - CAR_LIFT if kart is Kart else kart.position, heading)
+	if kart is Kart: _step_car(game, 0.)
 	var col: CollisionShape3D = game.player.get_child(0)
 	var capsule := col.shape as CapsuleShape3D
 	capsule.radius = .59
@@ -106,6 +111,17 @@ func leave_car(game) -> void:
 	game._set_capsule(false)
 	game.character.show()
 	game.weapon_hand.visible = not game.indoors
+	if kart is Kart:
+		steer = 0.
+		drifting = false
+		kart.step(0., 0., 0., false, false)
+		# The capsule moved at vehicle speed. Start walking from rest at the exit.
+		var motion = game.character.motion
+		motion.gait = 0.
+		motion.lean = 0.
+		motion.turn = 0.
+		if motion.contact_body == game.player: motion.follow_ground(game.player)
+		game.character.animate(0.)
 
 func select_vehicle(game, id: String,remember:=true) -> void:
 	if car or not COLORS.has(id):
@@ -142,22 +158,22 @@ func drive(axis: Vector2, delta: float) -> Vector3:
 	heading = wrapf(heading - steer * delta * (1.52 if drifting else 1.0) * clampf(absf(speed) * .48, 0.0, 2.75) * signf(speed), -PI, PI)
 	return Vector3(-sin(heading), 0, -cos(heading)) * signf(speed)
 
+func _step_car(game, delta: float) -> void:
+	kart.global_position = game.player.global_position + CAR_LIFT
+	kart.rotation.y = heading
+	if kart is Kart:
+		kart.step(delta, speed, steer, drifting, false)
+		kart.place_driver(game.character)
+	elif kart is Touring:
+		kart.step_wheels(delta, speed, -steer * .39)
+	game.yaw = lerp_angle(game.yaw, heading, 1.0 - exp(-delta * 4.3))
+
 func step(game, delta: float) -> void:
 	_hunt_clock+=delta
 	if car:
 		if not races.has(game.inventory.player_id()) and _near(game.player.global_position,Estate.RACE_SITE,6):
 			request(game,"race_begin")
-		kart.global_position = game.player.global_position + Vector3.UP * .04
-		kart.rotation.y = heading
-		if kart is Kart:
-			kart.step(delta, speed, steer, drifting, false)
-			game.character.position = Vector3(0, .39, 0)
-			game.character.rotation.y = heading
-			game.character.motion.seat_driver(kart.to_global(Kart.WHEEL_CENTER + Vector3.LEFT * .15),
-				kart.to_global(Kart.WHEEL_CENTER + Vector3.RIGHT * .15))
-		elif kart is Touring:
-			kart.step_wheels(delta, speed, -steer * .39)
-		game.yaw = lerp_angle(game.yaw, heading, 1.0 - exp(-delta * 4.3))
+		_step_car(game, delta)
 	if game.room.mode != Room.Mode.GUEST and game.room.mode != Room.Mode.CONNECTING:
 		_step_hunt(game, delta)
 		_step_residents(game,delta)

@@ -1,11 +1,19 @@
 extends Node3D
 
 const Paint := preload("res://scripts/vehicle_paint.gd")
+const DriverPose := preload("res://engine/character/driver_pose.gd")
+const DRIVER_ROOT := Vector3(0, .35, 0)
+const SEAT := Vector3(0, .715, .23)
 const WHEEL_CENTER := Vector3(0, 0.99, -0.34)
+# The baked torus lies in XZ before its -1.25 rad tilt (tests/blender/kart_source.gd).
+const WHEEL_RADIUS := (.127 + .176) * .5
+const WHEEL_TILT := PI * .5 - 1.25
+const STEERING_ARC := .47
 
 var wheels: Array[Node3D] = []
 var front: Array[Node3D] = []
 var jets: Array[MeshInstance3D] = []
+var steering := 0.0
 var _smoke: CPUParticles3D
 
 func build(tint: Color) -> void:
@@ -19,20 +27,25 @@ func build(tint: Color) -> void:
 func step(delta: float, speed: float, steer: float, drifting: bool, boosting: bool) -> void:
 	for wheel in wheels:
 		wheel.rotate_x(-speed * delta / 0.345)
+	var weight := minf(1.0, delta * 13.0) if delta > 0. else 1.
+	steering = lerpf(steering, clampf(steer, -1., 1.), weight)
 	for wheel in front:
-		wheel.rotation.y = lerpf(wheel.rotation.y, -steer * 0.39, minf(1.0, delta * 13.0))
+		wheel.rotation.y = -steering * .39
 	for jet in jets:
 		jet.visible = boosting
 		if boosting:
 			jet.scale.y = 0.92 + sin(float(Time.get_ticks_msec()) * 0.024) * 0.22
 	_smoke.emitting = drifting
 
-func place_driver(driver: MorphAvatar) -> void:
-	driver.position = Vector3(0, 0.36, 0.18)
-	driver.rotation = Vector3(0, PI, 0)
-	driver.scale *= 0.84
-	driver.motion.seat_driver(to_global(WHEEL_CENTER + Vector3.LEFT * 0.151),
-		to_global(WHEEL_CENTER + Vector3.RIGHT * 0.151))
+func place_driver(driver: MorphAvatar, animation_delta := 0.) -> void:
+	# Rival drivers are kart children. Players and guests have separate roots.
+	var local := driver.get_parent_node_3d().global_transform.affine_inverse() * global_transform
+	driver.position = local * DRIVER_ROOT
+	driver.rotation = (local.basis * Basis(Vector3.UP, PI)).get_euler()
+	# Only the race needs a clock here. The estate already advances its avatars.
+	if animation_delta > 0.: driver.animate(animation_delta)
+	var axes := Basis(Vector3.RIGHT, WHEEL_TILT) * Basis(Vector3.BACK, -steering * STEERING_ARC)
+	DriverPose.apply(driver, global_transform, SEAT, Transform3D(axes, WHEEL_CENTER), WHEEL_RADIUS, steering)
 
 func _build_smoke() -> void:
 	var vapor := SphereMesh.new()
