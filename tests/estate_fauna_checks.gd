@@ -52,6 +52,7 @@ func verify() -> void:
 		if kind in Beast.CRESTED:
 			var tag: Array=Beast.Crested.CRESTS[Beast.CRESTED[kind]]
 			assert(beast.visual.has_node(tag[0]) and surfaces.size()>6)
+			assert(beast.visual.find_child("Mantle",true,false) is MeshInstance3D)
 			Beast.Crested.pose(beast.visual,.1,1.5)
 		if kind>=Catalog.LEGACY_COUNT:
 			assert(beast.rig and surfaces.size()>=2)

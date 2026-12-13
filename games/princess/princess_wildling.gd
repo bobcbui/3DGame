@@ -98,6 +98,7 @@ func _ready() -> void:
 		attack_range=attack.RANGE[attack.move]
 	if kind in CRESTED:
 		Crested.attach_crest(visual,CRESTED[kind])
+		Rig.attach_mantle(visual,kind)
 	# Both rock meshes have their origin at the core, not at ground level.
 	if kind in [3,6]:
 		rest_height = .65*visual.scale.y
