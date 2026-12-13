@@ -6,6 +6,7 @@ const Editor := preload("res://scripts/lobby_character_editor.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const TryOn := preload("res://engine/character/pose_preview.gd")
 const Pose := TryOn.Pose
+const Exploration := preload("res://scripts/exploration.gd")
 var editor: Editor
 var menu: PopupMenu
 var runs := 0
@@ -13,7 +14,38 @@ var runs := 0
 func _initialize() -> void:
 	_run.call_deferred()
 
+func _check_world_arc() -> void:
+	var game := Exploration.new()
+	game.player = CharacterBody3D.new()
+	root.add_child(game.player)
+	var original := Engine.physics_ticks_per_second
+	for hz: int in [30, 60, 120]:
+		Engine.physics_ticks_per_second = hz
+		var dt := 1. / hz
+		game.windup_left = dt * .5
+		game.jump_held = true
+		game.player.velocity = Vector3.ZERO
+		var peak := 0.
+		for tick in range(1, hz):
+			game._update_jump(dt)
+			game.player.position.y += game.player.velocity.y * dt
+			var frame := TryOn.jump_at(tick * dt)
+			if game.player.position.y <= 0.:
+				assert(frame.is_zero_approx())
+				break
+			assert(absf(frame.x - game.player.position.y) < .00001)
+			assert(absf(frame.y - game.player.velocity.y) < .00001)
+			peak = maxf(peak, frame.x)
+		game.player.position.y = 0.
+		print("world jump Hz=", hz, " peak (m)=", peak)
+		assert(absf(peak - TryOn.peak_rise() * TryOn.Motion.WORLD_SCALE) < .00001)
+		assert(peak > 1.10 and peak < 1.23)
+	Engine.physics_ticks_per_second = original
+	game.player.free()
+	game.free()
+
 func _run() -> void:
+	_check_world_arc()
 	var path := "user://pose-preview-%d.json" % OS.get_process_id()
 	assert(Profile.write(Profile.defaults(), path) == OK)
 	var hub = Hub.instantiate()
@@ -30,7 +62,7 @@ func _run() -> void:
 		editor._apply_state(state)
 		var data := editor.data.duplicate(true)
 		var previous := editor.undo_stack.size()
-		for hz in [30, 60, 120]:
+		for hz: int in [30, 60, 120]:
 			_exercise(1. / hz, hz)
 		assert(editor.data == data and editor.undo_stack.size() == previous)
 		assert(editor.avatar.settings == data)
@@ -133,9 +165,9 @@ func _exercise(dt: float, hz: int) -> void:
 		editor._process(dt)
 		launch = maxf(launch, actor.motion.anticipation)
 		peak = maxf(peak, actor.position.y)
-		if i * dt > 1.39: impact = maxf(impact, actor.motion.impact)
+		if i * dt > 1.25: impact = maxf(impact, actor.motion.impact)
 	assert(launch > .4 and impact > .7)
-	assert(peak > 2.26 and peak < 2.31)
+	assert(absf(peak - TryOn.peak_rise()) < .012)
 	assert(actor.motion.was_grounded and actor.position.is_zero_approx())
 	assert(is_zero_approx(editor.camera.v_offset))
 	_choose(Pose.RUN)

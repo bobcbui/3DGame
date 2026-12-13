@@ -1481,8 +1481,9 @@ func _focus_avatar(reset_zoom := false) -> void:
 	if view_mode == 2 and fit_action == TryOn.Pose.JUMP:
 		# Keep a stationary floor and the original crown margin throughout
 		# the arc. Half the added height goes on either side of the centre.
-		target_focus += TryOn.PEAK_RISE * .5
-		_base_zoom += TryOn.PEAK_RISE * .5 / tan(deg_to_rad(camera.fov * .5))
+		var half_rise := TryOn.peak_rise() * .5
+		target_focus += half_rise
+		_base_zoom += half_rise / tan(deg_to_rad(camera.fov * .5))
 	target_zoom = clampf(_base_zoom + wheel, 1.5, _zoom_limit())
 
 func _zoom_limit() -> float:

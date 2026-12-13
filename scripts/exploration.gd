@@ -309,7 +309,7 @@ func _physics_process(delta: float) -> void:
 	if is_loading():
 		player.velocity.x = 0.0
 		player.velocity.z = 0.0
-		player.velocity.y = -1.0 if player.is_on_floor() else maxf(-12.0, player.velocity.y - Locomotion.GRAVITY * delta)
+		player.velocity.y = -1.0 if player.is_on_floor() else maxf(-12.0, player.velocity.y - 20.0 * delta)
 		player.move_and_slide()
 		return
 	var axis := _movement_axis()
@@ -424,10 +424,7 @@ func _update_jump(delta: float) -> void:
 			jumped.emit()
 			return
 	if not player.is_on_floor():
-		var gravity := 30.0
-		if player.velocity.y > 0.0:
-			gravity = 23.0 if jump_held else 48.0
-		player.velocity.y -= gravity * delta
+		player.velocity.y = Locomotion.jump_velocity(player.velocity.y, jump_held, delta)
 
 func _update_camera(delta: float) -> void:
 	if first_person:
