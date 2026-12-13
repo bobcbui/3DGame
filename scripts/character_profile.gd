@@ -4,6 +4,7 @@ const SAVE_PATH := "user://character.json"
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const Collection := preload("res://scripts/cosmetic_collection.gd")
 const FORMAT := "morph-character"
+const SAVE_VERSION := 2
 const MAX_NAME_LENGTH := 24
 const GENDERS := ["female", "male"]
 const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
@@ -320,7 +321,9 @@ static func read_record(path: String) -> Dictionary:
 	return json.data if json.data is Dictionary else {}
 
 static func appearances(path: String = SAVE_PATH) -> Dictionary:
-	var record := read_record(path)
+	return _record_appearances(read_record(path))
+
+static func _record_appearances(record: Dictionary) -> Dictionary:
 	var result := {}
 	if not _is_profile_record(record):
 		return result
@@ -335,16 +338,75 @@ static func appearances(path: String = SAVE_PATH) -> Dictionary:
 		result[active.gender] = active
 	return result
 
+static func _saved_appearance_status(raw: Variant, slot := "") -> Error:
+	if not raw is Dictionary or raw.is_empty():
+		return ERR_FILE_CORRUPT
+	var gender: Variant = raw.get("gender", "female" if slot.is_empty() else slot)
+	if not gender is String or (not slot.is_empty() and gender != slot):
+		return ERR_FILE_CORRUPT
+	if gender not in GENDERS:
+		return ERR_FILE_UNRECOGNIZED
+	var schema := defaults(gender)
+	var recognized := false
+	for key in schema:
+		if not raw.has(key):
+			continue
+		recognized = true
+		var value: Variant = raw[key]
+		if schema[key] is float or schema[key] is int:
+			if not (value is int or value is float) or not is_finite(value):
+				return ERR_FILE_CORRUPT
+		elif typeof(value) != typeof(schema[key]):
+			return ERR_FILE_CORRUPT
+	if not recognized:
+		return ERR_FILE_UNRECOGNIZED
+	for item in raw.get("wardrobe", {}).values():
+		if not item is String:
+			return ERR_FILE_CORRUPT
+	return OK
+
+static func _overwrite_status(record: Dictionary) -> Error:
+	# Existing profiles may predate both header fields. Reading is tolerant,
+	# but replacing a file requires a known schema and intact character slots.
+	if not record.get("format", FORMAT) is String:
+		return ERR_FILE_CORRUPT
+	if not _is_profile_record(record):
+		return ERR_FILE_UNRECOGNIZED
+	var version: Variant = record.get("version", 1)
+	if not (version is int or version is float) or not is_finite(version) or floorf(version) != version:
+		return ERR_FILE_CORRUPT
+	if version < 1 or version > SAVE_VERSION:
+		return ERR_FILE_UNRECOGNIZED
+	var status := _saved_appearance_status(record.get("character"))
+	if status != OK:
+		return status
+	var stored: Variant = record.get("appearances", {})
+	if not stored is Dictionary:
+		return ERR_FILE_CORRUPT
+	for slot in stored:
+		if slot not in GENDERS:
+			return ERR_FILE_UNRECOGNIZED
+		status = _saved_appearance_status(stored[slot], slot)
+		if status != OK:
+			return status
+	return OK
+
 static func write(character: Dictionary, path: String = SAVE_PATH, drafts := {}) -> Error:
-	var previous := appearances(path)
+	var record := {}
+	if FileAccess.file_exists(path):
+		record = read_record(path)
+		var status := _overwrite_status(record)
+		if status != OK:
+			return status
+	var previous := _record_appearances(record)
+	var owned := Collection.owned(path, {})
+	var inherited: Array[String] = []
 	for saved: Dictionary in previous.values():
 		for id: String in saved.wardrobe.values():
-			if Collection.SOURCES.has(id):
-				var error := Collection.grant(path, id)
-				if error != OK and error != ERR_ALREADY_EXISTS:
-					return error
+			if Collection.SOURCES.has(id) and not owned.has(id):
+				owned[id] = true
+				inherited.append(id)
 	var current := validate(character)
-	var owned := Collection.owned(path,{})
 	for gender: String in GENDERS:
 		var draft: Variant = current if gender == current.gender else drafts.get(gender)
 		if not draft is Dictionary:
@@ -354,7 +416,13 @@ static func write(character: Dictionary, path: String = SAVE_PATH, drafts := {})
 			if not owned.has(id):
 				return ERR_UNAUTHORIZED
 		previous[gender] = appearance
-	return write_record({"format": FORMAT, "version": 2, "character": current, "appearances": previous}, path)
+	# Only migrate old worn cosmetics after every draft has passed validation.
+	for id in inherited:
+		var error := Collection.grant(path, id)
+		if error != OK and error != ERR_ALREADY_EXISTS:
+			return error
+	record.merge({"format": FORMAT, "version": SAVE_VERSION, "character": current, "appearances": previous}, true)
+	return write_record(record, path)
 
 static func write_record(record: Dictionary, path: String) -> Error:
 	var temp_path := "%s.%d.tmp" % [path, OS.get_process_id()]
