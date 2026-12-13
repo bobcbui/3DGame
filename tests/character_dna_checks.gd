@@ -4,6 +4,7 @@ const DNA := preload("res://scripts/character_dna.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 
 func _initialize() -> void:
+	_check_input_types()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4824
 	for gender: String in Profile.GENDERS:
@@ -39,3 +40,36 @@ func _initialize() -> void:
 				assert(DNA.decode(packet.merged(invalid, true)).is_empty())
 	print("Character DNA: 40 JSON round trips, schema and catalog checks passed")
 	quit()
+
+func _check_input_types() -> void:
+	var male := Profile.defaults("male")
+	male.merge(Profile.hair_choice("male", 18), true)
+	male.merge(Profile.face_choice("male", 1), true)
+	male.wardrobe = {"top": "cream_knit", "pants": "denim"}
+	var packet: Dictionary = JSON.parse_string(JSON.stringify(DNA.encode(male, 503)))
+	assert(DNA.decode(packet) == male)
+	# Invalid headers reject the entire packet. Invalid optional fields
+	# only discard the bad value, never the rest of the player's appearance.
+	var malformed: Array = JSON.parse_string('[null, true, "1", [], {}, 1.5]')
+	for value in malformed:
+		for key: String in ["version", "asset_version", "style"]:
+			var bad := packet.duplicate()
+			bad[key] = value
+			assert(DNA.decode(bad).is_empty())
+		var profile := {"gender":value, "name":[], "hair_style":[], "wardrobe":false}
+		assert(Profile.validate(profile) == Profile.defaults())
+		assert(Profile.fit_style(profile) == 0)
+		assert(Profile.chest_size(profile) == Profile.CHEST_CUPS.C)
+	for value in [null, false, "1", [], {}, INF, NAN]:
+		var partial := {"gender":"male", "body_height":value, "bangs":value, "hair_style":18, "jaw":59}
+		assert(Profile.height_factor(partial) == 1.0)
+		assert(Profile.fit_style({"bangs":value}) == 0)
+		var cleaned := Profile.validate(partial)
+		assert(cleaned.gender == "male" and cleaned.hair_style == 18 and cleaned.jaw == 59)
+	var path := "user://dna_input_%d.json" % OS.get_process_id()
+	assert(Profile.write_record({"format":[], "character":male}, path) == OK)
+	assert(Profile.read(path).is_empty() and Profile.appearances(path).is_empty())
+	assert(Profile.write_record({"character":{"bangs":1, "name":"青璃"}}, path) == OK)
+	var legacy := Profile.read(path)
+	assert(legacy.gender == "female" and legacy.name == "青璃" and legacy.outfit_base == 1 and legacy.hair_style == 1)
+	DirAccess.remove_absolute(path)

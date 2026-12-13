@@ -195,30 +195,38 @@ static func build_choice(gender: String, index: int) -> Dictionary:
 	var shape: Array = builds[index]
 	return {"chest_size":float(shape[0]), "hip_size":float(shape[1]), "body_build":float(shape[2])}
 
+static func _is_male(character: Dictionary) -> bool:
+	var gender: Variant = character.get("gender")
+	return gender is String and gender == "male"
+
 static func fit_style(character: Dictionary) -> int:
 	# Old profiles tied the uniform to the straight fringe. Resolve that once
 	# when loading, so later hair edits cannot replace the whole rig.
-	if character.get("gender") == "male":
+	if _is_male(character):
 		return 1
 	var value: Variant = character.get("outfit_base")
 	if (value is int or value is float) and (value == 0 or value == 1):
 		return int(value)
-	return 1 if character.get("bangs") == 1 else 0
+	var bangs: Variant = character.get("bangs")
+	return 1 if (bangs is int or bangs is float) and bangs == 1 else 0
 
 static func height_factor(character: Dictionary) -> float:
-	return 1.0 + (float(character.get("body_height", 50.0)) - 50.0) * 0.003
+	var height: Variant = character.get("body_height")
+	if not (height is float or height is int) or not is_finite(height):
+		return 1.0
+	return 1.0 + (clampf(height, 0.0, 100.0) - 50.0) * 0.003
 
 static func chest_size(character: Dictionary) -> float:
 	var value: Variant = character.get("chest_size")
 	if (value is float or value is int) and is_finite(float(value)):
 		return clampf(float(value), CHEST_CUPS.A, CHEST_CUPS.E)
-	return 13.0 if character.get("gender") == "male" else CHEST_CUPS.C
+	return 13.0 if _is_male(character) else CHEST_CUPS.C
 
 static func clean_name(value: String) -> String:
 	return value.replace("\n", " ").replace("\r", "").replace("\t", " ").strip_edges().left(MAX_NAME_LENGTH)
 
 static func validate(character: Dictionary) -> Dictionary:
-	var profile := defaults("male" if character.get("gender") == "male" else "female")
+	var profile := defaults("male" if _is_male(character) else "female")
 	for key in profile:
 		var value: Variant = character.get(key)
 		var numeric := value is float or value is int
@@ -292,9 +300,14 @@ static func seeded_character(id: String, overrides: Dictionary) -> Dictionary:
 	npc.erase("outfit_base") # Preserve seeded actors' original clothing unless explicitly overridden.
 	return validate(npc.merged(overrides, true))
 
+static func _is_profile_record(record: Dictionary) -> bool:
+	# Profiles saved before the format tag was added are still readable.
+	var tag: Variant = record.get("format", FORMAT)
+	return tag is String and tag == FORMAT
+
 static func read(path: String = SAVE_PATH) -> Dictionary:
 	var record := read_record(path)
-	if record.get("format", FORMAT) == FORMAT and record.get("character") is Dictionary:
+	if _is_profile_record(record) and record.get("character") is Dictionary:
 		return validate(record.character)
 	return {}
 
@@ -309,7 +322,7 @@ static func read_record(path: String) -> Dictionary:
 static func appearances(path: String = SAVE_PATH) -> Dictionary:
 	var record := read_record(path)
 	var result := {}
-	if record.get("format", FORMAT) != FORMAT:
+	if not _is_profile_record(record):
 		return result
 	var stored: Variant = record.get("appearances")
 	if stored is Dictionary:
@@ -348,7 +361,7 @@ static func write_record(record: Dictionary, path: String) -> Error:
 	var file := FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	file.store_string(JSON.stringify(record, "\t", true, record.get("format") == FORMAT))
+	file.store_string(JSON.stringify(record, "\t", true, record.has("format") and _is_profile_record(record)))
 	file.flush()
 	var result := file.get_error()
 	file.close()

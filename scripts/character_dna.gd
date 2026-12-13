@@ -27,7 +27,16 @@ static func _group(key: String) -> String:
 	return "hair" if key in HAIR else "face"
 
 static func decode(packet: Dictionary) -> Dictionary:
-	if packet.get("version") != VERSION or packet.get("asset_version") != ASSET_VERSION or packet.get("style") != "anime":
+	# JSON reads whole numbers as floats. Check types before comparing
+	# unrelated Variants, which would abort the script on malformed input.
+	var version: Variant = packet.get("version")
+	var assets: Variant = packet.get("asset_version")
+	var style: Variant = packet.get("style")
+	if not (version is int or version is float) or version != VERSION:
+		return {}
+	if not (assets is int or assets is float) or assets != ASSET_VERSION:
+		return {}
+	if not style is String or style != "anime":
 		return {}
 	for group: String in ["body", "hair", "face", "clothing"]:
 		if not packet.get(group) is Dictionary: return {}
