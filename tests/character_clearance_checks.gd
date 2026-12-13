@@ -10,6 +10,7 @@ var stage := Node3D.new()
 var samples := 0
 var max_error := 0.
 var max_hand := 0.
+var max_forearm := 0.
 
 func _initialize() -> void:
 	create_timer(12.).timeout.connect(func(): quit(1))
@@ -26,8 +27,9 @@ func _run() -> void:
 	assert(samples > 100)
 	assert(max_error < .0005, "contact mesh differs from visible skin")
 	assert(max_hand < .012, "hand clearance at rest or in stride")
-	print("CHARACTER_CLEARANCE_OK vertices=%d max_skin_mm=%.3f max_hand_mm=%.3f" %
-		[samples, max_error * 1000., max_hand * 1000.])
+	assert(max_forearm < .003, "forearm clearance after wrist adjustment")
+	print("CHARACTER_CLEARANCE_OK vertices=%d max_skin_mm=%.3f max_hand_mm=%.3f max_forearm_mm=%.3f" %
+		[samples, max_error * 1000., max_hand * 1000., max_forearm * 1000.])
 	quit()
 
 func _check(base: String, native: bool) -> void:
@@ -50,7 +52,8 @@ func _check(base: String, native: bool) -> void:
 			{"wardrobe":{}},
 			{"wardrobe":{"top":"night_jacket", "pants":"jogger"}},
 			{"wardrobe":FULL},
-			{"body_build":100., "hip_size":100.}]:
+			{"body_build":100., "hip_size":100.},
+			{"wardrobe":{"pants":"cargo"}}]:
 		profile.merge(change, true)
 		actor.build(Profile.validate(profile))
 		actor.animate(STEP)
@@ -78,6 +81,14 @@ func _check_hands(actor: MorphAvatar) -> void:
 		var hit: Vector2 = motion.outfit.contact_nearby(points, limb.probe_radii, -limb.side)
 		assert(hit.is_finite())
 		max_hand = maxf(max_hand, hit.x * rig.global_basis.y.length())
+		# Sample the final joint locations, after hand and sleeve corrections.
+		var elbow := hip * rig.get_bone_global_pose(limb.elbow).origin
+		var forearm := PackedVector3Array()
+		for t: float in motion.FOREARM_SAMPLES:
+			forearm.append(elbow.lerp(points[0], t))
+		var arm_hit: Vector2 = motion.outfit.contact_nearby(forearm, motion.forearm_radii, -limb.side)
+		assert(arm_hit.is_finite())
+		max_forearm = maxf(max_forearm, arm_hit.x * rig.global_basis.y.length())
 
 func _check_mesh(actor: MorphAvatar) -> void:
 	var rig := actor.skeleton

@@ -437,8 +437,9 @@ func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delt
 	# Move clear immediately. Ease back into the original swing after the skirt passes.
 	limb.outward_shift = maxf(needed, lerpf(limb.outward_shift, needed, release))
 	var offset := hips.basis * Vector3(outward * limb.outward_shift, lift, 0)
-	if offset.length_squared() < 0.000001:
-		return
+	# Preserve tiny lifts that released a much larger edge contact.
+	var small := offset.length_squared() < .000001
+	if small and hit.x <= .001: return
 	var upper := elbow.origin - shoulder.origin
 	var forearm := hand.origin - elbow.origin
 	var target := hand.origin + offset - shoulder.origin
@@ -448,7 +449,7 @@ func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delt
 	var back := hips.basis.z.slide(old_axis).normalized()
 	# Fade the elbow bias as a gesturing hand clears the garment. A fixed
 	# pole offset would snap the elbow when the last millimetre releases.
-	var bias := .025
+	var bias := 0. if small else .025
 	if _gesture_pose.has(limb.arm) and combat.weight == 0.:
 		bias *= smoothstep(.001, .02, offset.length())
 	var bend := Quaternion(old_axis, axis) * (upper.slide(old_axis) + back * bias).normalized()
@@ -509,6 +510,25 @@ func _clear_forearm(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, del
 	rig.set_bone_pose_rotation(limb.elbow, upper_rotation.inverse() * lower_rotation)
 	rig.set_bone_pose_rotation(limb.hand, lower_rotation.inverse() * hand.basis.get_rotation_quaternion())
 	_clear_fingertips(limb, hips, hip_inverse)
+	# Finger clearance and the elbow arc can leave the cuff against the hem.
+	# Query the final limb once on a free swing, leaving authored
+	# poses and transitions alone. The press solver has finished with touch.
+	if needed <= .008 or _shown_gesture != Gesture.REST:
+		return
+	if combat.weight > 0. or _holds_right_weapon():
+		return
+	start = hip_inverse * rig.get_bone_global_pose(limb.elbow).origin
+	end = hip_inverse * rig.get_bone_global_pose(limb.hand).origin
+	for i in FOREARM_SAMPLES.size():
+		points[i] = start.lerp(end, FOREARM_SAMPLES[i])
+	var gap := outfit.contact_nearby(points, forearm_radii, outward, PackedFloat32Array(), limb.touch).x
+	if gap <= .0008:
+		return
+	var height := maxf(.12, (hip_inverse * shoulder.origin).y - limb.touch.position.y)
+	var adjust := minf(.033, atan2(gap + .0008, height))
+	var axis := rig.get_bone_global_pose(limb.arm).basis.inverse() * hips.basis.z
+	var correction := Quaternion(axis.normalized(), outward * adjust)
+	rig.set_bone_pose_rotation(limb.arm, rig.get_bone_pose_rotation(limb.arm) * correction)
 
 func _gait_sample(track: int) -> Vector3:
 	if run_blend >= 1.0:
