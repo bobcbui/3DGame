@@ -130,6 +130,8 @@ var _energy_value: Label
 var _health_meter: ProgressBar
 var _energy_meter: ProgressBar
 var _page_panel: PanelContainer
+var _page_content: HBoxContainer
+var _beast_view: PanelContainer
 var _page_title: Label
 var _page_body: VBoxContainer
 var _skill_slots: Array[HotbarSlot] = []
@@ -806,7 +808,12 @@ func _journal_box() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	stack.add_child(scroll)
+	scroll.size_flags_horizontal = SIZE_EXPAND_FILL
+	_page_content = HBoxContainer.new()
+	_page_content.size_flags_vertical = SIZE_EXPAND_FILL
+	_page_content.add_theme_constant_override("separation",18)
+	stack.add_child(_page_content)
+	_page_content.add_child(scroll)
 	_page_body = _column(8)
 	_page_body.size_flags_horizontal = SIZE_EXPAND_FILL
 	scroll.add_child(_page_body)
@@ -815,6 +822,11 @@ func _journal_box() -> void:
 	_place(_page_panel, Vector2(-306, -218), Vector2(612, 436))
 
 func present(page: String, title: String, line: String, journal: Journal, indoors: bool, combat: Combat) -> void:
+	if page != "bestiary" and is_instance_valid(_beast_view):
+		_page_content.remove_child(_beast_view)
+		_beast_view.queue_free()
+		_beast_view = null
+		_place(_page_panel,Vector2(-306,-218),Vector2(612,436))
 	overlay.visible = not page.is_empty()
 	dialogue.visible = page == "talk"
 	menu.visible = page == "menu"

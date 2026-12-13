@@ -50,10 +50,38 @@ func run() -> void:
 			var kind := int(str(tile.name).trim_prefix("Species"))
 			assert(preview.texture.region==Rect2(Beast.Fauna.portrait_rect(kind)))
 			assert(tile.get_global_rect().end.x<=game.hud._page_panel.get_global_rect().end.x)
+		var view = game.hud._beast_view
+		assert(view.view.own_world_3d and view.actor and view.actor.kind==view.kind)
+		if i==0:
+			assert(view.kind==Beast.Fauna.DEW_SLIME)
+			await photo("guide-0")
+			var fox := game.hud._page_body.find_child("Species11",true,false) as Button
+			fox.mouse_entered.emit()
+			await frames(14)
+			assert(view.kind==11 and view.actor.visual)
+			var home: Transform3D = view.camera.transform
+			var button := InputEventMouseButton.new()
+			button.button_index = MOUSE_BUTTON_LEFT
+			button.pressed = true
+			view.lens.gui_input.emit(button)
+			var drag := InputEventMouseMotion.new()
+			drag.relative = Vector2(95,15)
+			view.lens.gui_input.emit(drag)
+			assert(not view.camera.transform.is_equal_approx(home))
+			var span: float = view.camera.size
+			button.button_index = MOUSE_BUTTON_WHEEL_UP
+			view.lens.gui_input.emit(button)
+			assert(view.camera.size<span)
+			button.button_index = MOUSE_BUTTON_LEFT
+			button.double_click = true
+			view.lens.gui_input.emit(button)
+			assert(view.camera.transform.is_equal_approx(home))
+			await frames(2)
+			await photo("guide-fox")
 		if i==3 or i==4: await photo("guide-%d"%i)
 	assert(seen.size()==Beast.SPECIES.size())
 	press("Species47")
-	assert(game._page=="quest")
+	assert(game._page=="quest" and game.hud._beast_view==null)
 	press("OpenBestiary")
 	press("Region3")
 	press("Species6")

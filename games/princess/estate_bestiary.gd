@@ -5,6 +5,7 @@ const Herds := preload("res://games/princess/estate_herds.gd")
 const Geo := Herds.Geo
 const Beast := Herds.Wildling
 const Fauna := Beast.Fauna
+const Preview := preload("res://games/princess/estate_beast_view.gd")
 const Trials := preload("res://games/princess/estate_dungeons.gd")
 const Portraits := preload("res://games/princess/assets/fauna/portraits.webp")
 const COLORS := [Color("abe3d2"),Color("d2c0ff"),Color("ffd78b")]
@@ -12,6 +13,13 @@ const LEGACY_ACTIONS := ["受惊逃逸","扑咬","近身撕咬","岩击","冲撞
 
 static func panel(game, section := -1) -> void:
 	var hud=game.hud
+	if not is_instance_valid(hud._beast_view):
+		hud._beast_view = Preview.new()
+		hud._page_content.add_child(hud._beast_view)
+		hud._page_content.move_child(hud._beast_view,0)
+	var extent := Vector2(1060,704).min(hud.size-Vector2(50,48))
+	hud._beast_view.custom_minimum_size.x = clampf(extent.x-630,250,402)
+	hud._place(hud._page_panel,-extent*.5,extent)
 	var body: VBoxContainer=hud._page_body
 	var scroll:=body.get_parent() as ScrollContainer
 	scroll.scroll_vertical=0
@@ -35,10 +43,10 @@ static func panel(game, section := -1) -> void:
 		tab.name="Region%d"%i
 		tabs.add_child(tab)
 	var dungeon:=section==Geo.NAMES.size()
-	var tip: String="Lv.20 开放　·　点选首领返回手记，选择对应副本挑战" if dungeon else Geo.region_title(section)+"　·　点选野怪标记出没地点，室外按 M 查看"
+	var tip: String="Lv.20 开放　·　悬停预览，点击首领返回手记选择副本" if dungeon else Geo.region_title(section)+"　·　悬停预览，点击标记地点，室外按 M 查看"
 	body.add_child(hud._paragraph(tip,13))
 	var grid:=GridContainer.new()
-	grid.columns=2
+	grid.columns=2 if extent.x>=820 else 1
 	grid.add_theme_constant_override("h_separation",8)
 	grid.add_theme_constant_override("v_separation",6)
 	body.add_child(grid)
@@ -46,7 +54,9 @@ static func panel(game, section := -1) -> void:
 		for run: Dictionary in Trials.RUNS:
 			var chief: int=run.waves[-1][0]
 			grid.add_child(_entry(hud,chief,counts,run.name,hud.page_requested.emit.bind("quest")))
+		_preview(hud._beast_view,Trials.RUNS[0].waves[-1][0],counts)
 		return
+	var first := -1
 	var locations: Dictionary=game.activities.herds.habitats.duplicate()
 	locations[6]=Geo.CAMPS[3]
 	for tier in [Fauna.Tier.BOSS,Fauna.Tier.ELITE,Fauna.Tier.COMMON]:
@@ -57,15 +67,26 @@ static func panel(game, section := -1) -> void:
 			if kind==6: subtitle+=" · 营地追踪"
 			for row: Array in Herds.GUARDIANS.values():
 				if row[1]==kind: subtitle+=" · Lv.%d"%row[2]
+			if first<0 or Fauna.is_slime(kind): first = kind
 			grid.add_child(_entry(hud,kind,counts,subtitle,_mark.bind(game,kind,point)))
+	if first>=0: _preview(hud._beast_view,first,counts)
+
+static func _move_label(kind: int) -> String:
+	return LEGACY_ACTIONS[kind] if kind<Fauna.LEGACY_COUNT else Beast.MovePattern.NAMES[Fauna.SPECIES[kind][5]]
+
+static func _preview(view: Preview,kind: int,counts: Dictionary) -> void:
+	view.display(kind,_move_label(kind),int(counts.get(str(kind),0)),COLORS[Fauna.tier(kind)])
 
 static func _entry(hud,kind: int,counts: Dictionary,subtitle: String,callback: Callable) -> Button:
 	var row: Array=Fauna.SPECIES[kind]
-	var move: String=LEGACY_ACTIONS[kind] if kind<Fauna.LEGACY_COUNT else Beast.MovePattern.NAMES[row[5]]
+	var move := _move_label(kind)
 	var total:=int(counts.get(str(kind),0))
 	var card: Button=hud.button("","",callback)
 	hud.Style.hud_button_skin(card,false)
 	card.name="Species%d"%kind
+	var view: Preview = hud._beast_view
+	card.mouse_entered.connect(view.hover.bind(_preview.bind(view,kind,counts)))
+	card.mouse_exited.connect(view.cancel_hover)
 	card.custom_minimum_size=Vector2(236,76)
 	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	card.focus_mode=Control.FOCUS_NONE
