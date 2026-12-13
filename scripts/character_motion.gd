@@ -52,6 +52,7 @@ var apex := 0.0
 var descent := 0.0
 var lead_side := 1.0
 var was_grounded := true
+var _last_vertical_speed := 0.
 var fall_speed := 0.0
 var landing_age := 1.0
 var impact := 0.0
@@ -221,7 +222,9 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key :=
 				pending.resize(pending.size() - 1)
 				panel_by_joint[joint] = panel
 				pending.append_array(rig.get_bone_children(joint))
-	advance(0.0, 0.0, true, 0.0, 0.0)
+	# Refit the new skeleton at the last sampled phase. A synthetic
+	# grounded tick here would trigger a landing even while paused.
+	advance(0., gait, was_grounded, _last_vertical_speed, 0.)
 
 func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, turn_rate: float, crouch := 0.0, floor_normal := Vector3.UP) -> void:
 	elapsed += delta
@@ -609,6 +612,7 @@ func follow_ground(body: CharacterBody3D) -> void:
 	_last_support_origin = Vector3.INF
 
 func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
+	_last_vertical_speed = vertical_speed
 	if not grounded:
 		if was_grounded:
 			# Keep whichever leg was already leading when the feet leave the ground.

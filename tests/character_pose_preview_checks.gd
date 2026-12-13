@@ -47,11 +47,27 @@ func _run() -> void:
 	_step(1. / 60., 54)
 	assert(absf(angle_difference(editor.avatar.rotation.y, -PI / 4.)) < .001)
 	assert(is_equal_approx(editor.camera.v_offset, lift))
-	# Refit the same skeleton and compare without advancing the jump.
+	# Switching templates or comparing with the original must not register
+	# a landing while the character is suspended at the top of an arc.
+	var air_time: float = editor.avatar.motion.air_time
+	var landing_age: float = editor.avatar.motion.landing_age
+	var old_rig := editor.avatar.skeleton.get_instance_id()
+	assert(not editor.avatar.motion.was_grounded)
+	editor._set_gender("female")
+	assert(editor.avatar.skeleton.get_instance_id() != old_rig)
+	assert(not editor.avatar.motion.was_grounded)
+	old_rig = editor.avatar.skeleton.get_instance_id()
 	editor._apply_state(editor.data.merged({"wardrobe":{"top":"mint_jacket"}}, true))
 	editor.compare_button.button_down.emit()
+	assert(editor.avatar.skeleton.get_instance_id() != old_rig)
+	assert(not editor.avatar.motion.was_grounded)
+	assert(is_equal_approx(editor.avatar.motion.air_time, air_time))
+	assert(is_equal_approx(editor.avatar.motion.landing_age, landing_age))
 	_step(1. / 60., 15)
 	editor.compare_button.button_up.emit()
+	assert(not editor.avatar.motion.was_grounded)
+	assert(is_equal_approx(editor.avatar.motion.air_time, air_time))
+	assert(is_equal_approx(editor.avatar.motion.landing_age, landing_age))
 	assert(editor.fit_paused and is_equal_approx(editor.avatar.position.y, lift))
 	_click(editor.SHADE_ID)
 	tabs.current_tab = hub.LobbyTab.GAMES
@@ -106,7 +122,9 @@ func _exercise(dt: float, hz: int) -> void:
 	_step(dt, hz)
 	assert(is_equal_approx(editor.fit_clock, .5) and rig.get_bone_pose(actor.motion.limbs[0].thigh) == hold)
 	_click(editor.SLOW_ID)
+	var ground_zoom := editor.target_zoom
 	_choose(Pose.JUMP)
+	assert(editor.target_zoom > ground_zoom + 3.)
 	assert(not editor.fit_paused and not editor.fit_slow)
 	var peak := 0.
 	var launch := 0.
@@ -119,6 +137,9 @@ func _exercise(dt: float, hz: int) -> void:
 	assert(launch > .4 and impact > .7)
 	assert(peak > 2.26 and peak < 2.31)
 	assert(actor.motion.was_grounded and actor.position.is_zero_approx())
+	assert(is_zero_approx(editor.camera.v_offset))
+	_choose(Pose.RUN)
+	assert(is_equal_approx(editor.target_zoom, ground_zoom))
 	_choose(Pose.IDLE)
 	assert(is_equal_approx(editor.target_zoom, distance) and editor.view_mode == 1)
 	_choose(Pose.RAISE)
