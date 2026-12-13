@@ -1206,6 +1206,7 @@ func _start_compare() -> void:
 	if comparing or wardrobe_tools.visible:
 		return
 	comparing = true
+	avatar.prepare_portrait()
 	avatar.build(reference_face)
 	_focus_avatar()
 	compare_button.text = "查看原貌中"
@@ -1269,6 +1270,7 @@ func _restore_state(state: Dictionary) -> void:
 	_end_compare()
 	var switched_gender: bool = data.gender != state.gender
 	if switched_gender:
+		avatar.prepare_portrait()
 		displayed_cut = -1
 		appearance_drafts[data.gender] = data.duplicate(true)
 	data = state.duplicate(true)
@@ -1562,6 +1564,7 @@ func _open_library() -> void:
 	saved_dialog.popup_centered(Vector2i(560, 240))
 
 func _capture_portrait() -> void:
+	avatar.prepare_portrait()
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()
 	var error := _save_portrait_png(image, "user://portrait.png")

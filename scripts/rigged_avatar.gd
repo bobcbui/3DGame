@@ -215,6 +215,17 @@ func _apply_expression() -> void:
 	expression_face.set_blend_shape_value(2, maxf(arch, 0.0) * 0.55)
 	expression_face.set_blend_shape_value(3, maxf(-arch, 0.0) * 0.48)
 
+func prepare_portrait() -> void:
+	# A paused comparison or a saved still should show the authored lids and
+	# brows, even if the player pressed the button during a blink. Leave the
+	# next interval and the walking/gesture animation untouched.
+	if _next_blink - _blink_clock < .35:
+		_blink_clock = 0.
+		_next_blink = maxf(.8, _next_blink)
+	if _blink_amount > 0.:
+		_blink_amount = 0.
+		_apply_expression()
+
 func _advance_blink(delta: float) -> void:
 	var previous_phase := _blink_clock - _next_blink
 	_blink_clock += delta
