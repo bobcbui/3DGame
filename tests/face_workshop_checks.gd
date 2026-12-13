@@ -41,13 +41,21 @@ func _check() -> void:
 	assert(studio.data == first_page and not studio.parameters.find_child("HairChoice1",true,false).visible)
 	var last := studio.parameters.find_child("HairChoice19",true,false) as Button
 	assert(last.visible and last.icon is AtlasTexture)
+	var last_icon := last.icon
+	_check_hair_color(studio)
+	assert(studio.hair_page == 1 and last.visible and studio.data == first_page)
 	last.pressed.emit()
 	assert(studio.hair_page == 1 and studio.data.hair_style == 19)
+	assert(last.get_theme_stylebox("normal").border_width_top == 2)
+	assert(last.get_theme_color("icon_normal_color") == Color.WHITE)
 	assert(studio.avatar.hair_accessory.strands.mesh.get_surface_count() == 1)
 	studio._undo()
 	assert(studio.hair_page == 0 and studio.data == first_page)
+	assert(not last.visible and last.get_theme_stylebox("normal").border_width_top == 1)
 	studio._redo()
 	assert(studio.hair_page == 1 and studio.data.hair_style == 19)
+	assert(studio.parameters.find_child("HairChoice19", true, false) == last and last.icon == last_icon)
+	assert(last.visible and last.get_theme_stylebox("normal").border_width_top == 2)
 	studio._reset_category()
 	assert(studio.data.hair_style == 0 and studio.data.wardrobe == original.wardrobe)
 	var hair := studio.parameters.find_child("HairChoice1", true, false) as Button
@@ -86,10 +94,14 @@ func _check() -> void:
 	(studio.parameters.find_child("FaceChoice1",true,false) as Button).pressed.emit()
 	assert(studio.data.jaw == Profile.face_choice("male",1).jaw and studio.avatar.masculine)
 	studio._select_category(Studio.Pane.HAIR)
-	(studio.parameters.find_child("HairChoice2",true,false) as Button).pressed.emit()
+	var male_hair := studio.parameters.find_child("HairChoice2",true,false) as Button
+	assert(male_hair.icon.atlas == Studio.HAIR_PORTRAITS.male and male_hair.text == Profile.hair_styles("male")[2])
+	male_hair.pressed.emit()
 	assert(studio.data.bangs == 2 and studio.data.jaw == Profile.face_choice("male",1).jaw)
 	studio._set_gender("female")
 	assert(studio.data == studio.reference_face and not studio.avatar.masculine)
+	var female_hair := studio.parameters.find_child("HairChoice2",true,false) as Button
+	assert(female_hair.icon.atlas == Studio.HAIR_PORTRAITS.female and female_hair.text == Profile.hair_styles("female")[2])
 	for style in [0, 1]:
 		var profile := Profile.defaults()
 		profile.outfit_base = style
@@ -134,6 +146,18 @@ func _check() -> void:
 	studio.free()
 	print("MORPH_FACE_WORKSHOP_OK: face and hair presets, gender drafts, undo, legacy save, facial rigs and body controls")
 	quit()
+
+func _check_hair_color(studio: Studio) -> void:
+	var panel := studio.parameters
+	var old := studio.hair_swatches.get_child(0) as Button
+	var next := studio.hair_swatches.get_child(3) as Button
+	assert(old.icon != null and next.icon == null)
+	next.pressed.emit()
+	assert(studio.data.hair_color == Studio.HAIR_COLORS[3] and studio.avatar.settings == studio.data)
+	assert(old.icon == null and next.icon != null and next.get_theme_stylebox("normal").border_width_top == 2)
+	studio._undo()
+	assert(studio.parameters == panel and old.icon != null and next.icon == null)
+	assert(next.get_theme_stylebox("normal").border_width_top == 1)
 
 func _check_unchanged_edits(studio: Studio) -> void:
 	# Undo just returned to preset 4 with a body change still available to redo.

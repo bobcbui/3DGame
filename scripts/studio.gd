@@ -106,6 +106,7 @@ var reference_face: Dictionary
 var comparing := false
 var compare_button: Button
 var hair_pages: HBoxContainer
+var hair_swatches: HBoxContainer
 var hair_page := 0
 var displayed_cut := -1
 var dragging := false
@@ -410,6 +411,7 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	parameter_scroll.name = "AppearanceParameters"
 	parameter_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	parameter_scroll.follow_focus = true
+	parameter_scroll.resized.connect(_arrange_hair_cards)
 	parameter_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	face_tools.add_child(parameter_scroll)
 	panel_host = VBoxContainer.new()
@@ -798,22 +800,31 @@ func _build_world() -> void:
 
 func _rebuild_parameters() -> void:
 	hair_pages.visible = category == Pane.HAIR
-	category_heading.text = CATEGORIES[category][0]
+	var values := [data.gender]
 	if category == Pane.HAIR:
+		# The portrait atlas and callbacks depend only on gender. Selection,
+		# page and colour can change independently of the cards.
 		category_heading.text = "发型 · " + Profile.hair_styles(data.gender)[data.hair_style]
 		if displayed_cut != data.hair_style:
 			displayed_cut = data.hair_style
 			hair_page = floori(displayed_cut / float(HAIR_PAGE_SIZE))
-	if parameters:
+	else:
+		category_heading.text = CATEGORIES[category][0]
+		for key in CATEGORY_KEYS[category]:
+			values.append(data[key])
+	if parameters and parameters != category_panels.get(category):
 		parameters.hide()
-	var values := [data.gender]
-	for key in CATEGORY_KEYS[category]:
-		values.append(data[key])
 	if category_panels.has(category):
 		parameters = category_panels[category]
 		if panel_values.get(category) == values:
 			parameters.show()
-			if category == Pane.HAIR: _show_hair_page(hair_page)
+			if category == Pane.HAIR:
+				_show_hair_page(hair_page)
+				for i in HAIR_COLORS.size():
+					var swatch := hair_swatches.get_child(i) as Button
+					var selected := Color(data.hair_color).is_equal_approx(Color(HAIR_COLORS[i]))
+					if (swatch.icon != null) != selected:
+						_style_swatch(swatch, Color(HAIR_COLORS[i]), selected)
 			_refresh_selection()
 			return
 		panel_host.remove_child(parameters)
@@ -833,7 +844,7 @@ func _rebuild_parameters() -> void:
 				card.name = "FaceChoice%d" % i
 				grid.add_child(card)
 		Pane.HAIR:
-			_swatches("hair_color", HAIR_COLORS, "发色")
+			hair_swatches = _swatches("hair_color", HAIR_COLORS, "发色")
 			var grid := _choice_grid(5)
 			grid.name = "HairGrid"
 			var cuts := Profile.hair_styles(data.gender)
@@ -904,47 +915,59 @@ func _portrait_card(caption: String, action: Callable, selected: bool, index: in
 	item.add_theme_constant_override("h_separation", 4)
 	item.add_theme_constant_override("v_separation", 0)
 	item.expand_icon = true
-	# The standalone workshop has a narrower panel than the room editor.
-	var stack := not face and parameter_scroll.size.x < 860
-	item.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stack else HORIZONTAL_ALIGNMENT_LEFT
-	item.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stack else VERTICAL_ALIGNMENT_CENTER
+	item.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	item.clip_text = true
 	item.tooltip_text = caption
-	_style_choice(item, selected, "catalog")
+	_sync_choice(item, selected, "catalog")
 	var atlas := AtlasTexture.new()
 	atlas.atlas = (FACE_PORTRAITS if face else HAIR_PORTRAITS)[data.gender]
 	var columns := 3 if face else 5
 	atlas.region = Rect2(index % columns * 160, floori(index / float(columns)) * 160, 160, 160)
 	atlas.filter_clip = true
 	item.icon = atlas
-	for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
-		item.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
 	return item
+
+func _arrange_hair_cards() -> void:
+	if category != Pane.HAIR or not category_panels.has(Pane.HAIR):
+		return
+	# The standalone workshop has a narrower panel than the room editor.
+	var stack := parameter_scroll.size.x < 860
+	for card: Button in category_panels[Pane.HAIR].get_node("HairGrid").get_children():
+		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stack else HORIZONTAL_ALIGNMENT_LEFT
+		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stack else VERTICAL_ALIGNMENT_CENTER
 
 func _show_hair_page(page: int) -> void:
 	hair_page = page
+	_arrange_hair_cards()
 	var grid := parameters.get_node("HairGrid")
 	for i in grid.get_child_count():
-		grid.get_child(i).visible = i >= page * HAIR_PAGE_SIZE and i < (page + 1) * HAIR_PAGE_SIZE
+		var card := grid.get_child(i) as Button
+		card.visible = i >= page * HAIR_PAGE_SIZE and i < (page + 1) * HAIR_PAGE_SIZE
+		_sync_choice(card, data.hair_style == i, "catalog")
 	for i in hair_pages.get_child_count():
-		_style_choice(hair_pages.get_child(i), i == page)
+		_sync_choice(hair_pages.get_child(i), i == page)
 	parameter_scroll.scroll_vertical = 0
 
-func _swatches(key: String, colors: Array, caption: String) -> void:
+func _style_swatch(button: Button, color: Color, selected: bool) -> void:
+	button.icon = workshop_symbol("check") if selected else null
+	var edge_tint := Color("#b57c23") if selected else Color("#cbb39d")
+	var swatch := workshop_box(color, 32, edge_tint, 0)
+	swatch.set_border_width_all(2 if selected else 1)
+	button.add_theme_stylebox_override("normal", swatch)
+	button.add_theme_stylebox_override("pressed", swatch)
+
+func _swatches(key: String, colors: Array, caption: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 7)
 	for hex in colors:
 		var selected := Color(data[key]).is_equal_approx(Color(hex))
-		var b := workshop_button("", "check" if selected else "")
+		var b := workshop_button("")
+		_style_swatch(b, Color(hex), selected)
+		b.add_theme_constant_override("icon_max_width", 23)
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.custom_minimum_size = Vector2(32, 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var edge_tint := Color("#b57c23") if selected else Color("#cbb39d")
-		var swatch := workshop_box(Color(hex), 32, edge_tint, 0)
-		swatch.set_border_width_all(2 if selected else 1)
-		b.add_theme_stylebox_override("normal", swatch)
 		b.add_theme_stylebox_override("hover", workshop_box(Color(hex).lightened(0.08), 32, GOLD))
-		b.add_theme_stylebox_override("pressed", swatch)
 		b.add_theme_color_override("icon_normal_color", Color.WHITE if Color(hex).get_luminance() < 0.4 else NIGHT)
 		b.tooltip_text = hex.to_upper()
 		b.pressed.connect(func():
@@ -959,6 +982,7 @@ func _swatches(key: String, colors: Array, caption: String) -> void:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	color_row.add_child(row)
 	parameters.add_child(color_row)
+	return row
 
 func _category_view(index: int) -> int:
 	if index == Pane.BODY:
@@ -981,19 +1005,19 @@ func _refresh_selection() -> void:
 	if is_instance_valid(preview_nickname):
 		preview_nickname.text = Profile.clean_name(data.name)
 	for i in side_buttons.size():
-		_style_choice(side_buttons[i], category == i, "tab")
+		_sync_choice(side_buttons[i], category == i, "tab")
 	for gender: String in gender_buttons:
-		_style_choice(gender_buttons[gender],data.gender == gender)
+		_sync_choice(gender_buttons[gender], data.gender == gender)
 	for i in preset_buttons.size():
 		var preset := preset_buttons[i]
-		preset.text = MALE_PRESETS[i][0] if data.gender == "male" else PRESETS[i][0]
-		var portrait := "res://assets/presets/rosewatch_%d.png" % i if data.gender == "male" else "res://assets/presets/%d.png" % i
-		preset.icon = load(portrait) if ResourceLoader.exists(portrait) else null
-		_style_choice(preset, int(data.preset) == i, "preset")
-		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
-			preset.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
+		if preset.get_meta("gender", "") != data.gender:
+			preset.set_meta("gender", data.gender)
+			preset.text = MALE_PRESETS[i][0] if data.gender == "male" else PRESETS[i][0]
+			var portrait := "res://assets/presets/rosewatch_%d.png" % i if data.gender == "male" else "res://assets/presets/%d.png" % i
+			preset.icon = load(portrait) if ResourceLoader.exists(portrait) else null
+		_sync_choice(preset, int(data.preset) == i, "preset")
 	for i in framing_buttons.size():
-		_style_choice(framing_buttons[i], view_mode == i)
+		_sync_choice(framing_buttons[i], view_mode == i)
 	_refresh_angles()
 
 func _add_compare_button(tools: Container) -> void:
@@ -1085,10 +1109,17 @@ func _refresh_angles() -> void:
 	for i in angle_buttons.size():
 		var angle: float = [0.0, -PI / 2.0, PI][i]
 		var selected := not auto_rotate and absf(angle_difference(target_rotation, angle)) < 0.06
-		if angle_buttons[i].has_meta("active") and angle_buttons[i].get_meta("active") == selected:
-			continue
-		angle_buttons[i].set_meta("active", selected)
-		_style_choice(angle_buttons[i], selected)
+		_sync_choice(angle_buttons[i], selected)
+
+func _sync_choice(control: Button, selected: bool, presentation := "") -> void:
+	# Rebuilding the theme overrides also invalidates the control's layout.
+	if control.has_meta("active") and control.get_meta("active") == selected:
+		return
+	control.set_meta("active", selected)
+	_style_choice(control, selected, presentation)
+	if presentation in ["catalog", "preset"]:
+		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+			control.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
 
 func _style_choice(control: Button, selected: bool, presentation := "") -> void:
 	workshop_button_style(control, selected and presentation.is_empty())
@@ -1148,7 +1179,6 @@ func _set_gender(gender: String) -> void:
 	if data.gender == gender:
 		return
 	_end_compare()
-	displayed_cut = -1
 	_apply_state(appearance_drafts.get(gender, Profile.defaults(gender)))
 
 func _apply_state(state: Dictionary) -> bool:
@@ -1162,6 +1192,8 @@ func _apply_state(state: Dictionary) -> bool:
 func _restore_state(state: Dictionary) -> void:
 	_end_look()
 	var switched_gender: bool = data.gender != state.gender
+	if switched_gender:
+		displayed_cut = -1
 	appearance_drafts[data.gender] = data.duplicate(true)
 	data = state.duplicate(true)
 	name_field.set_meta("edited", false)
