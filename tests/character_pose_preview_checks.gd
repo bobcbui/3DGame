@@ -1,0 +1,128 @@
+extends SceneTree
+## Exercise the lobby menu on its real avatar. The motion player is local
+## to the preview and must not leak into the accepted appearance.
+const Hub := preload("res://game.tscn")
+const Editor := preload("res://scripts/lobby_character_editor.gd")
+const Profile := preload("res://scripts/character_profile.gd")
+const TryOn := preload("res://engine/character/pose_preview.gd")
+const Pose := TryOn.Pose
+var editor: Editor
+var menu: PopupMenu
+var runs := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var path := "user://pose-preview-%d.json" % OS.get_process_id()
+	assert(Profile.write(Profile.defaults(), path) == OK)
+	var hub = Hub.instantiate()
+	hub.profile_path = path
+	root.add_child(hub)
+	var tabs := hub.screen.find_child("LobbyTabs", true, false) as TabBar
+	tabs.current_tab = hub.LobbyTab.FACE
+	editor = hub._room_editor
+	editor.set_process(false)
+	menu = editor.pose_menu.get_popup()
+	for rig in 3:
+		var state := Profile.defaults("male" if rig == 2 else "female")
+		state.outfit_base = mini(1, rig)
+		editor._apply_state(state)
+		var data := editor.data.duplicate(true)
+		var previous := editor.undo_stack.size()
+		for hz in [30, 60, 120]:
+			_exercise(1. / hz, hz)
+		assert(editor.data == data and editor.undo_stack.size() == previous)
+		assert(editor.avatar.settings == data)
+		await process_frame
+	# A paused jumping preview can still be inspected from all sides.
+	_choose(Pose.JUMP)
+	_step(1. / 60., 60)
+	_click(editor.PAUSE_ID)
+	_click(editor.SLOW_ID)
+	var lift := editor.avatar.position.y
+	assert(lift > 1.9)
+	editor.framing_buttons[1].pressed.emit()
+	editor.angle_buttons[3].pressed.emit()
+	_step(1. / 60., 54)
+	assert(absf(angle_difference(editor.avatar.rotation.y, -PI / 4.)) < .001)
+	assert(is_equal_approx(editor.camera.v_offset, lift))
+	# Refit the same skeleton and compare without advancing the jump.
+	editor._apply_state(editor.data.merged({"wardrobe":{"top":"mint_jacket"}}, true))
+	editor.compare_button.button_down.emit()
+	_step(1. / 60., 15)
+	editor.compare_button.button_up.emit()
+	assert(editor.fit_paused and is_equal_approx(editor.avatar.position.y, lift))
+	_click(editor.SHADE_ID)
+	tabs.current_tab = hub.LobbyTab.GAMES
+	assert(tabs.current_tab == hub.LobbyTab.FACE and editor.visible and editor.fit_paused)
+	assert(editor.toast_label.text.contains("未解锁") and Profile.read(path) == Profile.defaults())
+	editor._apply_state(editor.data.merged({"wardrobe":{"top":"cream_knit"}}, true))
+	tabs.current_tab = hub.LobbyTab.GAMES
+	assert(Profile.read(path).wardrobe.top == "cream_knit")
+	assert(not editor.visible and editor.fit_action == Pose.IDLE)
+	assert(not editor.fit_paused and not editor.fit_slow and editor.original_lights.is_empty())
+	assert(is_zero_approx(editor.camera.v_offset) and editor.avatar.position.is_zero_approx())
+	assert(editor.avatar.motion.gesture == editor.avatar.motion.Gesture.REST)
+	assert(not Profile.read(path).has("fit_action"))
+	hub.free()
+	await process_frame
+	DirAccess.remove_absolute(path)
+	print("CHARACTER_POSE_PREVIEW_OK trajectories=", runs)
+	quit()
+
+func _step(dt: float, frames: int) -> void:
+	for i in frames:
+		editor._process(dt)
+
+func _click(id: int) -> void:
+	assert(menu.get_item_index(id) >= 0)
+	menu.id_pressed.emit(id)
+
+func _choose(id: int) -> void:
+	_click(id)
+	assert(menu.is_item_checked(menu.get_item_index(id)) and editor.fit_action == id)
+
+func _exercise(dt: float, hz: int) -> void:
+	var actor := editor.avatar
+	editor.framing_buttons[1].pressed.emit()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	editor._preview_input(wheel)
+	var distance := editor.target_zoom
+	_choose(Pose.WALK)
+	assert(editor.view_mode == 2)
+	_step(dt, hz)
+	assert(absf(actor.motion.gait - TryOn.Motion.WALK_SPEED) < .1)
+	_choose(Pose.RUN)
+	_click(editor.SLOW_ID)
+	_step(dt, hz)
+	assert(is_equal_approx(editor.fit_clock, .5))
+	assert(actor.motion.gait > TryOn.Motion.RUN_SPEED * .89)
+	_click(editor.PAUSE_ID)
+	var rig := actor.skeleton
+	var hold := rig.get_bone_pose(actor.motion.limbs[0].thigh)
+	_step(dt, hz)
+	assert(is_equal_approx(editor.fit_clock, .5) and rig.get_bone_pose(actor.motion.limbs[0].thigh) == hold)
+	_click(editor.SLOW_ID)
+	_choose(Pose.JUMP)
+	assert(not editor.fit_paused and not editor.fit_slow)
+	var peak := 0.
+	var launch := 0.
+	var impact := 0.
+	for i in hz * 2:
+		editor._process(dt)
+		launch = maxf(launch, actor.motion.anticipation)
+		peak = maxf(peak, actor.position.y)
+		if i * dt > 1.39: impact = maxf(impact, actor.motion.impact)
+	assert(launch > .4 and impact > .7)
+	assert(peak > 2.26 and peak < 2.31)
+	assert(actor.motion.was_grounded and actor.position.is_zero_approx())
+	_choose(Pose.IDLE)
+	assert(is_equal_approx(editor.target_zoom, distance) and editor.view_mode == 1)
+	_choose(Pose.RAISE)
+	editor.framing_buttons[0].pressed.emit()
+	_choose(Pose.IDLE)
+	assert(editor.view_mode == 0)
+	runs += 1

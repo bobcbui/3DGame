@@ -41,6 +41,7 @@ func _run() -> void:
 			editor.side_buttons[Editor.Pane.BODY].pressed.emit()
 			editor.angle_buttons[0].pressed.emit()
 			await _inspect("%d-full-%d" % [rig, height], true)
+			await _check_jump("%d-jump-%d" % [rig, height])
 			editor.side_buttons[Editor.Pane.HAIR].pressed.emit()
 		# The side of the head can extend beyond the upper-body framing.
 		# Inspect left and right turns of a base cut and two swept ponytails.
@@ -74,6 +75,28 @@ func _run() -> void:
 	print("frames=", frames, " min_top=", closest_top, " min_bottom=", closest_bottom, " failures=", failures)
 	if not failures: print("CHARACTER_FRAMING_OK")
 	quit(int(failures > 0))
+
+func _check_jump(tag: String) -> void:
+	var zoom := editor.target_zoom
+	var standing_top := 0
+	editor._select_fit_action(editor.TryOn.Pose.JUMP)
+	for frame in 96:
+		editor._process(1. / 60.)
+		if frame not in [38, 45, 54, 61, 78, 89]: continue
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var image := editor.viewport.get_texture().get_image()
+		var bounds := image.get_used_rect()
+		var margin := mini(bounds.position.y, image.get_height() - bounds.end.y)
+		if frame == 38: standing_top = bounds.position.y
+		if frame == 61: assert(standing_top - bounds.position.y > image.get_height() * .20)
+		# The shortest rig compresses to ~44% of this frame on landing.
+		if margin < image.get_height() * .018 or bounds.size.y < image.get_height() * .41:
+			print("Jump: ", tag, " @", frame, " silhouette=", bounds, " viewport=", image.get_size())
+			failures += 1
+		frames += 1
+	editor._select_fit_action(editor.TryOn.Pose.IDLE)
+	assert(is_equal_approx(zoom, editor.target_zoom))
 
 func _inspect_sides(tag: String) -> void:
 	editor.camera.position = Vector3(0., editor.target_focus, editor.target_zoom)

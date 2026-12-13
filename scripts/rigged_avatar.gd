@@ -75,7 +75,7 @@ static func spawn_in_world(parent: Node3D, data: Dictionary, facing := 0.0, laye
 	# World lighting includes sky fill as well as the sun.
 	avatar.direct_light_gain = 0.65
 	avatar.sunlit_skin_limit = 0.40
-	avatar.scale = Vector3.ONE * 0.55
+	avatar.scale = Vector3.ONE * preload("res://engine/character/locomotion.gd").WORLD_SCALE
 	avatar.rotation.y = facing
 	avatar.render_layer = layer_mask
 	parent.add_child(avatar)

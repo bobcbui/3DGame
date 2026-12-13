@@ -122,8 +122,15 @@ var target_zoom := 3.62
 var _base_zoom := 3.62
 var target_focus := 2.96
 var view_mode := 0
-const FIT_ACTIONS := ["静立","抬手","转身","迈步上坡"]
+const TryOn := preload("res://engine/character/pose_preview.gd")
+const FIT_ACTIONS := TryOn.NAMES
 const SHADE_ID := 10
+const SLOW_ID := 11
+const PAUSE_ID := 12
+var fit_slow := false
+var fit_paused := false
+var _return_mode := -1
+var _return_wheel := 0.
 var pose_menu: MenuButton
 var fit_action := 0
 var fit_clock := 0.0
@@ -668,7 +675,7 @@ func _select_wardrobe_slot(index: int) -> void:
 	wardrobe_slot = index
 	_catalog.scroll_vertical = 0
 	_set_view(PI if index == 0 else 0.0)
-	_set_portrait([2, 1, 1, 2, 2, 2][index])
+	_choose_frame([2, 1, 1, 2, 2, 2][index])
 	_refresh_wardrobe()
 
 func _refresh_wardrobe() -> void:
@@ -1035,7 +1042,7 @@ func _category_view(index: int) -> int:
 func _frame_category() -> void:
 	# Match the rear three-quarter view used by the hair catalogue.
 	_set_view(deg_to_rad(147.0) if category == Pane.HAIR else 0.0)
-	_set_portrait(_category_view(category))
+	_choose_frame(_category_view(category))
 
 func _select_category(index: int) -> void:
 	if category != index:
@@ -1046,7 +1053,7 @@ func _select_category(index: int) -> void:
 		if reorient:
 			_frame_category()
 		else:
-			_set_portrait(_category_view(index))
+			_choose_frame(_category_view(index))
 	_rebuild_parameters()
 
 func _refresh_selection() -> void:
@@ -1079,7 +1086,7 @@ func _add_compare_button(tools: Container) -> void:
 
 func _add_framing_buttons(framing: Container) -> void:
 	for i in 3:
-		var view := workshop_button(["半身", "面部", "全身"][i], "", _set_portrait.bind(i))
+		var view := workshop_button(["半身", "面部", "全身"][i], "", _choose_frame.bind(i))
 		view.name = ["ViewHalf", "ViewFace", "ViewFull"][i]
 		view.add_theme_font_override("font", _terrace_display)
 		view.custom_minimum_size = Vector2(66, 37)
@@ -1113,7 +1120,10 @@ func _add_pose_menu(views: Container) -> void:
 		popup.add_radio_check_item(FIT_ACTIONS[i],i)
 	popup.set_item_checked(0,true)
 	popup.add_separator()
-	popup.add_check_item("树荫光",SHADE_ID)
+	popup.add_check_item("暂停动作", PAUSE_ID)
+	popup.add_check_item("半速播放", SLOW_ID)
+	popup.add_separator()
+	popup.add_check_item("树荫光", SHADE_ID)
 	popup.id_pressed.connect(_select_fit_action)
 
 func _select_fit_action(id: int) -> void:
@@ -1130,15 +1140,43 @@ func _select_fit_action(id: int) -> void:
 			_restore_preview_light()
 		popup.set_item_checked(popup.get_item_index(SHADE_ID),shade)
 		return
+	if id == PAUSE_ID:
+		fit_paused = not fit_paused
+		if fit_paused: avatar.prepare_portrait()
+		popup.set_item_checked(popup.get_item_index(PAUSE_ID), fit_paused)
+		_pose_caption()
+		return
+	if id == SLOW_ID:
+		fit_slow = not fit_slow
+		popup.set_item_checked(popup.get_item_index(SLOW_ID), fit_slow)
+		return
+	if id < 0 or id >= FIT_ACTIONS.size(): return
+	var previous := fit_action
 	fit_action = id
-	fit_clock = 0.0
-	auto_rotate = false
-	if id != 0:
-		_set_portrait(2)
+	fit_clock = 0.
+	fit_paused = false
+	popup.set_item_checked(popup.get_item_index(PAUSE_ID), false)
+	if previous == TryOn.Pose.JUMP:
+		avatar.position.y = 0.
+		camera.v_offset = 0.
+	if id != TryOn.Pose.IDLE:
+		auto_rotate = false
+		if previous == TryOn.Pose.IDLE:
+			_return_mode = view_mode
+			_return_wheel = target_zoom - _base_zoom
+			_set_portrait(2)
+	elif _return_mode >= 0:
+		_set_portrait(_return_mode)
+		target_zoom = clampf(_base_zoom + _return_wheel, 1.5, _zoom_limit())
+		_return_mode = -1
+	# Reframe when crossing the jump boundary directly from another action,
+	# or when the user explicitly chose full body during this preview.
+	if view_mode == 2 and (previous == TryOn.Pose.JUMP) != (id == TryOn.Pose.JUMP):
+		_focus_avatar()
 	for i in FIT_ACTIONS.size():
-		popup.set_item_checked(i,i==id)
-	pose_menu.text = "动作试穿 ▾" if id==0 else FIT_ACTIONS[id]+" ▾"
-	if id==3 and not is_instance_valid(incline):
+		popup.set_item_checked(i, i == id)
+	_pose_caption()
+	if id == TryOn.Pose.SLOPE and not is_instance_valid(incline):
 		incline = MeshInstance3D.new()
 		incline.name = "FittingIncline"
 		var deck := BoxMesh.new()
@@ -1151,8 +1189,13 @@ func _select_fit_action(id: int) -> void:
 		incline.rotation.x = -.22
 		avatar.add_child(incline)
 	if is_instance_valid(incline):
-		incline.visible = id==3
-	avatar.motion.gesture = avatar.motion.Gesture.RAISE_HAND if id==1 else avatar.motion.Gesture.REST
+		incline.visible = id == TryOn.Pose.SLOPE
+	avatar.motion.gesture = avatar.motion.Gesture.RAISE_HAND if id == TryOn.Pose.RAISE else avatar.motion.Gesture.REST
+
+func _pose_caption() -> void:
+	var label_text: String = "动作试穿" if fit_action == TryOn.Pose.IDLE else FIT_ACTIONS[fit_action]
+	pose_menu.text = ("已暂停" if fit_paused else label_text) + " ▾"
+	pose_menu.tooltip_text = "当前动作 · " + FIT_ACTIONS[fit_action]
 
 func _restore_preview_light() -> void:
 	for light in original_lights:
@@ -1163,7 +1206,8 @@ func _restore_preview_light() -> void:
 
 func finish_fitting() -> void:
 	_end_look()
-	_select_fit_action(0)
+	_select_fit_action(TryOn.Pose.IDLE)
+	if fit_slow: _select_fit_action(SLOW_ID)
 	_restore_preview_light()
 	var popup := pose_menu.get_popup()
 	popup.set_item_checked(popup.get_item_index(SHADE_ID),false)
@@ -1403,8 +1447,13 @@ func _set_view(angle: float) -> void:
 	target_rotation = angle
 	_refresh_angles()
 
+func _choose_frame(index: int) -> void:
+	# An explicit framing choice overrides the temporary full-body view.
+	_return_mode = -1
+	_set_portrait(index)
+
 func _toggle_portrait() -> void:
-	_set_portrait((view_mode + 1) % 3)
+	_choose_frame((view_mode + 1) % 3)
 
 func _set_portrait(index: int) -> void:
 	view_mode = index
@@ -1425,7 +1474,15 @@ func _focus_avatar(reset_zoom := false) -> void:
 	var wheel := 0.0 if reset_zoom else target_zoom - _base_zoom
 	var scale_zoom: float = [height, height, maxf(.94, height * .96)][view_mode]
 	_base_zoom = _portrait_zoom(view_mode) * scale_zoom
-	target_zoom = clampf(_base_zoom + wheel, 1.5, 10.0)
+	if view_mode == 2 and fit_action == TryOn.Pose.JUMP:
+		# Keep a stationary floor and the original crown margin throughout
+		# the arc. Half the added height goes on either side of the centre.
+		target_focus += TryOn.PEAK_RISE * .5
+		_base_zoom += TryOn.PEAK_RISE * .5 / tan(deg_to_rad(camera.fov * .5))
+	target_zoom = clampf(_base_zoom + wheel, 1.5, _zoom_limit())
+
+func _zoom_limit() -> float:
+	return maxf(10., _base_zoom + .9)
 
 func _face_focus() -> float:
 	return avatar.eye_y * avatar.model.scale.y - 0.045
@@ -1442,7 +1499,7 @@ func _preview_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			target_zoom = maxf(1.5, target_zoom - 0.3)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			target_zoom = minf(10.0, target_zoom + 0.3)
+			target_zoom = minf(_zoom_limit(), target_zoom + 0.3)
 	if event is InputEventMouseMotion and dragging:
 		target_rotation += event.relative.x * 0.009
 		auto_rotate = false
@@ -1475,22 +1532,22 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not is_instance_valid(avatar) or viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED:
 		return
-	if auto_rotate and not comparing:
-		target_rotation += delta * 0.35
-	if not comparing:
-		fit_clock += delta
+	var playing := not comparing and not fit_paused
+	var step := delta * .5 if fit_slow else delta
+	if auto_rotate and playing:
+		target_rotation += step * .35
+	if playing: fit_clock += step
 	var heading := target_rotation
-	if fit_action == 2:
-		heading += TAU * smoothstep(0.0, 3.2, fmod(fit_clock, 4.3))
+	if fit_action == TryOn.Pose.TURN:
+		heading += TryOn.turn_at(fit_clock)
 	avatar.rotation.y = lerp_angle(avatar.rotation.y, heading, 1.0 - exp(-12 * delta))
-	if not comparing:
-		if fit_action == 3:
-			avatar.animate(delta,2.0,true,0.0,0.0,0.0,avatar.global_basis*incline.basis.y.normalized())
-		elif fit_action == 2:
-			var stepping := sin(PI * clampf(fmod(fit_clock,4.3)/3.2,0.0,1.0))
-			avatar.animate(delta,1.12*stepping,true,0.0,1.3*stepping)
-		else:
-			avatar.animate(delta)
+	if playing:
+		var normal := Vector3.UP
+		if fit_action == TryOn.Pose.SLOPE:
+			normal = avatar.global_basis * incline.basis.y.normalized()
+		TryOn.advance(avatar, fit_action, step, fit_clock, normal)
+	if fit_action == TryOn.Pose.JUMP:
+		camera.v_offset = avatar.position.y if view_mode != 2 else 0.
 	camera.position.z = lerpf(camera.position.z, target_zoom, 1.0 - exp(-8 * delta))
 	camera.position.y = lerpf(camera.position.y, target_focus, 1.0 - exp(-8 * delta))
 
@@ -1526,8 +1583,15 @@ func _save_character() -> bool:
 		if draft.name.is_empty():
 			_toast("请在捏脸页填写%s角色昵称" % ("男性" if gender == "male" else "女性"))
 			return false
-	if Profile.write(drafts[data.gender], save_path, drafts) != OK:
-		_toast("保存失败，请检查目录写入权限")
+	var result := Profile.write(drafts[data.gender], save_path, drafts)
+	if result != OK:
+		match result:
+			ERR_UNAUTHORIZED:
+				_toast("角色穿戴了未解锁的装扮，请更换后再保存")
+			ERR_FILE_CORRUPT, ERR_FILE_UNRECOGNIZED:
+				_toast("角色存档损坏或版本不兼容，已保留原文件")
+			_:
+				_toast("保存失败，请检查磁盘空间和目录写入权限")
 		return false
 	data.name = nickname
 	name_field.text = nickname

@@ -8,9 +8,10 @@ const RiggedAvatar = Characters.Rig
 const Cursor := preload("res://scripts/game_cursor.gd")
 const WindowMouseLook := preload("res://scripts/window_mouse_look.gd")
 const LOCAL_AVATAR_LAYER := 2
-const WALK_SPEED := 1.65
-const RUN_SPEED := 6.75
-const JUMP_WINDUP := 0.065
+const Locomotion := preload("res://engine/character/locomotion.gd")
+const WALK_SPEED := Locomotion.WALK_SPEED
+const RUN_SPEED := Locomotion.RUN_SPEED
+const JUMP_WINDUP := Locomotion.JUMP_WINDUP
 const LEDGE_GRACE := 0.085
 @export var detailed_characters := true
 @export var first_person := false
@@ -308,7 +309,7 @@ func _physics_process(delta: float) -> void:
 	if is_loading():
 		player.velocity.x = 0.0
 		player.velocity.z = 0.0
-		player.velocity.y = -1.0 if player.is_on_floor() else maxf(-12.0, player.velocity.y - 20.0 * delta)
+		player.velocity.y = -1.0 if player.is_on_floor() else maxf(-12.0, player.velocity.y - Locomotion.GRAVITY * delta)
 		player.move_and_slide()
 		return
 	var axis := _movement_axis()
@@ -418,7 +419,7 @@ func _update_jump(delta: float) -> void:
 	if starting_jump or windup_left > 0.0:
 		windup_left = maxf(0.0, windup_left - delta)
 		if windup_left <= 0.0:
-			player.velocity.y = 7.1
+			player.velocity.y = Locomotion.TAKEOFF_SPEED
 			edge_grace = 0.0
 			jumped.emit()
 			return
