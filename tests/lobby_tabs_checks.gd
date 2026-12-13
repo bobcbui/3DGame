@@ -37,7 +37,13 @@ func _check() -> void:
 			assert(tabs.current_tab == 0, "Clicking between lobby tabs changed the page")
 	var catalog := hub.screen.find_child("GameCatalog", true, false) as Control
 	var star := catalog.find_child("StarPlayTown", true, false) as Button
+	for entry in hub.GAMES:
+		var card := catalog.find_child(entry.button_name, true, false) as Button
+		assert(card and card.accessibility_name == entry.title)
+		assert(card.accessibility_description == entry.description)
+	assert(star.accessibility_name == "收藏 · 小镇天际线")
 	_click(star.get_global_rect().get_center())
+	assert(star.accessibility_name == "取消收藏 · 小镇天际线")
 	assert(not hub._loading_screen and Profile.read_record(hub.Library.library_path(path)).favorites == ["PlayTown"])
 	catalog.find_child("FavoriteGames", true, false).pressed.emit()
 	assert(catalog.find_child("PlayTown", true, false) and not catalog.find_child("PlayRunner", true, false))

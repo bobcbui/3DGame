@@ -9,6 +9,7 @@ enum Filter { ALL, FAVORITES, RECENT }
 
 class Favorite extends Button:
 	var marked: bool
+	var game_title: String
 	func _draw() -> void:
 		var points := PackedVector2Array()
 		for i in 10:
@@ -130,6 +131,7 @@ func _page_button(id: String, symbol: String, caption: String, direction: int) -
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.add_theme_constant_override("icon_max_width", 18)
 	btn.tooltip_text = caption
+	btn.accessibility_name = caption
 	btn.custom_minimum_size = Vector2(36, 32)
 	Album.night_button(btn, false, Vector2(5, 4))
 	btn.pressed.connect(func(): _rail.scroll_horizontal += direction * (roundi(_rail.size.x) + GAP))
@@ -211,12 +213,15 @@ func _favorite(star: Favorite, id: String) -> void:
 func _mark(star: Favorite, id: String) -> void:
 	star.marked = id in _history.favorites
 	star.tooltip_text = "取消收藏" if star.marked else "收藏"
+	star.accessibility_name = star.tooltip_text + " · " + star.game_title
 	star.queue_redraw()
 
 func _card(entry: Entry, large: bool) -> Button:
 	var id := str(entry.button_name)
 	var card: Button = _ui.button("", "", _ui._launch.bind(entry))
 	card.name = entry.button_name
+	card.accessibility_name = entry.title
+	card.accessibility_description = entry.description
 	card.tooltip_text = entry.description
 	card.clip_contents = true
 	card.size_flags_vertical = SIZE_EXPAND_FILL
@@ -227,6 +232,7 @@ func _card(entry: Entry, large: bool) -> Button:
 	_ui.workshop_place(card, scene)
 	var star := Favorite.new()
 	star.name = "Star" + id
+	star.game_title = entry.title
 	star.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	star.add_theme_stylebox_override("normal", Album.paper(Color("#12162bd4"), Color("#ffffff35"), 20))
 	star.add_theme_stylebox_override("hover", Album.paper(Album.INDIGO, Color.WHITE, 20))
