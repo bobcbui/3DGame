@@ -110,6 +110,11 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 			material.next_pass = material.next_pass.duplicate()
 			material.next_pass.set_shader_parameter("width", 0.00055)
 			material.next_pass.set_shader_parameter("outline_color", Color("75434c"))
+		elif role.ends_with("_SKIN") and material.next_pass:
+			# A narrow contour avoids a thick dark stroke where a bent
+			# elbow or a finger folds over itself. Skin is dyed per actor.
+			material.next_pass = material.next_pass.duplicate()
+			material.next_pass.set_shader_parameter("width", .0002)
 	elif role.contains("EyeHighlight"):
 		material.set_shader_parameter("catchlight", true)
 	return material
@@ -123,6 +128,9 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 			var value := Color(settings.skin_color).get_luminance()
 			var ink := .67 * smoothstep(.19, .84, value)
 			material.next_pass.set_shader_parameter("portrait_ink_mix", ink)
+		elif material.next_pass:
+			var outline := Color(settings.skin_color) * Color(.84, .68, .63)
+			material.next_pass.set_shader_parameter("outline_color", outline)
 		if "Face" in role and sculpted:
 			var cut := "MasculineHair" + str(masculine_hair) if masculine else (
 				"Sendagaya_Shino" if int(settings.bangs) == 1 else "Victoria_Rubin")
