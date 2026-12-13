@@ -10,9 +10,9 @@ var browse_slot := 0
 var browse_id := "carbine"
 const Journal := preload("res://games/princess/princess_progress.gd")
 const Map := preload("res://games/princess/princess_map.gd")
-const Style := preload("res://games/cultivation/cultivation_ui_style.gd")
+const Style := preload("res://games/princess/estate_ui_style.gd")
 const Glyphs := preload("res://games/cultivation/cultivation_ui_glyphs.gd")
-const HotbarSlot := preload("res://games/cultivation/cultivation_hud_slot.gd")
+const HotbarSlot := preload("res://games/princess/estate_action_slot.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const SIDE_WIDTH := 240.0
@@ -81,6 +81,7 @@ var map_panel: PanelContainer
 var location_card: PanelContainer
 var clock_label: Label
 var growth: Label
+var _experience: ProgressBar
 var _clock_minute := -1
 var tracker_card: PanelContainer
 var tracker_stack: VBoxContainer
@@ -154,7 +155,7 @@ func build(nickname: String) -> void:
 	_build_prompts()
 	_build_tool_overlay()
 	overlay = ColorRect.new()
-	overlay.color = Color("0d1e18a8")
+	overlay.color = Color("060c20a8")
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	overlay.hide()
@@ -171,16 +172,10 @@ func _build_location(nickname: String) -> void:
 	var heading := HBoxContainer.new()
 	heading.add_theme_constant_override("separation", 8)
 	heading.add_child(_glyph("map", Style.HUD_LIGHT, 23))
-	area = label("", 23, Style.HUD_LIGHT)
+	area = label("", 19, Style.PAPER)
 	area.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	area.size_flags_horizontal = SIZE_EXPAND_FILL
 	heading.add_child(area)
-	var sprig := Control.new()
-	sprig.mouse_filter = MOUSE_FILTER_IGNORE
-	sprig.custom_minimum_size = Vector2(53, 21)
-	sprig.size_flags_vertical = SIZE_SHRINK_END
-	sprig.draw.connect(func(): Style.draw_location_sprig(sprig))
-	heading.add_child(sprig)
 	column.add_child(heading)
 	var identity := HBoxContainer.new()
 	var name_label := label(nickname, 16, Style.PAPER)
@@ -192,16 +187,32 @@ func _build_location(nickname: String) -> void:
 	clock_label.tooltip_text = "庄园当地时间"
 	identity.add_child(clock_label)
 	column.add_child(identity)
-	growth = label("",14,Style.HUD_LIGHT)
+	growth = label("",14,Style.MUTED)
 	growth.tooltip_text = "角色等级 · 当前经验 · 手持装备战力　按 L 查看委托与副本"
 	column.add_child(growth)
+	_experience = _meter(Style.JADE,4)
+	_experience.name = "LevelProgress"
+	column.add_child(_experience)
+	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation",2)
+	column.add_child(links)
 	var activities := _shortcut("庄园活动","J","journal",page_requested.emit.bind("pastimes"))
 	_activities_caption = activities.find_child("Caption", true, false) as Label
-	column.add_child(activities)
-	column.add_child(_shortcut("设置", "Esc", "settings", page_requested.emit.bind("menu")))
+	links.add_child(activities)
+	links.add_child(_shortcut("设置", "Esc", "settings", page_requested.emit.bind("menu")))
 	location_card = _card(column, Vector2(14, 8))
 	location_card.name = "LocationCard"
 	_mount(location_card, PRESET_TOP_LEFT)
+
+func update_growth(store: Inventory, power: int) -> void:
+	var level := store.hunter_level()
+	growth.text = "Lv.%d   ·   %s   ·   战力 %d" % [level,store.experience_caption(),power]
+	if level == Inventory.LEVEL_CAP:
+		_experience.ratio = 1.0
+	else:
+		var base := Inventory.xp_for(level)
+		_experience.max_value = Inventory.xp_for(level+1)-base
+		_experience.value = int(store.preference("hunter_xp",0))-base
 
 func update_clock(hour: float) -> void:
 	var minute := floori(hour * 60.0)
@@ -240,7 +251,6 @@ func _build_tracker() -> void:
 		if state != "normal":
 			style.border_color = Style.HUD_LIGHT
 		map_button.add_theme_stylebox_override(state, style)
-	map_button.draw.connect(func(): Style.draw_hud_corners(map_button, map_button.size))
 	map_button.custom_minimum_size.y = 166.0
 	tracker_stack.add_child(map_button)
 	var inset := margin(tile, 4, 4, 4, 4)
@@ -259,7 +269,7 @@ func _build_tracker() -> void:
 	marks_readout.hide()
 	tracker_card = PanelContainer.new()
 	tracker_card.mouse_filter = MOUSE_FILTER_IGNORE
-	tracker_card.add_theme_stylebox_override("panel", Style.panel(Color("173229dc")))
+	tracker_card.add_theme_stylebox_override("panel", Style.hud_panel(Vector2(14,11)))
 	tracker_card.add_child(column)
 	tracker_card.name = "QuestTracker"
 	tracker_stack.add_child(tracker_card)
@@ -280,7 +290,7 @@ func _build_quick_menu() -> void:
 		(grid if i < 4 else quick_menu).add_child(shortcut)
 	var tips := _column(3)
 	tips.alignment = BoxContainer.ALIGNMENT_CENTER
-	tips.add_child(label("游戏提示", 15, Style.HUD_LIGHT))
+	tips.add_child(_heading("游戏提示", "help", 16))
 	controls_tip = label(WALK_TIPS, 12, Style.PAPER)
 	controls_tip.name = "GameplayControls"
 	controls_tip.add_theme_constant_override("line_spacing", 1)
@@ -329,7 +339,7 @@ func _build_skills() -> void:
 	combat_row.add_child(margin(gauges, 6, 0, 6, 0))
 	_health_value = _readout("", 15)
 	_energy_value = _readout("", 15)
-	_health_meter = _resource(gauges, "气血", _health_value, Color("ffa597"))
+	_health_meter = _resource(gauges, "气血", _health_value, Color("ff8997"))
 	_energy_meter = _resource(gauges, "爆发能量", _energy_value, Style.JADE)
 	var hotbar := HBoxContainer.new()
 	hotbar.name = "SkillHotbar"
@@ -429,7 +439,7 @@ func update_tools(photographing: bool,stage: String,tension: float) -> void:
 func _build_shade() -> void:
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0.0, .43, 1.0])
-	gradient.colors = PackedColorArray([Color("14281e00"), Color("14281e3b"), Color("0c2118ab")])
+	gradient.colors = PackedColorArray([Color("0c132c00"), Color("0f162e38"), Color("080e28b8")])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill_to = Vector2.DOWN
@@ -453,7 +463,7 @@ func _layout() -> void:
 	var narrow := available < combat_min.x
 	var combat_width := clampf(size.x - 2.0 * edge if narrow else available, combat_min.x, 540.0)
 	var side_bottom := bottom + (combat_min.y + 12.0 if narrow else 0.0)
-	_place(location_card, Vector2(edge, edge), Vector2(234, location_card.get_combined_minimum_size().y))
+	_place(location_card, Vector2(edge, edge), Vector2(side_width, location_card.get_combined_minimum_size().y))
 	_place(tracker_stack, Vector2(-edge - side_width, edge), Vector2(side_width, tracker_stack.get_combined_minimum_size().y))
 	_place(tips_card, Vector2(edge, -side_bottom - tips_height), Vector2(side_width, tips_height))
 	_place(quick_menu, Vector2(-edge - side_width, -side_bottom - tips_height), Vector2(side_width, tips_height))
@@ -942,13 +952,18 @@ func _resource(parent: HBoxContainer, caption: String, readout: Label, fill: Col
 	line.add_child(title)
 	line.add_child(readout)
 	stack.add_child(line)
+	var meter := _meter(fill,8)
+	stack.add_child(meter)
+	return meter
+
+func _meter(fill: Color, height: int) -> ProgressBar:
 	var meter := ProgressBar.new()
-	meter.custom_minimum_size.y = 8
+	meter.custom_minimum_size.y = height
+	meter.step = 0.0
 	meter.show_percentage = false
 	meter.mouse_filter = MOUSE_FILTER_IGNORE
-	meter.add_theme_stylebox_override("background", Style.surface(Color("0f241ce6"), Color("cfbe865b"), 4, Vector2.ZERO))
+	meter.add_theme_stylebox_override("background", Style.surface(Color("070f25dc"), Color("cad7ff40"), 4, Vector2.ZERO))
 	meter.add_theme_stylebox_override("fill", Style.surface(fill, Color.TRANSPARENT, 4, Vector2.ZERO))
-	stack.add_child(meter)
 	return meter
 
 func _column(gap: int) -> VBoxContainer:
@@ -1061,7 +1076,7 @@ func _shortcut(caption: String, key: String, id: String, callback: Callable, fil
 	if key.is_empty() or show_key_surface:
 		Style.hud_button_skin(control, filled)
 	else:
-		Style.clear_shortcut_surface(control)
+		Style.Base.clear_shortcut_surface(control)
 	var content := HBoxContainer.new()
 	content.name = "Contents"
 	content.mouse_filter = MOUSE_FILTER_IGNORE
@@ -1069,7 +1084,7 @@ func _shortcut(caption: String, key: String, id: String, callback: Callable, fil
 	var tint := Style.PAPER if not key.is_empty() else Style.INK if filled else Style.PAPER
 	if show_key_surface and filled:
 		tint = Style.INK
-	if not id.is_empty(): content.add_child(_glyph(id, tint, 17))
+	if not id.is_empty(): content.add_child(_glyph(id, tint if filled else Style.ACCENT, 17))
 	var text := label(caption, 14, tint)
 	text.name = "Caption"
 	text.mouse_filter = MOUSE_FILTER_IGNORE
@@ -1077,7 +1092,7 @@ func _shortcut(caption: String, key: String, id: String, callback: Callable, fil
 	text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.custom_minimum_size.x = ceilf(get_theme_default_font().get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
 	content.add_child(text)
-	if not key.is_empty(): content.add_child(_keycap(key, tint if show_key_surface and filled else Style.PAPER))
+	if not key.is_empty(): content.add_child(_keycap(key, tint if show_key_surface and filled else Style.MUTED))
 	var inset := margin(content, 8, 3, 8, 3)
 	inset.mouse_filter = MOUSE_FILTER_IGNORE
 	control.add_child(inset)
@@ -1089,7 +1104,6 @@ func _card(child: Control, inset: Vector2) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.mouse_filter = MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", Style.hud_panel(inset))
-	card.draw.connect(func(): Style.draw_hud_corners(card, card.size))
 	card.add_child(child)
 	return card
 
