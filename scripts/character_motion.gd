@@ -578,6 +578,29 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		target.z += correction.y * pin
 	else:
 		limb.planted = false
+	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
+	var flight_thigh := Quaternion.IDENTITY
+	var flight_shin := Quaternion.IDENTITY
+	var flight_ankle := Quaternion.IDENTITY
+	if airborne > 0.:
+		var front := 0.5 + 0.5 * limb.side * lead_side
+		var asymmetry := lerpf(0.35, 1.0, weight)
+		var air_thigh := 0.15 + 0.62 * apex + (front - 0.5) * asymmetry * (0.65 + 0.32 * apex)
+		var air_knee := 0.35 + 0.83 * apex + (1.0 - front) * asymmetry * 0.52
+		air_thigh = lerpf(air_thigh, 0.20 + 0.20 * front, descent)
+		air_knee = lerpf(air_knee, 0.26 + 0.23 * (1.0 - front), descent)
+		var pitch := -lerpf(0.44, 0.03, descent)
+		flight_thigh = Quaternion(Vector3.RIGHT, air_thigh)
+		flight_shin = Quaternion(Vector3.RIGHT, -air_knee)
+		flight_ankle = Quaternion(Vector3.RIGHT, air_knee - air_thigh + pitch)
+		if grounded:
+			# The pelvis is already absorbing impact. Blend the descending
+			# ankle into the next stride before the sole and knee solve.
+			var hip := rig.get_bone_rest(limb.thigh).origin
+			var ankle := hip + flight_thigh * (limb.upper + flight_shin * limb.lower)
+			target = target.lerp(parent * ankle, airborne)
+			target.y = maxf(target.y, limb.rest_ankle.y)
+			foot_pitch = lerpf(foot_pitch, pitch, airborne)
 	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
 	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
 	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)
@@ -598,7 +621,6 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		rise = limb.support_offset
 		slope = limb.support_normal
 	target.y += rise
-	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
 	var span := parent.affine_inverse() * target - rig.get_bone_rest(limb.thigh).origin
 	var reach := clampf(span.length(), 0.08, (limb.upper_length + limb.lower_length) * 0.998)
 	var axis := span.normalized()
@@ -610,16 +632,13 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	var shin_q := Quaternion(limb.lower.normalized(), thigh_q.inverse() * lower)
 	var sole := Quaternion(Vector3.UP, slope) * Quaternion(Vector3.RIGHT, foot_pitch)
 	var ankle_q := (parent.basis.get_rotation_quaternion() * thigh_q * shin_q).inverse() * sole
-	var front := 0.5 + 0.5 * limb.side * lead_side
-	var asymmetry := lerpf(0.35, 1.0, weight)
-	var air_thigh := 0.15 + 0.62 * apex + (front - 0.5) * asymmetry * (0.65 + 0.32 * apex)
-	var air_knee := 0.35 + 0.83 * apex + (1.0 - front) * asymmetry * 0.52
-	air_thigh = lerpf(air_thigh, 0.20 + 0.20 * front, descent)
-	air_knee = lerpf(air_knee, 0.26 + 0.23 * (1.0 - front), descent)
-	rig.set_bone_pose_rotation(limb.thigh, thigh_q.slerp(Quaternion(Vector3.RIGHT, air_thigh), airborne))
-	rig.set_bone_pose_rotation(limb.shin, shin_q.slerp(Quaternion(Vector3.RIGHT, -air_knee), airborne))
-	var air_ankle := air_knee - air_thigh - lerpf(0.44, 0.03, descent)
-	rig.set_bone_pose_rotation(limb.foot, ankle_q.slerp(Quaternion(Vector3.RIGHT, air_ankle), airborne))
+	if not grounded and airborne > 0.:
+		thigh_q = thigh_q.slerp(flight_thigh, airborne)
+		shin_q = shin_q.slerp(flight_shin, airborne)
+		ankle_q = ankle_q.slerp(flight_ankle, airborne)
+	rig.set_bone_pose_rotation(limb.thigh, thigh_q)
+	rig.set_bone_pose_rotation(limb.shin, shin_q)
+	rig.set_bone_pose_rotation(limb.foot, ankle_q)
 	rig.set_bone_pose_rotation(limb.toe, Quaternion(Vector3.RIGHT, weight * toe_off * 0.27 * (1.0 - airborne)))
 
 func carry_firearm(model: Node3D, view_forward: Vector3, sprint: bool) -> void:
