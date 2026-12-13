@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Header := preload("res://engine/storage/save_header.gd")
 const SAVE_PATH := "user://character.json"
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const Collection := preload("res://scripts/cosmetic_collection.gd")
@@ -368,15 +369,8 @@ static func _saved_appearance_status(raw: Variant, slot := "") -> Error:
 static func _overwrite_status(record: Dictionary) -> Error:
 	# Existing profiles may predate both header fields. Reading is tolerant,
 	# but replacing a file requires a known schema and intact character slots.
-	if not record.get("format", FORMAT) is String:
-		return ERR_FILE_CORRUPT
-	if not _is_profile_record(record):
-		return ERR_FILE_UNRECOGNIZED
-	var version: Variant = record.get("version", 1)
-	if not (version is int or version is float) or not is_finite(version) or floorf(version) != version:
-		return ERR_FILE_CORRUPT
-	if version < 1 or version > SAVE_VERSION:
-		return ERR_FILE_UNRECOGNIZED
+	var header := Header.check(record, FORMAT, SAVE_VERSION, true)
+	if header != OK: return header
 	var status := _saved_appearance_status(record.get("character"))
 	if status != OK:
 		return status

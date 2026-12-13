@@ -9,7 +9,8 @@ func _read(profile_path: String):
 	if profile_path.is_empty(): return null
 	var path := profile_path.get_basename() + ".cultivation.json"
 	if not FileAccess.file_exists(path): return null
-	return load("res://games/cultivation/cultivation_progress.gd").new(path)
+	var progress = load("res://games/cultivation/cultivation_progress.gd").new(path)
+	return progress if progress.storage_error == OK else null
 
 
 func recover_rewards(profile_path: String) -> Array[String]:

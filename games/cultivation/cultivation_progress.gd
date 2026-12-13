@@ -8,6 +8,7 @@ const CommissionBook := preload("res://games/cultivation/cultivation_commission_
 const WishBook := preload("res://games/cultivation/cultivation_wish_book.gd")
 const Recovery := preload("res://games/cultivation/cultivation_recovery.gd")
 const DirectionalJump := preload("res://games/cultivation/cultivation_directional_jump.gd")
+const Header := preload("res://engine/storage/save_header.gd")
 const FORMAT := "morph-cultivation"
 const SAVE_VERSION := 30
 var world_seed: int = int(ProjectSettings.get_setting("cultivation/world_seed",Data.Frontier.Landform.DEFAULT_SEED))
@@ -30,6 +31,7 @@ const STARTING_SKILL_POINTS := Data.STARTING_SKILL_POINTS
 const SKILL_POINTS_PER_RANK := Data.SKILL_POINTS_PER_RANK
 
 var path: String
+var storage_error: Error = OK
 var stage := Data.Quest.ARRIVAL
 var guide_skipped := false
 var welcome := Data.Sect.Welcome.ARRIVAL
@@ -95,8 +97,8 @@ func _init(save_path: String = "") -> void:
 		world_seed = Data.Frontier.Landform.creation_seed(OS.get_cmdline_user_args())
 		return
 	var record := Profile.read_record(path)
-	if record.get("format") != FORMAT:
-		return
+	storage_error = _check_record(record)
+	if storage_error != OK: return
 	var saved_seed: Variant = record.get("world_seed",Data.Frontier.Landform.DEFAULT_SEED)
 	if saved_seed is int or saved_seed is float:
 		world_seed = clampi(int(saved_seed),-2147483648,2147483647)
@@ -306,9 +308,22 @@ func _init(save_path: String = "") -> void:
 		if version < 26 and not journey_checkpoint.is_empty() and Data.Sect.OLD_GROUNDS.has_point(journey_checkpoint.point):
 			journey_checkpoint.point += Data.Sect.COURT
 
+static func _check_record(record: Dictionary) -> Error:
+	var status := Header.check(record, FORMAT, SAVE_VERSION)
+	if status != OK: return status
+	if not Header.is_integer(record.get("stage", 0)): return ERR_FILE_CORRUPT
+	if not record.get("items", {}) is Dictionary: return ERR_FILE_CORRUPT
+	return OK
+
+
 func save() -> Error:
 	if path.is_empty():
 		return OK
+	# Another game may have updated the same file since this session began.
+	if storage_error != OK: return storage_error
+	if FileAccess.file_exists(path):
+		var status := _check_record(Profile.read_record(path))
+		if status != OK: return status
 	var record := {
 		"format": FORMAT, "version": SAVE_VERSION, "world_seed":world_seed, "stage": stage, "gathered": gathered,
 		"items": items, "slots": slots, "weapon_slots": weapon_slots, "medicine_slots": medicine_slots,
