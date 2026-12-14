@@ -12,7 +12,10 @@ func request(game,on_map: bool) -> void:
 		game._note("先在舆图上点选集合地点")
 		return
 	var data:={"type":"集合","point":dest}
-	if not on_map:
+	var selected:Node3D=game.combat.target
+	if not on_map and is_instance_valid(selected) and selected.has_meta("space_wolf"):
+		data={"type":"猎物","animal":int(selected.get_meta("space_wolf"))}
+	elif not on_map:
 		var eye: Vector3=game.camera.global_position
 		var hit: Dictionary=game._trace(eye,eye-game.camera.global_basis.z*75.0)
 		var target: Variant=hit.get("collider")
@@ -49,7 +52,7 @@ func accept(game,values: Dictionary,actor: String,from: Vector3) -> void:
 		"集合":
 			if not values.get("point") is Vector2: return
 			point=values.point
-			if not point.is_finite() or not Geo.playable(point): return
+			if not Geo.can_explore(point): return
 			title="集合点"
 		_: return
 	var who:=str(game.room.members.get(actor,{}).get("name",game.character_data.name)).left(24)
@@ -82,6 +85,7 @@ func update_display(game) -> void:
 		if is_instance_valid(prey): p=Vector2(prey.position.x,prey.position.z)
 		var label: Label3D=labels[actor]
 		label.position=game.estate.ground(p)+Vector3.UP*2.70
+		if row.kind=="集合": label.position.y=maxf(label.position.y,Geo.surface_water(p)+1.65)
 		var caption:="%s · %s" % [row.name,row.title]
 		var distance:=roundi(Vector2(my_pos.x,my_pos.z).distance_to(p))
 		label.text="%s  %d 米" % [caption,distance]

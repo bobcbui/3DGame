@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
+#include "res://games/princess/island/grove_view.gdshaderinc"
 uniform bool sprigs = false;
 uniform bool snow = false;
 uniform vec3 canopy_tint = vec3(1.0);
@@ -52,6 +53,7 @@ float leaf(vec2 p, vec2 a, vec2 b, float width) {
 }
 
 void fragment() {
+    if (grove_hides(VERTEX,FRAGCOORD.xy)) discard;
     // Keep the third-person view clear when backing into a crown.
     if (-VERTEX.z < 1.85) {
         float threshold = fract(52.982 * fract(dot(FRAGCOORD.xy,vec2(.06711,.005837))));

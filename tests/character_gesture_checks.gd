@@ -76,6 +76,7 @@ func run() -> void:
 			interrupt()
 			walk()
 			retarget()
+		layers(holder)
 		actor.free()
 	stage.free()
 	if passed: print("CHARACTER_GESTURE_OK")
@@ -177,6 +178,44 @@ func walk() -> void:
 		[label, control.shoulder, control.elbow, control.hand, deviation * 1000.])
 	if deviation > .015: passed = false
 	report("walk", release, control)
+
+func layers(holder: BoneAttachment3D) -> void:
+	dt = 1. / 60.
+	var reference: Array[Quaternion] = []
+	var error := 0.
+	for pose in [G.REST, G.RAKE_COALS]:
+		motion.elapsed = 0.
+		motion.gesture = G.REST
+		for i in 60: actor.animate(dt)
+		motion.phase = 0.
+		motion.swim_phase = 0.
+		motion.gesture = pose
+		for i in 36: actor.animate(dt)
+		# A standing order to tend the coals must yield to carried items,
+		# casting, dodging and swimming, including both arms and chest.
+		motion.set_right_weapon(holder, Vector3.UP, Vector3.ZERO, Vector3.ZERO, "staff")
+		var index := 0
+		for frame in 190:
+			if frame == 45: actor.play_combat_pose("cast")
+			if frame == 85:
+				motion.set_right_weapon(null)
+				# Give the sleeves the same starting contacts on both passes.
+				motion.gesture = G.RAKE_COALS
+			if frame == 120:
+				motion.gesture = pose
+				actor.play_dodge_pose(Vector3.RIGHT, .32)
+			if frame < 153: actor.animate(dt)
+			else: actor.animate_swim(dt, 1.5, 1.65)
+			if frame < 36 or (frame >= 85 and frame < 136) or (frame >= 153 and frame < 170):
+				continue
+			for bone in [motion.chest, motion.limbs[0].arm, motion.limbs[0].elbow, motion.limbs[1].arm,
+					motion.limbs[1].elbow, motion.limbs[1].hand]:
+				var current := motion.rig.get_bone_pose_rotation(bone)
+				if pose == G.REST: reference.append(current)
+				else: error = maxf(error, current.angle_to(reference[index]))
+				index += 1
+	print("GESTURE_LAYERS error=%.4f" % error)
+	if error > .01: passed = false
 
 func report(mode: String, samples: Sample, control: Sample = null) -> void:
 	print("GESTURE %s %s first_mm=%.2f step_mm=%.2f speed=%.3f shoulder=%.3f elbow=%.3f hand=%.3f chest=%.3f error=%.3f" %

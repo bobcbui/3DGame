@@ -44,6 +44,16 @@ func verify() -> void:
 	press(KEY_M)
 	assert(game._page=="map" and game.hud.chart.underground)
 	press(KEY_M)
+	# Underground, neither a double tap nor V may start a combat move.
+	# Check both inputs before walking the bends with genuine W releases.
+	var start:=Plan.local_xz(game.player.position)
+	var stamina:=game.combat.endurance
+	for code:Key in [KEY_W,KEY_W,KEY_V]:
+		hold(code,true)
+		hold(code,false)
+		assert(game.combat.motion_left==0. and game.combat.endurance==stamina,"Cave input started a dodge")
+	await settle()
+	assert(Plan.local_xz(game.player.position).distance_to(start)<.10,"Moving after cave input was released")
 	for route: String in ["61:62","62:63"]:
 		assert(await walk_path(Plan.corridors[route]),route)
 	assert(await walk(Vector2(-39.0,28.4)))
@@ -111,6 +121,7 @@ func walk(target: Vector2) -> bool:
 	var limit := ceili(Plan.local_xz(game.player.position).distance_to(target)*12.0)+155
 	hold(KEY_W,true)
 	hold(KEY_SHIFT,true)
+	assert(game.combat.motion_left==0.,"Unexpected dash starting cave segment to %s" % target)
 	for i in limit:
 		var heading := target-Plan.local_xz(game.player.position)
 		if heading.length()<.31:

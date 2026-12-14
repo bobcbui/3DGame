@@ -334,6 +334,9 @@ void fragment() {
 	float leaf_fleck = smoothstep(.59,.84,grit*.41 + pasture_noise(location*3.6)*.59);
 	color *= 1.+grit_fade*(soil_detail*.5+leaf_fleck*.21);
 	color += vec3(.076,.085,.035)*grass_mask*leaf_fleck*grit_fade;
+	// A cool broken contact edge along the warm wheel track.
+	float verge = smoothstep(.12,.38,track)*(1.-smoothstep(.4,.66,track));
+	color *= 1.-vec3(.14,.10,.06)*verge*grass_mask*grit_fade;
 	color = mix(color, trail, clamp(grass_fringe * track * 1.3,0.0,0.94));
 	if (port_paving > 0.001) {
 		vec3 slabs = harbor_paving(location,fine);
@@ -382,7 +385,7 @@ void fragment() {
 	color *= 1.-.15*slick;
 	ALBEDO = paint_gate_flagstones(location,color,fine);
 	ROUGHNESS = mix(.95,.34,slick);
-	SPECULAR = .25+.40*slick;
+	SPECULAR = .08+.23*slick;
 	// Project the existing nearby lights into wet paving. The reflected
 	// image moves with the observer and breaks up on the individual slabs.
 	if (lamp_count>0 && view_distance<42.) {
@@ -405,5 +408,4 @@ void fragment() {
 		}
 		EMISSION = vec3(1.,.48,.16)*light*falloff*(.39+.66*grit);
 	}
-	SPECULAR = 0.08;
 }

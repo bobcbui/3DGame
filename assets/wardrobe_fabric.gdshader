@@ -13,12 +13,21 @@ uniform float foot;
 uniform float sleeve;
 uniform bool outdoor_fabric = false;
 uniform bool illustrated = false;
+uniform bool over_skirt = false;
 
 varying vec3 rest_position;
 
 void vertex() {
     rest_position = vec3(UV, UV2.x);
     VERTEX += NORMAL * cloth_ease(rest_position, design < 6 ? design : 10, vec3(hip, neck, foot));
+    if (over_skirt) {
+        // The original bell skirt flares from the high waist. Follow its
+        // slope in bind space, including the ease around the back panel.
+        float flare = 1.0 - smoothstep(0.025, 0.151, UV.y - hip);
+        float back = smoothstep(0.0, .067, UV2.x);
+        float depth = .32 + back * (.36 + .12 * max(fit_shape.y, 0.0));
+        VERTEX.xz += vec2(UV.x, UV2.x) * vec2(design == 1 ? .22 : .16, depth) * flare;
+    }
     if (illustrated && design <= 2) {
         // Taper the puffed sleeve into the wrist. Keep the original elbow
         // allowance and the additive fit for large builds.
@@ -75,15 +84,15 @@ void fragment() {
     float metal = 0.0;
     float relief = 0.0;
     float collar_band = 0.0;
+    float hem_y = hip + (over_skirt ? .028 : -.049);
     if (design <= 2) {
-        float hem = hip - 0.049;
         float collar = mix(neck - 0.052 + min(x, 0.073) * 0.47, neck + 0.115, smoothstep(0.065, 0.119, x));
         if (illustrated) {
             collar = neck - .009 + .26*x + .022*smoothstep(.023,.087,x) - .034*smoothstep(-.060,.020,-p.z);
         }
-        if (p.y < hem || x > sleeve || p.y > collar) discard;
+        if (p.y < hem_y || x > sleeve || p.y > collar) discard;
         float cuff = step(sleeve - 0.027, x);
-        float ribbing = max(cuff, step(p.y, hem + 0.024));
+        float ribbing = max(cuff, step(p.y, hem_y + 0.024));
         base *= mix(1.0, 0.72 + 0.07 * fabric_wave(p.x * 65.0 + p.y * 34.0), ribbing);
         collar_band = (1.0 - smoothstep(.015,.019,collar-p.y)) * (1.0 - smoothstep(0.069, 0.096, x));
         base = mix(base, trim.rgb, max(collar_band, cuff * 0.78));
@@ -241,7 +250,7 @@ void fragment() {
         float arm = smoothstep(0.130, 0.177, x);
         float yoke = max(arm, smoothstep(-0.002, 0.002, panel));
         float raglan = stripe(x - 0.056 - 0.64 * (neck - p.y), 0.0015);
-        float band = min(p.y - hip + 0.049, sleeve - x);
+        float band = min(p.y - hem_y, sleeve - x);
         float rib = 1.0 - smoothstep(0.029, 0.032, band);
         rib = max(rib, collar_band);
         vec3 pale = mix(dye.rgb, ivory, 0.57);
@@ -312,7 +321,7 @@ void fragment() {
             float binding = edging(shoulder, .0022) * smoothstep(neck-.186, neck-.107, p.y);
             float sleeve_band = x - sleeve + .070 + .22 * (neck - p.y);
             float cuff = edging(sleeve_band, .003) + .73*edging(sleeve_band + .013,.0018);
-            float hem = edging(p.y-hip+.036,.0021)*(1.-arm);
+            float hem = edging(p.y-hem_y-.013,.0021)*(1.-arm);
             if (design == 1) {
                 // A short row of diamonds follows the shoulder seam of the knit.
                 float row = p.y-neck+.110-.29*min(.24,x);

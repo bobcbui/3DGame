@@ -8,7 +8,7 @@ const Horse := preload("res://games/princess/princess_mount.gd")
 const Wildling := preload("res://games/princess/princess_wildling.gd")
 const HUD := preload("res://games/princess/princess_hud.gd")
 const Map := preload("res://games/princess/princess_map.gd")
-const Motion := preload("res://scripts/character_motion.gd")
+const WeaponGrip := preload("res://games/princess/estate_weapon_grip.gd")
 const Island := preload("res://games/princess/island/sdf_island.gd")
 const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Combat := preload("res://games/princess/princess_combat.gd")
@@ -19,24 +19,31 @@ const Visitors := preload("res://games/princess/estate_visitors.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const Gallery := preload("res://games/princess/estate_gallery.gd")
 const Activities := preload("res://games/princess/space_activities.gd")
-const Firearm := preload("res://games/princess/space_firearm.gd")
 const Armory := preload("res://games/princess/estate_armory.gd")
 const Harbor := Estate.Geo.Harbor
 const Caves := Estate.Underground.Plan
 const Ferry := preload("res://games/princess/estate_ferry.gd")
 const Gondola := preload("res://games/princess/estate_gondola.gd")
+const Swimming := preload("res://games/princess/estate_swimming.gd")
+var swim:=Swimming.new()
+const SwimWake:=preload("res://games/princess/estate_swim_wake.gd")
+var wake:SwimWake
 var armory: Armory
 const Supplies := preload("res://scripts/game_supplies.gd")
 const HIT_MASK := 1 | Estate.Target.COLLISION_LAYER | Wildling.LAYER
 const Weapon := Combat.Weapon
 const Skill := Combat.Skill
-const CHARGE_SECONDS := .34
-const QUICK_PAGES := {KEY_M: "map", KEY_L: "quest", KEY_B: "bag", KEY_K: "skills", KEY_F1: "help"}
+const FIXED_KEYS := Combat.SKILL_KEYS + Combat.ITEM_KEYS + [KEY_ALT,KEY_SHIFT,KEY_SPACE,KEY_L,KEY_K,KEY_F1,KEY_F2,KEY_F3,KEY_F4,KEY_F7,KEY_F8,KEY_F9,KEY_F10,KEY_F11,KEY_ENTER,KEY_DELETE,KEY_J,KEY_H,KEY_O,KEY_Y,KEY_B,KEY_F6,KEY_CTRL,KEY_7,KEY_8,KEY_9,KEY_0,KEY_TAB,KEY_N,KEY_U,KEY_I,KEY_V,KEY_Z,KEY_MINUS,KEY_Q,KEY_QUOTELEFT,KEY_NUMLOCK,KEY_PAGEUP,KEY_PAGEDOWN,KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]
+const QUICK_PAGES := {KEY_M:"map",KEY_L:"quest",KEY_I:"bag",KEY_H:"skills",KEY_O:"attributes",KEY_K:"riding",KEY_U:"craft",KEY_F11:"options",KEY_MINUS:"help"}
 
+var sandbox := preload("res://games/princess/estate_sandbox.gd").new()
 var estate: Estate
 var journal: Journal
 var horse: Horse
 var hud: HUD
+var cues:=preload("res://games/princess/estate_combat_cues.gd").new()
+var combat_link:=preload("res://games/princess/estate_combat_link.gd").new()
+var combat_audio:=preload("res://games/princess/estate_combat_audio.gd").new()
 var inventory: Inventory
 var construction: Construction
 var room: Room
@@ -44,7 +51,19 @@ var activities := Activities.new()
 var ferry := Ferry.new()
 var gondola := Gondola.new()
 var outings := preload("res://games/princess/estate_outings.gd").new()
-var firearm := Firearm.new()
+var _auto_run := false
+var _taps := {}
+var _movement_time := 0.0
+const CAMERA_DRAG_THRESHOLD := 5.0
+const CAMERA_TURN_SPEED := 14.0 # radians per second
+var _zone: Combat.AreaPreview
+var _orbit_button := 0
+var _dragged := false
+var _press_point := Vector2.ZERO
+var _skill_cursor := Vector2.INF
+var _lock_cursor := Vector2.INF
+var _orbit_last := Vector2.ZERO
+var _orbit_cursor:=preload("res://games/princess/estate_orbit_cursor.gd").new()
 var _presence_left := 0.0
 var _visitor_view: Visitors
 var _visitors: Dictionary[String, RiggedAvatar]:
@@ -53,7 +72,6 @@ var yunlan: Island
 var _last_room_mode := Room.Mode.SOLO
 var _last_meal_ms := -8000
 var building := false
-var _build_drag := false
 var _camera_grabbed := false
 var _moving_placement := ""
 var _preview_item := ""
@@ -65,21 +83,19 @@ var _cave_safe := Vector3.ZERO
 var mounted := false
 var health := 100
 var combat := Combat.new()
+var pet:=preload("res://games/princess/estate_pet.gd").new()
 var target_ring: MeshInstance3D
 var holstered := false
 var _trial := ""
 var _before_trial_stowed := false
-var _before_trial_weapon := Weapon.GUN
-var _before_trial_gun := "carbine"
-var weapon_hand: BoneAttachment3D
+var _before_trial_weapon := Weapon.SWORD
+var weapon_hand: WeaponGrip
 var weapon_view: Node3D
 var _wildlings: Array[Wildling] = []
 var _page := ""
 var _locked := false
 var _alt := false
 var _focused := true
-var _aim := false
-var _trigger_held := false
 var _crouched := false
 var _bindings := {}
 var _shake_time := 0.0
@@ -92,11 +108,10 @@ var _mirror_camera: Camera3D
 var _mirror_view: SubViewport
 var _view_degrees := 68.0
 var _sensitivity := 1.0
+var _shoulder_offset := .55
 var _camera_shake := true
 var _last_jump := -1
 var _camera_in_first_person := false
-var _charge_held := false
-var _charge_time := 0.0
 var _notice := 0.0
 var _readout := 0.0
 var _resume_map_region := -1
@@ -107,25 +122,33 @@ var _tracked_job := ""
 var _tracked_progress := -1
 var _quest_marker := Vector2.INF
 
+func _enter_tree() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	get_node("/root/GameCursor").use_pointing_hand(true)
+
 func _prepare_session() -> void:
 	journal = Journal.new(profile_path)
 	inventory = Inventory.new(profile_path)
 	armory = Armory.new(inventory)
-	combat.melee_id = armory.selection(2)
+	combat.gear=Combat.Gear.new(inventory)
+	combat.refresh_gear()
+	combat.load_bar(inventory.preference(Combat.BAR_SETTING,[]))
 	indoors = true
 	_view_degrees = float(inventory.preference("fov",68.0))
 	_sensitivity = float(inventory.preference("sensitivity",1.0))
+	_shoulder_offset = clampf(float(inventory.preference("shoulder",.55)),-1.45,1.45)
 	_camera_shake = inventory.preference("shake",true)
 	_bindings = inventory.preference("keys",{}).duplicate()
 	_bindings.erase("view")
 	for legacy: String in _bindings.keys():
-		if not HUD.BINDINGS.has(legacy) or _bindings[legacy] in [KEY_C,KEY_P,KEY_X,KEY_CTRL,KEY_4]: _bindings.erase(legacy)
+		if not HUD.BINDINGS.has(legacy) or _bindings[legacy] in FIXED_KEYS: _bindings.erase(legacy)
 	yaw = 0.0
 	pitch = .18
 	distance = 3.75
 	_focused = DisplayServer.get_name() == "headless" or get_window().has_focus()
 
 func _create_world() -> Node3D:
+	Cursor.set_viewport_shape(world_cursor,Control.CURSOR_POINTING_HAND)
 	estate = Estate.new()
 	estate.models = models
 	estate.clock.open(inventory)
@@ -135,6 +158,7 @@ func _create_world() -> Node3D:
 func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(30,"第一步 · 规划二维地形、村道和建筑地块")
 	Estate.Geo.generate_world(WorldSeed.for_store(inventory))
+	preload("res://games/princess/estate_combat_warmup.gd").begin(self)
 	await _initial_load_step(36,"第二步 · 生成三维地形与行走碰撞")
 	viewport.add_child(world)
 	# Finish only this game's 3D viewport. Menus and the HUD stay ungraded.
@@ -147,7 +171,9 @@ func _attach_initial_world(world: Node3D) -> void:
 	viewport.add_child(tone)
 	tone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var staged := is_loading()
+	sandbox.prepare(self)
 	estate.build_landscape(not staged)
+	sandbox.attach()
 	var resume := Travel.restore(inventory, yaw)
 	var initial := resume.site() if resume else Estate.SPAWN_SITE
 	if staged:
@@ -168,6 +194,7 @@ func _attach_initial_world(world: Node3D) -> void:
 	construction.name = "Construction"
 	estate.outside.add_child(construction)
 	construction.setup(estate, inventory)
+	sandbox.timber._construction = construction
 	horse = Horse.new()
 	horse.name = "栗子"
 	_return_horse_to_stable()
@@ -225,7 +252,7 @@ func _arrive(trip: Travel.Destination, destination: Vector3) -> void:
 	estate.update_gate_signs(false)
 	combat.clear()
 	_clear_weapon_input()
-	if is_instance_valid(weapon_hand): weapon_hand.visible = true
+	_sync_weapon_visibility()
 	_show("")
 	_walk_to(destination, trip.yaw)
 	_last_safe = destination
@@ -290,21 +317,26 @@ func _finish_session_setup() -> void:
 	target_ring = _effect(ring,Color("f7c477"),Vector3.ZERO)
 	if indoors: target_ring.reparent(estate.outside)
 	target_ring.hide()
-	firearm.setup(self)
-	firearm.select(self,armory.selection(0))
-	_equip(Weapon.GUN)
+	_equip(clampi(int(inventory.preference("estate_weapon",0)),0,2))
+	_set_holstered(true)
+	character.skeleton_rebuilt.connect(_rebind_avatar)
 	room = Room.new()
 	room.name = "SpaceRoom"
 	add_child(room)
 	room.setup(inventory, construction, character_data)
+	room.sandbox = sandbox
 	room.world_seed_changed.connect(_switch_world_seed)
 	_visitor_view = Visitors.new(estate, room, activities, _spawn_avatar, _attach_gear)
 	room.deliver_hunt_rewards()
 	outings.setup(self)
+	pet.setup(self)
 	room.changed.connect(_room_changed)
 	room.visitor_left.connect(func(actor: String): activities.visitor_left(self,actor))
 	room.message.connect(_room_notice)
-	room.activity_received.connect(func(kind: String, values: Dictionary, actor: String): activities.receive(self, kind, values, actor))
+	room.hunt_rewarded.connect(activities.loot_received.bind(self))
+	room.activity_received.connect(func(kind: String, values: Dictionary, actor: String):
+		if kind in ["combat_cast","combat_impact"]: combat_link.receive(self,kind,values,actor)
+		else: activities.receive(self,kind,values,actor))
 	_room_changed()
 	_update_daylight(0.0, true)
 	estate.update_gate_signs(indoors)
@@ -314,28 +346,40 @@ func _finish_session_setup() -> void:
 
 func _hud() -> void:
 	hud = HUD.new()
+	hud.craft = sandbox.craft
 	hud.armory=armory
 	hud.dungeons=dungeons
 	add_child(hud)
 	hud.build(str(character_data.get("name","旅人")))
+	cues.setup(self)
+	viewport.audio_listener_enable_3d=true
+	add_child(combat_audio)
 	var tracks:=clampi(int(inventory.preference("white_crag_track",0)),0,Estate.Geo.TIGER_TRAIL.size()-1)
 	if tracks>0 and inventory.count(Inventory.TIGER_CLOTH)==0: hud._waypoints[0]=Estate.Geo.TIGER_TRAIL[tracks]
 	hud.close_requested.connect(func(): _show(""))
 	hud.map_teleport_requested.connect(_teleport_map_view)
 	hud.page_requested.connect(_toggle_page)
 	hud.exit_requested.connect(_exit)
-	hud.skill_requested.connect(func(index: int):
-		if not _in_transit() and not underground: combat.cast(self,index))
+	hud.slot_requested.connect(sandbox.select)
+	hud.module_requested.connect(sandbox.home.choose)
+	hud.slot_assigned.connect(sandbox.assign)
+	hud.recipe_requested.connect(sandbox.make)
 	hud.weapon_requested.connect(_switch_slot)
+	hud.skill_requested.connect(_begin_skill)
+	hud.skill_released.connect(_release_mouse_skill)
+	hud.skill_assigned.connect(_assign_skill)
+	hud.gear_assigned.connect(_assign_gear)
+	hud.pet_requested.connect(_select_pet)
+	hud.pet_mode_requested.connect(_pet_mode)
+	hud.bar_reset.connect(_save_bar.bind(Combat.BAR_ORDER.duplicate()))
+	hud.quick_item_requested.connect(_quick_item)
+	hud.quick_item_assigned.connect(_assign_quick_item)
 	hud.armory_action.connect(_armory_action)
 	hud.commission_requested.connect(_commission)
 	hud.dungeon_requested.connect(func(id: int):
 		if _page!="quest": return
 		if id==-1: dungeons.leave(self)
 		else: dungeons.start(self,id))
-	hud.weapon_action_requested.connect(func():
-		_weapon_action()
-		_refresh())
 	hud.interaction_requested.connect(_interact)
 	hud.build_requested.connect(_toggle_build)
 	hud.placement_requested.connect(_place_item)
@@ -368,25 +412,30 @@ func _hud() -> void:
 	hud.update_build(false, inventory)
 
 func _within_movement_bounds(position: Vector3) -> bool:
-	# The surface atlas defines both teleport destinations and valid movement bounds.
-	# Underground movement is bounded by the cave plan in _cave_tick().
-	return underground or Estate.Geo.BOUNDS.has_point(Vector2(position.x,position.z))
+	return underground or Estate.Geo.can_explore(Vector2(position.x,position.z))
 
 func _minimum_movement_height() -> float:
 	if _private_scene(): return visits.ORIGIN.y-3.0
-	return Caves.origin.y-5.0 if underground else super._minimum_movement_height()
+	if not underground and sandbox.in_mine(): return -100.0
+	if underground: return Caves.origin.y-5.
+	if player.position.y < -2.3:
+		var at:=Vector2(player.position.x,player.position.z)
+		return minf(-8.,Estate.Geo.floor_at(at)-4.)
+	return super._minimum_movement_height()
 
 func _local_avatar_mask() -> int: return 1 << (LOCAL_AVATAR_LAYER - 1)
 func _uses_sprint_stamina() -> bool: return false
 func _movement_axis() -> Vector2:
 	if not _locked and not (building and _focused): return Vector2.ZERO
-	return Vector2(float(_pressed("right"))-float(_pressed("left")),float(_pressed("back"))-float(_pressed("forward"))).normalized()
+	var x := float(_pressed("right") or Input.is_key_pressed(KEY_RIGHT))-float(_pressed("left") or Input.is_key_pressed(KEY_LEFT))
+	var z := float(_pressed("back") or Input.is_key_pressed(KEY_DOWN))-float(_pressed("forward") or Input.is_key_pressed(KEY_UP) or _auto_run)
+	return Vector2(x,z).normalized()
 
 func _pressed(action: String) -> bool:
 	return Input.is_physical_key_pressed(int(_bindings.get(action,HUD.BINDINGS[action][0])))
 
 func _can_sprint() -> bool:
-	return not activities.car and not _crouched and not _charge_held and not _aim and not _trigger_held and _wading_depth() < .17
+	return not activities.car and not _crouched
 
 func _sprinting() -> bool:
 	return _locked and not mounted and _can_sprint() and _sprint_held() and not _movement_axis().is_zero_approx()
@@ -405,48 +454,79 @@ func _movement_direction(axis: Vector2, delta: float) -> Vector3:
 	if mounted and not axis.is_zero_approx():
 		var point := Vector2(player.position.x,player.position.z)
 		var next := point+Vector2(direction.x,direction.z)*(.65+_movement_speed(_sprint_held())*delta)
-		if Estate.Geo.pedestrian_only(next):
+		if Estate.Geo.pedestrian_only(next) or not Estate.Geo.playable(next):
 			player.velocity.x = 0.0
 			player.velocity.z = 0.0
-			if _notice < .15: _note("湖心岛是步行区，请在桥头下马")
+			if _notice < .15: _note("请按 F6 下马，再步行或游泳通过")
 			return Vector3.ZERO
 	return direction
 
 func _movement_speed(running: bool) -> float:
+	if swim.active: return Swimming.FAST if running else Swimming.CRUISE
 	if activities.car:
 		return absf(activities.speed)
 	if combat.motion_left > 0.0: return combat.motion_speed
 	if mounted: return 5.5 if outings.school.slowed else (16.5 if running else 7.5)
 	if _crouched: return 1.65
-	if _aim or _charge_held: return 2.55
-	return (6.2 if running else 3.65) * lerpf(1.0,.59,smoothstep(.09,.83,_wading_depth()))
+	if combat.haste>0: return 8.5
+	var wet:=smoothstep(.09,.98,_wading_depth())
+	return lerpf(6.2,Swimming.FAST,wet) if running else lerpf(3.65,Swimming.CRUISE,wet)
 
 func _wading_depth() -> float:
-	if _private_scene(): return 0.0
-	if underground:
-		var water := Caves.basin_surface(Caves.local_xz(player.position))
-		return clampf(Caves.origin.y+water-player.position.y,0.0,1.45)
-	if indoors: return 0.0
-	var point := Vector2(player.position.x,player.position.z)
-	var depth := Estate.Geo.wading_depth(point)
-	if depth == 0.0: return 0.0
-	return clampf(depth-(player.position.y-Estate.Geo.floor_at(point)),0.0,depth)
+	return swim.immersion
+
+func _sample_water() -> void:
+	var was_swimming:=swim.active
+	if indoors or mounted or activities.car or _private_scene() or _in_transit() or (not underground and sandbox.in_mine()):
+		swim.reset()
+	else:
+		swim.sample(player.position,underground,Profile.height_factor(character_data))
+	if was_swimming==swim.active: return
+	player.floor_snap_length=0. if swim.active else .20
+	_taps.clear()
+	if swim.active:
+		if building: _set_build(false)
+		if sandbox.active: sandbox.toggle()
+		_set_crouched(false)
+		_clear_weapon_input()
+		combat.clear()
+		character.clear_combat_pose()
+	_sync_weapon_visibility()
+	_readout=0.
 
 func _update_jump(delta: float) -> void:
-	if underground:
-		var at := Caves.local_xz(player.global_position)
-		var water := Caves.basin_surface(at)
-		if water-Caves.floor_height(at)>1.16 and player.position.y<Caves.origin.y+water+.12:
-			var target := Caves.origin.y+water-.75
-			player.velocity.y = lerpf(player.velocity.y,clampf((target-player.position.y)*5.3,-3.3,3.8),1.0-exp(-11.0*delta))
-			return
+	if not underground and not _private_scene():
+		# Slide along the edge of the last atlas tile. Crossing it used to
+		# return the player to the castle in the base movement controller.
+		var at:=Vector2(player.position.x,player.position.z)
+		var bounds:=Estate.Geo.BOUNDS.grow(-.32)
+		var next:=at+Vector2(player.velocity.x,player.velocity.z)*delta
+		if not bounds.has_point(next):
+			var limited:=(next.clamp(bounds.position,bounds.end)-at)/delta
+			player.velocity.x=limited.x
+			player.velocity.z=limited.y
+	if swim.active:
+		jump_buffer=0.
+		windup_left=0.
+		edge_grace=0.
+		jump_held=false
+		player.velocity.y=swim.vertical_speed(player.position.y,player.velocity.y,Profile.height_factor(character_data),delta)
+		return
 	if mounted:
 		if not player.is_on_floor(): player.velocity.y -= 23.0 * delta
 	else:
 		super._update_jump(delta)
 
+func _steer_with_camera() -> bool:
+	return _locked and _dragged and _orbit_button==MOUSE_BUTTON_RIGHT and not (mounted or activities.car or building)
+
+func _face_movement() -> bool:
+	if _steer_with_camera(): return false
+	return (combat.aim_left<=0. and combat.motion_left<=0.) or mounted or activities.car or sandbox.active or building
+
 func _movement_acceleration(directed: bool) -> float:
-	if combat.motion_left > 0.0: return 88.0
+	if swim.active: return 9.5 if directed else 11.5
+	if combat.motion_left>0. or combat.brake_left>0.: return 88.0
 	return (13.2 if directed else 22.0) if mounted else super._movement_acceleration(directed)
 
 func _world_camera_input(_event: InputEvent) -> void:
@@ -469,16 +549,39 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(hud) or is_loading() or not _focused or visits.crossing(): return
+	if event is InputEventMouse and not _camera_grabbed:
+		if not _orbit_cursor.accept(get_viewport(),event):
+			get_viewport().set_input_as_handled()
+			return
+		_skill_cursor=event.position
+		if _lock_cursor.is_finite() and _lock_cursor.distance_squared_to(event.position)>4.:
+			_lock_cursor=Vector2.INF
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
+		# Aiming owns RMB. During an ordinary keyboard attack wait for
+		# button-up to distinguish a cancel click from turning the camera.
+		if combat.queued_slot>=0 or combat.holding_area() or (combat.held_slot>=0 and combat.held_key==KEY_NONE):
+			_cancel_skill()
+			get_viewport().set_input_as_handled()
+			return
+	if _zone and _zone_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		_release_mouse_skill()
 	if event is InputEventKey:
 		var physical: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		if _page in ["gallery","routes"] and get_viewport().gui_get_focus_owner() is LineEdit and physical!=KEY_ESCAPE: return
+		if not event.pressed and physical==combat.held_key and physical!=KEY_NONE:
+			combat.stop_hold()
+		if get_viewport().gui_get_focus_owner() is LineEdit and physical!=KEY_ESCAPE: return
+		# Leave control shortcuts to the focused UI. Releases still end an ongoing cast.
+		if event.pressed and event.ctrl_pressed and physical!=KEY_CTRL: return
 		if _page=="options" and not hud.binding_wait.is_empty() and event.pressed and not event.echo:
 			if physical!=KEY_ESCAPE:
 				for action: String in HUD.BINDINGS:
 					if action!=hud.binding_wait and int(_bindings.get(action,HUD.BINDINGS[action][0]))==physical:
 						_note("这个按键已被使用")
 						return
-				if physical in [KEY_ALT,KEY_SHIFT,KEY_SPACE,KEY_Q,KEY_E,KEY_R,KEY_B,KEY_L,KEY_K,KEY_F1,KEY_ENTER,KEY_DELETE,KEY_J,KEY_H,KEY_Y,KEY_C,KEY_P,KEY_X,KEY_CTRL,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]:
+				if physical in FIXED_KEYS:
 					_note("这个按键已有固定操作")
 					return
 				_bindings[hud.binding_wait]=physical
@@ -507,20 +610,23 @@ func _input(event: InputEvent) -> void:
 			return
 		if event is InputEventKey and event.pressed and not event.echo:
 			var tool_key:Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-			if tool_key in [KEY_ESCAPE,KEY_F] or (tool_key==KEY_P and outings.photos.viewing):
+			if tool_key in [KEY_ESCAPE,KEY_F] or (tool_key==KEY_F4 and outings.photos.viewing):
 				outings.put_away()
 				_refresh()
 				get_viewport().set_input_as_handled()
 				return
-			if tool_key in [KEY_1,KEY_2,KEY_3,KEY_Q,KEY_E,KEY_R,KEY_C,KEY_X,KEY_CTRL,KEY_4,KEY_SHIFT,KEY_F5]: return
+			if tool_key in Combat.SKILL_KEYS or tool_key in Combat.ITEM_KEYS or tool_key in [KEY_8,KEY_B,KEY_F6,KEY_SHIFT,KEY_F5]: return
 	if building:
 		_build_input(event)
+		return
+	if sandbox.input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if activities.car and event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
 	if event is InputEventKey and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-		if _private_scene() and key in [KEY_H,KEY_P,KEY_G,KEY_Y,KEY_V,KEY_T,KEY_F5]:
+		if _private_scene() and key in [KEY_F6,KEY_F4,KEY_G,KEY_F9,KEY_F10,KEY_HOME,KEY_F5]:
 			if event.pressed: _note("请先返回室外")
 			return
 		if key == KEY_ALT:
@@ -530,55 +636,92 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			if _locked and not mounted: super._input(event)
 			return
+		if key in [KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT]:
+			key = [KEY_W,KEY_A,KEY_S,KEY_D][[KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT].find(key)]
+		if key in [KEY_W,KEY_A,KEY_S,KEY_D] and _locked:
+			_auto_run = false
+			var now := _movement_time
+			if now-float(_taps.get(key,-1.0))<.26 and not mounted and not activities.car:
+				var dir: Vector2 = {KEY_W:Vector2.UP,KEY_S:Vector2.DOWN,KEY_A:Vector2.LEFT,KEY_D:Vector2.RIGHT}[key]
+				_dash(dir)
+				_taps.clear()
+			else: _taps[key] = now
+		if QUICK_PAGES.has(key):
+			if key==KEY_H and event.shift_pressed: _toggle_page("quest")
+			else: _toggle_page(QUICK_PAGES[key])
+			get_viewport().set_input_as_handled()
+			return
 		match key:
 			KEY_ESCAPE:
-				if not _page.is_empty(): _show("")
-				elif _charge_held: _charge_held = false
-				elif _aim: _aim = false
-				else: _show("menu")
-			KEY_M,KEY_L,KEY_B,KEY_K,KEY_F1:
-				_toggle_page(QUICK_PAGES[key])
+				if combat.queued_slot>=0 or combat.held_slot>=0:
+					_cancel_skill()
+				elif not _page.is_empty(): _show("")
+				elif is_instance_valid(combat.target): combat.clear()
+				elif not cues.clear_finisher(): _show("menu")
 			KEY_J:
 				outings.courses.editing=false
 				_toggle_page("pastimes")
-			KEY_P:
+			KEY_F4:
 				if _locked: outings.photos.toggle()
-			KEY_C:
+			KEY_B:
 				if _locked and not mounted and not activities.car: _set_crouched(not _crouched)
-			KEY_H:
-				if _locked: outings.school.whistle()
-			KEY_Y:
+			KEY_F6:
+				if _locked and not swim.active and not activities.car:
+					if mounted: _dismount()
+					elif _near()=="mount": _mount()
+					else: outings.school.whistle()
+			KEY_F9:
 				if _locked: outings.courses.add_gate(false)
 			KEY_G:
 				if _page in ["","map"]: activities.marks.request(self,_page=="map")
 			KEY_V:
-				if activities.car and _page.is_empty() and activities._near(player.position,Estate.RACE_SITE,8): activities.request(self,"race_begin")
-			KEY_F5:
-				_toggle_build()
-			KEY_F6:
-				_toggle_page("lan")
-			KEY_5:
-				if _page.is_empty() or _page == "bag": _use_supply()
+				if _locked and not activities.car: _dash()
+			KEY_F10:
+				if activities.car and _locked and activities._near(player.position,Estate.RACE_SITE,8): activities.request(self,"race_begin")
+			KEY_F5: _toggle_build()
+			KEY_P,KEY_Y: _toggle_page("lan")
 			KEY_F,KEY_ENTER:
 				if not _page.is_empty(): _show("")
-				elif _locked and key == KEY_F: _interact()
-			KEY_1,KEY_2,KEY_3:
-				if _locked: _switch_slot(key-KEY_1)
-			KEY_E,KEY_Q:
+				elif _locked and key==KEY_F: _interact()
+			KEY_TAB:
+				if _locked and not swim.active and not sandbox.active and not mounted and not activities.car:
+					cues.clear_finisher()
+					combat.cycle(self,-1 if event.shift_pressed else 1)
+					_lock_cursor=_skill_cursor
+			KEY_Q,KEY_QUOTELEFT,KEY_F1,KEY_F2,KEY_F3:
 				if _locked:
-					_charge_held = false
-					combat.cast(self,Skill.TECHNIQUE if key == KEY_E else Skill.BURST,_ranged_aiming())
-			KEY_R:
-				if _locked and combat.equipped == Weapon.GUN: _weapon_action()
-			KEY_4:
-				if _locked: combat.cast(self, Skill.CHARGED, combat.equipped != Weapon.SWORD)
-			KEY_X:
-				if _locked and not mounted and not activities.car and not indoors: _set_holstered(not holstered)
-			KEY_CTRL:
-				if _locked and not mounted and not activities.car and not _crouched: _dash()
-			KEY_T:
+					_switch_slot((combat.equipped+1)%3 if key in [KEY_Q,KEY_QUOTELEFT] else key-KEY_F1)
+				# The same equip path refreshes the HUD for buttons and keys.
+				get_viewport().set_input_as_handled()
+				return
+			_ when key in Combat.SKILL_KEYS:
+				if _locked and not sandbox.active:
+					_begin_skill(combat.bar_order[Combat.SKILL_KEYS.find(key)],key)
+			_ when key in Combat.ITEM_KEYS:
+				if _locked: _quick_item(Combat.ITEM_KEYS.find(key))
+				get_viewport().set_input_as_handled()
+				return
+			KEY_8,KEY_NUMLOCK:
+				if _locked and not activities.car: _auto_run = not _auto_run
+			KEY_Z:
+				if _locked and not swim.active and not mounted and not activities.car and not indoors:
+					_set_holstered(not holstered)
+					if not holstered: combat.keep_drawn()
+			KEY_7:
+				if _locked and event.shift_pressed: activities.marks.request(self,false)
+				elif _locked:
+					for mark in activities.marks.active.values():
+						if mark.kind!="猎物": continue
+						var called := activities.animal(int(mark.animal))
+						if combat.valid_target(self,called):
+							combat.target=called
+							combat.automatic=false
+							break
+			KEY_HOME:
 				var camp := Estate.Geo.camp_at(Vector2(player.position.x,player.position.z),12)
 				if _locked and camp>=0 and journal.camps.has(str(camp)) and not activities.hunt_active: _rescue()
+			KEY_PAGEUP,KEY_PAGEDOWN:
+				distance=clampf(distance+(-.5 if key==KEY_PAGEUP else .5),3.,10.)
 			KEY_SPACE:
 				if _locked and mounted and player.is_on_floor(): player.velocity.y = 7.2
 				elif _locked and not activities.car and _set_crouched(false): super._input(event)
@@ -592,41 +735,262 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _locked: return
 	if event is InputEventMouseMotion:
-		_apply_mouse_look(_mouse_look.motion_from_event(event))
+		if sandbox.active or outings.tool_active() or activities.car:
+			_apply_mouse_look(_mouse_look.motion_from_event(event))
+		elif _orbit_button!=0:
+			_orbit_motion(event)
 	elif event is InputEventMouseButton:
-		match event.button_index:
-			MOUSE_BUTTON_LEFT:
-				if indoors or mounted or activities.car: return
-				if holstered:
-					if event.pressed: _set_holstered(false)
-					return
-				if combat.equipped == Weapon.GUN:
-					_trigger_held = event.pressed and firearm.id not in ["sniper","revolver"]
-					if event.pressed: combat.cast(self, Skill.NORMAL, true)
-				elif event.pressed:
-					_charge_held = true
-					_charge_time = 0.0
-				elif _charge_held:
-					_charge_held = false
-					combat.cast(self, Skill.CHARGED if _charge_time >= CHARGE_SECONDS else Skill.NORMAL)
-			MOUSE_BUTTON_RIGHT:
-				if event.pressed and holstered and not indoors and not mounted: _set_holstered(false)
-				_aim = event.pressed and _ranged_ready()
-				_update_camera(0.0)
+		if event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+			if event.pressed:
+				var hovered: Node = get_viewport().gui_get_hovered_control()
+				while hovered and hovered!=self:
+					if hovered is BaseButton: return
+					hovered=hovered.get_parent()
+			_orbit_input(event)
+			return
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			distance=clampf(distance+(-.42 if event.button_index==MOUSE_BUTTON_WHEEL_UP else .42),3.,10.)
+			get_viewport().set_input_as_handled()
 
-			MOUSE_BUTTON_WHEEL_UP:
-				if not _first_person_view(): distance = maxf(3.0,distance-.42)
-			MOUSE_BUTTON_WHEEL_DOWN:
-				if not _first_person_view(): distance = minf(10.0,distance+.42)
+func _orbit_input(event: InputEventMouseButton) -> void:
+	if event.pressed:
+		if _orbit_button!=0: return
+		_orbit_button = event.button_index
+		_press_point = event.position
+		_dragged = false
+		return
+	if _orbit_button!=event.button_index: return
+	_orbit_button = 0
+	if _dragged:
+		_dragged = false
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			_sync_lock()
+		else:
+			# The left drag never captured the pointer. Leave it exactly
+			# where the button was released, even after a very long drag.
+			_skill_cursor=event.position
+	elif event.position.distance_to(_press_point)<=CAMERA_DRAG_THRESHOLD and _skills_ready():
+		if event.button_index==MOUSE_BUTTON_RIGHT and combat.held_slot>=0:
+			_cancel_skill()
+		else:
+			_pick(_press_point,event.button_index==MOUSE_BUTTON_RIGHT or event.double_click)
+
+func _orbit_motion(event: InputEventMouseMotion) -> void:
+	if not _dragged:
+		var offset := event.position-_press_point
+		if offset.length()<=CAMERA_DRAG_THRESHOLD: return
+		_dragged = true
+		_orbit_last = event.position
+		if _orbit_button==MOUSE_BUTTON_RIGHT:
+			_orbit_cursor.begin(_press_point)
+			_sync_lock()
+		_apply_mouse_look(offset-offset.normalized()*CAMERA_DRAG_THRESHOLD)
+	elif _orbit_button==MOUSE_BUTTON_LEFT:
+		# Stay in viewport coordinates without recentering the pointer mid-drag.
+		_apply_mouse_look(event.position-_orbit_last)
+		_orbit_last = event.position
+	else:
+		_apply_mouse_look(_mouse_look.motion_from_event(event))
+
+func _pick(point: Vector2,attack: bool) -> void:
+	cues.clear_finisher()
+	var pixel := point * Vector2(viewport.size) / get_viewport().get_visible_rect().size
+	var origin := camera.project_ray_origin(pixel)
+	var ray := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pixel)*60.,HIT_MASK,[player.get_rid()])
+	ray.collide_with_areas = true
+	var hit := camera.get_world_3d().direct_space_state.intersect_ray(ray)
+	var unit: Node3D = hit.get("collider")
+	if unit and combat.targetable(unit):
+		combat.target = unit
+		_lock_cursor=_skill_cursor
+		combat.automatic = false
+		if attack and combat.equipped!=Weapon.BOW: _skill(0)
+	else:
+		combat.target=null
+		combat.automatic=false
+		if combat.equipped!=Weapon.BOW:
+			combat.cast(self,0,true,Vector3.INF,null,pixel)
+	_refresh()
+
+# Input arrives in window coordinates. The camera belongs to the scaled
+# 3D viewport. Keep Tab and click selections until the hand moves again.
+func _attack_pixel() -> Vector2:
+	if _camera_grabbed: return Vector2.INF
+	var point:=_skill_cursor
+	if not point.is_finite():
+		if is_instance_valid(combat.target): return Vector2.INF
+		point=get_viewport().get_mouse_position()
+	if not get_viewport().get_visible_rect().has_point(point): return Vector2.INF
+	if is_instance_valid(combat.target) and point.distance_squared_to(_lock_cursor)<=4.: return Vector2.INF
+	var control:=get_viewport().gui_get_hovered_control()
+	while control and control!=self:
+		if control is BaseButton: return Vector2.INF
+		control=control.get_parent_control()
+	return point*Vector2(viewport.size)/get_viewport().get_visible_rect().size
+
+func _skills_ready() -> bool:
+	return _page.is_empty() and not (swim.active or sandbox.active or building or indoors or mounted or activities.car or underground or _in_transit() or outings.tool_active() or visits.active())
+
+func _assign_skill(index:int,slot:int) -> void:
+	var order:=combat.with_skill(index,slot)
+	if not order.is_empty(): _save_bar(order)
+
+func _save_bar(order:Array) -> void:
+	if inventory.set_preference(Combat.BAR_SETTING,order):
+		combat.load_bar(order)
 		_refresh()
-		get_viewport().set_input_as_handled()
+	else:
+		_note("技能栏未能保存")
+	if _page=="skills": _show("skills")
 
-func _dash() -> void:
-	if mounted: return
-	_clear_weapon_input()
-	var axis := _movement_axis()
+func _select_pet(id:String) -> void:
+	if _page!="pets": return
+	if not pet.select(self,id):
+		_note("宠物选择未能保存")
+		return
+	_show("pets")
+	_note("宠物已收回" if id.is_empty() else pet.Data.PETS[id].title+" · 已出战")
+
+func _pet_mode(enabled:bool) -> void:
+	if _page!="pets": return
+	if not pet.set_automatic(self,enabled): _note("宠物模式未能保存")
+	_show("pets")
+
+func _assign_gear(slot:String,id:String) -> void:
+	if _page!="attributes": return
+	if combat.gear.equip(slot,id):
+		combat.refresh_gear()
+		_refresh()
+	else:
+		_note("装备未能保存，已恢复原配置")
+	_show("attributes")
+
+func _assign_quick_item(index:int,id:String) -> void:
+	if _page!="bag": return
+	if not sandbox.craft.set_quick_item(index,id):
+		_note("物品栏未能保存")
+	sandbox.refresh()
+
+func _quick_item(index:int) -> void:
+	if not _skills_ready() or _zone or health<=0 or index not in range(Combat.ITEM_KEYS.size()): return
+	var id:String=sandbox.craft.quick_items()[index]
+	var title:String=HUD.Craft.NAMES[id]
+	if sandbox.craft.count(id)<=0:
+		_note("没有%s · 按 I 更换物品"%title)
+		return
+	if health>=100 and combat.endurance>=100.:
+		_note("生命与耐力已满")
+		return
+	var before:=health
+	var stamina:=combat.endurance
+	if not sandbox.eat(id):
+		_note("未能保存，本次未使用%s"%title)
+		return
+	if health>before: cues.restored(health-before)
+	_note("%s · 生命 +%d　耐力 +%d"%[title,health-before,roundi(combat.endurance-stamina)])
+	_refresh()
+
+func _begin_skill(slot:int,key:Key=KEY_NONE) -> void:
+	if not _locked or not _skills_ready() or _zone or health<=0: return
+	var area:bool=Combat.AreaPreview.PATTERNS[combat.equipped].has(slot)
+	if area and _orbit_button!=0: return
+	combat.hold(slot,key)
+	if not area:
+		_skill(slot)
+		return
+	if combat.remaining(slot)>0.: return
+	combat.cancel_queued()
+	_preview_skill(slot,key)
+
+func _release_mouse_skill() -> void:
+	if combat.held_slot<0 or combat.held_key!=KEY_NONE: return
+	if _zone: _end_zone(true)
+	else: combat.stop_hold()
+
+func _preview_skill(slot:int,key:Key) -> void:
+	if holstered: _set_holstered(false)
+	combat.keep_drawn()
+	combat.automatic=false
+	_zone=Combat.AreaPreview.new()
+	_zone.setup(self,slot,key,_skill_cursor)
+	_refresh()
+
+func _zone_input(event:InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		_zone.cursor=event.position
+		return true
+	if event is InputEventMouseButton:
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			if event.pressed: _end_zone(false)
+			return true
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			if not event.pressed and _zone.trigger==KEY_NONE:
+				_zone.cursor=event.position
+				_end_zone(true)
+				return false
+			return true
+	if event is InputEventKey:
+		var key:Key=event.physical_keycode if event.physical_keycode else event.keycode
+		if key==KEY_ESCAPE and event.pressed:
+			_end_zone(false)
+			return true
+		if key==_zone.trigger and key!=KEY_NONE:
+			if not event.pressed: _end_zone(true)
+			return true
+		if key in Combat.SKILL_KEYS or key in Combat.ITEM_KEYS: return true
+		if event.pressed and (event.echo or event.ctrl_pressed): return false
+		if event.pressed and key in [KEY_ALT,KEY_F,KEY_N,KEY_F1,KEY_F2,KEY_F3,KEY_Q,KEY_QUOTELEFT,KEY_Z,KEY_TAB]:
+			_end_zone(false)
+	return false
+
+func _zone_caption() -> void:
+	var count:=" %d 个目标"%_zone.hit_count if _zone.hit_count else ""
+	var hint:="连放中" if combat.repeating() else "松开释放／长按连放"
+	hud.target_name.text="%s%s　%s　右键取消"%[combat.skill(_zone.slot)[0],count,hint] if _zone.allowed else "位置受阻 · 右键取消"
+
+func _end_zone(release:bool,repeat_cast:=false) -> void:
+	if not _zone: return
+	var preview:=_zone
+	_zone=null
+	preview.hide()
+	if not repeat_cast:
+		release=release and not combat.repeating() and combat.remaining(preview.slot)<=0.
+		combat.stop_hold()
+	if release and _skills_ready():
+		if not repeat_cast: preview.refresh(self)
+		if preview.shape==Combat.AreaPreview.Shape.SELF and _skill_cursor.is_finite():
+			var pixel:=_attack_pixel()
+			if pixel.is_finite():
+				var aim:Vector3=(combat.free_aim(self,pixel)-preview.origin).slide(Vector3.UP)
+				if aim.length_squared()>.0025:
+					preview.heading=aim.normalized()
+					preview.pointer_heading=true
+		if preview.allowed:
+			if not repeat_cast and combat.buffer_skill(preview.slot,preview):
+				_refresh()
+				return
+			combat.cast(self,preview.slot,true,preview.point,preview)
+		else: _note("技能位置受阻，已取消")
+	preview.queue_free()
+	if release or _locked: _refresh()
+
+func _skill(slot: int) -> void:
+	if not _skills_ready(): return
+	if slot==0 and combat.automatic and not combat.reaiming(self):
+		combat.automatic = false
+	else:
+		if not combat.buffer_skill(slot): combat.cast(self,slot,true)
+		if slot==0: combat.automatic = is_instance_valid(combat.target) and not outings.bells.busy()
+	_refresh()
+
+func _dash(axis:=Vector2.ZERO) -> void:
+	if not _skills_ready(): return
+	if axis.is_zero_approx(): axis=_movement_axis()
 	var heading := Vector3(-sin(yaw),0,-cos(yaw)) if axis.is_zero_approx() else super._movement_direction(axis,0.0)
-	combat.dash(self,heading.normalized())
+	# V and double taps share cancellation rules. A failed attempt must not
+	# consume a prepared cast or switch off a deliberate auto-attack.
+	if combat.dash(self,heading.normalized()):
+		_cancel_skill()
 
 func _in_transit() -> bool:
 	return ferry.active() or gondola.active()
@@ -643,7 +1007,7 @@ func _transit_input(event: InputEvent) -> void:
 		match key:
 			KEY_ESCAPE: _show("menu" if _page.is_empty() else "")
 			KEY_M: _toggle_page("map")
-			KEY_F6: _toggle_page("lan")
+			KEY_P,KEY_Y: _toggle_page("lan")
 			_: return
 	get_viewport().set_input_as_handled()
 
@@ -652,30 +1016,23 @@ func _cave_restricts(event: InputEvent) -> bool:
 		return _page.is_empty() and not outings.tool_active()
 	if event is InputEventKey:
 		var key: Key = event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
-		return key in [KEY_H,KEY_J,KEY_V,KEY_G,KEY_Y,KEY_T,KEY_F5,KEY_1,KEY_2,KEY_3,KEY_Q,KEY_E,KEY_R,KEY_4,KEY_X,KEY_CTRL]
+		return key in Combat.SKILL_KEYS or key in Combat.ITEM_KEYS or key in [KEY_H,KEY_J,KEY_V,KEY_G,KEY_Y,KEY_7,KEY_8,KEY_F5,KEY_F6]
 	return false
 
-func _ranged_ready() -> bool:
-	return not holstered and not indoors and not underground and not mounted and not activities.car and not _in_transit() and not building and not outings.tool_active() and combat.equipped == Weapon.GUN
-
-func _ranged_aiming() -> bool:
-	return _aim and _ranged_ready()
-
 func _first_person_view() -> bool:
-	return not building and (outings.tool_active() or _ranged_aiming())
+	return not building and outings.tool_active()
 
-func _weapon_action() -> void:
-	if not _page.is_empty() or indoors or underground or mounted or activities.car or _in_transit() or holstered: return
-	if combat.equipped == Weapon.GUN: firearm.request_reload(self)
-	elif not _crouched: _dash()
+func _cancel_skill() -> void:
+	combat.cancel_hold()
+	combat.cancel_queued()
+	if _zone: _end_zone(false)
 
 func _clear_weapon_input() -> void:
-	_aim = false
-	_trigger_held = false
-	_charge_held = false
-	_charge_time = 0.0
+	_cancel_skill()
+	combat.automatic = false
 
 func _set_crouched(low: bool) -> bool:
+	if low and swim.active: return false
 	if low == _crouched: return true
 	if not low:
 		var standing := CapsuleShape3D.new()
@@ -694,25 +1051,35 @@ func _set_crouched(low: bool) -> bool:
 
 func _apply_mouse_look(motion: Vector2) -> void:
 	motion *= _sensitivity
-	if building and _build_drag:
+	if building and _dragged:
 		yaw = wrapf(yaw - motion.x * .0034, -PI, PI)
 		pitch = clampf(pitch + motion.y * .0031, -.28, 1.18)
 	elif _locked:
-		var sensitivity := .57 if _ranged_aiming() else 1.0
-		yaw = wrapf(yaw - motion.x*.0034*sensitivity,-PI,PI)
-		pitch = clampf(pitch + motion.y*.0031*sensitivity,-.58,1.18)
-		if firearm.view != null and firearm.view.visible:
-			firearm.view.look_moved(motion)
+		yaw = wrapf(yaw - motion.x*.0034,-PI,PI)
+		pitch = clampf(pitch + motion.y*.0031,-.58,1.18)
+
+func _process(delta:float) -> void:
+	super._process(delta)
+	_orbit_cursor.check(get_viewport())
 
 func _sync_lock() -> void:
-	if not _focused:
-		_build_drag = false
 	var grabbed := _focused and not _alt and not is_loading() and _page.is_empty() and not building
-	var capture := grabbed or (building and _build_drag and _focused)
+	var continuous := grabbed and (sandbox.active or outings.tool_active() or activities.car or _in_transit())
+	if continuous or not (grabbed or (building and _focused)):
+		_orbit_button = 0
+		_dragged = false
+	if not grabbed: _auto_run = false
+	var capture := continuous or (_dragged and _orbit_button==MOUSE_BUTTON_RIGHT)
+	if not grabbed or capture: _skill_cursor=Vector2.INF
+	if not _focused or continuous: _orbit_cursor.cancel()
 	_locked = grabbed
 	if capture != _camera_grabbed or (capture and Input.mouse_mode != _pointer_capture_mode()):
+		if not capture:
+			var restored:=_orbit_cursor.release(get_viewport())
+			if restored.is_finite(): _skill_cursor=restored
 		_camera_grabbed = capture
-		_set_pointer_capture(capture)
+		# Change capture without switching to the shared crosshair/arrow pair.
+		_mouse_look.set_released(not capture)
 	if not grabbed:
 		_clear_weapon_input()
 		jump_buffer = 0.0
@@ -732,6 +1099,9 @@ func _show(page: String, title := "", caption := "") -> void:
 	if page!="options": hud.binding_wait=""
 	hud.estate_settings=inventory.data.settings
 	hud.supply_count = inventory.count(Inventory.AID_KIT)
+	if page=="attributes":
+		hud.hero_name=str(character_data.get("name","旅人"))
+		hud.hero_health=health
 	hud.shared_items = inventory.data.items
 	hud.on_castle_island = Estate.Geo.ISLAND_GROUNDS.has_point(Vector2(player.position.x,player.position.z))
 	if page == "bag":
@@ -750,7 +1120,9 @@ func _toggle_page(page: String) -> void:
 
 func _toggle_build() -> void:
 	if _private_scene() or visits.crossing(): return
-	if underground:
+	if swim.active:
+		_note("上岸后可以进入创建模式")
+	elif underground:
 		_note("回到地表后可以进入创建模式")
 	elif _in_transit():
 		_note("抵达后可以进入创建模式")
@@ -772,28 +1144,26 @@ func _set_build(active: bool) -> void:
 	if not active and is_instance_valid(construction):
 		construction.hide_preview()
 		if was_building and room.can_build(): room.submit("finish","",Vector2.ZERO,0)
-	_build_drag = false
+	_orbit_button = 0
+	_dragged = false
 	_moving_placement = ""
 	_clear_weapon_input()
 	combat.clear()
-	if is_instance_valid(weapon_hand):
-		weapon_hand.visible = not active and not indoors and not mounted
+	_sync_weapon_visibility()
 	hud.update_build(active, inventory)
 	_sync_lock()
 
 func _build_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		_build_drag = event.pressed
-		_sync_lock()
-	elif event is InputEventMouseMotion and _build_drag:
-		_apply_mouse_look(_mouse_look.motion_from_event(event))
+		_orbit_input(event)
+	elif event is InputEventMouseMotion and _orbit_button!=0:
+		_orbit_motion(event)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode:
 			KEY_ESCAPE, KEY_F5: _set_build(false)
 			KEY_F: _edit_selected("move")
 			KEY_DELETE: _edit_selected("remove")
-			KEY_Z:
-				if event.ctrl_pressed: _undo_build()
+			KEY_Z: _undo_build()
 			KEY_G:
 				_grid_snap = not _grid_snap
 				_note("网格吸附已开启" if _grid_snap else "自由摆放")
@@ -828,7 +1198,7 @@ func _edit_selected(action: String) -> void:
 		_note("请面朝要编辑的摆件并靠近")
 	elif action == "move" and _moving_placement.is_empty():
 		_moving_placement = selected
-		_note("已选中%s，移动到新位置再按 F" % Inventory.ITEMS[construction.rows[selected].item].title)
+		_note("已选中%s，移动到新位置再按 F" % Armory.display_name(construction.rows[selected].item))
 	else:
 		var reach := Construction.placement_reach(construction.rows[selected].item)
 		_edit_construction(action, selected, _build_anchor(reach))
@@ -854,7 +1224,7 @@ func _update_preview() -> void:
 		return
 	var reason:=construction.preview_at(item,_preview_position(item),yaw+_placement_angle,_moving_placement,estate.on_upper_floor(player.position))
 	if reason.is_empty() and _moving_placement.is_empty() and inventory.count(item)<=0: reason="背包内数量不足"
-	hud.build_feedback.text="%s · %d° · %s" % [Inventory.ITEMS[item].title,roundi(rad_to_deg(yaw+_placement_angle)),reason if not reason.is_empty() else "可以摆放"]
+	hud.build_feedback.text="%s · %d° · %s" % [Armory.display_name(item),roundi(rad_to_deg(yaw+_placement_angle)),reason if not reason.is_empty() else "可以摆放"]
 
 func _switch_world_seed(value: int) -> void:
 	if not is_inside_tree() or not is_instance_valid(player) or Estate.Geo.world_plan.world_seed == value: return
@@ -884,6 +1254,9 @@ func _room_changed() -> void:
 	if (_last_room_mode==Room.Mode.GUEST and room.mode==Room.Mode.SOLO) or (room.mode==Room.Mode.CONNECTING and _last_room_mode==Room.Mode.SOLO):
 		activities.reset_activities(self)
 	if _last_room_mode != room.mode: _update_daylight(0.0, true)
+	if _last_room_mode==Room.Mode.HOST and room.mode!=Room.Mode.HOST:
+		estate.stream.remote_floors([])
+	combat_link.prune(room.members)
 	_last_room_mode = room.mode
 	horse.set_tiger_cloth(inventory.count(Inventory.TIGER_CLOTH)>0 and inventory.preference("tiger_cloth",true))
 	outings.update_room()
@@ -891,9 +1264,7 @@ func _room_changed() -> void:
 	if building and not room.can_build():
 		_set_build(false)
 	hud.update_build(building, inventory)
-	if not weapon_available(combat.equipped):
-		if combat.equipped==Weapon.GUN: _select_firearm("carbine")
-		else: _equip(Weapon.GUN)
+	if not weapon_available(combat.equipped): _equip(Weapon.SWORD)
 	if not journal.displayed:
 		for row: Dictionary in construction.rows.values():
 			if row.get("exhibit",false) and row.item in Inventory.Specimens.ITEMS and row.owner == inventory.player_id():
@@ -921,11 +1292,14 @@ func _update_visitors(delta: float) -> void:
 				if id != inventory.player_id() and room.positions[id][2] not in [Harbor.FERRY_RIDE,Gondola.RIDE] and not Caves.has_passenger(room.positions[id][0]):
 					others.append(room.positions[id][0])
 			estate.stream.remote_floors(others)
-			if not underground and not visits.active(): estate.stream.follow(Vector2(player.position.x,player.position.z))
-		var gear:="" if indoors or underground or mounted or activities.car or _in_transit() or building or outings.tool_active() else _gear_id()
+			if not underground and not visits.active(): estate.stream.follow_player(Vector2(player.position.x,player.position.z))
+		var gear:="" if swim.active or indoors or underground or mounted or activities.car or _in_transit() or building or outings.tool_active() else _gear_id()
 		var transport := Harbor.FERRY_RIDE if ferry.active() else (2 if activities.car else int(mounted))
 		if gondola.active(): transport = Gondola.RIDE
-		room.update_presence(visits.returning if visits.active() else player.global_position,character.rotation.y,transport,activities.selected_vehicle,_crouched,inventory.hunter_level(),gear,holstered,horse.tiger_cloth,armory.finish(gear))
+		var companion:=pet.equipped if is_instance_valid(pet.view) and pet.view.visible else ""
+		room.update_presence(visits.returning if visits.active() else player.global_position,character.rotation.y,transport,
+			activities.selected_vehicle,_crouched,inventory.hunter_level(),gear,holstered,horse.tiger_cloth,
+			armory.finish(gear),health,companion,pet.automatic)
 	_visitor_view.step(delta, inventory.player_id())
 
 func _use_supply() -> void:
@@ -963,9 +1337,10 @@ func _wear(slot: String, id: String) -> void:
 		_note("无法保存装扮，请稍后尝试")
 		return
 	character_data = Profile.validate(appearance)
+	var previous_rig := character.skeleton
 	character.build(character_data)
 	character.motion.low_stance=_crouched
-	_rebuild_legs()
+	if character.skeleton == previous_rig: _rebuild_legs()
 	room.update_outfit(character_data.wardrobe)
 	_show("bag")
 
@@ -1004,11 +1379,15 @@ func _private_scene() -> bool:
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player): return
+	_movement_time+=delta
+	if is_instance_valid(room):
+		sandbox.tick(delta)
+		pet.tick(self,delta)
 	if visits.crossing():
 		visits.step(self,delta)
 		return
 	if visits.active():
-		super._physics_process(delta)
+		_step_player(delta)
 		visits.step(self,delta)
 		if room.mode!=Room.Mode.SOLO:
 			_update_visitors(delta)
@@ -1021,9 +1400,10 @@ func _physics_process(delta: float) -> void:
 	if _in_transit():
 		_transit_tick(delta)
 		return
-	if _charge_held: _charge_time = minf(CHARGE_SECONDS,_charge_time+delta)
+	if _locked and not activities.car and not building and not sandbox.active:
+		yaw = wrapf(yaw+(float(Input.is_key_pressed(KEY_0))-float(Input.is_key_pressed(KEY_9)))*delta*2.5,-PI,PI)
 	if dungeons.active():
-		super._physics_process(delta)
+		_step_player(delta)
 		_update_combat_pose()
 		if _page.is_empty():
 			_tick_combat(delta)
@@ -1031,7 +1411,7 @@ func _physics_process(delta: float) -> void:
 		_tick_readout(delta)
 		return
 	var previous := player.position
-	super._physics_process(delta)
+	_step_player(delta)
 	if is_loading(): return
 	estate.stream_scenery(Vector2(player.position.x, player.position.z), delta)
 	_keep_transport_on_mainland(previous)
@@ -1048,56 +1428,112 @@ func _physics_process(delta: float) -> void:
 	_step_landmarks()
 	if not indoors:
 		var point := Vector2(player.position.x,player.position.z)
-		if not Estate.Geo.playable(point) or player.position.y < -2.3:
+		if not Estate.Geo.can_explore(point):
 			if _last_safe != Vector3.ZERO:
 				_walk_to(_last_safe,yaw)
 				_note("前方超出可通行区域")
 			else: _rescue()
 			return
-		if player.is_on_floor() and Estate.Geo.wading_depth(point) <= 0.0:
+		if player.is_on_floor() and swim.immersion<=0. and not sandbox.in_mine():
 			_last_safe = player.global_position
-		estate.stream.follow(point)
-		var speed := Vector2(player.get_real_velocity().x,player.get_real_velocity().z).length()
-		if mounted:
-			horse.follow_rider(player.global_position,character.rotation.y,speed,delta)
-			character.animate(delta,0.0,true)
-			horse.seat_rider(character,smoothstep(3.5,10.0,speed))
-		elif not outings.school.calling:
+		estate.stream.follow_player(point)
+		if not mounted and not outings.school.calling:
 			horse.idle(delta)
-	if not _page.is_empty(): return
-	_tick_combat(delta)
+	if not _page.is_empty():
+		# Outdoor encounters keep running behind a panel. Expire dodge,
+		# guard and cooldowns on the same clock, with no casts or movement.
+		combat.advance_timers(delta)
+		if _page=="attributes" and hud.hero_health!=health: hud.hero_health=health
+	else:
+		_tick_combat(delta)
 	if not indoors:
 		if health <= 0:
 			health = 100
+			if not _page.is_empty(): _show("")
 			_rescue()
 			_note("已返回湖畔庄园安全点")
+	if not _page.is_empty(): return
 	_tick_readout(delta)
 
+
+# Read the two foot plants from this frame's gait, including shortened strides.
+func _step_player(delta:float) -> void:
+	if is_loading():
+		super._physics_process(delta)
+		return
+	_sample_water()
+	# Treat the steep triangles of natural banks as slopes. Vertical walls,
+	# buildings and the independent interior scenes keep normal collision.
+	var outdoors:=not (indoors or underground or _private_scene() or mounted or activities.car)
+	player.floor_max_angle=deg_to_rad(72. if outdoors else 45.)
+	# The camera responds to every mouse event. Turn the avatar once per
+	# physics tick, even when the mouse stops while strafing or backing up.
+	var steering:=_steer_with_camera()
+	if steering or (_locked and _skills_ready()):
+		combat.update_facing(self,delta,steering)
+	var grounded:=player.is_on_floor()
+	var plant:=floori(character.motion.phase*2.)
+	super._physics_process(delta)
+	if swim.active or not grounded or not player.is_on_floor() or mounted or activities.car: return
+	var gait=character.motion
+	if plant==floori(gait.phase*2.) or gait.ground_blend<.15: return
+	if windup_left>0. or combat.motion_left>0. or combat.brake_left>0.: return
+	if player.get_real_velocity().slide(Vector3.UP).length_squared()<.16: return
+	var at:=Vector2(player.position.x,player.position.z)
+	var cue:=&"grass"
+	if _wading_depth()>.09:
+		cue=&"wade"
+	elif indoors or _private_scene() or underground or Estate.Geo.on_road(at,Estate.Geo.LAKE_BRIDGE_PATH,Estate.Geo.BRIDGE_HALF_WIDTH):
+		cue=&"stone"
+	combat_audio.play(cue,-7. if _crouched else 3.*gait.run_blend)
+
+func _animate_rider(delta: float, speed: float) -> void:
+	# Only the horse strides. Advance the rider's idle pose once, then solve the saddle and reins.
+	horse.follow_rider(player.global_position,character.rotation.y,speed,delta)
+	character.animate(delta)
+	horse.seat_rider(character,smoothstep(3.5,10.0,speed))
+
+func _animate_player(delta:float, ground_speed:float, turn_rate:float) -> void:
+	if mounted:
+		_animate_rider(delta,ground_speed)
+	elif swim.active:
+		character.animate_swim(delta,ground_speed,swim.depth)
+	else:
+		super._animate_player(delta,ground_speed,turn_rate)
+	if not wake and swim.immersion>.065:
+		wake=SwimWake.new()
+		player.add_child(wake)
+	if wake: wake.step(self,delta,ground_speed)
 
 func _update_combat_pose() -> void:
 	if _first_person_view() and not mounted and not activities.car:
 		character.rotation.y = yaw+PI
-	if not holstered and combat.equipped==Weapon.GUN and not indoors and not mounted and not activities.car and not building and not outings.tool_active():
-		character.motion.carry_firearm(weapon_view,Vector3(-sin(yaw),-sin(pitch)*.30,-cos(yaw)),_sprinting())
 
 func _tick_combat(delta: float) -> void:
+	if _zone:
+		if _skills_ready() and combat.held_slot==_zone.slot:
+			var previous:=_zone.hit_count
+			var available:=_zone.allowed
+			_zone.refresh(self)
+			if previous!=_zone.hit_count or available!=_zone.allowed: _zone_caption()
+		else: _end_zone(false)
 	combat.tick(self,delta)
-	if _trigger_held and _locked and combat.equipped == Weapon.GUN and not outings.tool_active():
-		combat.cast(self, Skill.NORMAL, true)
-	firearm.tick(self, delta, not holstered and not outings.tool_active() and combat.equipped == Weapon.GUN and not indoors and not mounted and not activities.car and not building)
+	if not holstered and not _zone and combat.held_slot<0 and _skills_ready() and combat.ready_to_stow():
+		_set_holstered(true)
+		_refresh()
 
 func _transit_tick(delta: float) -> void:
 	if ferry.active(): ferry.step(self, delta)
 	else: gondola.step(self, delta)
 	_update_daylight(delta)
 	_update_visitors(delta)
-	estate.stream.follow(Vector2(player.position.x, player.position.z))
+	estate.stream.follow_player(Vector2(player.position.x, player.position.z))
 	_update_camera(delta)
 	_tick_readout(delta)
 
 
 func _cave_tick(delta: float) -> void:
-	super._physics_process(delta)
+	_step_player(delta)
 	estate.caves.update_lights(player.global_position,delta)
 	_update_visitors(delta)
 	if not Caves.has_passenger(player.global_position):
@@ -1138,7 +1574,7 @@ func _return_horse_to_stable() -> void:
 	horse.rotation.y = .32
 
 func _update_foot_contacts() -> void:
-	if mounted or activities.car:
+	if mounted or activities.car or swim.immersion>.06:
 		for mark in contact_marks: mark.hide()
 	else:
 		super._update_foot_contacts()
@@ -1150,41 +1586,62 @@ func _update_camera(delta: float) -> void:
 	if changed:
 		_camera_in_first_person = first
 		camera.set_cull_mask_value(LOCAL_AVATAR_LAYER,not first)
-		camera.set_cull_mask_value(Estate.PLACE_LABEL_LAYER,not _ranged_aiming())
+		camera.set_cull_mask_value(Estate.PLACE_LABEL_LAYER,true)
 		camera.set_cull_mask_value(17,first and not activities.car)
 	camera.set_cull_mask_value(19,first and not outings.tool_active() and not activities.car and (indoors or mounted or combat.equipped==Weapon.SWORD))
 	if first:
+		Estate.Field.frame_actor()
 		var eye_height := character.eye_y * character.model.scale.y * character.scale.y - (.36 if _crouched else 0.0)
 		camera.global_position = character.global_position + Vector3.UP * eye_height
 		if activities.car:
 			camera.global_position = activities.kart.to_global(Vector3(-.36,1.19,-.28) if activities.selected_vehicle=="touring" else Vector3(0,.98,-.06))
 		else:
 			camera.global_position += Vector3(-sin(yaw),0,-cos(yaw))*.13
+		if swim.active: camera.global_position.y=maxf(camera.global_position.y,swim.level+.22)
 		camera.rotation = Vector3(-pitch+(.012*sin(_shake_time*72)*(_shake_time/.18) if _camera_shake else 0.0),yaw,0.0)
-		var field := 43.0 if outings.photos.viewing else (_view_degrees-16.0 if _ranged_aiming() else _view_degrees)
-		if _ranged_aiming() and firearm.id=="sniper": field=25.0
+		var field := 43.0 if outings.photos.viewing else _view_degrees
 		camera.fov = field if changed else lerpf(camera.fov,field,1.0-exp(-12.0*delta))
 		return
 	var focus_height := 2.67 if mounted else (1.04 if _crouched else 1.45) * Profile.height_factor(character_data)
 	if activities.car: focus_height = 1.50
 	var pivot := player.global_position + Vector3.UP * focus_height
-	var offset := 0.0 if mounted or activities.car else (.28 if indoors else .55)
+	if swim.active: pivot.y=maxf(pivot.y,swim.level+.22)
+	# Fixed by the player, never by a click or the current target. Keep
+	# the character in frame at the tight end of the zoom/FOV sliders.
+	var aspect:=float(viewport.size.x)/maxi(1,viewport.size.y)
+	var limit:=maxf(.55,distance*tan(deg_to_rad(_view_degrees*.5))*aspect*.65)
+	var offset := 0.0 if mounted or activities.car else (.28 if indoors else clampf(_shoulder_offset,-limit,limit))
 	var shoulder := Vector3(cos(yaw),0,-sin(yaw)) * (1.35 if building else offset)
 	if building: pivot-=Vector3(sin(yaw),0,cos(yaw))*1.25
 	var orbit := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
 	var span := minf(3.05,distance) if indoors or underground else distance+(1.05 if mounted else 0.0)
 	var destination := pivot + shoulder + orbit * span
+	if swim.immersion>0.: destination.y=maxf(destination.y,swim.level+.28)
+	elif destination.y<pivot.y and not (indoors or underground or _private_scene()):
+		# A low orbit can cross the water before the player leaves the bank.
+		var shore:=Vector2(destination.x,destination.z)
+		var level:=Estate.Geo.surface_water(shore)
+		if destination.y<level+.28 and Estate.Geo.floor_at(shore)<level:
+			destination.y=level+.28
 	var wall_ray := PhysicsRayQueryParameters3D.create(pivot,destination,1,[player.get_rid()])
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(wall_ray)
 	if not hit.is_empty(): destination = hit.position + hit.normal*.24
 	camera.global_position = destination if changed else camera.global_position.lerp(destination,1.0-exp(-12.5*delta))
+	if swim.immersion>0.: camera.global_position.y=maxf(camera.global_position.y,swim.level+.18)
 	var focus := pivot + shoulder
 	if camera.global_position.distance_squared_to(focus) > .0001:
 		camera.look_at(focus)
+	Estate.Field.frame_actor(camera.to_local(pivot))
 	var field := _view_degrees
 	camera.fov = field if changed else lerpf(camera.fov,field,1.0-exp(-9.0*delta))
 
 func _walk_to(point: Vector3, facing := 0.0) -> void:
+	_taps.clear()
+	var was_swimming:=swim.active
+	swim.reset()
+	if wake: wake.reset()
+	player.floor_snap_length=.20
+	if was_swimming: _sync_weapon_visibility()
 	if not underground and not _private_scene() and player.global_position.distance_squared_to(point)>64*64:
 		estate.prepare_scenery(Vector2(point.x, point.z))
 		estate.stream.follow(Vector2(point.x,point.z),true,true)
@@ -1194,6 +1651,7 @@ func _walk_to(point: Vector3, facing := 0.0) -> void:
 	character.rotation.y = facing+PI
 	yaw = facing
 	pitch = .15
+	if mounted: _animate_rider(0.0,0.0)
 	_update_camera(1.0)
 
 func _update_location() -> void:
@@ -1203,7 +1661,7 @@ func _update_location() -> void:
 	estate.update_gate_signs(indoors)
 	combat.clear()
 	_clear_weapon_input()
-	weapon_hand.visible = not indoors and not mounted and not activities.car
+	_sync_weapon_visibility()
 	_note(estate.location_name(player.global_position) if indoors else "湖畔庭院")
 
 func _open_door(door: Estate.Door, offset: float) -> void:
@@ -1228,7 +1686,7 @@ func _island_interaction() -> Dictionary:
 	return yunlan.nearest_interaction(yunlan.to_local(player.global_position))
 
 func _near() -> String:
-	if _in_transit() or visits.crossing(): return ""
+	if swim.active or _in_transit() or visits.crossing(): return ""
 	if dungeons.active(): return "vault_exit" if dungeons.can_exit(player.position) else ""
 	if visits.active(): return visits.near(self)
 	if not indoors and not underground and not mounted and not activities.car:
@@ -1284,6 +1742,10 @@ func _near() -> String:
 	return outing
 
 func _interact() -> void:
+	if swim.active: return
+	if sandbox.active and sandbox.pickup(): return
+	var farm := sandbox.home.nearby()
+	if farm and sandbox.home.tend(farm): return
 	var near := _near()
 	if near=="vault_exit":
 		dungeons.leave(self)
@@ -1375,7 +1837,7 @@ func _use_cave_portal(index: int) -> void:
 		var threshold := cave.thresholds[index]+Vector3.UP*.08
 		_walk_to(threshold,portal.heading+PI)
 		_last_safe = threshold
-		weapon_hand.visible = not holstered
+		_sync_weapon_visibility()
 		_update_daylight(0.0,true)
 		_note("已返回"+Caves.Atlas.source_point(int(portal.place)).name)
 	_refresh()
@@ -1430,8 +1892,12 @@ func _dismount(force := false) -> void:
 	mounted = false
 	_clear_weapon_input()
 	_set_capsule(false)
-	weapon_hand.show()
+	_sync_weapon_visibility()
 	_walk_to(landing,yaw)
+	horse.idle(0.0)
+	# Forget support offsets sampled from saddle height before solving the landing stance.
+	if character.motion.contact_body == player: character.motion.follow_ground(player)
+	character.animate(0.0)
 	_note("已下马")
 
 func _refill() -> void:
@@ -1442,68 +1908,41 @@ func _refill() -> void:
 func _equip(next: int, rebuild := false) -> void:
 	if not activities.car and not building: _wear_weapon(next,rebuild)
 
+func _sync_weapon_visibility() -> void:
+	if is_instance_valid(weapon_hand):
+		weapon_hand.visible = not (swim.active or indoors or underground or mounted or building or activities.car or _in_transit() or outings.tool_active())
+
 func _wear_weapon(next: int,rebuild: bool) -> void:
 	if next not in range(Combat.TITLES.size()): return
-	if not weapon_available(next):
-		if is_instance_valid(weapon_hand): _note("先从展位取回这件装备")
-		elif next==Weapon.SWORD: _equip(Weapon.GUN)
-		return
-	if holstered:
-		holstered=false
-		rebuild=true
 	if is_instance_valid(weapon_hand):
 		if next == combat.equipped and not rebuild and weapon_hand.get_meta("item_id","")==_gear_id():
-			weapon_hand.visible=not outings.tool_active() and not indoors and not mounted and not building and not activities.car
+			if holstered and not sandbox.active:
+				_set_holstered(false)
+				_refresh()
+			else:
+				_sync_weapon_visibility()
 			return
 		character.skeleton.remove_child(weapon_hand)
 		weapon_hand.queue_free()
 	combat.equipped = next
 	_clear_weapon_input()
-	if next==Weapon.GUN: firearm.ensure_view(self)
-	weapon_hand=_attach_gear(character,_gear_id(),false)
+	# Repainting a back-mounted item while gathering must leave the tool in hand.
+	holstered = sandbox.active
+	weapon_hand=_attach_gear(character,_gear_id(),holstered)
 	weapon_view=weapon_hand.get_child(0)
-
-
-	for piece: Node in weapon_view.find_children("*","MeshInstance3D",true,false):
-		(piece as MeshInstance3D).layers = _local_avatar_mask() | ((1 << 18) if next==Weapon.SWORD else 0)
-	if weapon_view is MeshInstance3D:
-		(weapon_view as MeshInstance3D).layers = _local_avatar_mask() | ((1 << 18) if next==Weapon.SWORD else 0)
-	weapon_hand.visible = not indoors and not mounted and not building and not activities.car and not outings.tool_active()
+	_sync_weapon_visibility()
 	if _camera_in_first_person: _update_camera(0.0)
 	if _page == "bag": hud.refresh_page(_page,journal,indoors,combat)
 	_refresh()
 
 func _gear_id() -> String:
-	if combat.equipped==Weapon.GUN: return firearm.id
-	return combat.melee_id
+	return Armory.IDS[combat.equipped]
 
-func _attach_gear(avatar: RiggedAvatar,id: String,stowed: bool,finish := "") -> BoneAttachment3D:
-	var grip:=BoneAttachment3D.new()
-	grip.name="RoyalWeaponGrip"
-	grip.set_meta("item_id",id)
-	grip.bone_name="J_Bip_R_Hand"
-	avatar.skeleton.add_child(grip)
-	var blade:=id in Armory.MELEE
-	var model: Node3D
-	if blade:
-		model=SWORD.instantiate() if id=="sword" else load("res://games/princess/assets/estate_%s.glb"%id).instantiate()
-	else:
-		model=Firearm.Model.make(id)
+func _attach_gear(avatar: RiggedAvatar,id: String,stowed: bool,finish := "") -> WeaponGrip:
+	var grip:=WeaponGrip.new()
 	if finish.is_empty(): finish=armory.finish(id)
-	grip.set_meta("finish",finish)
-	Armory.apply_finish(model,finish)
-	grip.add_child(model)
-	model.transform=Motion.RIGHT_WEAPON_GRIP
-	if stowed: _carry_on_back(avatar,grip,model)
-	else:
-		avatar.motion.set_right_weapon(grip)
-		if not blade: model.transform=Transform3D(Basis(Vector3.RIGHT,-PI*.5),Vector3(0,.035,0))
+	grip.equip(avatar, id, stowed, finish, (1 << 18) if avatar == character else 0)
 	return grip
-
-func _carry_on_back(avatar: RiggedAvatar,grip: BoneAttachment3D,model: Node3D) -> void:
-	avatar.motion.set_right_weapon(null)
-	grip.bone_name="J_Bip_C_Chest"
-	model.transform=Transform3D(Basis.from_euler(Vector3(-.48,0,-.65)),Vector3(.09,.06,.15))
 
 func has_practice_weapon(id: String) -> bool:
 	return _trial==id and is_instance_valid(player) and estate.practice.contains(player.global_position)
@@ -1513,49 +1952,40 @@ func _take_practice(id: String) -> void:
 	if _trial.is_empty():
 		_before_trial_stowed=holstered
 		_before_trial_weapon=combat.equipped
-		_before_trial_gun=firearm.id
 	_trial=id
-	if id in Armory.MELEE:
-		combat.melee_id=id
-		_equip(Weapon.SWORD,true)
-	else: _select_firearm(id)
+	_equip(Armory.slot_for(id),true)
+	combat.keep_drawn()
 	_clear_weapon_input()
 	_note("已拿起%s · 靶场试用，离场归还" % Estate.RangeRack.title(id))
 
 func _return_trial() -> void:
 	_trial=""
-	combat.melee_id=armory.selection(2)
-	var gun:=_before_trial_gun if firearm.allowed(inventory,_before_trial_gun) else Firearm.Arsenal.CARBINE
-	firearm.select(self,gun)
-	_wear_weapon(_before_trial_weapon if weapon_available(_before_trial_weapon) else Weapon.GUN,true)
+	_wear_weapon(_before_trial_weapon,true)
 	if _before_trial_stowed: _set_holstered(true)
 	_note("已归还靶场武器，换回随身装备")
 
 func _set_holstered(stowed: bool) -> void:
 	if not is_instance_valid(weapon_hand) or holstered==stowed: return
 	holstered=stowed
-	_clear_weapon_input()
+	# Drawing for the first cast must preserve the button that initiated it.
 	if stowed:
-		_carry_on_back(character,weapon_hand,weapon_view)
-	else:
-		_equip(combat.equipped,true)
-
-func _select_firearm(id: String) -> void:
-	var replaced:=id!=firearm.id
-	if firearm.select(self,id): _equip(Weapon.GUN,replaced)
+		_clear_weapon_input()
+		combat.end_chain()
+	weapon_hand.set_stowed(stowed)
+	_sync_weapon_visibility()
 
 func _switch_slot(slot: int) -> void:
-	if slot<0 or slot>=Armory.SLOTS.size() or activities.car or _in_transit() or underground or building: return
+	if slot<0 or slot>=3 or swim.active or activities.car or mounted or _in_transit() or underground or building or outings.tool_active(): return
+	if sandbox.active: sandbox.toggle()
 	_trial=""
-	var id:=armory.selection(slot)
-	if slot==2:
-		armory.choose(id)
-		var changed:=combat.melee_id!=id
-		combat.melee_id=id
-		_equip(Weapon.SWORD,changed)
-	else:
-		armory.choose(id)
-		_select_firearm(id)
+	_equip(slot)
+	combat.keep_drawn()
+	# A trial can already have equipped this slot, and a failed save leaves
+	# it in hand. Compare the stored choice so the next press retries.
+	if inventory.preference("estate_weapon",-1)!=slot and not inventory.set_preference("estate_weapon",slot):
+		_note(Combat.TITLES[slot]+" · 未能保存选择，请重试")
+		return
+	_note(Combat.TITLES[slot])
 
 func _sync_commission_waypoint(explicit := false) -> void:
 	var id := str(inventory.preference("tracking",""))
@@ -1634,7 +2064,15 @@ func _trace(a: Vector3,b: Vector3) -> Dictionary:
 func _hit(hit: Dictionary, damage: int, reward := true) -> void:
 	if hit.is_empty(): return
 	var position: Vector3 = hit.position
-	_spark(position,Color("ffd99b"),.32)
+	var target := hit.collider as Estate.Target
+	var delay:=0.
+	if target and combat.equipped!=Weapon.SWORD:
+		delay=Combat.contact_delay(combat.equipped,combat.active_skill,combat.blade_step,player.global_position,position)
+	if delay>0.:
+		var pulse:=target.create_tween()
+		pulse.tween_interval(delay)
+		pulse.tween_callback(_spark.bind(position,Color("ffd99b"),.32))
+	elif not hit.collider is Wildling: _spark(position,Color("ffd99b"),.32)
 	if hit.collider.has_meta("relay_bell"):
 		outings.bells.ask("bell_strike",{"note":hit.collider.get_meta("relay_bell")})
 		return
@@ -1646,11 +2084,10 @@ func _hit(hit: Dictionary, damage: int, reward := true) -> void:
 			_save_progress()
 			_note("剑术练习 · 有效命中 %d" % journal.sword_hits)
 		return
-	var target := hit.collider as Estate.Target
-	if is_instance_valid(target) and combat.equipped == Weapon.GUN and outings.bells.busy() and inventory.player_id() in outings.bells.state.team:
+	if is_instance_valid(target) and combat.equipped != Weapon.SWORD and outings.bells.busy() and inventory.player_id() in outings.bells.state.team:
 		outings.bells.ask("bell_target",{"note":target.get_meta("target_id")})
 		return
-	if is_instance_valid(target) and target.hit():
+	if is_instance_valid(target) and target.hit(delay):
 		armory.train()
 		if reward: combat.energy = minf(100.0,combat.energy+32.0)
 		journal.targets |= 1 << int(target.get_meta("target_id"))
@@ -1669,7 +2106,12 @@ func _hit(hit: Dictionary, damage: int, reward := true) -> void:
 		combat.target=animal
 		_shake_time=.18
 		if reward: combat.energy = minf(100.0,combat.energy+28.0)
-		activities.request(self, "hunt_hit", {"id":animal.get_meta("space_wolf"),"weapon":Combat.WIRE_WEAPONS[combat.equipped],"skill":combat.active_skill,"model":_gear_id(),"level":armory.level(_gear_id()),"refinement":armory.refinement(_gear_id())})
+		var gear:=_gear_id()
+		var strike:={"id":animal.get_meta("space_wolf"),"weapon":Combat.WIRE_WEAPONS[combat.equipped],
+			"skill":combat.active_skill,"step":combat.blade_step,"model":gear,
+			"level":armory.level(gear),"refinement":armory.refinement(gear),"ring":combat.gear.equipped("ring")}
+		if room.mode!=Room.Mode.GUEST and hit.has("rank"): strike["cast_rank"]=hit.rank
+		activities.request(self,"hunt_hit",strike)
 
 func _line(start: Vector3, end: Vector3, tint: Color, width: float) -> MeshInstance3D:
 	var size := BoxMesh.new()
@@ -1688,7 +2130,7 @@ func _spark(point: Vector3, tint: Color, life: float) -> void:
 	core.rings = 3
 	var spark := _effect(core,tint,point)
 	var tween := spark.create_tween()
-	tween.tween_property(spark,"scale",Vector3.ONE*.03,life)
+	tween.tween_property(spark,"scale",Vector3.ONE*.03,life*1.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_callback(spark.queue_free)
 
 func _effect(mesh: Mesh, tint: Color, at: Vector3) -> MeshInstance3D:
@@ -1699,7 +2141,7 @@ func _effect(mesh: Mesh, tint: Color, at: Vector3) -> MeshInstance3D:
 	paint.albedo_color = tint
 	view.material_override = paint
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var region := estate.inside if indoors else estate.outside
+	var region:Node3D=dungeons.arena if dungeons.active() else (estate.inside if indoors else estate.outside)
 	region.add_child(view)
 	view.global_position = at
 	return view
@@ -1716,25 +2158,6 @@ func _burst(at: Vector3, tint: Color, size: float) -> void:
 	fade.tween_property(field,"scale",Vector3(1,.50,1),.36)
 	fade.tween_property(field.material_override,"albedo_color",tint.darkened(.60),.36)
 	fade.chain().tween_callback(field.queue_free)
-
-func _sword_sweep(forward: Vector3, reach: float, full: bool) -> void:
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var extent := TAU if full else 2.30
-	var bearing := atan2(forward.x,forward.z)
-	var r := minf(reach,2.92)
-	for i in 25:
-		var a := bearing-extent*.5+extent*i/25.0
-		var b := a+extent/25.0
-		var left := Vector3(sin(a),.04*cos(a*2),cos(a))
-		var right := Vector3(sin(b),.04*cos(b*2),cos(b))
-		for v: Vector3 in [left*(r-.19),left*r,right*(r-.19),right*(r-.19),left*r,right*r]:
-			tool.add_vertex(v)
-	var effect := _effect(tool.commit(),Color("bfeeff"),player.global_position+Vector3.UP*.86)
-	effect.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var tween := effect.create_tween()
-	tween.tween_property(effect,"scale",Vector3(1.21,.7,1.21),.19)
-	tween.tween_callback(effect.queue_free)
 
 func _temporary(node: Node,t: float) -> void:
 	var timer := node.create_tween()
@@ -1793,35 +2216,41 @@ func _refresh() -> void:
 		activity = "走近居民按 F 交谈 · M 返回湖畔城堡" if Estate.Geo.YUNLAN_COURT.has_point(p) else "沿花径前往漂游小院 · F 推开院门"
 	elif inside_castle: activity="J 查看餐厅、铁匠铺、水果店和内庭公园的位置"
 	elif Estate.Geo.ISLAND_GROUNDS.has_point(p): activity="步行区 · 进入城堡后按 J 查看导览"
+	if swim.active: activity="正在游泳 · 水深 %.1f 米"%swim.depth
 	if dungeons.active():
 		hud.area.text=dungeons.RUNS[dungeons.index].name
 		activity=dungeons.description()
 	elif visits.active():
 		hud.area.text=visits.interior.title if player.position.z>-1.35 else visits.interior.back_room
 		activity="靠近居民按 F 交谈 · 前门返回街上"
-	hud.update_play_controls(activities.car,inside_castle)
+	hud.update_play_controls(activities.car,inside_castle,swim.active)
 	hud.update_tools(outings.photos.viewing,outings.fish.stage,outings.fish.tension)
-	hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
-	if not dungeons.active() and not underground and not _in_transit() and not outings.tool_active() and not activities.hunt_active:
-		var hint:=Quests.hint(inventory,journal)
-		if not hint.is_empty(): hud.task.text+="\n"+hint
-	hud.firearm_caption = firearm.caption()+(" · 试用" if not _trial.is_empty() else "")
+	# Keep the existing rank and hunt counter until the hit is actually seen.
+	if not activities.awaiting_contact() or _private_scene() or not _page.is_empty():
+		hud.task.text = activity if not activity.is_empty() else journal.task(indoors)
+		if not swim.active and not dungeons.active() and not underground and not _in_transit() and not outings.tool_active() and not activities.hunt_active:
+			var hint:=Quests.hint(inventory,journal)
+			if not hint.is_empty(): hud.task.text+="\n"+hint
+		if sandbox.home.editing: hud.task.text = sandbox.home.hint
+		hud.update_growth(inventory,armory.power(_gear_id()))
 	hud.active_slot=Armory.slot_for(_gear_id())
-	hud.update_growth(inventory,armory.power(_gear_id()))
-	hud.update_combat(combat,firearm.reload_left > 0.0,_page.is_empty() and not indoors and not underground and not mounted and not activities.car and not _in_transit(),health,mounted)
-	hud.aim_mark.visible = _locked and _ranged_ready() and not _aim
-	if holstered and not mounted: hud.weapon.text="已收起 · X 拔出"
+	hud.update_combat(combat,false,_page.is_empty() and not swim.active and not indoors and not underground and not mounted and not activities.car and not _in_transit(),health,mounted,_zone.slot if _zone else -1)
+	hud.update_hotbar(sandbox.index,sandbox.active,swim.active)
+	sandbox.home.update_panel()
+	if _zone: _zone_caption()
+	var finishing:=cues.finisher_point()
+	if holstered and is_instance_valid(weapon_hand) and weapon_hand.visible and not sandbox.active: hud.weapon.text += " · Z 拔出"
 	if is_instance_valid(target_ring):
-		target_ring.visible = not indoors and not mounted and is_instance_valid(combat.target)
+		target_ring.visible = not _zone and not indoors and not mounted and (finishing.is_finite() or is_instance_valid(combat.target))
 		if target_ring.visible:
-			var point: Vector3 = combat.target.global_position
+			var point: Vector3 = finishing if finishing.is_finite() else combat.target.global_position
 			var floor_y:=dungeons.Vault.BASE.y if dungeons.active() else estate.ground(Vector2(point.x,point.z)).y
 			target_ring.global_position = Vector3(point.x,floor_y+.08,point.z)
 	var nearest:=_near()
 	var prompt: String = {
 		"door_gate":"F  推开城堡大门","door_balcony":"F  推开阳台门","door_bedroom":"F  推开卧室门","door_study":"F  推开书房门","door_dressing":"F  推开衣帽间门",
 		"wardrobe":"F  打开衣橱","garage":"F  打开跑车收藏馆","feed":"F  喂栗子",
-		"exhibit":"F  查看标本与铭牌","gun_rack":"F  陈列或取回枪械","blade_rack":"F  陈列或取回长剑",
+		"exhibit":"F  查看标本与铭牌","gun_rack":"F  陈列或取回法杖","blade_rack":"F  陈列或取回长剑",
 		"room":"F  休息并记录旅程","mount":"F  骑上栗子","dismount":"F  下马",
 		"supplies":"F  休整",
 		"hunt":"F  开始此地狩猎",
@@ -1840,9 +2269,9 @@ func _refresh() -> void:
 	if nearest.begins_with("cave_"):
 		var portal: Dictionary = Caves.Layout.data.portals[int(nearest.trim_prefix("cave_"))]
 		prompt = "F  返回"+Caves.Atlas.source_point(int(portal.place)).name if underground else "F  进入"+Caves.room_name(int(portal.room))
-	if _charge_held:
-		prompt = "松开左键释放" if _charge_time >= CHARGE_SECONDS else "蓄力中…"
-	hud.update_prompt(prompt if _page.is_empty() and not building else "",_charge_held,int(_bindings.get("interact",KEY_F)))
+	var farm := sandbox.home.nearby()
+	if farm: prompt = sandbox.home.prompt(farm)
+	hud.update_prompt(prompt if _page.is_empty() and not building else "",false,int(_bindings.get("interact",KEY_F)))
 	hud.update_map(map_point,inside_castle,yaw,upstairs,underground)
 	var spots:=PackedVector2Array()
 	if dungeons.active():
@@ -1855,9 +2284,11 @@ func _refresh() -> void:
 		hud.mini.show_interior("room",player.position,spots)
 	else:
 		hud.mini.show_interior("",Vector3.ZERO,spots)
-	hud.mini.set_wildlife(activities.herds.live)
+	hud.mini.set_wildlife(activities._field_pack)
 
 func _exit_tree() -> void:
+	get_node("/root/GameCursor").use_pointing_hand(false)
+	_mouse_look.set_released(true)
 	if outings.ready: outings.cargo.persist()
 	if dungeons.active():
 		if not dungeons.was_inside: Travel.save(inventory,dungeons.origin,dungeons.heading)
@@ -1867,8 +2298,8 @@ func _exit_tree() -> void:
 		return
 	if is_inside_tree() and is_instance_valid(inventory) and is_instance_valid(player) and player.is_inside_tree() and not indoors and not underground \
 			and not _in_transit() and not mounted and not activities.car:
-		Travel.save(inventory, player.global_position, yaw)
-	_mouse_look.set_released(true)
+		var save_at:=_last_safe if swim.immersion>=.18 else player.global_position
+		if save_at!=Vector3.ZERO: Travel.save(inventory, save_at, yaw)
 
 func _display_trophy() -> void:
 	_show("gallery")
@@ -1888,6 +2319,17 @@ func _fill_gallery() -> void:
 	gallery.submitted.connect(func(action: String,item: String,details: Dictionary,degrees: float):
 		if _page=="gallery" and _near()=="exhibit" and room.can_build():
 			room.submit(action,item,Estate.STAND,deg_to_rad(degrees),details))
+
+func _rebind_avatar() -> void:
+	# The old model owns the detached nodes until the end of the frame.
+	# Bind directly instead of switching slots, which would change player state.
+	_rebuild_legs()
+	weapon_hand = _attach_gear(character, _gear_id(), holstered)
+	weapon_view = weapon_hand.get_child(0)
+	_sync_weapon_visibility()
+	if mounted: _animate_rider(0.0,player.get_real_velocity().slide(Vector3.UP).length())
+	if sandbox.active:
+		sandbox.hand.equip(self, sandbox.hand.item)
 
 func _rebuild_legs() -> void:
 	for part in _legs + _travel_arms:
@@ -1953,7 +2395,7 @@ func _step_landmarks() -> void:
 	if camp>=0 and not journal.camps.has(str(camp)):
 		journal.camps[str(camp)] = true
 		_save_progress()
-		_note("已发现 "+str(Estate.Geo.NAMES[camp])+"营地 · 按 T 返回庄园")
+		_note("已发现 "+str(Estate.Geo.NAMES[camp])+"营地 · 按 Home 返回庄园")
 	if mounted:
 		for i in Estate.JUMPS.size():
 			if p.distance_to(Estate.JUMPS[i])<2 and player.position.y-estate.ground(p).y>.32 and _last_jump!=i:
@@ -1989,6 +2431,7 @@ func _option_changed(key: String,value: Variant) -> void:
 		match key:
 			"fov": _view_degrees = float(value)
 			"sensitivity": _sensitivity = float(value)
+			"shoulder": _shoulder_offset = clampf(float(value),-1.45,1.45)
 			"shake": _camera_shake = bool(value)
 	if key in ["bind","shake"]: _show("options")
 
@@ -2005,5 +2448,4 @@ func _use_weapon_rack(stand: Vector2, item: String) -> void:
 		_note("背包里没有这件可陈列的装备")
 
 func weapon_available(weapon: int) -> bool:
-	if weapon==Weapon.GUN: return firearm.allowed(inventory,firearm.id) or has_practice_weapon(firearm.id)
-	return weapon==Weapon.SWORD and combat.melee_id in Armory.MELEE
+	return weapon>=0 and weapon<Armory.IDS.size()

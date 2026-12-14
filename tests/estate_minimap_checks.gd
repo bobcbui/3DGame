@@ -54,10 +54,14 @@ func run() -> void:
 	map.set_wildlife(actors)
 	assert(map._wildlife.size()==3)
 	for i in 3: assert(map._wildlife[i].z==i)
+	actors[Beast.Fauna.EMBER_SLIME].warmup=.25
+	map.set_wildlife(actors)
+	assert(map._winding==PackedByteArray([0,1,0]))
 	actors[Beast.Fauna.DEW_SLIME].position.z+=130.
 	actors[Beast.Fauna.EMBER_SLIME].health=0
 	map.set_wildlife(actors)
 	assert(map._wildlife.size()==1 and map._wildlife[0].z==Beast.Fauna.Tier.BOSS)
+	assert(map._winding==PackedByteArray([0]))
 	map.show_interior("room",Vector3.ZERO,PackedVector2Array())
 	map.set_wildlife(actors)
 	assert(map._wildlife.is_empty())

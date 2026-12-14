@@ -343,16 +343,22 @@ func _physics_process(delta: float) -> void:
 	var previous_yaw := character.rotation.y
 	if first_person:
 		character.rotation.y = yaw + PI
-	elif ground_speed > 0.1:
+	elif ground_speed > 0.1 and _face_movement():
 		character.rotation.y = lerp_angle(previous_yaw, atan2(actual.x, actual.z), 1.0 - exp(-13.0 * delta))
 	var turn_rate := angle_difference(previous_yaw, character.rotation.y) / delta
+	_animate_player(delta,ground_speed,turn_rate)
+	if not first_person:
+		_update_foot_contacts()
+	_update_camera(delta)
+
+func _animate_player(delta: float, ground_speed: float, turn_rate: float) -> void:
 	var grounded := player.is_on_floor()
 	var floor_normal := player.get_floor_normal() if grounded else Vector3.UP
 	var crouch := 1.0 - windup_left / JUMP_WINDUP if windup_left > 0.0 else 0.0
 	character.animate(delta, ground_speed, grounded, player.velocity.y, turn_rate, crouch, floor_normal)
-	if not first_person:
-		_update_foot_contacts()
-	_update_camera(delta)
+
+func _face_movement() -> bool:
+	return true
 
 func _minimum_movement_height() -> float:
 	return -8.0

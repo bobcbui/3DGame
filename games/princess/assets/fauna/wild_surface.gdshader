@@ -13,6 +13,8 @@ const int HORN = 5;
 const int EYE = 6;
 const int CRYSTAL = 7;
 const int HIDE = 8;
+const int CROWN = 9;
+const int CARAPACE = 10;
 
 float fade_fine(float frequency) {
 	return 1. - smoothstep(.18, .54, fwidth(frequency));
@@ -63,6 +65,15 @@ void fragment() {
 		rough = .25;
 		metal = .31;
 		spec = .54;
+	} else if (finish == CROWN) {
+		// Leaf inlays and tine tips catch the sky even against a dark canopy.
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL,0.)).y;
+		float sky = smoothstep(-.24,.49,up);
+		vec3 reflected = sqrt(max(paint,vec3(0.)));
+		coat *= .80;
+		glow = reflected*(.21+.19*sky) + vec3(.11,.18,.24)*grazing;
+		rough = .54;
+		spec = .3;
 	} else if (finish == HORN) {
 		float rings = u*23.+.39*sin(a*3.+u*9.);
 		float growth = cos(TAU*rings)*fade_fine(rings);
@@ -79,6 +90,14 @@ void fragment() {
 		coat += vec3(.065,.048,.034)*shaft;
 		rough = .59 - .085*barb;
 		rim = .18;
+	} else if (finish == CARAPACE) {
+		// The broad scutes are sculpted. Let their painted margins
+		// catch skylight without stamping a second set of scales on top.
+		float wash = cos(a*4.+u*8.)*fade_fine(4.*v);
+		coat *= 1.+.045*wash;
+		rough = .84-.034*wash;
+		rim = .063;
+		spec = .20;
 	} else if (finish == SCALES) {
 		// Overlapping rows. Resolve the lobed edge only when it spans pixels.
 		float density = u>3.5 ? 42. : 14.;

@@ -4,6 +4,7 @@ const WALK: Animation = preload("res://assets/characters/walk_cycle.tres")
 const RUN: Animation = preload("res://assets/characters/run_cycle.tres")
 const Outfit = preload("res://scripts/outfit_clearance.gd")
 const Combat = preload("res://scripts/character_combat_motion.gd")
+const STAR_PEAK := Combat.STAR_PEAK
 # The shared hand bones run from wrist to knuckles along +X, with the thumb at -Z.
 const RIGHT_WEAPON_GRIP := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0.073, -0.022, 0.003))
 const UNARMED_TOOL_AXIS := Vector3(-0.12187, 0.20636, 0.97086)
@@ -30,12 +31,34 @@ var pleated_skirt := false
 var _split_jump_coat := false
 var outfit := Outfit.new()
 var combat := Combat.new()
+var _dodge: Dodge
+const HIT_SECONDS := .25
+const HIT_RISE := .055
+var _hit_age := HIT_SECONDS
+var _hit_start := 0.
+var _hit_peak := 0.
 var panel_by_joint := {}
 var rig: Skeleton3D
 var _right_weapon: BoneAttachment3D
 var _tool_axis := RIGHT_WEAPON_GRIP.basis.y
 var _carry_wrist := Vector3.ZERO
 var _carry_direction := Vector3.ZERO
+var _carry_profile := ""
+var _carry_change: CarryChange
+var _stance_shift := Vector3.ZERO
+# Normalized shoulder-to-wrist offset, upright axis. Both use rig space
+# so shoulder width and arm lengths come from the currently fitted body.
+const READY := {
+	"sword": [Vector3(.35, -.52, -.52), Vector3(.56, .23, -.80)],
+	"staff": [Vector3(.36, -.82, -.33), Vector3(.24, .97, .03)],
+	"bow": [Vector3(.36, -.65, -.39), Vector3(.42, .81, .40)],
+}
+const RECOVERY := {"slash":.50,"rising_slash":.48,"finishing_slash":.20,
+	"thrust":.12,"heavy":.19,"cast":.25,"bow_release":.24}
+var _ready_blend := 0.0
+var _bow_poise := 0.0
+var _stance_blend := 0.0
+var focus := 0.0
 var pelvis: int
 var spine: int
 var chest: int
@@ -43,7 +66,10 @@ var head: int
 var rest_hips: Vector3
 var limbs: Array[Limb] = []
 var phase := 0.0
+const SWIM_SHOULDERS := 1.046 # Height in the fitted rig, before world scaling.
 var swim_phase := 0.0
+var _swim_blend := 0.0
+var _swim_effort := 0.0
 var elapsed := 0.0
 var gait := 0.0
 var turn := 0.0
@@ -65,6 +91,20 @@ var ground_normal := Vector3.UP
 var contact_body: CharacterBody3D
 var _foot_ray := PhysicsRayQueryParameters3D.new()
 var _last_support_origin := Vector3.INF
+var _world_steps := false
+var _support_facing := Vector3.FORWARD
+var _travel := Vector3.FORWARD
+var _step_blend := 0.
+const CLOSE_TIME := .15
+var _moving_free := false
+var _redirect := 0.
+var _pivot_weight := 0.
+var _closing := INF
+var _closing_lead := 1.
+var _closing_depth := 0.
+var _cast_facing := Vector3.ZERO
+var _cast_pivot := 0.
+var _cast_stance := 1.
 
 # Local knuckle rotations for the shared VRM hand layout, index through little finger.
 const FINGER_NAMES := ["Index", "Middle", "Ring", "Little"]
@@ -91,6 +131,40 @@ class FabricSpring:
 		velocity = (velocity - frequency * impulse * delta) * damping
 		target = Vector3.ZERO
 
+# Changing or stowing a carried item can interrupt a full reach. Blend the
+# upper body into the new live pose without freezing a step or turning the hips.
+class CarryChange:
+	var rotations: Dictionary[int, Quaternion] = {}
+	var shift: Vector3
+	var phase := 0.
+
+	func advance(delta: float, attack: float, dodge: float) -> float:
+		# Finish before the next release, even if it starts on the swap tick.
+		phase = maxf(phase + delta / .18, maxf(attack / .36, dodge / .29))
+		return smoothstep(0., 1., phase)
+
+# A directed step superimposed on live locomotion. Its clock follows the
+# movement burst, with the last part spent catching the weight and rising.
+class Dodge:
+	var direction: Vector3
+	var lead: float
+	var duration: float
+	var phase := 0.0
+	var amount := 0.0
+	var flight := 0.0
+	var landing := 0.0
+	var departure: Vector3
+	var plant := Vector3.INF
+	var previous: Dictionary[int, Transform3D] = {}
+
+	func advance(delta: float) -> void:
+		phase += delta / duration
+		amount = smoothstep(0., .29, phase) * (1. - smoothstep(1.15, 1.9, phase))
+		# The shoulders square up as the evasive movement ends. The
+		# leading heel starts catching the remaining braking distance.
+		landing = smoothstep(.76, 1., phase)
+		flight = smoothstep(.26, .68, phase) * (1. - landing)
+
 class Limb:
 	var side: float
 	var thigh: int
@@ -103,6 +177,7 @@ class Limb:
 	var cuff: int
 	var cuff_spring := FabricSpring.new()
 	var touch := Outfit.Touch.new()
+	var press_hit := Vector2.ZERO
 	var previous_wrist := Vector3.ZERO
 	var wrist_sampled := false
 	var finger_joints := PackedInt32Array()
@@ -128,6 +203,8 @@ class Limb:
 	var contact_world: Vector3
 	var support_offset := 0.0
 	var support_normal := Vector3.UP
+	var stop_from: Vector3
+	var stop_angles: Vector2
 
 	func _init(skeleton: Skeleton3D, prefix: String, side_sign: float) -> void:
 		side = side_sign
@@ -206,8 +283,26 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key :=
 	_gesture_progress = 1.
 	_gesture_pose.clear()
 	_gesture_from.clear()
+	_swim_blend = 0.
+	_swim_effort = 0.
+	_dodge = null
+	_cast_facing = Vector3.ZERO
+	_cast_pivot = 0.
+	_hit_age = HIT_SECONDS
 	_right_weapon = null
+	_carry_profile = ""
+	_carry_change = null
+	_stance_shift = Vector3.ZERO
+	_ready_blend = 0.0
+	_bow_poise = 0.0
+	_stance_blend = 0.0
+	focus = 0.0
 	combat.clear()
+	_last_support_origin = Vector3.INF
+	_step_blend = 0.
+	_moving_free = false
+	_closing = INF
+	_travel = Vector3.FORWARD
 	forearm_gains.clear()
 	for t: float in FOREARM_SAMPLES:
 		forearm_gains.append(1.0 / lerpf(1.0, WRIST_FOLLOW, t))
@@ -234,6 +329,42 @@ func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key :=
 	# Refit the new skeleton at the last sampled phase. A synthetic
 	# grounded tick here would trigger a landing even while paused.
 	advance(0., gait, was_grounded, _last_vertical_speed, 0.)
+
+func play_hit_response(taken: int, guarded: bool) -> void:
+	if taken <= 0: return
+	var strength := clampf(.35 + taken * .026, .4, 1.) * (.48 if guarded else 1.)
+	# A weaker impact in the same burst must not replace or delay the peak.
+	if _hit_age < HIT_RISE and strength <= _hit_peak: return
+	_hit_start = _hit_weight()
+	_hit_peak = maxf(_hit_start, strength)
+	_hit_age = 0.
+
+func _hit_weight() -> float:
+	var rise := lerpf(_hit_start, _hit_peak, smoothstep(0., HIT_RISE, _hit_age))
+	return rise * (1. - smoothstep(HIT_RISE, HIT_SECONDS, _hit_age))
+
+func play_dodge_pose(world_direction: Vector3, duration: float) -> void:
+	if not is_instance_valid(rig) or not is_finite(duration) or duration <= 0.0:
+		return
+	var direction := rig.global_basis.orthonormalized().inverse() * world_direction
+	direction.y = 0.
+	if not direction.is_finite() or direction.is_zero_approx():
+		return
+	var chained := _dodge != null and _dodge.amount > 0.0
+	_dodge = Dodge.new()
+	if chained:
+		# A second evade can start before the landing leg has straightened.
+		for bone: int in [pelvis, spine, chest, head]:
+			_dodge.previous[bone] = rig.get_bone_pose(bone)
+		for limb in limbs:
+			for bone: int in [limb.thigh, limb.shin, limb.foot, limb.arm, limb.elbow, limb.hand]:
+				_dodge.previous[bone] = rig.get_bone_pose(bone)
+	_dodge.direction = direction.normalized()
+	# On diagonals lead with the outside foot, avoiding crossed knees.
+	_dodge.lead = -signf(_dodge.direction.x if absf(_dodge.direction.x) > .25 else _dodge.direction.z)
+	_dodge.duration = duration
+	var rear := limbs[1 if _dodge.lead > 0. else 0]
+	_dodge.departure = rig.to_global(rig.get_bone_global_pose(rear.foot).origin)
 
 ## Returning to the shared lobby switches cameras in one frame. Drop the
 ## transient fitting pose without simulating a fall or advancing the clock.
@@ -268,8 +399,29 @@ func finish_preview() -> void:
 		panel.hem_angle = Vector2.ZERO
 	advance(0., 0., true, 0., 0.)
 
-func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, turn_rate: float, crouch := 0.0, floor_normal := Vector3.UP) -> void:
+func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, turn_rate: float, crouch := 0.0, floor_normal := Vector3.UP, swim_depth := -1.) -> void:
 	elapsed += delta
+	var afloat := swim_depth >= 0.
+	if afloat or _swim_blend > 0.:
+		var waterline := SWIM_SHOULDERS * rig.global_basis.get_scale().y
+		var depth_weight := smoothstep(.45 * waterline, waterline, swim_depth)
+		var sprint := 0.
+		if _swim_blend == 0.: _swim_effort = 0.
+		_swim_blend = move_toward(_swim_blend, depth_weight, delta * 3.7)
+		if afloat:
+			_swim_effort = move_toward(_swim_effort, smoothstep(.08, 2.85, speed), delta * 2.6)
+			sprint = smoothstep(2.85, 4.65, speed)
+			speed = 0.
+			_dodge = null
+			_last_support_origin = Vector3.INF
+		swim_phase = fposmod(swim_phase + delta * lerpf(2.65, 4.45 + 1.25 * sprint, _swim_effort), TAU)
+	if _dodge:
+		_dodge.advance(delta)
+		if _dodge.phase >= 1.9 or not grounded:
+			_dodge = null
+		else:
+			# A single long step replaces the run cycle during the burst.
+			speed *= smoothstep(1.34, 1.62, _dodge.phase)
 	# The difference between actual and filtered speed anticipates accelerations and stops.
 	lean = lerpf(lean, clampf((speed - gait) * 0.12, -0.13, 0.15), 1.0 - exp(-12.0 * delta))
 	gait = lerpf(gait, speed, 1.0 - exp(-14.0 * delta))
@@ -280,12 +432,53 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	anticipation = move_toward(anticipation, crouch, 14.0 * delta)
 	var weight := smoothstep(0.025, 1.45, gait)
 	var idle_stance := idle_foot_offset * (1.0 - weight) * (1.0 - airborne)
+	var visible_gear := _ready_visible()
+	if not _carry_profile.is_empty() and not visible_gear and RECOVERY.has(combat.kind):
+		combat.clear()
+	var active := combat.advance(delta)
+	var ready := visible_gear and (not active or RECOVERY.has(combat.kind))
+	if not _cast_facing.is_zero_approx():
+		if not ready or not active or _dodge or not grounded or afloat or combat.progress() >= .94:
+			_cast_facing = Vector3.ZERO
+			_cast_pivot = 0.
+			_cast_stance = 1.
+		elif delta > 0. and combat.progress() < Combat.CONTACT:
+			# Targeting rotates the root before the locomotion turn-rate sample.
+			# Measure that actual turn, and keep slow camera tracking grounded.
+			var facing := -rig.global_basis.z.normalized()
+			var yaw := facing.signed_angle_to(_cast_facing, Vector3.UP)
+			if _cast_pivot != 0. or absf(yaw) > 7. * delta:
+				_cast_pivot = clampf(_cast_pivot + yaw, -PI, PI)
+			_cast_facing = facing
+	var change := 1.
+	if _carry_change:
+		change = _carry_change.advance(delta, combat.progress() if active else 0., _dodge.phase if _dodge else 0.)
+		if change >= 1.: _carry_change = null
+	_stance_blend = move_toward(_stance_blend, 1.0 if visible_gear else 0.0, delta * 4.5)
+	var brace := smoothstep(0., 1., _stance_blend) * (1. - weight) * (1. - airborne) * leg_scale
+	idle_stance.x += .058 * brace
 	var run := smoothstep(2.0, 5.85, gait)
 	run_blend = run
 	ground_blend = weight * (1.0 - airborne)
+	if _dodge:
+		ground_blend *= 1.0 - _dodge.amount
 	var scale_y := rig.global_basis.get_scale().y
 	var stride := lerpf(1.39, 3.20, run) * leg_scale
 	var stance := lerpf(0.60, 0.31, run)
+	_track_step(delta, speed, grounded, visible_gear)
+	var steep := smoothstep(.10, .16, 1. - ground_normal.y) * _step_blend
+	if _step_blend > 0.:
+		# A shuffle covers less distance per plant than a forward stride.
+		# Preserve phase so the sound and the supporting foot stay together.
+		var across := absf(_travel.x)
+		stride *= 1. - _step_blend * (.16 + .13 * across)
+		var support := lerpf(.62, .38, across) * leg_scale / stride
+		stance = lerpf(stance, minf(stance, support), _step_blend)
+		if steep > 0.:
+			# The body reports horizontal speed. Project a step along the
+			# incline back onto the horizontal plane for both travel and phase.
+			var grade := _travel.dot(ground_normal) / maxf(.5, ground_normal.y)
+			stride *= lerpf(1., 1. / sqrt(1. + grade * grade), steep)
 	if grounded:
 		phase = fposmod(phase + speed * delta / (stride * scale_y), 1.0)
 	var landing := impact * smoothstep(0.0, 0.065, landing_age) * (1.0 - smoothstep(0.065, 0.26, landing_age))
@@ -294,6 +487,26 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	offset.x *= lerpf(0.82, 1.0, run)
 	offset.y += 0.006 * leg_scale * ground_blend * (1.0 - run)
 	offset.y -= _stance_depth + 0.105 * anticipation + 0.135 * landing + idle_stance.y * 0.24
+	offset.y -= .051 * leg_scale * ground_blend * _step_blend
+	if _closing < INF:
+		# Leave enough knee flex for the planted leg until weight transfers.
+		var dip := smoothstep(0., .06, _closing) * (1. - smoothstep(.16, .29, _closing))
+		offset.y = minf(offset.y, -_closing_depth * dip)
+	# Stagger the feet at rest. Shift weight through planted soles at contact.
+	var effort := combat.weight if active and ready else 0.0
+	_stance_shift = (Vector3(0., -.023, -.052) + combat.stance_shift()) * effort if effort > 0.0 else Vector3.ZERO
+	if _carry_change:
+		_stance_shift = _carry_change.shift.lerp(_stance_shift, change)
+	offset += (Vector3.DOWN * .024 + _stance_shift) * brace
+	if _cast_stance < 1. and not _cast_facing.is_zero_approx():
+		# A first draw reaches the back toe before both knees have flexed
+		# into the ready stance. Lower the hips over that contact early.
+		var preload_step := smoothstep(0., .18, combat.progress()) * (1. - smoothstep(.2, .82, _stance_blend))
+		offset.y -= .031 * leg_scale * preload_step * (1. - weight) * (1. - airborne)
+	if _dodge:
+		var shift := .075 - .085 * _dodge.landing
+		var dip := .125 - .067 * _dodge.flight + .038 * _dodge.landing
+		offset += (_dodge.direction * shift + Vector3.DOWN * dip) * _dodge.amount * leg_scale
 	if is_instance_valid(contact_body):
 		if not grounded or _last_support_origin.distance_squared_to(contact_body.global_position) > 2.25:
 			for limb in limbs:
@@ -301,19 +514,52 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 				limb.support_normal = Vector3.UP
 				limb.planted = false
 		_last_support_origin = contact_body.global_position
-		offset.y += minf(0.0,minf(limbs[0].support_offset,limbs[1].support_offset)) * .88
+		var support := minf(0.0,minf(limbs[0].support_offset,limbs[1].support_offset))
+		var lateral := steep * absf(_travel.x) * ground_blend
+		# Stay over the planted leg instead of following the downhill foot
+		# to the bottom of its swing and folding the uphill knee into the chest.
+		var brace_depth := (.06 + .20 * (1. - ground_normal.y)) * leg_scale
+		offset.y += lerpf(support, -brace_depth, lateral) * .88
+		# The trailing leg needs a little more reach at uphill toe-off.
+		var uphill := maxf(0., -ground_normal.dot(_travel))
+		offset.y -= .12 * leg_scale * uphill * run * ground_blend * (1. - lateral)
 	rig.set_bone_pose_position(pelvis, rest_hips + offset)
 	var hip_angles := _gait_sample(GaitTrack.HIPS_ANGLES) * ground_blend
 	var shoulders := _gait_sample(GaitTrack.CHEST_ANGLES) * ground_blend
 	var gaze := _gait_sample(GaitTrack.HEAD_ANGLES) * ground_blend
 	var forward_lean := lean + _stance_depth*.65 + 0.16 * run * ground_blend + 0.22 * anticipation + 0.23 * landing + 0.10 * airborne * apex
+	var bank := turn * weight
+	if _step_blend > 0.:
+		# Open the pelvis towards the leading foot. The chest and gaze stay
+		# with the attack while the feet travel across or away from it.
+		var step := _step_blend * ground_blend
+		hip_angles.y -= .18 * _travel.x * step
+		bank -= .10 * _travel.x * step * (1. - effort)
+		forward_lean -= (.16 * run + .066 * maxf(0., _travel.z)) * step * (1. - effort)
+	if _dodge:
+		var across := _dodge.direction.x * _dodge.amount
+		hip_angles.y -= .18 * across
+		shoulders.y += .26 * across + .12 * _dodge.lead * _dodge.amount
+		shoulders.z -= across * (.33 - .41 * _dodge.landing)
+		forward_lean = lerpf(forward_lean, .165 - .24 * _dodge.direction.z * (1. - _dodge.landing), _dodge.amount)
+	if _hit_age < HIT_SECONDS:
+		_hit_age += delta
+		# A hit moves the upper body only. Never restart the combat clock
+		# or disturb the hand and view direction during a ranged release.
+		# Keep a small shoulder and head response even at full sword extension.
+		var recoil := _hit_weight() * (1. - effort * (.8 if _carry_profile == "sword" else 1.))
+		if active and combat.kind in ["cast", "bow_release"]:
+			recoil *= smoothstep(.62, .92, combat.progress())
+		forward_lean -= .16 * recoil
+		shoulders += Vector3(.022, .10, -.085) * recoil
+		gaze.x -= .14 * recoil
 	rig.set_bone_pose_rotation(pelvis, Quaternion.from_euler(hip_angles))
-	rig.set_bone_pose_rotation(spine, Quaternion.from_euler(Vector3(-forward_lean, 0, turn * weight)))
+	rig.set_bone_pose_rotation(spine, Quaternion.from_euler(Vector3(-forward_lean, 0, bank)))
 	var breath := sin(elapsed * 1.65) * 0.012 * (1.0 - ground_blend)
 	rig.set_bone_pose_rotation(chest, Quaternion.from_euler(shoulders - hip_angles + Vector3(breath, 0, 0)))
 	var idle_gaze := sin(elapsed * 0.55) * 0.022 * (1.0 - ground_blend)
-	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * turn * weight)))
-	if airborne > 0. and not _holds_right_weapon():
+	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * bank)))
+	if airborne > 0. and not ready and not active and _swim_blend == 0.:
 		var lift := airborne * apex * (1. - descent)
 		var pitch := (.058 + .055 * run) * lift
 		var across := (.10 + .06 * run) * lift * lead_side
@@ -322,29 +568,70 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 		rig.set_bone_pose_rotation(head, rig.get_bone_pose_rotation(head) * Quaternion.from_euler(Vector3(.60 * pitch, -.80 * across, 0.)))
 	for limb in limbs:
 		var cycle := fposmod(phase + (0.5 if limb.side < 0.0 else 0.0), 1.0)
-		_pose_leg(limb, cycle, stride, stance, weight, run, grounded, idle_stance, delta)
+		_pose_leg(limb, cycle, stride, stance, weight, run, grounded and not afloat, idle_stance, delta, brace)
 		_pose_arm(limb, cycle, weight, run, anticipation, landing)
 		_pose_hand(limb, cycle, weight, run, landing, delta)
 	if not _carry_wrist.is_zero_approx() and _holds_right_weapon():
 		var sway := Vector3(0.0, 0.045 * sin(phase * TAU) * weight, 0.0)
 		_pose_combat_arm(limbs[1], _carry_wrist + sway, Basis.IDENTITY, 1.0 - run * 0.28, _carry_direction)
-	var active := combat.advance(delta)
+	# Ease the free hand ahead of the hip. Keep some arm swing while running
+	# and release the pose smoothly when switching away from the bow.
+	_bow_poise = move_toward(_bow_poise, 1. if ready and _carry_profile == "bow" else 0., delta * 8.)
+	if _bow_poise > 0.:
+		var poise := smoothstep(0., 1., _bow_poise) * (.32 + .16 * ground_blend)
+		_pose_combat_arm(limbs[0], Vector3(-.08,-.59,-.53), Basis.IDENTITY, poise)
 	if gesture != Gesture.REST or not _gesture_pose.is_empty():
-		_pose_gesture(delta, active)
+		_pose_gesture(delta, active, ready)
+	if _dodge and (not active or (ready and combat.kind == "cast")):
+		# The cast blends from the counterbalancing arm until it reaches full weight.
+		var balance := Vector3(-.48 + .08 * _dodge.direction.x, -.57 + .14 * _dodge.flight,
+			-.28 - .26 * _dodge.direction.z - .12 * _dodge.landing)
+		_pose_combat_arm(limbs[0], balance, Basis.IDENTITY, _dodge.amount, Vector3.ZERO, Vector3(-.45, -.76, .35))
+	if ready and _ready_blend == 0.0:
+		_pose_weapon_fingers(limbs[1])
+	_ready_blend = move_toward(_ready_blend, 1.0, delta * 8.) if ready else 0.0
+	focus = move_toward(focus, combat.weight if ready and active else 0., delta * 8.)
 	if active:
-		_pose_combat()
+		_pose_combat(ready)
+	elif ready:
+		_pose_ready(0.0, Basis.IDENTITY)
+	if _carry_change:
+		for bone in _carry_change.rotations:
+			var before := _carry_change.rotations[bone]
+			rig.set_bone_pose_rotation(bone, before.slerp(rig.get_bone_pose_rotation(bone), change))
+	if _dodge and not _dodge.previous.is_empty():
+		if _dodge.phase >= .29:
+			_dodge.previous.clear()
+		else:
+			for bone in _dodge.previous:
+				rig.set_bone_pose(bone, _dodge.previous[bone].interpolate_with(rig.get_bone_pose(bone), _dodge.amount))
+	if _swim_blend > 0.:
+		# An immediate strike on shore must still reach its full contact pose.
+		if not afloat:
+			_swim_blend = minf(_swim_blend, 1. - maxf(combat.weight, _dodge.amount if _dodge else 0.))
+		_pose_swim(smoothstep(0., 1., _swim_blend))
 	for panel in skirt_panels:
 		_pose_skirt(panel, delta, run)
+	var drawing := ready and _carry_profile == "bow" and combat.kind == "bow_release"
 	if not outfit.triangles.is_empty():
 		var hips := rig.get_bone_global_pose(pelvis)
+		if drawing:
+			# Contact probes cast across the garment from the outside. Follow the
+			# turning ribcage so the sleeve across the chest cannot push the hand
+			# back into the cheek while the pelvis still faces the running line.
+			hips.basis *= Basis(Vector3.UP, combat.heading * .82 * combat.weight)
 		var hip_inverse := hips.affine_inverse()
 		outfit.update(rig, hip_inverse)
-		_press_skirt(hip_inverse, delta)
+		var moved := _press_skirt(hip_inverse, delta)
 		for limb in limbs:
-			_clear_outfit(limb, hips, hip_inverse, delta)
+			_clear_outfit(limb, hips, hip_inverse, delta, not moved)
 			_clear_forearm(limb, hips, hip_inverse, delta)
+		if drawing:
+			_fit_bow_draw()
 		if not outfit.cuff_faces.is_empty():
 			_pose_cuffs(hip_inverse, delta)
+	elif drawing:
+		_fit_bow_draw()
 
 func _capture_gesture_joints() -> void:
 	_gesture_pose.clear()
@@ -360,10 +647,10 @@ func _capture_gesture_joints() -> void:
 		_gesture_pose[right.hand] = rig.get_bone_pose_rotation(right.hand)
 		_gesture_pose[chest] = rig.get_bone_pose_rotation(chest)
 
-func _pose_gesture(delta: float, active: bool) -> void:
+func _pose_gesture(delta: float, active: bool, ready: bool) -> void:
 	# Trade tools have a grip but no carry pose of their own.
 	var carrying := not _carry_wrist.is_zero_approx() and _holds_right_weapon()
-	var occupied := active or carrying
+	var occupied := active or ready or _dodge or _carry_change or _swim_blend > 0. or carrying
 	var next := Gesture.REST if occupied else gesture
 	if _shown_gesture != next:
 		# Start with the last blend before garment clearance, so interruptions
@@ -389,7 +676,10 @@ func _pose_gesture(delta: float, active: bool) -> void:
 	_gesture_progress = minf(1., _gesture_progress + delta / GESTURE_SECONDS)
 	if _shown_gesture == Gesture.REST:
 		# Yield the upper body before an incoming action reaches full weight.
-		_gesture_progress = 1. if carrying else maxf(_gesture_progress, combat.weight)
+		_gesture_progress = maxf(_gesture_progress, maxf(combat.weight, _swim_blend))
+		if ready: _gesture_progress = maxf(_gesture_progress, _ready_blend)
+		if carrying or _carry_change: _gesture_progress = 1.
+		if _dodge: _gesture_progress = maxf(_gesture_progress, _dodge.amount)
 	if _gesture_progress >= 1.:
 		if not _gesture_from.is_empty() or _gesture_pose.is_empty():
 			_gesture_from.clear()
@@ -404,13 +694,14 @@ func _pose_gesture(delta: float, active: bool) -> void:
 		_gesture_pose[bone] = _gesture_from[bone].slerp(target, gain)
 		rig.set_bone_pose_rotation(bone, _gesture_pose[bone])
 
-func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
+func _press_skirt(hip_inverse: Transform3D, delta: float) -> bool:
 	# Measure both unconstrained hands against the same free-hanging skirt.
 	# Cloth takes part of the pressure; the arm IK resolves the remaining overlap.
 	for limb in limbs:
 		var points := _hand_points(limb, hip_inverse)
 		var outward := -limb.side
 		var hit := outfit.contact_nearby(points, limb.probe_radii, outward, PackedFloat32Array(), limb.touch)
+		limb.press_hit = hit
 		var wrist_speed := 0.0
 		if limb.wrist_sampled and delta > 0.0:
 			wrist_speed = (points[0].z - limb.previous_wrist.z) / delta
@@ -441,6 +732,7 @@ func _press_skirt(hip_inverse: Transform3D, delta: float) -> void:
 			moved = true
 	if moved:
 		outfit.update(rig, hip_inverse)
+	return moved
 
 func _pose_cuffs(hip_inverse: Transform3D, delta: float) -> void:
 	# Query the free cuff against the *final* curled fingers, after the arm IK.
@@ -461,7 +753,8 @@ func _pose_cuffs(hip_inverse: Transform3D, delta: float) -> void:
 			rig.set_bone_pose_position(limb.cuff, rig.get_bone_rest(limb.cuff).origin + limb.cuff_spring.offset)
 			moved = true
 	if moved:
-		outfit.update(rig, hip_inverse)
+		# Final pose of the tick. Most frames have no further contact queries.
+		outfit.update(rig, hip_inverse, true)
 
 func _hand_points(limb: Limb, hip_inverse: Transform3D) -> PackedVector3Array:
 	var points := PackedVector3Array()
@@ -469,39 +762,57 @@ func _hand_points(limb: Limb, hip_inverse: Transform3D) -> PackedVector3Array:
 		points.append(hip_inverse * rig.get_bone_global_pose(bone).origin)
 	return points
 
-func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delta: float) -> void:
-	var shoulder := rig.get_bone_global_pose(limb.arm)
-	var elbow := rig.get_bone_global_pose(limb.elbow)
-	var hand := rig.get_bone_global_pose(limb.hand)
+func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delta: float, reuse_press := false) -> void:
 	var outward := -limb.side
-	var points := _hand_points(limb, hip_inverse)
-	var faces := outfit.nearby(points, outward)
-	var hit := outfit.contact(points, limb.probe_radii, outward, faces)
+	# Each arm still has its original hand pose when its own solve begins.
+	# Only reuse the first pass when the intervening skirt solve did not move.
+	var hit := limb.press_hit
+	var points: PackedVector3Array
+	var faces: PackedInt32Array
+	if not reuse_press:
+		points = _hand_points(limb, hip_inverse)
+		faces = outfit.nearby(points, outward)
+		hit = outfit.contact(points, limb.probe_radii, outward, faces)
 	var release := 1.0 - exp(-16.0 * delta)
 	var rise := minf(0.075, hit.x * (0.18 + 0.68 * hit.y))
 	limb.contact_lift = maxf(rise, lerpf(limb.contact_lift, rise, release))
 	var lift := limb.contact_lift
 	var needed := hit.x
 	if lift > 0.0005:
+		# Preserve the original candidate set from before the lift.
+		if reuse_press:
+			points = _hand_points(limb, hip_inverse)
+			faces = outfit.nearby(points, outward)
 		for i in points.size():
 			points[i].y += lift
 		needed = outfit.contact(points, limb.probe_radii, outward, faces).x
 	# Move clear immediately. Ease back into the original swing after the skirt passes.
 	limb.outward_shift = maxf(needed, lerpf(limb.outward_shift, needed, release))
 	var offset := hips.basis * Vector3(outward * limb.outward_shift, lift, 0)
-	# Preserve tiny lifts that released a much larger edge contact.
-	var small := offset.length_squared() < .000001
-	if small and hit.x <= .001: return
+	# A sub-millimetre lift may be enough to clear a deep edge contact.
+	# Apply that lift without the additional pole bias on the elbow.
+	if offset.length_squared() < 0.000001:
+		if hit.x <= .001: return
+		_shift_wrist(limb, offset)
+	else:
+		_shift_wrist(limb, offset, hips.basis.z)
+	# A relaxed wrist can turn a fingertip back toward the hem. Clear the remaining gap at the shoulder.
+	_clear_fingertips(limb, hips, hip_inverse)
+
+func _shift_wrist(limb: Limb, offset: Vector3, relax_axis := Vector3.ZERO) -> void:
+	var shoulder := rig.get_bone_global_pose(limb.arm)
+	var elbow := rig.get_bone_global_pose(limb.elbow)
+	var hand := rig.get_bone_global_pose(limb.hand)
 	var upper := elbow.origin - shoulder.origin
 	var forearm := hand.origin - elbow.origin
 	var target := hand.origin + offset - shoulder.origin
 	var axis := target.normalized()
 	var reach := clampf(target.length(), absf(upper.length() - forearm.length()) + 0.0001, upper.length() + forearm.length() - 0.0001)
 	var old_axis := (hand.origin - shoulder.origin).normalized()
-	var back := hips.basis.z.slide(old_axis).normalized()
+	var back := relax_axis.slide(old_axis).normalized()
 	# Fade the elbow bias as a gesturing hand clears the garment. A fixed
 	# pole offset would snap the elbow when the last millimetre releases.
-	var bias := 0. if small else .025
+	var bias := .025
 	if _gesture_pose.has(limb.arm) and combat.weight == 0.:
 		bias *= smoothstep(.001, .02, offset.length())
 	var bend := Quaternion(old_axis, axis) * (upper.slide(old_axis) + back * bias).normalized()
@@ -517,10 +828,8 @@ func _clear_outfit(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, delt
 	rig.set_bone_pose_rotation(limb.elbow, shoulder_rotation.inverse() * elbow_rotation)
 	var wrist := rig.get_bone_pose_rotation(limb.hand)
 	var stabilized := elbow_rotation.inverse() * hand.basis.get_rotation_quaternion()
-	var wrist_blend := minf(0.70, 0.28 / maxf(wrist.angle_to(stabilized), 0.001))
+	var wrist_blend := 1.0 if relax_axis.is_zero_approx() else minf(0.70, 0.28 / maxf(wrist.angle_to(stabilized), 0.001))
 	rig.set_bone_pose_rotation(limb.hand, wrist.slerp(stabilized, wrist_blend))
-	# A relaxed wrist can turn a fingertip back toward the hem. Clear the remaining gap at the shoulder.
-	_clear_fingertips(limb, hips, hip_inverse)
 
 func _clear_fingertips(limb: Limb, hips: Transform3D, hip_inverse: Transform3D) -> void:
 	# A small shoulder roll can bring another fingertip onto the neighbouring fold.
@@ -565,9 +874,9 @@ func _clear_forearm(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, del
 	# Finger clearance and the elbow arc can leave the cuff against the hem.
 	# Query the final limb once on a free swing, leaving authored
 	# poses and transitions alone. The press solver has finished with touch.
-	if needed <= .008 or _shown_gesture != Gesture.REST:
+	if needed <= .008 or _dodge or _swim_blend > 0. or _shown_gesture != Gesture.REST:
 		return
-	if combat.weight > 0. or _holds_right_weapon():
+	if _carry_change or combat.weight > 0. or not _carry_profile.is_empty():
 		return
 	start = hip_inverse * rig.get_bone_global_pose(limb.elbow).origin
 	end = hip_inverse * rig.get_bone_global_pose(limb.hand).origin
@@ -591,29 +900,48 @@ func _gait_sample(track: int) -> Vector3:
 	return walk.lerp(RUN.position_track_interpolate(track, phase), run_blend)
 
 func swim(delta: float, speed: float, depth: float) -> void:
-	_last_support_origin = Vector3.INF
-	advance(delta, 0.0, true, 0.0, 0.0)
-	var effort := smoothstep(0.0, 2.8, speed)
-	var float_weight := smoothstep(0.65, 1.37, depth)
-	swim_phase = fposmod(swim_phase + delta * lerpf(3.1, 8.2, effort), TAU)
-	var pitch := -lerpf(0.27, 1.06, effort) * float_weight
-	var roll := 0.10 * sin(swim_phase) * effort * float_weight
-	rig.set_bone_pose_rotation(pelvis, Quaternion.from_euler(Vector3(pitch, 0, roll)))
-	rig.set_bone_pose_rotation(spine, Quaternion(Vector3.RIGHT, -pitch * 0.19))
-	rig.set_bone_pose_rotation(chest, Quaternion(Vector3.RIGHT, -pitch * 0.14))
-	rig.set_bone_pose_rotation(head, Quaternion(Vector3.RIGHT, -pitch * 0.55))
+	advance(delta, speed, true, 0., 0., 0., Vector3.UP, maxf(0., depth))
+
+func _swim_rotation(bone: int, angles: Vector3, amount: float) -> void:
+	var pose := rig.get_bone_pose_rotation(bone)
+	rig.set_bone_pose_rotation(bone, pose.slerp(Quaternion.from_euler(angles), amount))
+
+func _pose_swim(amount: float) -> void:
+	# Tread upright, then stretch into a surface breaststroke. The shoulders
+	# rise with the pull and the head looks forward during the glide.
+	var effort := _swim_effort
+	var sweep := sin(swim_phase)
+	var pull := .5 - .5 * cos(swim_phase)
+	var pitch := lerpf(.25, 1.23 - .16 * pull, effort)
+	var rock := .047 * sweep * (1. - effort)
+	_swim_rotation(pelvis, Vector3(-pitch, 0., rock), amount)
+	_swim_rotation(spine, Vector3(.18 * pitch, 0., 0.), amount)
+	_swim_rotation(chest, Vector3(.17 * pitch, 0., -.45 * rock), amount)
+	_swim_rotation(head, Vector3(.65 * pitch + .045, 0., -.5 * rock), amount)
+	# Anchor from both shoulders so shorter torsos keep the mouth above
+	# the water. Never move the player root, its collision or its camera.
+	var shoulders := 0.
+	for limb in limbs: shoulders += rig.get_bone_global_pose(limb.arm).origin.y * .5
+	var line := SWIM_SHOULDERS + lerpf(.018 * cos(swim_phase), .06 * pull, effort)
+	var hips := rig.get_bone_pose_position(pelvis)
+	hips.y += (line - shoulders) * amount
+	rig.set_bone_pose_position(pelvis, hips)
+	# The heel draw trails the arm pull, followed by a narrow kick and glide.
+	var draw := .5 - .5 * cos(swim_phase - .66)
 	for limb in limbs:
-		var stroke := swim_phase + (PI if limb.side < 0.0 else 0.0)
-		var thrust := 0.5 + 0.5 * cos(stroke)
-		var reach := lerpf(-0.32, 0.94, thrust) * effort
-		var upper := Vector3(-limb.side * lerpf(0.35, 0.64, 1.0 - thrust), reach, -0.43 + sin(stroke) * 0.32 * effort)
-		var arm_rotation := Quaternion(limb.arm_rest, upper.normalized())
-		rig.set_bone_pose_rotation(limb.arm, arm_rotation)
-		rig.set_bone_pose_rotation(limb.elbow, Quaternion(Vector3.UP, -limb.side * lerpf(0.43, 0.91, 1.0 - thrust)))
-		var kick := cos(stroke - 0.33) * lerpf(0.11, 0.29, effort) * float_weight
-		rig.set_bone_pose_rotation(limb.thigh, Quaternion(Vector3.RIGHT, kick))
-		rig.set_bone_pose_rotation(limb.shin, Quaternion(Vector3.RIGHT, -0.30 * float_weight - maxf(0.0, kick) * 0.74))
-		rig.set_bone_pose_rotation(limb.foot, Quaternion(Vector3.RIGHT, 0.31 * float_weight))
+		var side := -limb.side
+		var paddle := Vector3(side * (.53 + .20 * sweep), -.23 + .07 * sweep, -.40 - .15 * cos(swim_phase))
+		var spread := .105 + .18 * pull + (.56 if sweep > 0. else .14) * sweep
+		var stroke := Vector3(side * spread, -.055 - .27 * pull - .12 * sweep, -.96 + .78 * pull)
+		var pole := Vector3(side * .84, -.31 + .15 * sweep, .28)
+		_pose_combat_arm(limb, paddle.lerp(stroke, effort), Basis.IDENTITY, amount, Vector3.ZERO, pole)
+		var kick := side * sweep
+		var thigh := lerpf(.82 + .19 * kick, .055 + .76 * draw, effort)
+		var splay := lerpf(.24 - .10 * kick, .045 + .31 * draw, effort)
+		var knee := lerpf(1.67 + .15 * kick, .18 + 1.18 * draw, effort)
+		_swim_rotation(limb.thigh, Vector3(thigh, 0., side * splay), amount)
+		_swim_rotation(limb.shin, Vector3(-knee, 0., 0.), amount)
+		_swim_rotation(limb.foot, Vector3(-.34 - .25 * effort, 0., 0.), amount)
 
 func slide(delta: float, amount: float) -> void:
 	advance(delta, 0.0, true, 0.0, 0.0)
@@ -660,6 +988,15 @@ func follow_ground(body: CharacterBody3D) -> void:
 	_foot_ray.collision_mask = body.collision_mask
 	_last_support_origin = Vector3.INF
 
+# Visitors move by interpolation, without a local collision body. Use their
+# displayed displacement to drive the same stride, without floor queries.
+func track_world_steps(enabled: bool) -> void:
+	_world_steps = enabled
+	_last_support_origin = Vector3.INF
+	_travel = Vector3.FORWARD
+	_step_blend = 0.
+	for limb in limbs: limb.planted = false
+
 func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	_last_vertical_speed = vertical_speed
 	if not grounded:
@@ -675,7 +1012,7 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 		descent = smoothstep(0.0, 6.5, -vertical_speed)
 	elif not was_grounded:
 		# Rejoin a running stride at heel strike, not at a frozen swing frame.
-		if delta > 0. and air_time > .14 and gait > 2. and fall_speed > 1.:
+		if delta > 0. and air_time > .14 and gait > 2. and fall_speed > 1. and _swim_blend == 0.:
 			phase = 0. if lead_side > 0. else .5
 		impact = smoothstep(1.0, 8.0, fall_speed)
 		landing_age = 0.0
@@ -683,13 +1020,197 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	landing_age += delta
 	was_grounded = grounded
 
+func _close_step() -> void:
+	# Capture the last solved pose before the pelvis is updated. Move the
+	# lifted shoe first, keeping its partner planted until the transfer.
+	_closing = 0.
+	var priority := -INF
+	for limb in limbs:
+		var foot := rig.get_bone_global_pose(limb.foot)
+		var angles := (Basis(Quaternion(Vector3.UP, limb.support_normal)).inverse() * foot.basis).get_euler()
+		limb.stop_from = foot.origin
+		limb.stop_from.y -= limb.support_offset
+		limb.stop_angles = Vector2(angles.x, angles.y)
+		var span := (foot.origin - limb.rest_ankle).slide(Vector3.UP).length()
+		var lift := limb.stop_from.y - limb.rest_ankle.y + minf(0., limb.toe_length * sin(angles.x))
+		var rank := span + 12. * maxf(0., lift)
+		if rank > priority:
+			priority = rank
+			_closing_lead = limb.side
+	var support := limbs[1 if _closing_lead > 0. else 0]
+	var reach := (support.stop_from - support.rest_ankle).slide(Vector3.UP)
+	_closing_depth = minf(.14 * leg_scale, reach.length_squared() * .65 / leg_scale)
+
+func _track_step(delta:float, speed:float, grounded:bool, equipped:bool) -> void:
+	# Facing can trail a change of direction or stay fixed during a strafe.
+	# Sample actual horizontal displacement after collisions, in rig space.
+	var local := is_instance_valid(contact_body)
+	var previous := _last_support_origin
+	var origin := Vector3.INF
+	if local:
+		origin = contact_body.global_position
+	elif _world_steps:
+		origin = rig.global_position
+		_last_support_origin = origin
+		if origin.distance_squared_to(previous) > 2.25:
+			for limb in limbs: limb.planted = false
+			previous = Vector3.INF
+	var tracking := grounded and not _dodge and origin.is_finite() and previous.is_finite() and origin.distance_squared_to(previous) < 2.25
+	var unarmed := tracking and not equipped and airborne == 0. and _stance_blend == 0.
+	if not unarmed or speed > .001:
+		_closing = INF
+	elif _moving_free and gait > .08:
+		_close_step()
+	_closing += delta
+	if _closing >= CLOSE_TIME * 2.: _closing = INF
+	_moving_free = unarmed and speed > .001
+	_redirect = 0.
+	_pivot_weight = 0.
+	if not tracking or gait < .025:
+		_travel = Vector3.FORWARD
+		_step_blend = 0.
+		return
+	var facing := -rig.global_basis.z.normalized()
+	if _moving_free:
+		var turn_speed := absf(facing.signed_angle_to(_support_facing, Vector3.UP)) / maxf(.001, delta)
+		_redirect = smoothstep(1.5, 5., turn_speed)
+		_pivot_weight = smoothstep(2., 9., turn_speed)
+	if not _moving_free and facing.dot(_support_facing) < .70:
+		# Retargeting can turn the whole rig instantly. Start fresh contacts
+		# instead of dragging each foot towards the opposite side.
+		for limb in limbs: limb.planted = false
+	_support_facing = facing
+	if speed <= .025: return
+	var move := (origin - previous).slide(Vector3.UP)
+	var direction := Vector3.FORWARD
+	if not move.is_zero_approx():
+		direction = (rig.global_basis.inverse() * move).slide(Vector3.UP).normalized()
+	# A reversal passes through a shorter step, never a sideways spin.
+	var ease := 1. - exp((-9. if _travel.dot(direction) < 0. else -18.) * delta)
+	_travel = _travel.lerp(direction, ease)
+	_step_blend = lerpf(_step_blend, smoothstep(.003, .29, 1. + direction.z), ease)
+	if _step_blend < .001: _step_blend = 0.
+	if _moving_free: _redirect = maxf(_redirect, _step_blend)
+
+func _floor_sample(point:Vector3) -> Dictionary:
+	var origin := rig.to_global(point)
+	var base := contact_body.global_position.y
+	_foot_ray.from = Vector3(origin.x,base+.38*leg_scale,origin.z)
+	_foot_ray.to = Vector3(origin.x,base-.46*leg_scale,origin.z)
+	if ground_normal.y < .90:
+		# Cover the predicted height under the extended foot without
+		# adding a second probe on uninterrupted slopes.
+		var rise := -ground_normal.dot(point.slide(Vector3.UP)) * rig.global_basis.y.length() / maxf(.5, ground_normal.y)
+		_foot_ray.from.y += maxf(0., rise)
+		_foot_ray.to.y += minf(0., rise)
+	return contact_body.get_world_3d().direct_space_state.intersect_ray(_foot_ray)
+
+func _support_plane(limb: Limb, target: Vector3, heel: Vector3, toe: Vector3) -> Plane:
+	var tilt := Quaternion(Vector3.UP,limb.support_normal)
+	var front := target + tilt * toe
+	var back := target + tilt * heel
+	# The heel can cross a crease first when backing up. Sample the end
+	# farthest from the body's floor contact before deciding to skip a ray.
+	var heel_first := back.slide(Vector3.UP).length_squared() > front.slide(Vector3.UP).length_squared()
+	var hit := _floor_sample(back if heel_first else front)
+	if hit.is_empty() or hit.normal.y <= .45: return Plane(ground_normal,0.)
+	var local := rig.global_transform.affine_inverse()
+	var normal := (local.basis * Vector3(hit.normal)).normalized()
+	var plane := Plane(normal,local * Vector3(hit.position))
+	var spans_origin := normal.y < .995 and front.z * back.z <= 0.
+	if normal.dot(ground_normal) >= .999 and normal.dot(limb.support_normal) >= .999995 and not spans_origin:
+		return plane
+	var other := _floor_sample(front if heel_first else back)
+	if other.is_empty() or other.normal.y <= .45: return plane
+	var toe_hit := other if heel_first else hit
+	var heel_hit := hit if heel_first else other
+	front = local * Vector3(toe_hit.position)
+	back = local * Vector3(heel_hit.position)
+	normal = (local.basis * Vector3(toe_hit.normal)).normalized()
+	var rear_normal := (local.basis * Vector3(heel_hit.normal)).normalized()
+	var across := normal + rear_normal
+	for attempt in 2:
+		var along := (front - back).slide(Vector3.UP)
+		var distance := along.length()
+		if distance <= .035 or absf(front.y - back.y) >= distance * .8: return plane
+		var axis := along / distance
+		var grade := (front.y - back.y) / distance
+		var front_grade := -normal.dot(axis) / normal.y
+		var back_grade := -rear_normal.dot(axis) / rear_normal.y
+		plane = Plane((across.slide(axis) - axis * across.y * grade).normalized(),front)
+		if absf(front_grade - back_grade) <= .001: break
+		# Tilting the ankle shifts both contact points. Project the solved
+		# sole onto the sampled tangents without another pair of rays.
+		tilt = Quaternion(Vector3.UP,plane.normal)
+		var tip := target + tilt * toe
+		var rear := target + tilt * heel
+		tip.y -= normal.dot(tip-front) / normal.y
+		rear.y -= rear_normal.dot(rear-back) / rear_normal.y
+		# A ridge supports the middle of the sole. Refit once there to
+		# prevent the foot rocking between frames as the character stops.
+		if attempt == 0 and back_grade > front_grade:
+			front = tip
+			back = rear
+			continue
+		var low := minf(heel.y,toe.y)
+		# At a crest the chord cuts through the ridge. Lift the sole to
+		# the intersection of both tangents, crediting any heel roll.
+		if back_grade > grade and grade > front_grade:
+			var edge := (grade - front_grade) / (back_grade - front_grade)
+			var clearance := lerpf(heel.y,toe.y,edge) - low
+			plane.d += maxf(0.,distance * (back_grade - grade) * edge * plane.normal.y - clearance)
+		plane.d = maxf(plane.d, maxf(plane.normal.dot(tip) - toe.y,plane.normal.dot(rear) - heel.y) + low)
+		break
+	return plane
+
+func _sole_rise(limb: Limb, target: Vector3, yaw: float, pitch: float, delta: float) -> float:
+	var orientation := Basis(Vector3.UP,yaw) * Basis(Vector3.RIGHT,pitch)
+	var heel := orientation * Vector3(0.,-limb.rest_ankle.y,0.)
+	var toe := orientation * Vector3(0.,-limb.rest_ankle.y,-limb.toe_length)
+	var plane := _support_plane(limb,target,heel,toe)
+	# The ankle stands a full sole depth above the tilted plane along its
+	# normal. Smooth the pelvis correction, not the moving contact height.
+	var depth := -minf(heel.y,toe.y)
+	var rise := (plane.d - plane.normal.dot(target.slide(Vector3.UP)) + depth) / maxf(.5,plane.normal.y) - depth
+	var support := clampf(rise, -.28 * leg_scale, .28 * leg_scale)
+	limb.support_offset = lerpf(limb.support_offset,support,1.-exp(-24.*delta))
+	limb.support_normal = plane.normal
+	var limit := (.28 + .44 * smoothstep(.09, .25, 1. - plane.normal.y)) * leg_scale
+	return clampf(rise, -limit, limit)
+
+# Angle remaining at the supporting shoe, lift and progress into the stance.
+# Each quarter-turn can use one step. Keep the feet staggered through the
+# release, finishing the weight transfer as the casting arm folds back.
+func _cast_step(side: float) -> Vector3:
+	var leading := side * _cast_pivot < 0.
+	var arc := absf(_cast_pivot)
+	# The back foot can pivot further on its toes before the knees meet.
+	var transfer := 2.16 if _cast_pivot < 0. else PI * .5
+	var sweep := arc / transfer
+	var clock := combat.progress() * 2.2
+	# Give the small closing step several samples even on a 30 Hz rig.
+	clock += .56 * smoothstep(.62, .93, combat.progress())
+	var extra := maxf(0., sweep - 1.)
+	var step := maxf(clock + extra * smoothstep(0., 1., clock), sweep)
+	var t := clampf(step - (0. if leading else 1.), 0., 1.)
+	var lag := minf(arc, transfer) * (1. - smoothstep(.03, .96, t))
+	var settle := smoothstep(.08, .9, t)
+	var lift := sin(PI * t) * maxf(1. - _cast_stance, smoothstep(.07, .52, arc))
+	if leading and extra > 0.:
+		# On a full reversal transfer support midway, then square up.
+		var finish := clampf((step - 2.) / maxf(.52, extra), 0., 1.)
+		lag += (arc - transfer) * (1. - smoothstep(.045, .955, finish))
+		lift += sin(PI * finish) * smoothstep(0., .15, extra)
+	return Vector3(signf(_cast_pivot) * lag, .065 * leg_scale * lift, settle)
+
 func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: float, run: float, grounded: bool,
-		idle_stance: Vector2, delta: float) -> void:
+		idle_stance: Vector2, delta: float, brace: float) -> void:
 	var offset := _gait_sample(limb.gait_track) * leg_scale
 	offset.z *= lerpf(0.84, 1.0, run)
 	offset.y *= lerpf(0.84, 1.0, run)
 	var foot_pitch := clampf(_gait_sample(limb.gait_track + 1).x, -1.12, 0.43) * weight
 	var strike_z := -0.33 * leg_scale
+	var plant_z := cycle * stride + strike_z
 	var pitch_down := minf(0.0, foot_pitch)
 	var toe_roll := limb.rest_ankle.y * sin(pitch_down) - limb.toe_length * (1.0 - cos(pitch_down))
 	# The runner travels farther per stride than the capture. Match travel during
@@ -699,24 +1220,102 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		var align := smoothstep(-0.15, -0.01, relative_phase) * (1.0 - smoothstep(stance, stance + 0.16, relative_phase))
 		var support_phase := minf(relative_phase, stance) + 0.035 * (1.0 - exp(-maxf(0.0, relative_phase - stance) / 0.035))
 		offset.z = lerpf(offset.z, strike_z + stride * support_phase + toe_roll, run * align)
+	if _step_blend > 0.:
+		# Support moves opposite to travel. During recovery the foot lifts
+		# and comes back to its own side, without crossing the other ankle.
+		var lift := clampf((cycle - stance) / (1. - stance), 0., 1.)
+		var span := stride * stance
+		var reach := span * (.5 + smoothstep(0., 1., lift)) - stride * minf(cycle, stance)
+		var side := absf(_travel.x)
+		var step := _travel * reach
+		if _moving_free and cycle > stance:
+			# Match the incoming sole's velocity to the ground before contact.
+			var before := cycle - 1.
+			var land := smoothstep(-.17, -.035, before)
+			step = step.lerp(_travel * (.5 * span - stride * before), land)
+		var spread := .5 - .16 * smoothstep(.10, .16, 1. - ground_normal.y)
+		step.x -= limb.side * (.031 * leg_scale + spread * span * side)
+		step.z -= limb.side * .062 * side * leg_scale
+		var arc := sin(PI * lift) ** 2
+		step.y = (.094 + .067 * run) * arc * leg_scale
+		# Start separating the feet before the torso finishes its turn.
+		var across := lerpf(offset.x, step.x, sqrt(_step_blend))
+		offset = offset.lerp(step, _step_blend)
+		offset.x = across
+		plant_z = lerpf(plant_z, step.z, _step_blend)
+		foot_pitch = lerpf(foot_pitch, -.29 * arc * weight, _step_blend)
+	if _redirect > 0.:
+		# Push off on the ball of the foot before swinging into a new direction.
+		var roll := smoothstep(.45, .78, cycle / stance) * (1. - smoothstep(stance, stance + .15, cycle))
+		foot_pitch = minf(foot_pitch, -.29 * roll * _redirect)
+		# Lead with the heel as the ankle comes out of recovery.
+		var strike := cycle - 1. if cycle > .75 else cycle
+		# Leave space for the pelvis to rotate past the planted ankle.
+		var widen := smoothstep(-.18, -.01, strike) * (1. - smoothstep(.08, stance, strike))
+		offset.x -= limb.side * .095 * leg_scale * widen * _redirect * (1. - _step_blend)
+		var heel := smoothstep(-.17, -.06, strike) * (1. - smoothstep(-.02, .05, strike))
+		foot_pitch = lerpf(foot_pitch, .17, heel * _redirect)
 	var target := limb.rest_ankle + offset * weight
 	target.x -= limb.side * idle_stance.x
-	target.z -= (0.94 + 0.06 * limb.side) * idle_stance.y
+	target.z -= (0.94 + 0.06 * limb.side) * idle_stance.y + limb.side * .108 * brace
+	var planted_before := limb.planted
 	if grounded and cycle < stance and weight > 0.08:
 		if not limb.planted:
 			# Include the fraction of the step already taken since heel strike.
 			# This puts both feet at the same strike distance at any physics rate.
 			var anchor := target
-			anchor.z = limb.rest_ankle.z + (cycle * stride + strike_z) * weight
+			anchor.z = limb.rest_ankle.z + plant_z * weight
 			limb.contact_world = rig.to_global(anchor)
 		limb.planted = true
 		var locked := rig.to_local(limb.contact_world)
-		locked.z += toe_roll * run * weight
+		locked.z += toe_roll * run * weight * (1. - _step_blend)
 		var pin := smoothstep(0.08, 0.70, weight) * (1.0 - smoothstep(stance * 0.63, stance, cycle))
-		var correction := Vector2(locked.x - target.x, locked.z - target.z).limit_length(0.13 * leg_scale)
+		var correction := Vector2(locked.x - target.x, locked.z - target.z).limit_length((.13 + .11 * _redirect) * leg_scale)
 		target.x += correction.x * pin
 		target.z += correction.y * pin
+		if _step_blend > 0. or _moving_free:
+			target.x = -limb.side * maxf(-limb.side * target.x, .038 * leg_scale)
+		if _redirect > 0.:
+			# Pivot on the ball of the foot. Release a plant the turning pelvis
+			# would otherwise drag across the other leg.
+			var error := (target - locked).slide(Vector3.UP).length()
+			var pivot := maxf(_pivot_weight, smoothstep(.012, .105, error) * _redirect)
+			foot_pitch = minf(foot_pitch, -.24 * pivot)
 	else:
+		limb.planted = false
+	if _dodge:
+		var t := _dodge.phase
+		var leading := limb.side == _dodge.lead
+		var reach := lerpf(.06, .40, smoothstep(.15, .96, t)) if leading else lerpf(-.29, -.08, smoothstep(1.07, 1.57, t))
+		var lift := .096 * smoothstep(.05, .39, t) * (1. - _dodge.landing)
+		if not leading:
+			lift = .135 * smoothstep(.18, .64, t) * (1. - smoothstep(1.12, 1.57, t))
+		var step := limb.rest_ankle + (_dodge.direction * reach + Vector3(-limb.side * .064, lift, 0.)) * leg_scale
+		target = target.lerp(step, _dodge.amount)
+		if leading and t >= 1.09:
+			# Pin the leading sole to the real landing, including shortened
+			# movement against a wall. Slopes are resolved below as usual.
+			if not _dodge.plant.is_finite(): _dodge.plant = rig.to_global(step)
+			var slip := rig.to_local(_dodge.plant) - target
+			var hold := 1. - smoothstep(1.42, 1.9, t)
+			target += Vector3(slip.x, 0., slip.z).limit_length(.55 * leg_scale) * hold
+			target.y = lerpf(target.y, limb.rest_ankle.y, hold)
+			foot_pitch = lerpf(foot_pitch, 0., hold)
+		elif not leading and t < .42:
+			var slip := rig.to_local(_dodge.departure) - target
+			target += Vector3(slip.x, 0., slip.z).limit_length(.16 * leg_scale) * (1. - smoothstep(.20, .42, t))
+		foot_pitch = lerpf(foot_pitch, -2.4 * lift, _dodge.amount)
+		if leading: foot_pitch += .14 * _dodge.landing * (1. - smoothstep(1., 1.15, t))
+	var toe_yaw := .17 * limb.side * absf(_travel.x) * _step_blend * weight
+	if _closing < INF:
+		var progress := clampf(_closing / CLOSE_TIME - (0. if limb.side == _closing_lead else 1.), 0., 1.)
+		var shift := smoothstep(.10, .90, progress)
+		var rest := limb.rest_ankle - Vector3(limb.side * idle_foot_offset.x, 0., (.94 + .06 * limb.side) * idle_foot_offset.y)
+		var distance := (rest - limb.stop_from).slide(Vector3.UP).length()
+		target = limb.stop_from.lerp(rest, shift)
+		target.y += sin(PI * progress) * minf(.085 * leg_scale, distance * .44)
+		foot_pitch = limb.stop_angles.x * (1. - shift)
+		toe_yaw = limb.stop_angles.y * (1. - shift)
 		limb.planted = false
 	if grounded and _split_jump_coat and cycle > stance and landing_age < .25 and impact > 0. and run > 0.:
 		# Widen the first recovering shin while keeping the supporting foot fixed.
@@ -754,32 +1353,61 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
 	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
 	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)
+	if (_cast_pivot != 0. or _cast_stance < 1.) and not _cast_facing.is_zero_approx():
+		# Step into a sharp retarget, then bring the other foot around. The
+		# forward shoe pivots on its heel, the rear shoe on the ball of the foot.
+		var step := _cast_step(limb.side)
+		# After drawing, each shoe takes its own step from the unarmed
+		# stance. The global ready blend must not drag the supporting shoe.
+		var plant := (1. - weight) * (1. - airborne)
+		var spread := lerpf(_cast_stance, 1., step.z)
+		var stagger := Vector3(-.058, 0., -.108) * limb.side
+		target += stagger * (spread * plant * leg_scale - brace)
+		var pivot := Vector3.FORWARD * limb.toe_length if limb.side < 0. else Vector3.ZERO
+		var yaw := -.35 * minf(0., step.x) if limb.side < 0. else 0.
+		var point := (target + pivot).rotated(Vector3.UP, step.x) - pivot.rotated(Vector3.UP, yaw)
+		# When starting with parallel shoes the loaded heel may cross the
+		# centreline briefly. Carry the lifted shoe around it, not through it.
+		if limb.side < 0.:
+			point.x = maxf(point.x, .004 * leg_scale)
+		# Bring the heel underneath the hip as it passes the other leg.
+		if limb.side > 0. and _cast_pivot > 0.:
+			var tuck := minf(1., step.y / (.065 * leg_scale))
+			point.x *= 1. - .46 * tuck * tuck
+			point.z *= 1. - .46 * tuck * tuck
+		elif limb.side < 0.:
+			var clearance := maxf(1. - _cast_stance, smoothstep(1.7, 2.6, -_cast_pivot))
+			point.x += step.y * .44 * clearance * smoothstep(.012, .038, step.y)
+		point.y += step.y
+		target = target.lerp(point, plant)
+		toe_yaw += yaw * plant
 	var slope := ground_normal
-	var rise := -(slope.x*target.x+slope.z*target.z)/maxf(.5,slope.y)
 	if is_instance_valid(contact_body) and grounded:
-		var origin := rig.to_global(target)
-		var base := contact_body.global_position.y
-		_foot_ray.from = Vector3(origin.x,base+.38*leg_scale,origin.z)
-		_foot_ray.to = Vector3(origin.x,base-.46*leg_scale,origin.z)
-		var hit := contact_body.get_world_3d().direct_space_state.intersect_ray(_foot_ray)
-		if not hit.is_empty() and hit.normal.y > .45:
-			rise = clampf((hit.position.y-base)/rig.global_basis.get_scale().y,-.28*leg_scale,.28*leg_scale)
-			slope = (rig.global_basis.orthonormalized().inverse()*Vector3(hit.normal)).normalized()
-		var blend := 1.0-exp(-24.0*delta)
-		limb.support_offset = lerpf(limb.support_offset,rise,blend)
-		limb.support_normal = limb.support_normal.lerp(slope,blend).normalized()
+		target.y += _sole_rise(limb,target,toe_yaw,foot_pitch,delta)
 		slope = limb.support_normal
-	target.y += rise
+	else:
+		target.y -= (slope.x*target.x+slope.z*target.z)/maxf(.5,slope.y)
 	var span := parent.affine_inverse() * target - rig.get_bone_rest(limb.thigh).origin
 	var reach := clampf(span.length(), 0.08, (limb.upper_length + limb.lower_length) * 0.998)
+	if slope.y < .90 and grounded and is_instance_valid(contact_body) and span.length_squared() > reach * reach + .000001:
+		# If the downhill foot is out of reach, bring it closer along the
+		# supporting plane. Shortening the hip-to-ankle line lifts the sole.
+		var normal := (parent.basis.inverse() * slope).normalized()
+		var depth := clampf(span.dot(normal), -reach, reach)
+		span = normal * depth + span.slide(normal).normalized() * sqrt(maxf(0., reach * reach - depth * depth))
+		if limb.planted and not planted_before:
+			# Pin the reachable ankle, excluding the later roll over the toe.
+			var contact := parent * (span + rig.get_bone_rest(limb.thigh).origin)
+			contact.z -= toe_roll * run * weight * (1. - _step_blend)
+			limb.contact_world = rig.to_global(contact)
 	var axis := span.normalized()
-	var knee_plane := Vector3.FORWARD.slide(axis).normalized()
+	var knee_plane := Vector3.FORWARD.rotated(Vector3.UP, toe_yaw).slide(axis).normalized()
 	var along := (limb.upper_length ** 2 - limb.lower_length ** 2 + reach ** 2) / (2.0 * reach)
 	var upper := axis * along + knee_plane * sqrt(maxf(0.0, limb.upper_length ** 2 - along ** 2))
 	var thigh_q := Quaternion(limb.upper.normalized(), upper.normalized())
 	var lower := (axis * reach - upper).normalized()
 	var shin_q := Quaternion(limb.lower.normalized(), thigh_q.inverse() * lower)
-	var sole := Quaternion(Vector3.UP, slope) * Quaternion(Vector3.RIGHT, foot_pitch)
+	var sole := Quaternion(Vector3.UP, slope) * Quaternion(Vector3.UP, toe_yaw) * Quaternion(Vector3.RIGHT, foot_pitch)
 	var ankle_q := (parent.basis.get_rotation_quaternion() * thigh_q * shin_q).inverse() * sole
 	if not grounded and airborne > 0.:
 		thigh_q = thigh_q.slerp(flight_thigh, airborne)
@@ -925,15 +1553,33 @@ func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: fl
 	limb.grip = lerpf(limb.grip, effort, 1.0 - exp(-11.0 * delta))
 	var wrist := Vector3(-0.065, -0.035 + swing * 0.075, 0.065 + swing * 0.05)
 	rig.set_bone_pose_rotation(limb.hand, Quaternion.from_euler(wrist * limb.side))
-	if limb.side > 0.0 or not _holds_right_weapon():
+	if limb.side > 0.0 or not _holds_right_weapon() or (not _carry_profile.is_empty() and not _right_weapon.visible):
 		_pose_relaxed_fingers(limb)
 
 func set_right_weapon(holder: BoneAttachment3D, local_axis := Vector3.UP, carry_wrist := Vector3.ZERO,
-		carry_direction := Vector3.ZERO) -> void:
+		carry_direction := Vector3.ZERO, carry_profile := "") -> void:
+	if holder and not READY.has(carry_profile):
+		_carry_change = null
+	if _carry_profile != carry_profile and not _carry_profile.is_empty():
+		if _ready_blend > 0. and (not holder or READY.has(carry_profile)):
+			var interrupted := combat.weight > 0. or (_carry_change and _carry_change.rotations.has(chest))
+			_carry_change = CarryChange.new()
+			_carry_change.shift = _stance_shift
+			# At rest only the holding arm changes. Leave the free hand's
+			# contact with the outfit and its running swing uninterrupted.
+			var bones := [limbs[1].arm, limbs[1].elbow, limbs[1].hand]
+			if interrupted:
+				bones.append_array([spine, chest, head, limbs[0].arm, limbs[0].elbow, limbs[0].hand])
+			for bone: int in bones:
+				_carry_change.rotations[bone] = rig.get_bone_pose_rotation(bone)
+		_ready_blend = 1.0 if holder and _carry_change else 0.0
+		if RECOVERY.has(combat.kind):
+			combat.clear()
 	_right_weapon = holder
 	_tool_axis = RIGHT_WEAPON_GRIP.basis * local_axis
 	_carry_wrist = carry_wrist
 	_carry_direction = carry_direction
+	_carry_profile = carry_profile if holder and READY.has(carry_profile) else ""
 	if limbs.is_empty():
 		return
 	var hand := limbs[1]
@@ -971,21 +1617,147 @@ func _pose_relaxed_fingers(limb: Limb) -> void:
 	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-0.07, limb.side * 0.10, limb.side * (0.16 + 0.16 * limb.grip))))
 	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, limb.side * (0.19 + 0.13 * limb.grip)))
 
-func _pose_combat() -> void:
+func _ready_visible() -> bool:
+	return not _carry_profile.is_empty() and _holds_right_weapon() and _right_weapon.visible
+
+func play_combat_pose(kind: String, remaining: float, heading: float) -> void:
+	if kind in ["rising_slash","finishing_slash"] and (_carry_profile != "sword" or not _ready_visible()):
+		return
+	combat.play(kind, remaining, heading, RECOVERY.get(kind, 0.0) if _ready_visible() else 0.0)
+	_cast_facing = Vector3.ZERO
+	_cast_pivot = 0.
+	_cast_stance = 1.
+	if RECOVERY.has(kind) and _ready_visible() and not _dodge and gait < .08:
+		_cast_facing = -rig.global_basis.z.normalized()
+		_cast_stance = smoothstep(0., 1., _stance_blend)
+
+func raise_stars() -> void:
+	if _carry_profile == "staff" and _ready_visible():
+		combat.raise_stars()
+
+func aim_ranged(direction: Vector3) -> void:
+	# Facing comes from the actor and the authored yaw. Keep the vertical
+	# component of the release-to-target vector, even for a point on a slope.
+	if not direction.is_finite() or direction.is_zero_approx() or not _ready_visible():
+		return
+	if combat.kind in ["bow_release", "cast"]:
+		combat.pitch = clampf(atan2(direction.y, Vector2(direction.x, direction.z).length()), -.40, .40)
+
+func _pose_ready(blend: float, facing: Basis) -> void:
+	var pose: Array = READY[_carry_profile]
+	var wrist: Vector3 = pose[0]
+	var tool: Vector3 = pose[1]
+	var step := sin(phase * TAU) * ground_blend
+	var breath := sin(elapsed * 1.65) * (1.0 - ground_blend)
+	var relaxed := _carry_profile != "sword"
+	var sway := .60 if relaxed else 1.0
+	wrist += Vector3(.07 * run_blend, .015 * breath + .052 * step * sway, -.078 * step * sway)
+	tool += Vector3(.14 * turn, .048 * step * sway, -.018 * breath)
+	if blend > 0.0:
+		wrist = wrist.lerp(facing * combat.sample("right"), blend)
+		tool = tool.slerp(facing * combat.sample("tool"), blend)
+	var pole := Vector3(.25, -.83, .36) if relaxed else Vector3.ZERO
+	if blend > 0. and combat.kind == "cast":
+		# Let the elbow follow the rising grip so the wrist can stay aligned.
+		var lift := combat.star_lift() * blend * lerpf(.46, 1., smoothstep(-.72, .14, wrist.y))
+		pole = pole.lerp(Vector3(.73, .12, .24), lift)
+	_pose_combat_arm(limbs[1], wrist, Basis.IDENTITY, maxf(smoothstep(0., 1., _ready_blend), blend), tool, pole)
+
+func _pose_combat(ready: bool) -> void:
 	var blend := combat.weight * (1.0 - airborne * 0.24)
 	var torso := combat.sample("torso")
 	torso.y += combat.heading * 0.82
 	rig.set_bone_pose_rotation(spine, rig.get_bone_pose_rotation(spine) * Quaternion.from_euler(torso * blend * 0.30))
 	rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * Quaternion.from_euler(torso * blend * 0.70))
+	if ready:
+		# Let the shoulders turn through the strike without taking the eyes off the target.
+		var stabilize := Vector3(-torso.x * .62, -torso.y * .72 + combat.heading * .78, -torso.z * .6)
+		rig.set_bone_pose_rotation(head, rig.get_bone_pose_rotation(head) * Quaternion.from_euler(stabilize * blend))
 	var facing := Basis(Vector3.UP, combat.heading * 0.82)
-	_pose_combat_arm(limbs[0], combat.sample("left"), facing, blend)
-	_pose_combat_arm(limbs[1], combat.sample("right"), facing, blend, facing * combat.sample("tool"))
+	var pole := Vector3(-.43, -.74, .30) if ready and _carry_profile != "sword" else Vector3.ZERO
+	var free_wrist := combat.sample("left")
+	if ready and combat.kind == "bow_release":
+		# The free elbow opens to the side, leaving space for a folded sleeve.
+		pole = Vector3(-.64, -.55, .20)
+		free_wrist.z -= .05 * run_blend
+	_pose_combat_arm(limbs[0], free_wrist, facing, blend, Vector3.ZERO, pole)
+	if ready:
+		_pose_ready(blend, facing)
+		if combat.kind == "cast":
+			var stars := combat.star_lift()
+			var aim := facing * Vector3.FORWARD.lerp(Vector3(-.52,.34,-.78), stars)
+			_pose_cast_hand(limbs[0], blend, aim, lerpf(-free_wrist.z, free_wrist.length(), stars))
+		if combat.kind in ["bow_release", "cast"]:
+			_aim_upper_body(facing, blend)
+	else:
+		_pose_combat_arm(limbs[1], combat.sample("right"), facing, blend, facing * combat.sample("tool"))
 
-func _pose_combat_arm(limb: Limb, wrist: Vector3, facing: Basis, blend: float, tool := Vector3.ZERO) -> void:
+func _aim_upper_body(facing: Basis, blend: float) -> void:
+	# Rotate the solved upper body as one unit so the nock, fingers and
+	# calibrated bow grip stay together. Legs keep following the live gait.
+	var pitch := combat.elevation()
+	if not is_zero_approx(pitch):
+		for bone: int in [spine, chest]:
+			var parent := rig.get_bone_global_pose(rig.get_bone_parent(bone)).basis
+			var axis := parent.inverse() * facing.x
+			var tilt := Quaternion(axis.normalized(), pitch * blend * (.32 if bone == spine else .68))
+			rig.set_bone_pose_rotation(bone, tilt * rig.get_bone_pose_rotation(bone))
+	# Keep some natural head movement while countering the sway of a turn.
+	var neck := rig.get_bone_global_pose(rig.get_bone_parent(head)).basis
+	var gaze := (neck.inverse() * facing * Basis(Vector3.RIGHT, pitch)).get_rotation_quaternion()
+	rig.set_bone_pose_rotation(head, rig.get_bone_pose_rotation(head).slerp(gaze, .78 * blend))
+
+func _fit_bow_draw() -> void:
+	# Meet the resting string after the sleeves have cleared the body.
+	# As the fingers pull away, the string follows the authored release.
+	var t := combat.progress()
+	var attach := smoothstep(.155, .245, t) * (1. - smoothstep(.245, .47, t))
+	if attach <= 0.:
+		return
+	var grip := rig.get_bone_global_pose(limbs[1].hand) * RIGHT_WEAPON_GRIP
+	var up := grip.basis.y
+	var back := Vector3.BACK.rotated(Vector3.UP, combat.heading * .82).slide(up).normalized()
+	var rest := grip.origin + (up * .087 + back * .133) * leg_scale
+	var finger := rig.get_bone_global_pose(limbs[0].finger_joints[1]).origin
+	_shift_wrist(limbs[0], (rest - finger) * attach)
+
+func _pose_cast_hand(limb: Limb, blend: float, aim: Vector3, reach: float) -> void:
+	# Follow the blended reach rather than restarting the hand on a recast.
+	var open := smoothstep(.52, .88, reach)
+	# The index leads the gesture. Leave a softer curl in the outer fingers.
+	for digit in FINGER_NAMES.size():
+		var extend := smoothstep(.52 + .064 * digit, .83 + .02 * digit, reach)
+		var flex := lerpf(.30 + .04 * digit, .024 + .05 * digit, extend)
+		# The rest fingers fan out. Ease their inward rotation on release.
+		var spread := Quaternion(Vector3.UP, PALM_SPREAD[digit] * lerpf(1.32, .82, extend))
+		var curl := Vector3(flex, flex * 1.26, flex * .76)
+		for joint in 3:
+			var finger := limb.finger_joints[digit * 3 + joint]
+			var angle := Quaternion(Vector3.BACK, curl[joint])
+			if joint == 0: angle = spread * angle
+			rig.set_bone_pose_rotation(finger, rig.get_bone_pose_rotation(finger).slerp(angle, blend))
+	var thumb := limb.thumb_joints[0]
+	var fan := Quaternion.from_euler(Vector3(-.19, .39, .12))
+	rig.set_bone_pose_rotation(thumb, rig.get_bone_pose_rotation(thumb).slerp(fan, open * blend))
+	# Aim the actual index in forearm space before applying the body pitch.
+	var pose := Quaternion(Vector3.BACK, -.10)
+	if open > 0.:
+		var knuckle := rig.get_bone_pose(limb.finger_joints[0])
+		var middle := knuckle * rig.get_bone_pose(limb.finger_joints[1])
+		var tip := middle * rig.get_bone_pose(limb.finger_joints[2]).origin
+		var local := rig.get_bone_global_pose(limb.elbow).basis.inverse() * aim
+		var guide := Quaternion((tip - knuckle.origin).normalized(), local.normalized())
+		var limit := minf(1., .49 / maxf(guide.get_angle(), .001))
+		pose = pose.slerp(Quaternion.IDENTITY.slerp(guide, limit), open)
+	var wrist := rig.get_bone_pose_rotation(limb.hand)
+	rig.set_bone_pose_rotation(limb.hand, wrist.slerp(pose, blend))
+
+func _pose_combat_arm(limb: Limb, wrist: Vector3, facing: Basis, blend: float, tool := Vector3.ZERO, pole := Vector3.ZERO) -> void:
 	# Solve a shoulder-to-wrist triangle with the elbow out from the ribs.
 	var axis := facing * wrist.normalized()
 	var reach := clampf(wrist.length(), 0.20, 0.984) * (limb.arm_length + limb.forearm_length)
-	var bend := (facing * Vector3(-limb.side * 0.72, -0.58, 0.17)).slide(axis)
+	if pole.is_zero_approx(): pole = Vector3(-limb.side * 0.72, -0.58, 0.17)
+	var bend := (facing * pole).slide(axis)
 	if bend.length_squared() < 0.02:
 		bend = (facing * Vector3.BACK).slide(axis)
 	var along := (limb.arm_length * limb.arm_length + reach * reach - limb.forearm_length * limb.forearm_length) / (2.0 * reach)
@@ -1034,7 +1806,15 @@ func _pose_skirt(panel: SkirtPanel, delta: float, run: float) -> void:
 	var clearance := 0.0
 	if panel.section == "Front":
 		clearance = smoothstep(0.16, 0.84, thigh_pitch)
-		anchor += parent_in_hips.basis.inverse() * Vector3.FORWARD * (0.033 * clearance)
+		var high_stride := 0.0
+		if panel.hem >= 0 and run > 0.0:
+			# The long hem shares weights between the two front panels. Let the
+			# advancing knee carry the centre seam instead of folding it inward.
+			var opposite := limbs[1 if panel.side > 0.0 else 0]
+			var other_pitch := rig.get_bone_pose_rotation(opposite.thigh).get_euler().x
+			high_stride = run * smoothstep(.65, 1.02, maxf(thigh_pitch, other_pitch))
+			clearance = maxf(clearance, 1.10 * high_stride)
+		anchor += parent_in_hips.basis.inverse() * Vector3.FORWARD * (0.033 * clearance + .046 * high_stride)
 	elif panel.section == "Side":
 		anchor += parent_in_hips.basis.inverse() * Vector3.LEFT * (panel.side * 0.014 * smoothstep(0.20, 0.85, absf(thigh_pitch)))
 	var fitted := rig.get_bone_rest(panel.bone).origin.lerp(anchor, 0.84)

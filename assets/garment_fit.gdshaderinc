@@ -5,6 +5,7 @@ uniform float waistband_room = 0.0;
 uniform int original_cut = -1;
 uniform bool pleated_short_skirt = false;
 uniform vec3 fit_landmarks = vec3(0.0);
+uniform float shoulder_room = 0.0;
 
 float cloth_ease(vec3 p, int cut, vec3 anchors) {
     float x = abs(p.x);
@@ -31,6 +32,13 @@ float cloth_ease(vec3 p, int cut, vec3 anchors) {
         if (cut == 9) return front * bib * max(chest, 0.0) * 0.025;
         float arm = smoothstep(0.13, 0.24, x) * (1.0 - smoothstep(0.38, 0.51, x));
         float sleeve = arm * (loose_body + (cut == 0 ? 0.008 : 0.0));
+        // Pad the seam shared by the original coat and upper sleeve. Its
+        // front edge otherwise cuts into the arm during an extended reach.
+        if (shoulder_room > 0.0) {
+            float height = p.y - anchors.y;
+            float cap = smoothstep(.065, .114, x) * (1.0 - smoothstep(.202, .275, x));
+            sleeve += shoulder_room * cap * smoothstep(-.23, -.15, height) * (1.0 - smoothstep(-.055, .0, height));
+        }
         float hem = trunk * waist * (waistband_room + max(hip, 0.0) * slack * 0.36);
         float skirt = cut == 6 ? (1.0 - smoothstep(-0.075, 0.025, p.y - hip_y)) * slack * abs(hip) : 0.0;
         return max(0.0, torso + sleeve + hem + skirt);
@@ -55,5 +63,13 @@ vec3 garment_offset(vec3 bind_point, vec3 normal) {
         normal = outward * band / max(length(outward), .001);
     }
     vec3 offset = normal * cloth_ease(bind_point, original_cut, fit_landmarks);
+    if (original_cut == 6) {
+        // On the dress the sleeve and bodice normals face each other.
+        // Give the sewn edge room sideways without puffing up the sleeve.
+        vec3 seam = abs(vec3(abs(bind_point.x) - .110, bind_point.y - fit_landmarks.y + .130, bind_point.z));
+        vec3 falloff = vec3(1.) - smoothstep(vec3(.022, .027, .023), vec3(.064, .071, .073), seam);
+        offset.x += sign(bind_point.x) * .007 * falloff.x * falloff.y * falloff.z;
+    }
     return offset;
 }
+

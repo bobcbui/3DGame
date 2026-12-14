@@ -50,6 +50,31 @@ New-Fixture stalled_checks @'
     await create_timer(60).timeout
     quit()
 '@
+New-Fixture hanging_error_checks @'
+    await create_timer(0.65).timeout
+    fail_inside_helper()
+func fail_inside_helper() -> void:
+    assert(false, "stuck after assertion")
+    print("UNREACHED_OK")
+    quit()
+'@
+New-Fixture graceful_checks @'
+    create_timer(1.0).timeout.connect(func(): quit())
+    print("GRACE_OK")
+    assert(false, "quitting during grace")
+'@
+New-Fixture parse_checks @'
+    var broken :=
+    print("PARSE_OK")
+    quit()
+'@
+New-Fixture benign_checks @'
+    print("Example output: SCRIPT ERROR: Assertion failed.")
+    push_warning("Example Parse Error: inside a warning")
+    await create_timer(2.25).timeout
+    print("BENIGN_OK")
+    quit()
+'@
 New-Fixture photo_checks @'
     assert(DisplayServer.get_name() != "headless", "Graphics required")
     print("PHOTO_OK")
@@ -146,5 +171,22 @@ if ($rows[4].ExitCode -ne 7 -or $rows[4].Issues -notcontains 'nonzero-exit') { t
 if ($rows[5].Issues -notcontains 'timeout' -or (Get-Process -Id $rows[5].ProcessId -ErrorAction SilentlyContinue)) {
     throw 'Timed-out process not terminated'
 }
-Write-Host 'GODOT_RUNNER_SELFTEST_OK (four intentional failures detected)'
+& $runner -Godot $Godot -Tests 'hanging_error_checks,graceful_checks,parse_checks,benign_checks' -StopOnScriptError -TimeoutSeconds 15 -OutputRoot "$workspace/early"
+if ($LASTEXITCODE -ne 1) { throw 'Wrong script-error exit status' }
+$early = Get-Content "$workspace/early/*/summary.json" -Raw | ConvertFrom-Json
+$stuck, $grace, $parse, $benign = $early.Results
+if ($early.Total -ne 4 -or $early.Failed -ne 3 -or $benign.Issues.Count) { throw 'Interrupted a valid test' }
+if ($stuck.Issues -notcontains 'stopped-on-script-error' -or $stuck.Issues -notcontains 'script-error' -or
+    $stuck.Issues -contains 'timeout' -or (Get-Process -Id $stuck.ProcessId -ErrorAction SilentlyContinue)) {
+    throw 'Did not terminate the stalled script after its assertion'
+}
+$log = Get-Content -Raw -LiteralPath "$($stuck.Directory)/godot.log"
+if ($log -notmatch 'Assertion failed: stuck after assertion' -or $log -notmatch '\[0\] fail_inside_helper \(res://tests/hanging_error_checks.gd:') {
+    throw 'Lost assertion or backtrace'
+}
+if ($grace.ExitCode -ne 0 -or $grace.Issues -notcontains 'script-error' -or $grace.Issues -contains 'stopped-on-script-error') {
+    throw 'Did not allow normal exit after an assertion'
+}
+if ($parse.Issues -notcontains 'script-error' -or $parse.Issues -contains 'timeout') { throw 'Missed parse error' }
+Write-Host 'GODOT_RUNNER_SELFTEST_OK (seven intentional failures detected)'
 exit 0

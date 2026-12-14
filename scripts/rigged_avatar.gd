@@ -54,6 +54,7 @@ var expression_face: MeshInstance3D
 var _blink_clock := 0.0
 var _next_blink := -1.0
 var _blink_amount := 0.0
+var _applied_focus := 0.0
 var _blink_random := RandomNumberGenerator.new()
 var wardrobe_nodes: Dictionary[String, Node3D] = {}
 var _wardrobe_signature := {}
@@ -212,8 +213,14 @@ func _apply_expression() -> void:
 	var opening := (float(settings.get("eyelid_open", 50.0)) - 50.0) / 50.0
 	var resting := maxf(-opening, 0.0) * 0.42
 	var arch := (float(settings.get("brow_arch", 50.0)) - 50.0) / 50.0
+	# Layer a brief focused expression over the saved face. Blinking still
+	# closes the lids fully and the user's exact expression returns at rest.
+	var intent: float = motion.focus
+	_applied_focus = intent
+	resting = lerpf(resting, 1.0, .085 * intent)
+	arch = lerpf(arch, -1.0, .38 * intent)
 	expression_face.set_blend_shape_value(0, lerpf(resting, 1.0, _blink_amount))
-	expression_face.set_blend_shape_value(1, maxf(opening, 0.0) * 0.55 * (1.0 - _blink_amount))
+	expression_face.set_blend_shape_value(1, maxf(opening, 0.0) * 0.55 * (1.0 - _blink_amount) * (1.0 - .65 * intent))
 	expression_face.set_blend_shape_value(2, maxf(arch, 0.0) * 0.55)
 	expression_face.set_blend_shape_value(3, maxf(-arch, 0.0) * 0.48)
 
@@ -232,6 +239,7 @@ func _advance_blink(delta: float) -> void:
 	var previous_phase := _blink_clock - _next_blink
 	_blink_clock += delta
 	if _blink_clock < _next_blink:
+		if _applied_focus != motion.focus: _apply_expression()
 		return
 	var phase := _blink_clock - _next_blink
 	if phase < 0.08:
@@ -289,6 +297,8 @@ func _setup_model(style: int,male := false) -> void:
 					if cut == 8 and current_style == 1 and not masculine:
 						layer.set_shader_parameter("pleated_short_skirt", true)
 					layer.set_shader_parameter("fit_landmarks", landmarks)
+					if source.roles[i].begins_with("Rosewatch_Wear_Tops_"):
+						layer.set_shader_parameter("shoulder_room", .024)
 	var head_bone := skeleton.find_bone("J_Bip_C_Head")
 	var iris_vertices := PackedVector3Array()
 	var mouth_vertices := PackedVector3Array()
@@ -407,6 +417,8 @@ func _fit_clothing(equipped: Dictionary) -> void:
 				var paint:= piece.get_active_material(i) as ShaderMaterial
 				paint.set_shader_parameter("outdoor_fabric", outdoor_fabric)
 				paint.set_shader_parameter("masculine", masculine)
+				if slot == "top" and current_style == 0:
+					paint.set_shader_parameter("over_skirt", not equipped.has("pants"))
 				WardrobeFitted.apply_fit(paint, shape, waistband)
 
 func _update_base_clothes(body: Dictionary, equipped: Dictionary) -> void:
@@ -749,19 +761,22 @@ func _deform(original: Vector3, role: String) -> Vector3:
 	return p
 
 func animate(delta: float, speed: float = 0.0, grounded := true, vertical_speed := 0.0, turn_rate := 0.0, crouch := 0.0, floor_normal := Vector3.UP) -> void:
-	_advance_blink(delta)
 	motion.advance(delta, speed, grounded, vertical_speed, turn_rate, crouch, floor_normal)
+	_advance_blink(delta)
 	_gaze.advance(skeleton, delta, _blink_amount)
 	hair_accessory.advance(delta, motion, vertical_speed)
 
 func animate_swim(delta: float, speed: float, depth: float) -> void:
-	_advance_blink(delta)
 	motion.swim(delta, speed, depth)
+	_advance_blink(delta)
 	_gaze.advance(skeleton, delta, _blink_amount)
 	hair_accessory.advance(delta, motion, 0.0, depth)
 
 func play_combat_pose(kind: String, remaining := -1.0, heading := 0.0) -> void:
-	motion.combat.play(kind, remaining, heading)
+	motion.play_combat_pose(kind, remaining, heading)
+
+func play_dodge_pose(world_direction: Vector3, duration: float) -> void:
+	motion.play_dodge_pose(world_direction, duration)
 
 func clear_combat_pose() -> void:
 	motion.combat.clear()

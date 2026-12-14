@@ -6,6 +6,7 @@ const RESET_SECONDS := 1.45
 var _plate: Node3D
 var _shape: CollisionShape3D
 var _reset_left := 0.0
+var _impact_delay := 0.0
 
 func _ready() -> void:
 	collision_layer = COLLISION_LAYER
@@ -37,17 +38,19 @@ func _ready() -> void:
 	add_child(_shape)
 	set_process(false)
 
-func hit() -> bool:
+func hit(impact_delay := 0.) -> bool:
 	if _reset_left > 0.0:
 		return false
 	_shape.set_deferred(&"disabled", true)
+	# Keep the score and reset clock authoritative while the effect travels.
+	_impact_delay = clampf(impact_delay,0.,RESET_SECONDS-.54)
 	_reset_left = RESET_SECONDS
 	set_process(true)
 	return true
 
 func _process(delta: float) -> void:
 	_reset_left = maxf(0.0, _reset_left - delta)
-	var tilt := minf(smoothstep(0.0, 0.24, RESET_SECONDS - _reset_left), smoothstep(0.0, 0.30, _reset_left))
+	var tilt := minf(smoothstep(0.0, 0.24, RESET_SECONDS - _reset_left - _impact_delay), smoothstep(0.0, 0.30, _reset_left))
 	_plate.rotation.x = -1.48 * tilt
 	_plate.position.y = -0.22 * tilt
 	if _reset_left == 0.0:

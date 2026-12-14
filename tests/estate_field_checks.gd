@@ -24,6 +24,23 @@ func _run() -> void:
 		assert(near.multimesh.mesh.surface_get_material(near.multimesh.mesh.get_surface_count()-1).get_shader_parameter("sprigs"))
 		for i in frames.size():
 			assert(near.multimesh.get_instance_transform(i)==far.multimesh.get_instance_transform(i))
+	# Shoulder changes at a constant zoom must update all near materials.
+	# A far batch can share its material with other games.
+	var oak:=Field._mesh("oak",false,Vector3.ONE,0.)
+	var far_oak:=Field._mesh("oak",true,Vector3.ONE,0.)
+	for offset:float in [-1.35,1.35]:
+		Field.frame_actor(Vector3(offset,0.,-4.5))
+		var expected:=Vector2(offset/4.5,4.5)
+		for i in oak.get_surface_count():
+			var paint:=oak.surface_get_material(i) as ShaderMaterial
+			assert(paint.get_shader_parameter("subject_view")==expected)
+		var shared:=far_oak.surface_get_material(0) as ShaderMaterial
+		assert(shared.get_shader_parameter("subject_view") in [null,Vector2.ZERO])
+	var fresh:=Field._mesh("oak",false,Vector3(.91,1.,1.),.04)
+	var tinted:=fresh.surface_get_material(1) as ShaderMaterial
+	assert(tinted.get_shader_parameter("subject_view")==Vector2(.3,4.5))
+	Field.frame_actor()
+	assert(tinted.get_shader_parameter("subject_view")==Vector2.ZERO)
 	var cover := Field.cover_paint()
 	host.set_meta(Field.COVER,cover)
 	for model: int in [Field.Model.GRASS,Field.Model.FLOWERS]:

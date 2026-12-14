@@ -57,7 +57,7 @@ func riding() -> void:
 	school.begin("recall")
 	var initial:=game.horse.position
 	goto(World.HORSE_SITE+Vector2(9,5))
-	key(KEY_H)
+	key(KEY_F6)
 	assert(school.calling)
 	await physics_frame
 	assert(initial.distance_to(game.horse.position)<1)
@@ -90,7 +90,7 @@ func courses() -> void:
 	assert(not course.book.routes.has(id))
 	game._mount()
 	goto(b)
-	key(KEY_Y)
+	key(KEY_F9)
 	goto(c)
 	course.add_gate(true)
 	assert(course.draft.sealed and not course.book.routes.has(id))
@@ -118,7 +118,7 @@ func courses() -> void:
 	var checkpoint:=Vector2(-46,12)
 	var finish:=Vector2(-45,23)
 	goto(checkpoint)
-	key(KEY_Y)
+	key(KEY_F9)
 	goto(finish)
 	course.add_gate(true)
 	goto(World.GARAGE+Vector2(0,8))
@@ -177,7 +177,7 @@ func fishing() -> void:
 		game._interact()
 		assert(game._page=="fishing")
 		fish.cast(site*2+1)
-		assert(fish.active() and fish.rod.visible and not game.firearm.view.visible)
+		assert(fish.active() and fish.rod.visible and not game.weapon_hand.visible)
 		for i in 1600:
 			if fish.stage=="bite": fish.press(true)
 			elif fish.stage=="reeling":
@@ -202,7 +202,17 @@ func runes() -> void:
 	var boss=game._wildlings.filter(func(n): return n.kind==6)[0]
 	var ward:=game.outings.runes
 	var id:=int(boss.get_meta("space_wolf"))
+	goto(Vector2(boss.position.x,boss.position.z)+Vector2(0,2))
+	game.combat.target=boss
+	game.combat.hold(0,KEY_E)
+	game.combat.automatic=true
+	boss.warmup=.05
+	boss.show_windup()
 	ward.raise_shield(boss,id)
+	game.combat.tick(game,.1)
+	assert(boss.shielded and not boss.telegraph.visible and boss.warmup==0.)
+	assert(not game.combat.automatic and game.combat.held_slot<0)
+	assert(ward.shell.visible and "岩盾" in game.combat.caption())
 	var encounter:=str(ward.state.encounter)
 	var stones:Array=ward.state.points.duplicate(true)
 	var me:=game.inventory.player_id()
@@ -216,7 +226,7 @@ func runes() -> void:
 	game._interact()
 	assert(ward.state.next==1 and boss.roles[me].runes==1)
 	ward.step(ward.WINDOW+.2)
-	assert(ward.state.next==0)
+	assert(ward.state.next==0 and boss.shielded)
 	game._interact()
 	assert(boss.roles[me].runes==1)
 	var start:=ward.point(stones[0])
@@ -227,10 +237,13 @@ func runes() -> void:
 		ward.step(seconds/40)
 	game._interact()
 	assert(not ward.blocked(id) and not ward.shell.visible and boss.roles[me].runes==2 and not boss.roles[me].has("hits"))
+	assert(not boss.shielded and boss.stagger_left==3. and "破盾" in game.combat.caption())
+	assert(boss.step(.1,boss.position)==0 and boss.warmup==0. and boss.stagger_left<3.)
 
 func bells() -> void:
 	var bell:=game.outings.bells
 	goto(bell.SITE+Vector2(0,1))
+	game._equip(Game.Weapon.BOW)
 	game._interact()
 	assert(game._page=="bells")
 	bell.ask("bell_start",{"duo":false})

@@ -3,6 +3,12 @@ extends "res://tests/estate_woodland_checks.gd"
 const Frontier := Game.Estate.Frontier
 const Gondola := Game.Gondola
 
+func _initialize() -> void:
+	# The enlarged atlas takes over six minutes for the two cable crossings
+	# alone. Include the actual walking distance and loading in the guard.
+	create_timer(1200.).timeout.connect(func(): quit(1))
+	verify.call_deferred()
+
 
 func verify() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -13,6 +19,8 @@ func verify() -> void:
 	game = preload("res://games/princess/game.tscn").instantiate()
 	game.profile_path = "user://frontier-check-%d.json" % OS.get_process_id()
 	assert(Game.Profile.write(Game.Profile.defaults("male"),game.profile_path)==OK)
+	# This seed used to raise the island ground through the exit ramp.
+	assert(Game.Inventory.new(game.profile_path).set_preference(Game.WorldSeed.KEY,1811577248))
 	root.add_child(game)
 	while not game.initial_content_built or game.is_loading(): await process_frame
 	await approach(Atlas.position_of(91))
@@ -133,7 +141,7 @@ func ride_round_trip() -> bool:
 				complete = true
 				break
 			if not Game.Room._position_allowed(game.player.position,Gondola.RIDE): return false
-			if game._ranged_ready(): return false
+			if game._skills_ready(): return false
 		for i in 16: await physics_frame
 		if not complete or not game.player.is_on_floor() or game.player.position.distance_to(Gondola.board(1-bank))>2.0:
 			print("Incorrect disembarkation ",game.player.position," expected ",Gondola.board(1-bank))

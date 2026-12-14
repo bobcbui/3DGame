@@ -4,6 +4,9 @@ render_mode world_vertex_coords, cull_disabled, specular_disabled;
 #include "res://games/princess/assets/meadow_palette.gdshaderinc"
 
 uniform float cell_width;
+uniform bool has_edits = false;
+uniform sampler2D edits : hint_default_black, filter_nearest, repeat_disable;
+uniform vec2 edit_origin;
 uniform vec2 footsteps;
 uniform sampler2D roads : hint_default_black, filter_linear, repeat_disable;
 uniform vec4 road_bounds = vec4(0.,0.,1.,1.);
@@ -36,6 +39,12 @@ void vertex() {
 		float paving = textureLod(roads,road_uv,0.).r;
 		soil *= 1.-smoothstep(.22,.62,paving+(patch-.5)*.18);
 	}
+	if (has_edits) {
+		vec2 local_uv = (root-edit_origin)/96.;
+		if (all(greaterThanEqual(local_uv,vec2(0.))) && all(lessThan(local_uv,vec2(1.)))) {
+			soil *= 1.-textureLod(edits,local_uv,0.).r;
+		}
+	}
 	float growth = (.66+.61*patch) * smoothstep(.19,.79,soil);
 	float lightness = pasture_light(root) + (variation-.5)*.15 + (patch-.5)*.16;
 	if (flower) {
@@ -55,7 +64,7 @@ void vertex() {
 	up = mat3(VIEW_MATRIX) * normalize(vec3(-slope.x*.63,1.,-slope.y*.63));
 	paint = meadow_color(lightness);
 	paint = mix(vec3(.66,.68,.32),paint,smoothstep(.37,.89,soil));
-	paint *= mix(vec3(.56,.70,.79),vec3(1.12,1.11,1.),UV.y);
+	paint *= mix(vec3(.48,.63,.74),vec3(1.12,1.11,1.),UV.y);
 	paint += vec3(.095,.061,.018)*tip*(.65+.5*gust);
 	if (UV.x > 4.5) {
 		float group = pasture_noise(root*.165+vec2(23.45,62.83));

@@ -193,11 +193,11 @@ func visit_courtyard() -> void:
 	assert(game.indoors and game.hud.mini.inside and castle.location_name(game.player.global_position)=="内庭公园")
 	assert(castle.courtyard.staff.size()==3)
 	assert(game.hud._activities_caption.text=="城堡导览" and game.hud.task.text.contains("内庭公园"))
-	key(KEY_B)
+	key(KEY_I)
 	assert(game._page=="bag")
 	for caption: Label in game.hud._page_body.find_children("Caption","Label",true,false):
 		assert(caption.text != "庄园卡丁车")
-	key(KEY_B)
+	key(KEY_I)
 	for transport: Node3D in [game.horse,game.activities.kart]:
 		var parked := Vector2(transport.global_position.x,transport.global_position.z)
 		assert(not Estate.Geo.pedestrian_only(parked))
@@ -345,9 +345,9 @@ func control_checks() -> void:
 	game._walk_to(w.ground(Game.Estate.RANGE_SITE+Vector2(0,2)) + Vector3.UP*.04)
 	await pause_feet()
 	assert(not game.indoors and not game._first_person_view() and game.camera.get_cull_mask_value(game.LOCAL_AVATAR_LAYER))
-	key(KEY_C)
+	key(KEY_B)
 	assert(game._crouched and game.character.motion.low_stance and game.player.get_child(0).shape.height<1.65)
-	key(KEY_C)
+	key(KEY_B)
 	assert(not game._crouched and game.player.get_child(0).shape.height>1.7)
 	var stamina:=game.stamina
 	game.yaw=-PI*.5
@@ -359,40 +359,20 @@ func control_checks() -> void:
 	forward(false,KEY_SHIFT)
 	forward(false)
 	button(MOUSE_BUTTON_RIGHT,true)
-	game._refresh()
-	assert(game.combat.equipped==Game.Weapon.GUN and game._first_person_view() and not game.camera.get_cull_mask_value(game.LOCAL_AVATAR_LAYER))
+	assert(not game._first_person_view() and game.camera.get_cull_mask_value(game.LOCAL_AVATAR_LAYER))
 	button(MOUSE_BUTTON_RIGHT,false)
-	assert(not game._first_person_view() and game.camera.get_cull_mask_value(Game.Estate.PLACE_LABEL_LAYER))
-	key(KEY_2)
-	assert(game.combat.equipped==Game.Weapon.GUN and game.firearm.id=="auto_pistol")
-	key(KEY_3)
-	assert(game.combat.equipped==Game.Weapon.SWORD)
-	button(MOUSE_BUTTON_LEFT,true)
-	for i in 25: await physics_frame
-	button(MOUSE_BUTTON_LEFT,false)
-	assert(game.combat.active_skill==Game.Skill.CHARGED and not game._first_person_view())
-	key(KEY_1)
-	assert(game.combat.equipped==Game.Weapon.GUN and game.firearm.id=="carbine")
-	var rounds:=game.firearm.rounds
-	button(MOUSE_BUTTON_RIGHT,true)
-	key(KEY_Z)
-	for i in 3: await physics_frame
-	assert(game._first_person_view() and game.firearm.view.visible and not game.camera.get_cull_mask_value(Game.Estate.PLACE_LABEL_LAYER))
-	button(MOUSE_BUTTON_LEFT,true)
-	for i in 42: await physics_frame
-	button(MOUSE_BUTTON_LEFT,false)
-	var fired:=game.firearm.rounds
-	assert(rounds-fired>=3)
-	button(MOUSE_BUTTON_RIGHT,false)
-	for i in 12: await physics_frame
-	assert(fired==game.firearm.rounds and not game._first_person_view() and not game.firearm.view.visible)
-	key(KEY_R)
-	assert(game.firearm.reload_left>0)
-	button(MOUSE_BUTTON_RIGHT,true)
+	key(KEY_F2)
+	assert(game._gear_id()=="staff")
+	key(KEY_F3)
+	assert(game._gear_id()=="bow")
+	key(KEY_TAB)
+	assert(is_instance_valid(game.combat.target))
+	key(KEY_E)
+	assert(game.combat.automatic)
 	game._show("map")
 	game._show("")
-	assert(not game._aim and not game._trigger_held and not game._first_person_view())
-	game._equip(Game.Weapon.GUN)
+	assert(not game.combat.automatic and not game._first_person_view())
+	game._equip(Game.Weapon.SWORD)
 
 func horse_checks() -> void:
 	var mount:=game.horse
@@ -460,15 +440,15 @@ func pictures() -> void:
 	await picture("骑乘栗子",mount.position+Vector3(4.6,2.26,2.9),mount.position+Vector3(0,1.53,.02))
 	game._dismount(true)
 	await stand_for_picture(game.estate.ground(Game.Estate.RANGE_SITE+Vector2(0,4)))
-	game._equip(Game.Weapon.GUN)
+	game._equip(Game.Weapon.BOW)
 	game.set_physics_process(true)
 	game.pitch=.025
 	for i in 150: await physics_frame
-	assert(game.firearm.reload_left==0)
+	assert(game.hud._skills.size()==8 and game.hud._quick_items.size()==2)
 	game._refresh()
 	await controls_picture("训练场肩后视角")
 	button(MOUSE_BUTTON_RIGHT,true)
-	await controls_picture("训练场右键瞄准")
+	await controls_picture("训练场右键转向")
 	button(MOUSE_BUTTON_RIGHT,false)
 
 func castle_picture(title: String, at: Vector3, aim: Vector3) -> void:

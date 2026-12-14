@@ -1,12 +1,8 @@
 extends RefCounted
 
-const Arsenal := preload("res://games/shooter/shooter_arsenal.gd")
-const Guns := preload("res://games/shooter/shooter_weapon_model.gd")
 const RACK := preload("res://games/princess/assets/estate_practice_rack.glb")
-const SWORD := preload("res://games/princess/assets/royal_sword.glb")
 const Armory := preload("res://games/princess/estate_armory.gd")
-const SLOTS := ["carbine","ak","m421","sniper","machine_gun","rotary","crystal_carbine",
-	"auto_pistol","revolver","sword","knife","machete","greatsword"]
+const SLOTS := Armory.IDS
 var stations: Dictionary[String,Vector3]={}
 var center: Vector2
 
@@ -21,13 +17,8 @@ func build(world, site: Vector2) -> void:
 		stations[id]=p
 		world.Landmark.place(world.outside,RACK,p)
 		world.solid(world.outside,p+Vector3.UP*.48,Vector3(1.55,.96,.59))
-		var model: Node3D
-		if id in Armory.MELEE:
-			model=SWORD.instantiate() if id=="sword" else load("res://games/princess/assets/estate_%s.glb"%id).instantiate()
-			model.rotation=Vector3(0,.10,PI*.5)
-		else:
-			model=Guns.make(id)
-			model.rotation.y=PI*.5
+		var model := Armory.model(id)
+		model.rotation=Vector3(0,.10,PI*.5)
 		world.outside.add_child(model)
 		model.position=p+Vector3(0,1.12,0)
 		world._placard(world.outside,title(id),p+Vector3.UP*1.51,Color("ffebbd"),8.0)

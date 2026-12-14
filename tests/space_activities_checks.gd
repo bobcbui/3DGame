@@ -29,8 +29,10 @@ func check() -> void:
 	if not game.initial_content_built:
 		await game.initial_content_ready
 	var world := game.estate
-	for i in 6: await physics_frame
-	assert(game.player.is_on_floor())
+	for frame in 36:
+		await physics_frame
+		if game.player.is_on_floor(): break
+	assert(game.player.is_on_floor(), "Player failed to land at %s" % game.player.position)
 	for item: Array in [["hat", "navy_cap"], ["pants", "cargo"], ["pants", "jogger"], ["top", "mint_jacket"],
 		["hat", "berry_beanie"], ["backpack", "sand_pack"]]:
 		game._wear(item[0], item[1])
@@ -59,25 +61,9 @@ func check() -> void:
 	assert(game.activities.hunt_left == 2)
 	await follow(Estate.Trails.TRAILS[0].slice(1),1.2)
 	assert(int(game.journal.tracks["0"])==3 and game._wildlings.any(func(n): return n.kind==0))
-	game._select_firearm("machine_gun")
-	assert(game.firearm.id == "machine_gun" and game.combat.equipped == Space.Weapon.GUN)
-	var sight := InputEventMouseButton.new()
-	sight.button_index = MOUSE_BUTTON_RIGHT
-	sight.pressed = true
-	game._input(sight)
-	for i in 4: await physics_frame
-	assert(game.firearm.view.visible and is_instance_valid(game.firearm.view.arms))
-	var ammo := game.firearm.rounds
-	game.combat.cast(game, Space.Skill.NORMAL, true)
-	assert(game.firearm.rounds == ammo - 1)
-	var reload_key := InputEventKey.new()
-	reload_key.physical_keycode = KEY_R
-	reload_key.pressed = true
-	game._input(reload_key)
-	assert(game.firearm.reload_left > 0.0)
-	sight.pressed = false
-	game._input(sight)
-	game._select_firearm("carbine")
+	game._equip(Space.Weapon.STAFF)
+	assert(game._gear_id()=="staff" and not game._first_person_view())
+	game._equip(Space.Weapon.BOW)
 	for wolf: Node3D in game.activities._wolves.values():
 		for skill in [Space.Skill.CHARGED,Space.Skill.NORMAL]:
 			game.combat.active_skill=skill
@@ -105,7 +91,9 @@ func check() -> void:
 	game._walk_to(world.ground(Estate.SPARRING_SITE+Vector2(0,1.7)))
 	game._update_location()
 	game._equip(Space.Weapon.SWORD)
-	game.combat.cast(game,Space.Skill.NORMAL,true)
+	# Explicit selection is independent of camera yaw left over from the trail.
+	game.combat.target = world.sparring_post
+	game.combat.cast(game,Space.Skill.NORMAL)
 	assert(game.journal.sword_hits==1)
 	game._walk_to(world.ground(Estate.GARAGE)+Vector3.UP*.06)
 	game._update_location()
@@ -146,13 +134,13 @@ func check_exhibition_exchange() -> void:
 	var armament := Ruins.Arsenal.CRYSTAL
 	var stand := Estate.GUN_STAND+Vector2(0,1.45)
 	assert(game.inventory.claim_hunt("boss-one",{"boss":true}))
-	game._select_firearm(armament)
-	assert(game.firearm.id==armament)
+	game._equip(Space.Weapon.STAFF)
+	assert(game._gear_id()=="staff")
 	game._walk_to(game.estate.ground(stand))
 	game._update_location()
 	assert(game._near()=="gun_rack")
 	game._interact()
-	assert(game.inventory.count(Inventory.CRYSTAL_CARBINE)==0 and game.firearm.id==armament and game.firearm.allowed(game.inventory,armament))
+	assert(game.inventory.count(Inventory.CRYSTAL_CARBINE)==0 and game._gear_id()=="staff" and game.weapon_available(Space.Weapon.STAFF))
 	assert(game.construction.rows.values().any(func(row): return row.get("stand")=="firearm" and row.exhibit))
 	assert(game.inventory.claim_hunt("boss-two",{"boss":true}) and game.inventory.count(Inventory.CRYSTAL_CARBINE)==0)
 	game._interact()
@@ -165,7 +153,7 @@ func check_exhibition_exchange() -> void:
 	for frame in 5: await physics_frame
 	ruins._select_weapon(3)
 	assert(ruins.weapon_id==armament)
-	assert(Ruins.Arsenal.PROFILES[armament].damage!=Space.Firearm.FIELD_DAMAGE[armament])
+	assert(Space.Armory.slot_for(armament)==-1)
 	ruins.health=43
 	ruins._use_aid_kit()
 	assert(ruins.health==88 and Inventory.new(fixture).count(Inventory.AID_KIT)==supplies-1)

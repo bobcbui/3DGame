@@ -27,8 +27,16 @@ class Destination:
 
 
 static func _safe(point: Vector2) -> bool:
-	return point.is_finite() and Atlas.BOUNDS.has_point(point) \
-		and Geo.playable(point) and Geo.wading_depth(point) < .18
+	if not Geo.can_explore(point): return false
+	var water:=Geo.surface_water(point)
+	if not is_finite(water) or water-Geo.floor_at(point)<.18: return true
+	# Preserve the original raised landings and bridge approaches. An
+	# underwater bed is never a safe spawn just because we can swim there.
+	return Geo.playable(point) and Geo.wading_depth(point)<.18 and (
+		is_finite(Atlas.deck_at(point)) or is_finite(Atlas.country_dock_at(point))
+		or is_finite(Atlas.winter_dock_at(point)) or Geo.Harbor.within_pier(point)
+		or Geo.Harbor.on_moon_landing_steps(point) or Geo.PIER.has_point(point)
+		or Geo.on_road(point,Geo.LAKE_BRIDGE_PATH,Geo.BRIDGE_HALF_WIDTH))
 
 
 static func _region(point: Vector2, requested: int) -> int:

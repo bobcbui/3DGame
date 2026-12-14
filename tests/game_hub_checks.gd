@@ -94,7 +94,7 @@ func _check_flow() -> void:
 		assert(((game is Princess or game is Cultivation) and i == 0) or (game is Shooter and i == 1))
 		assert(game.profile_path == save_path)
 		assert(game.character.settings == saved)
-		assert(game.world_cursor.mouse_default_cursor_shape == Control.CURSOR_CROSS)
+		assert(game.world_cursor.mouse_default_cursor_shape == (Control.CURSOR_POINTING_HAND if game is Princess else Control.CURSOR_CROSS))
 		assert(game.world_cursor.mouse_filter == Control.MOUSE_FILTER_PASS)
 		for frame in 35:
 			await physics_frame
@@ -108,7 +108,7 @@ func _check_flow() -> void:
 		elif game is Shooter:
 			assert(legacy_deck and await _check_shooter(game,game.viewport.get_parent(),native_mouse))
 		elif game is Princess:
-			assert(game._locked and not game.hud.aim_mark.visible)
+			assert(game._locked and not game.hud.find_child("GameAimReticle",true,false))
 			game._show("map")
 			assert(game.hud.map_panel.visible and not game._locked)
 			game._show("")

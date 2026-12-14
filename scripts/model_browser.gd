@@ -189,7 +189,7 @@ func _build_preview(columns: HBoxContainer) -> void:
 	footer.add_child(copy)
 
 func _filter_entries() -> void:
-	var query := search.text.strip_edges().to_lower()
+	var query := catalog.canonical_id(search.text.strip_edges()).to_lower()
 	var group := filter.get_item_text(filter.selected)
 	var keep := selected_id
 	var target := 0
@@ -216,6 +216,7 @@ func _select_index(index: int) -> void:
 	_show(list.get_item_metadata(index))
 
 func _show(id: String) -> void:
+	id = catalog.canonical_id(id)
 	if id == selected_id and is_instance_valid(stage.model):
 		return
 	selected_id = id

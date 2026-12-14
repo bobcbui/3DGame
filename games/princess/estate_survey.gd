@@ -6,6 +6,7 @@ const Villages := preload("res://games/princess/estate_village_plan.gd")
 const TerrainField := preload("res://engine/geometry/terrain_field.gd")
 const Atlas := preload("res://games/princess/estate_atlas.gd")
 const Harbor := preload("res://games/princess/estate_harbor_plan.gd")
+const FRONTIER:=preload("res://games/princess/assets/estate_frontier_plan.json")
 const Foundations := preload("res://games/princess/estate_foundations.gd")
 const YunlanTerrain := preload("res://games/princess/island/island_terrain.gd")
 const RACE := Rect2(-520, -540, 500, 500)
@@ -65,6 +66,8 @@ const ISLAND_GRADE := [
 	Vector3(-128,CASTLE_FLOOR,182),Vector3(-128,CASTLE_FLOOR,188),
 ]
 const RIVER_SHORE_SAMPLE_STEP := .5
+const RIVER_MOUTH := -2096.
+const RIVER_SOURCE := -1296.
 const SEED := 79483
 static var world_plan := Plan.new()
 
@@ -75,6 +78,9 @@ static func generate_world(value: int) -> void:
 	world_plan = Plan.new()
 	var anchors := CAMPS + [WHITE_CRAG, BRIDGE, DRINK, YUNLAN_CENTER, Atlas.port_center,
 		Atlas.river_mill, Atlas.irrigation_gate, Atlas.to_world(Vector2(720,230)), Atlas.to_world(Vector2(943,350))]
+	# Fixed-height cable platforms must stay above every seeded ground mesh.
+	for station:Array in FRONTIER.data.stations:
+		anchors.append(Atlas.to_world(Vector2(station[0],station[1])))
 	# Trails are built once alongside the bridges. Keep their entire length
 	# level with the same foundations when joining a different island.
 	for i in range(1,HUNT_ROAD.size()):
@@ -114,12 +120,39 @@ static func yunlan_origin() -> Vector3:
 static func on_yunlan(point: Vector2) -> bool:
 	return YUNLAN_BOUNDS.has_point(point)
 
+## The atlas bounds are the only horizontal limit on foot. Land placement,
+## grazing and vehicle routes still need the narrower dry-land test below.
+static func can_explore(p: Vector2) -> bool:
+	return p.is_finite() and BOUNDS.has_point(p)
+
+## Shared outdoor footprint check, independent of loaded scenery and of
+## activity-specific rules (e.g. replanting is allowed in the hunting area).
+static func land_protection(point: Vector2, radius: float) -> String:
+	if world_plan.occupied(point,radius): return "请给村庄房屋和街巷留出空间"
+	for pad: Dictionary in Foundations.nearby(point):
+		if Foundations.distance_to_plot(point,pad) <= radius: return "请给建筑地基留出空间"
+	if Atlas.terrain_weight(point) > .001 and Atlas.overlaps_road(point,radius):
+		return "请给野外主路留出空间"
+	return ""
+
+## World Y of the water mesh, even over the lake bed below a bridge. Compare
+## it with the actual feet as well as the bed before enabling buoyancy.
+static func surface_water(p: Vector2) -> float:
+	if not can_explore(p): return -INF
+	if Atlas.ORIGINAL_WATER.has_point(p) or TARN.grow(10.).has_point(p): return LAKE_LEVEL
+	if p.distance_squared_to(Atlas.tide_inlet)<28.*28. and Atlas.pool_distance(p)<1.: return Atlas.TIDE_LEVEL
+	if Rect2(DRINK-Vector2(20.,15.5),Vector2(40.,31.)).has_point(p): return 2.5
+	if p.y>=RIVER_MOUTH and p.y<=RIVER_SOURCE and absf(p.x-river_x(p.y))<96. and river_surface_contains(p):
+		return river_level(p.y)
+	return Atlas.water_level(p) if Atlas.water_kind(p)!=Atlas.WATER_NONE else -INF
+
 static func playable(p: Vector2) -> bool:
 	if on_yunlan(p): return floor_at(p) >= LAKE_LEVEL-1.0
 	if Harbor.within_pier(p) or Harbor.on_moon_landing_steps(p): return true
 	if is_finite(Atlas.country_dock_at(p)): return true
 	if is_finite(Atlas.winter_dock_at(p)): return true
 	if is_finite(Atlas.deck_at(p)): return true
+	if Atlas.WEST_INLET.has_point(p) and surface_water(p)-floor_at(p)>1.: return false
 	if Atlas.terrain_weight(p) > .65:
 		var water := Atlas.water_kind(p)
 		return floor_at(p) > (Atlas.water_level(p)-1.0 if water != Atlas.WATER_NONE else -1.4)
@@ -175,7 +208,9 @@ static func river_weight(z: float) -> float:
 	return smoothstep(1290,1410,-z)*(1.0-smoothstep(2250,2390,-z))
 
 static func river_level(z: float) -> float:
-	return 8.0+(-z-1300)*.0024
+	# Grade the bed and surface together, meeting the wider lake before
+	# the surveyed valley hands over to the atlas mesh.
+	return lerpf(8.0+(-z-1300)*.0024,LAKE_LEVEL,smoothstep(1875.,-RIVER_MOUTH,-z))
 
 static func river_half_width(z: float) -> float:
 	return 10.5+2.0*sin(z*.024)
@@ -223,7 +258,7 @@ static func _river_surface_extent(center_x: float,z: float,level: float,channel_
 	return (shore_start+shore_end)*.5+.04
 
 static func river_surface_contains(p: Vector2,margin: float=0.0) -> bool:
-	if river_weight(p.y)<=.01: return false
+	if p.y<RIVER_MOUTH or p.y>RIVER_SOURCE or river_weight(p.y)<=.01: return false
 	var bounds := river_surface_bounds(p.y)
 	var offset := p.x-river_x(p.y)
 	return offset>=-bounds.x-margin and offset<=bounds.y+margin
@@ -266,6 +301,9 @@ static func elevation(p: Vector2) -> float:
 	return lerpf(height,target/total,blend) if total>0.0 else height
 
 static func _ungraded_elevation(p: Vector2) -> float:
+	# Boundary triangles straddle the map by up to one cell. Continue the
+	# clamped atlas there instead of sampling the estate hills below the ocean.
+	if not BOUNDS.has_point(p): p=p.clamp(BOUNDS.position,BOUNDS.end-Vector2.ONE*.01)
 	var weight := Atlas.terrain_weight(p)
 	var height := Atlas.height_at(p) if weight>=.999 else _estate_elevation(p)
 	if weight>.001 and weight<.999:

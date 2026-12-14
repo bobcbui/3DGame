@@ -1,21 +1,26 @@
 extends RefCounted
 
-const Guns := preload("res://games/shooter/shooter_arsenal.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Cosmetics := preload("res://scripts/cosmetic_collection.gd")
-const PRIMARY := ["carbine","ak","m421","sniper","machine_gun","rotary","crystal_carbine"]
-const SIDEARMS := ["auto_pistol","revolver"]
-const MELEE := ["sword","knife","machete","greatsword"]
-const SLOTS := [PRIMARY,SIDEARMS,MELEE]
-const LABELS := ["主武器","副武器","近战"]
-const FIELD_DAMAGE := {"carbine":24,"ak":32,"m421":21,"sniper":62,"machine_gun":18,"rotary":14,"crystal_carbine":27,"auto_pistol":15,"revolver":39}
-const REACH := {"carbine":37.0,"ak":43.0,"m421":40.0,"sniper":96.0,"machine_gun":42.0,"rotary":34.0,"crystal_carbine":37.0,"auto_pistol":21.0,"revolver":29.0}
+const Hand := preload("res://games/princess/estate_hand.gd")
+const IDS := ["sword","staff","bow"]
+const MELEE := ["sword"]
+const SLOTS := [["sword"],["staff"],["bow"]]
+const LABELS := ["剑","法杖","弓箭"]
 const BLADES := {
-	"sword":{"title":"玫瑰长剑","reach":2.72,"interval":.53,"damage":34},
-	"knife":{"title":"小刀","reach":1.65,"interval":.27,"damage":19},
-	"machete":{"title":"大砍刀","reach":2.38,"interval":.65,"damage":43},
-	"greatsword":{"title":"巨剑","reach":3.48,"interval":.93,"damage":60},
+	"sword":{"title":"玫瑰长剑","reach":2.8,"interval":.55,"damage":34},
+	"staff":{"title":"流萤法杖","reach":26.,"interval":.85,"damage":39},
+	"bow":{"title":"湖光长弓","reach":37.,"interval":.65,"damage":30},
 }
+static func model(id: String, avatar: MorphAvatar = null) -> Node3D:
+	match id:
+		"staff":
+			var staff := preload("res://games/cultivation/assets/models/relic_firefly_staff.glb").instantiate() as Node3D
+			# The original staff's binding runs from .194 to .375 along its 1.436 m shaft.
+			return Hand.fit_prop(staff, avatar, .67, 1.436, .2845)
+		"bow": return Hand.fitted_bow(avatar)
+	return preload("res://games/princess/assets/royal_sword.glb").instantiate()
+
 const FINISHES := {
 	"original":["原装","",Color.WHITE],
 	"lake":["湖青","",Color("39b9a8")],
@@ -34,8 +39,11 @@ static func slot_for(id: String) -> int:
 		if id in SLOTS[slot]: return slot
 	return -1
 
+static func display_name(id: String) -> String:
+	return "流萤法杖" if id==Inventory.CRYSTAL_CARBINE else Inventory.ITEMS[id].title
+
 static func title(id: String) -> String:
-	return str(BLADES[id].title if id in BLADES else Guns.PROFILES[id].title)
+	return str(BLADES[id].title) if id in BLADES else ""
 
 func selection(slot: int) -> String:
 	var id: String = str(inventory.preference("gear_slot_%d" % slot,SLOTS[slot][0]))
@@ -131,3 +139,6 @@ static func apply_finish(model: Node3D,key: String) -> void:
 				coat.albedo_color=base.albedo_color.lerp(color,.46 if base.metallic>.5 else .66)
 				paints[base]=coat
 			piece.set_surface_override_material(i,paints[base])
+	# Godot can still query a mesh's material while removing its last
+	# override. Let the parent hold the dyes until all child meshes are gone.
+	if not paints.is_empty(): model.set_meta("_finish_materials", paints.values())

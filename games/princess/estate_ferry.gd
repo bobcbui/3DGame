@@ -68,7 +68,7 @@ func step(game,delta: float) -> void:
 	var land := Vector3(berth.x,Plan.DECK_Y+.053,berth.y)
 	game._walk_to(land,PI*.5 if bank==0 else -PI*.5)
 	game._last_safe = land
-	game.weapon_hand.visible = not game.holstered
+	game._sync_weapon_visibility()
 	game._note("已抵达"+(Plan.PORT_NAME if bank==0 else Plan.ISLAND_NAME))
 
 func status() -> String:

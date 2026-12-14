@@ -104,7 +104,23 @@ static func _lawns(world, parent: Node3D) -> void:
 	Field.batch(parent,Field.Model.GRASS,grass,1,48.0)
 	Field.batch(parent,Field.Model.FLOWERS,flowers,0,48.0)
 
+var clock
+var signs: Array[Label3D] = []
+const MARKET := {
+	"wood":2, "grain":3, "egg":5, "bread":9, "pie":22, "stone":1, "iron_ore":6
+}
+const GOODS := {"seed":2,"hen":12,"fruit":4,"grain":5,"coal":6,"sapling":7}
+
+static func duty(index: int,hour: float) -> String:
+	var start: float = [6.,8.,7.][index]
+	var close: float = [22.,19.,21.][index]
+	if hour<start-1 or hour>=close: return "休息"
+	if hour<start: return "备货"
+	if hour>=12.+index*.5 and hour<12.5+index*.5: return "午休"
+	return "营业"
+
 func build(world, parent: Node3D) -> void:
+	clock = world.clock
 	var art := world.Landmark.place(parent,Model,Vector3.ZERO) as Node3D
 	art.name = "CastleInnerCourt"
 	world._finish_stone(art)
@@ -136,7 +152,7 @@ func build(world, parent: Node3D) -> void:
 		person.position = Vector3(spot.x+side*1.27,.025,spot.y)
 		person.animate(.1,0,true)
 		staff.append(person)
-		world._placard(parent,VISITORS[index],person.position+Vector3.UP*2.25,Color("fff2d4"),10)
+		signs.append(world._placard(parent,VISITORS[index],person.position+Vector3.UP*2.25,Color("fff2d4"),10))
 	for raw: Array in PLAN.data.district.tables:
 		world.solid(parent,Vector3(raw[0],.425,raw[1]),Vector3(2.38,.85,1.27))
 		for side: float in [-1.0,1.0]:
@@ -168,16 +184,28 @@ func build(world, parent: Node3D) -> void:
 func step(delta: float, observer: Vector3) -> void:
 	_idle_time += delta
 	if _idle_time < .08: return
-	for actor in staff:
-		if actor.global_position.distance_squared_to(observer) < 28.0*28.0:
-			actor.animate(_idle_time,0,true)
+	var hour: float = clock.hours()
+	for i in staff.size():
+		var actor = staff[i]
+		var status := duty(i,hour)
+		actor.visible = status!="休息"
+		signs[i].text = VISITORS[i]+" · "+status
+		if actor.global_position.distance_squared_to(observer) < 28.0*28.0 and actor.visible:
+			var dz := 1.4 if status in ["午休","备货"] else .52*sin(hour*PI)
+			var offset: float = COUNTERS[i].y+dz-actor.position.z
+			actor.position.z = move_toward(actor.position.z,COUNTERS[i].y+dz,_idle_time*.72)
+			var walking := absf(offset)>.08
+			actor.rotation.y = (0. if offset>0 else PI) if walking else -signf(COUNTERS[i].x)*PI*.5
+			actor.animate(_idle_time,.72 if walking else 0.,true)
+			signs[i].position.z = actor.position.z
 	_idle_time = 0.0
 
 static func interact(game, action: String) -> bool:
 	match action:
 		"court_dining":
 			game._refill()
-			game._show("talk","林岚 · 餐厅","香草炖菜和烤面包刚出炉。用餐后，气血和爆发能量已补满。")
+			var open := duty(0,game.estate.clock.hours())=="营业"
+			game._show("talk","林岚 · 餐厅" if open else "餐厅 · 自助餐台","香草炖菜和烤面包刚出炉。用餐后，气血和耐力已补满。")
 		"court_smith", "court_fruit":
 			game._show(action)
 		_:
@@ -204,9 +232,10 @@ static func panel(game, page: String) -> void:
 	if page == "court_fruit":
 		ui._page_title.text = "苏荷 · 水果店"
 		ui._page_body.add_child(ui._shortcut("试吃苹果 · 恢复 25 气血","","",_taste.bind(game,false)))
-		ui._page_body.add_child(ui._shortcut("试吃柑橘 · 恢复 35 爆发能量","","",_taste.bind(game,true)))
+		ui._page_body.add_child(ui._shortcut("试吃柑橘 · 恢复 35 耐力","","",_taste.bind(game,true)))
+		_market(game)
 		return
-	ui._page_title.text = "柏恩 · 铁匠铺"
+	ui._page_title.text = "柏恩 · 铁匠铺" if duty(1,game.estate.clock.hours())=="营业" else "铁匠铺 · 自助工台"
 	ui._page_body.add_child(ui._paragraph("当前练习点数  %d" % game.armory.credits(),16))
 	for blade: String in Armory.MELEE:
 		var rank: int = game.armory.level(blade)
@@ -215,12 +244,38 @@ static func panel(game, page: String) -> void:
 		button.disabled = rank >= Armory.MAX_LEVEL or game.armory.credits() < rank*2
 		ui._page_body.add_child(button)
 
+static func _market(game) -> void:
+	var ui = game.hud
+	var bag = game.sandbox.craft
+	var status := duty(2,game.estate.clock.hours())
+	ui._page_title.text = "苏荷 · %s　港币 %d" % [status,bag.count("coin")]
+	if status!="营业":
+		ui._page_body.add_child(ui._paragraph("集市 07–21 时营业，13 时起午休半小时。柜台试吃全天开放。",15))
+		return
+	for buying in [false,true]:
+		var list: Dictionary = GOODS if buying else MARKET
+		for id: String in list:
+			var label := "%s %s  ·  %d 港币　持有 %d" % ["购买" if buying else "出售",bag.NAMES[id],list[id],bag.count(id)]
+			var button: Button = ui._shortcut(label,"","",_trade.bind(game,id,buying))
+			button.disabled = bag.count("coin")<list[id] if buying else bag.count(id)==0
+			ui._page_body.add_child(button)
+
+static func _trade(game,id: String,buying: bool) -> void:
+	if game._page!="court_fruit" or game._near()!="court_fruit": return
+	var list: Dictionary = GOODS if buying else MARKET
+	if not list.has(id): return
+	if duty(2,game.estate.clock.hours())=="营业":
+		var amount := 1 if buying else -1
+		if game.sandbox.craft.apply({id:amount,"coin":-amount*int(list[id])}):
+			game.sandbox.refresh()
+	game._show("court_fruit")
+
 static func _taste(game, citrus: bool) -> void:
 	if game._page != "court_fruit" or game._near() != "court_fruit": return
 	if citrus: game.combat.endurance = minf(100.0,game.combat.endurance+35.0)
 	else: game.health = mini(100,game.health+25)
 	game._show("")
-	game._note("柑橘恢复了爆发能量" if citrus else "苹果恢复了气血")
+	game._note("柑橘恢复了耐力" if citrus else "苹果恢复了气血")
 
 static func _forge(game, blade: String) -> void:
 	if game._page != "court_smith" or game._near() != "court_smith" or blade not in Armory.MELEE: return

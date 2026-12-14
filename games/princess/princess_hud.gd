@@ -7,7 +7,7 @@ const Dungeons := preload("res://games/princess/estate_dungeons.gd")
 var dungeons: Dungeons
 var active_slot := 0
 var browse_slot := 0
-var browse_id := "carbine"
+var browse_id := "sword"
 const Journal := preload("res://games/princess/princess_progress.gd")
 const Map := preload("res://games/princess/princess_map.gd")
 const Style := preload("res://games/princess/estate_ui_style.gd")
@@ -17,25 +17,37 @@ const Inventory := preload("res://scripts/space_inventory.gd")
 const Room := preload("res://games/princess/space_room.gd")
 const SIDE_WIDTH := 240.0
 const GAP := 6
-const WEAPON_ACTION_SLOT := -1
-const SKILLS := [Combat.Skill.BURST, Combat.Skill.TECHNIQUE, WEAPON_ACTION_SLOT, Combat.Skill.NORMAL, Combat.Skill.CHARGED]
-const KEYS := ["Q", "E", "R", "左键", "4"]
-const ICONS := [["scatter_shot", "pierce", "weapon", "ember_shot", "line"],
-	["nova", "line", "ring", "weapon", "ring"]]
-const TINTS := [Color("fddd88"), Color("a0d9f7"), Color("a0e7c2"), Color("eee0ae"), Color("c8b2f6")]
-const WALK_TIPS := "WASD 移动 · Shift 奔跑 · C 蹲起\n按住右键使用枪械瞄准器 · 左键攻击\n空格跳跃 · F 交互 · R 换弹\n按住 Alt 显示鼠标"
+const Craft := preload("res://games/princess/estate_crafting.gd")
+const GATHER_TIPS := "按住左键采集、砍树 · 右键放置\nF 拾取或交互 · N 切换模式\n滚轮或 1–9 选物品 · I 背包\n采集时按住 Alt 显示鼠标"
+const WALK_TIPS := "WASD 移动 · 0/9 转向 · 8 自动跑\nE 普攻 · Tab 选敌 · V 闪避 · F 交互\nE R T · 1–5 技能 · X C 物品\nQ 换武器 · N 采集 · O 属性\n右键拖动转向 · 滚轮缩放"
 const CASTLE_TIPS := "WASD 移动 · 鼠标转动视角\nF 交互 · J 城堡导览 · M 舆图\n按住 Alt 显示鼠标"
 const PAGES := [
-	["地图", "M", "map"], ["手记", "L", "quest"], ["背包", "B", "bag"],
-	["术法", "K", "skills"], ["游戏帮助", "F1", "help"],
+	["地图","M","map","map","MapQuickButton"], ["手记","L","quest","quest","QuestQuickButton"],
+	["背包","I","bag","bag","BagQuickButton"], ["合成","U","craft","interact","CraftQuickButton"],
+	["技能","H","skills","skills","SkillsQuickButton"], ["属性","O","attributes","guard","AttributesQuickButton"],
 ]
+var hero_name:=""
+var hero_health_value:Label
+var hero_health:=100:
+	set(value):
+		hero_health=value
+		if is_instance_valid(hero_health_value): hero_health_value.text="%d / 100"%maxi(0,value)
+signal gear_assigned(slot:String,id:String)
+signal pet_requested(id:String)
+signal pet_mode_requested(enabled:bool)
+const PetPanel:=preload("res://games/princess/estate_pet_panel.gd")
+var pet_id:=""
+var pet_auto:=true
+var _pet_button:Button
 
 signal close_requested
 signal page_requested(page: String)
 signal exit_requested
-signal skill_requested(index: int)
+signal slot_requested(index: int)
+signal module_requested(index: int)
+signal slot_assigned(index: int, item: String)
+signal recipe_requested(item: String)
 signal weapon_requested(index: int)
-signal weapon_action_requested
 signal interaction_requested
 signal course_requested
 var course_button: Button
@@ -69,7 +81,6 @@ var hint: Label
 var notice: Label
 var weapon: Label
 var target_name: Label
-var aim_mark: Control
 var mini: Map
 var chart: Map
 var dialogue: PanelContainer
@@ -98,7 +109,18 @@ var carried_outfits := {}
 var active_outfit := {}
 var legacy_medicines := {}
 var activity_results: Array[String] = []
-var firearm_caption := ""
+signal skill_requested(index: int)
+signal skill_released
+const SkillSlot := preload("res://games/princess/estate_skill_slot.gd")
+var _skills: Array[SkillSlot] = []
+var _blade_step:=0
+const QuickSlot := preload("res://games/princess/estate_quick_slot.gd")
+signal skill_assigned(index:int,slot:int)
+signal bar_reset
+signal quick_item_requested(index:int)
+signal quick_item_assigned(index:int,id:String)
+var _bar_order:=Combat.BAR_ORDER
+var _quick_items:Array[QuickSlot]=[]
 var room_panel: PanelContainer
 var _room_address: LineEdit
 var _room_summary: Label
@@ -126,25 +148,34 @@ var _map_mark_scene: Button
 var _map_teleport: Button
 var _map_catalog_below := false
 var _health_value: Label
-var _energy_value: Label
 var _health_meter: ProgressBar
-var _energy_meter: ProgressBar
+var _endurance_meter:ProgressBar
+var _endurance_value:Label
+var _dodge_cost:=Combat.DASH_COST
 var _page_panel: PanelContainer
+var _page_scroll: ScrollContainer
+var _last_page := ""
 var _page_content: HBoxContainer
 var _beast_view: PanelContainer
 var _page_title: Label
 var _page_body: VBoxContainer
-var _skill_slots: Array[HotbarSlot] = []
+var craft: Craft
+var _modules := HBoxContainer.new()
+var _hotbar: HBoxContainer
+var _slots: Array[HotbarSlot] = []
+var _selected_slot := 0
+var _gathering := true
+var _item_label: Label
+var _gear: HBoxContainer
 var _weapon_buttons: Array[Button] = []
 var _highlighted_slot := -1
-var _skill_art: Array[Array] = [[], []]
 var _waypoints: Array[Vector2] = [Vector2.INF, Vector2.INF, Vector2.INF, Vector2.INF]
 
 signal option_changed(key: String,value: Variant)
 signal garage_action(action: String)
 var estate_settings := {}
 var binding_wait := ""
-const BINDINGS := {"interact":[KEY_F,"交互"],"build":[KEY_F5,"创建模式"],"lan":[KEY_F6,"好友同游"],"map":[KEY_M,"地图"],"home":[KEY_T,"营地返回"],"mark":[KEY_G,"队伍标记"],
+const BINDINGS := {"interact":[KEY_F,"交互"],"build":[KEY_F5,"创建模式"],"lan":[KEY_P,"好友同游"],"map":[KEY_M,"地图"],"home":[KEY_HOME,"营地返回"],"mark":[KEY_G,"队伍标记"],
 	"forward":[KEY_W,"前进"],"back":[KEY_S,"后退"],"left":[KEY_A,"向左"],"right":[KEY_D,"向右"]}
 func build(nickname: String) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -155,7 +186,7 @@ func build(nickname: String) -> void:
 	_build_location(nickname)
 	_build_tracker()
 	_build_quick_menu()
-	_build_skills()
+	_build_hotbar()
 	_build_prompts()
 	_build_tool_overlay()
 	overlay = ColorRect.new()
@@ -278,37 +309,66 @@ func _build_tracker() -> void:
 	tracker_card.name = "QuestTracker"
 	tracker_stack.add_child(tracker_card)
 
+func set_pet(id:String) -> void:
+	pet_id=id
+	var caption:=_pet_button.find_child("Caption",true,false) as Label
+	caption.add_theme_color_override("font_color",Style.JADE if id!="" else Style.PAPER)
+	var mode:="自动协战" if pet_auto else "仅跟随"
+	_pet_button.tooltip_text="选择出战宠物" if id=="" else PetPanel.Data.PETS[id].title+" · "+mode
+
 func _build_quick_menu() -> void:
 	quick_menu = _column(GAP)
 	quick_menu.name = "QuickMenu"
 	_mount(quick_menu, PRESET_BOTTOM_RIGHT)
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", GAP)
-	grid.add_theme_constant_override("v_separation", GAP)
+	grid.name="QuickGrid"
+	grid.columns=3
+	grid.add_theme_constant_override("h_separation",GAP)
+	grid.add_theme_constant_override("v_separation",GAP)
+	grid.size_flags_vertical=SIZE_EXPAND_FILL
 	quick_menu.add_child(grid)
-	for i in PAGES.size():
-		var row: Array = PAGES[i]
-		var shortcut := _shortcut(row[0], row[1], row[2], page_requested.emit.bind(row[2]), i == 4, true)
-		shortcut.name = ["MapQuickButton", "QuestQuickButton", "BagQuickButton", "SkillsQuickButton", "HelpButton"][i]
-		(grid if i < 4 else quick_menu).add_child(shortcut)
+	for entry:Array in PAGES:
+		var shortcut:=_shortcut(entry[0],entry[1],entry[3],page_requested.emit.bind(entry[2]),false,true)
+		shortcut.name=entry[4]
+		shortcut.custom_minimum_size.x=maxf(86.,shortcut.custom_minimum_size.x)
+		shortcut.size_flags_vertical=SIZE_EXPAND_FILL
+		grid.add_child(shortcut)
+	var footer:=HBoxContainer.new()
+	footer.add_theme_constant_override("separation",GAP)
+	quick_menu.add_child(footer)
+	_pet_button=_shortcut("宠物","","",page_requested.emit.bind("pets"))
+	_pet_button.name="PetQuickButton"
+	var contents:=_pet_button.find_child("Contents",true,false)
+	var paw:=TextureRect.new()
+	paw.texture=PetPanel.paw()
+	paw.custom_minimum_size=Vector2(18,18)
+	paw.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	paw.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	paw.mouse_filter=MOUSE_FILTER_IGNORE
+	contents.add_child(paw)
+	contents.move_child(paw,0)
+	_pet_button.custom_minimum_size.x=86
+	footer.add_child(_pet_button)
+	var help:=_shortcut("帮助","-","help",page_requested.emit.bind("help"),false,true)
+	help.name="HelpButton"
+	footer.add_child(help)
 	var tips := _column(3)
 	tips.alignment = BoxContainer.ALIGNMENT_CENTER
 	tips.add_child(_heading("游戏提示", "help", 16))
-	controls_tip = label(WALK_TIPS, 12, Style.PAPER)
+	controls_tip = label(GATHER_TIPS, 12, Style.PAPER)
 	controls_tip.name = "GameplayControls"
 	controls_tip.add_theme_constant_override("line_spacing", 1)
 	tips.add_child(controls_tip)
 	tips_card = _card(tips, Vector2(14, 6))
 	tips_card.name = "GameplayTips"
 	_mount(tips_card, PRESET_BOTTOM_LEFT)
-	var build_button := _shortcut("创建模式", "F5", "settings", build_requested.emit, false, true)
+	var build_button := _shortcut("创建", "F5", "settings", build_requested.emit, false, true)
 	build_button.name = "CreationModeButton"
-	quick_menu.add_child(build_button)
+	footer.add_child(build_button)
 	var catalog := _column(GAP)
 	catalog.add_child(_heading("可摆放物品", "backpack", 15))
 	for id: String in [Inventory.SETTEE, Inventory.DESK, Inventory.TROPHY, Inventory.SHED, Inventory.QUARTZ, Inventory.CRYSTAL, Inventory.LAMP, Inventory.PAVILION]:
-		var button := _shortcut("%s  × 0" % Inventory.ITEMS[id].title, "", "bookmark", placement_requested.emit.bind(id))
+		var button := _shortcut("%s  × 0" % Armory.display_name(id), "", "bookmark", placement_requested.emit.bind(id))
 		button.name = "Place_" + id
 		button.mouse_entered.connect(item_hovered.emit.bind(id))
 		button.focus_entered.connect(item_hovered.emit.bind(id))
@@ -327,62 +387,117 @@ func _build_quick_menu() -> void:
 	controls.add_child(_paragraph("G 网格吸附 · R 旋转 · F 选中或移动\nDelete 拆除 · 下次编辑或退出后返还原主", 12))
 	build_feedback=_paragraph("悬停目录查看落点、占地与朝向",12)
 	controls.add_child(build_feedback)
-	controls.add_child(_shortcut("撤销上一步","Ctrl+Z","",edit_requested.emit.bind("undo")))
+	controls.add_child(_shortcut("撤销上一步","Z","",edit_requested.emit.bind("undo")))
 	controls.add_child(_shortcut("退出创建模式", "F5", "", build_requested.emit, true))
 	build_help = _card(controls, Vector2(14, 8))
 	build_help.name = "BuildControls"
 	_mount(build_help, PRESET_BOTTOM_RIGHT)
 	build_help.hide()
 
-func _build_skills() -> void:
-	combat_row = _column(8)
-	combat_row.name = "CombatHud"
+func _build_hotbar() -> void:
+	combat_row = _column(7)
+	combat_row.name = "PlayerStatus"
 	_mount(combat_row, PRESET_CENTER_BOTTOM)
 	var gauges := HBoxContainer.new()
 	gauges.add_theme_constant_override("separation", 18)
 	combat_row.add_child(margin(gauges, 6, 0, 6, 0))
 	_health_value = _readout("", 15)
-	_energy_value = _readout("", 15)
 	_health_meter = _resource(gauges, "气血", _health_value, Color("ff8997"))
-	_energy_meter = _resource(gauges, "爆发能量", _energy_value, Style.JADE)
-	var hotbar := HBoxContainer.new()
-	hotbar.name = "SkillHotbar"
-	hotbar.add_theme_constant_override("separation", 8)
-	combat_row.add_child(hotbar)
-	for i in SKILLS.size():
-		var skill: int = SKILLS[i]
-		var slot := HotbarSlot.new()
-		slot.name = ["BurstSlot", "TechniqueSlot", "AimSlot", "NormalSlot", "ChargeSlot"][i]
-		slot.setup(KEYS[i], weapon_action_requested.emit if skill == WEAPON_ACTION_SLOT else skill_requested.emit.bind(skill))
-		slot.custom_minimum_size.x = 76.0
-		if skill == Combat.Skill.NORMAL or skill == Combat.Skill.CHARGED:
-			slot.mouse_filter = MOUSE_FILTER_IGNORE
-		hotbar.add_child(slot)
-		_skill_slots.append(slot)
-		for n in Combat.TITLES.size():
-			var arts: Array = Combat.LOADOUTS[n]
-			var art := {"name": "更换弹匣" if n == Combat.Weapon.GUN else "闪避", "color": TINTS[i]}
-			if skill != WEAPON_ACTION_SLOT:
-				art.name = arts[skill][0]
-				art.cooldown = arts[skill][1]
-				if skill == Combat.Skill.BURST: art.cost = 100.0
-				if skill == Combat.Skill.CHARGED: art.cost = Combat.CHARGED_COST
-			_skill_art[n].append(art)
-	var gear := HBoxContainer.new()
-	gear.add_theme_constant_override("separation", 7)
-	combat_row.add_child(gear)
-	gear.add_child(_glyph("weapon", Style.HUD_LIGHT, 22))
+	_endurance_value=_readout("",15)
+	_endurance_meter=_resource(gauges,"耐力",_endurance_value,Style.JADE)
+	_endurance_meter.get_parent().size_flags_stretch_ratio=.61
+	_endurance_meter.name="DodgeStamina"
+	_endurance_meter.draw.connect(_draw_dodge_cost)
+	_endurance_meter.get_parent().hide()
+	_item_label = _readout("", 16)
+	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_item_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_item_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	_item_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	gauges.add_child(_item_label)
+	_hotbar = _slot_row(slot_requested.emit)
+	_hotbar.name = "ItemHotbar"
+	combat_row.add_child(_hotbar)
+	for child: HotbarSlot in _hotbar.get_children():
+		_slots.append(child)
+	_gear = HBoxContainer.new()
+	_gear.add_theme_constant_override("separation", 7)
+	combat_row.add_child(_gear)
+	_gear.add_child(_glyph("weapon", Style.HUD_LIGHT, 22))
 	weapon = _readout("", 15)
 	weapon.size_flags_horizontal = SIZE_EXPAND_FILL
 	weapon.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	gear.add_child(weapon)
+	_gear.add_child(weapon)
+	var cycle:=_shortcut("切换","Q","",func(): weapon_requested.emit((active_slot+1)%Armory.SLOTS.size()),false,true)
+	cycle.name="CycleWeapon"
+	cycle.custom_minimum_size=Vector2(70,28)
+	cycle.size_flags_horizontal=SIZE_SHRINK_END
+	cycle.tooltip_text="Q · 循环切换剑、法杖和弓箭"
+	_gear.add_child(cycle)
 	for i in Armory.SLOTS.size():
-		var key := _shortcut(Armory.LABELS[i],str(i+1),"weapon" if i==2 else "ember_shot",weapon_requested.emit.bind(i))
+		var key := _shortcut(Armory.LABELS[i],"F"+str(i+1),"weapon" if i==2 else "ember_shot",_request_weapon.bind(i))
 		key.toggle_mode = true
 		key.custom_minimum_size = Vector2(91, 28)
 		key.size_flags_horizontal = SIZE_SHRINK_END
-		gear.add_child(key)
+		_gear.add_child(key)
 		_weapon_buttons.append(key)
+	_gear.hide()
+	var bar := HBoxContainer.new()
+	bar.name = "SkillBar"
+	bar.add_theme_constant_override("separation",3)
+	combat_row.add_child(bar)
+	for index in Combat.SKILL_KEYS.size():
+		if Combat.SKILL_KEYS[index]==KEY_1: _bar_gap(bar)
+		var action:=_skill_button(index)
+		bar.add_child(action)
+		_skills.append(action)
+	_bar_gap(bar)
+	for i in Combat.ITEM_KEYS.size():
+		var item:=QuickSlot.new()
+		item.setup(Combat.ITEM_KEYS[i])
+		item.pressed.connect(quick_item_requested.emit.bind(i))
+		bar.add_child(item)
+		_quick_items.append(item)
+	bar.hide()
+	combat_row.add_child(_modules)
+	_modules.hide()
+	_modules.add_theme_constant_override("separation",4)
+	var kit := preload("res://games/princess/estate_modules.gd")
+	for i in kit.PARTS.size():
+		var part := button("%d\n%s" % [i+1,["地板","墙体","花窗","门洞","屋顶","菜畦","鸡舍"][i]],"",module_requested.emit.bind(i))
+		part.custom_minimum_size = Vector2(60,56)
+		part.size_flags_horizontal = SIZE_EXPAND_FILL
+		part.tooltip_text = "%s · 木板 × %d" % [kit.TITLES[i],kit.PRICE[i]]
+		_modules.add_child(part)
+	update_hotbar(0, true)
+
+func _request_weapon(index:int) -> void:
+	weapon_requested.emit(index)
+	# A toggle flips before pressed. Reselecting the current weapon or
+	# rejecting a switch leaves active_slot unchanged, so restore its state.
+	_weapon_buttons[index].set_pressed_no_signal(active_slot==index)
+
+func _bar_gap(bar:HBoxContainer) -> void:
+	var gap:=Control.new()
+	gap.custom_minimum_size.x=6
+	gap.mouse_filter=MOUSE_FILTER_IGNORE
+	bar.add_child(gap)
+
+func _skill_button(index:int) -> SkillSlot:
+	var action:=SkillSlot.new()
+	action.setup(Combat.SKILL_KEYS[index])
+	action.button_down.connect(func(): skill_requested.emit(_bar_order[index]))
+	action.button_up.connect(skill_released.emit)
+	return action
+
+func _slot_row(callback: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	for i in Craft.DEFAULT_BAR.size():
+		var slot := HotbarSlot.new()
+		slot.setup(i, callback.bind(i))
+		row.add_child(slot)
+	return row
 
 func _build_prompts() -> void:
 	_prompt = _shortcut("", "F", "", interaction_requested.emit)
@@ -401,15 +516,8 @@ func _build_prompts() -> void:
 	target_name = _readout("", 19)
 	target_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_mount(target_name, PRESET_CENTER_TOP)
+	target_name.grow_horizontal=Control.GROW_DIRECTION_BOTH
 	_place(target_name, Vector2(-200, 24), Vector2(400, 35))
-	var reticle := CenterContainer.new()
-	reticle.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(reticle)
-	reticle.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	aim_mark = preload("res://scripts/game_cursor.gd").aim_reticle()
-	aim_mark.modulate = Color("fff3d8d6")
-	reticle.add_child(aim_mark)
-	aim_mark.hide()
 
 func _build_tool_overlay() -> void:
 	lens=Control.new()
@@ -468,7 +576,7 @@ func _layout() -> void:
 	var combat_min := combat_row.get_combined_minimum_size()
 	var available := size.x - 2.0 * (edge + side_width + 14.0)
 	var narrow := available < combat_min.x
-	var combat_width := clampf(size.x - 2.0 * edge if narrow else available, combat_min.x, 540.0)
+	var combat_width := clampf(size.x - 2.0 * edge if narrow else available, combat_min.x, 540.0 if _gathering else 690.0)
 	var side_bottom := bottom + (combat_min.y + 12.0 if narrow else 0.0)
 	_place(location_card, Vector2(edge, edge), Vector2(side_width, location_card.get_combined_minimum_size().y))
 	_place(tracker_stack, Vector2(-edge - side_width, edge), Vector2(side_width, tracker_stack.get_combined_minimum_size().y))
@@ -483,6 +591,15 @@ func _layout() -> void:
 	var chart_height := clampf(size.y - 2.0 * edge - 180.0, 280, 570)
 	chart.custom_minimum_size = Vector2(chart_width - 28.0, chart_height - 180.0)
 	_place(map_panel, Vector2(-chart_width*.5, -chart_height*.5), Vector2(chart_width, chart_height))
+	_page_layout()
+
+func _page_layout() -> void:
+	if not _page_panel or _last_page == "bestiary": return
+	var hero_page:=_last_page in ["attributes","skills","pets"]
+	var width:=752. if hero_page else (704. if _last_page=="armory" else 612.)
+	var height:=clampf(size.y-60.,436.,692. if hero_page else 618.) if hero_page or _last_page in ["bag","craft","armory"] else 436.
+	var extent:=Vector2(width,height)
+	_place(_page_panel, -extent * .5, extent)
 
 func update_build(active: bool, inventory: Inventory) -> void:
 	var layout_changed := active != build_catalog.visible
@@ -493,28 +610,42 @@ func update_build(active: bool, inventory: Inventory) -> void:
 	build_help.visible = active
 	for id: String in _build_items:
 		var count := inventory.count(id)
-		(_build_items[id].find_child("Caption", true, false) as Label).text = "%s  × %d" % [Inventory.ITEMS[id].title, count]
+		(_build_items[id].find_child("Caption", true, false) as Label).text = "%s  × %d" % [Armory.display_name(id), count]
 		_build_items[id].disabled = count <= 0
 		_build_items[id].visible = count>0 or id not in Inventory.Specimens.ITEMS
 	if layout_changed:
 		_layout.call_deferred()
 
-func update_play_controls(driving: bool, in_castle: bool) -> void:
-	var caption := WALK_TIPS
-	if in_castle: caption = CASTLE_TIPS
+func update_play_controls(driving: bool, in_castle: bool, swimming:=false) -> void:
+	var caption := GATHER_TIPS if _gathering else WALK_TIPS
+	if swimming: caption="WASD 游泳 · 按住 Shift 加速\n松开方向键原地浮水\n靠近浅岸自动站起\n右键拖动转向 · 滚轮缩放"
+	elif in_castle: caption = CASTLE_TIPS
 	elif driving: caption = "W 前进 · S 倒车 · A/D 转向\n空格刹车 · F 下车 · 鼠标转向"
 	if controls_tip.text == caption: return
 	controls_tip.text = caption
 	_activities_caption.text = "城堡导览" if in_castle else "庄园活动"
 	_layout.call_deferred()
 
-func update_combat(combat: Combat, reloading: bool, ready: bool, health: int, riding: bool) -> void:
+func _draw_dodge_cost() -> void:
+	var meter:=_endurance_meter
+	var mark:=_dodge_cost
+	while mark<100.:
+		var x:=roundf(meter.size.x*mark/100.)
+		meter.draw_rect(Rect2(x-1.,0.,2.,meter.size.y),Color("081426"))
+		mark+=_dodge_cost
+
+func update_combat(combat: Combat, _reloading: bool, ready: bool, health: int, riding: bool, preview:=-1) -> void:
 	_health_meter.value = health
 	_health_value.text = "%d / 100" % maxi(0, health)
-	_health_value.tooltip_text = "闪避耐力 %d / 100" % roundi(combat.endurance)
-	_energy_meter.value = combat.energy
-	_energy_value.text = "%d / 100" % int(combat.energy)
-	weapon.text = "骑乘 · 栗子" if riding else (firearm_caption if combat.equipped == Combat.Weapon.GUN else Armory.title(combat.melee_id))
+	_endurance_meter.get_parent().visible=not _gathering and not riding
+	_endurance_meter.value=combat.endurance
+	if _dodge_cost!=combat.dodge_cost:
+		_dodge_cost=combat.dodge_cost
+		_endurance_meter.queue_redraw()
+	var dodges:=floori(combat.endurance/_dodge_cost)
+	_endurance_value.text="%d / 100"%floori(combat.endurance)
+	_endurance_meter.modulate=Color.WHITE if dodges>0 else Color("faab74")
+	weapon.text = "骑乘 · 栗子" if riding else "%s · V 闪避 ×%d" % [Combat.TITLES[combat.equipped],dodges]
 	target_name.text = combat.caption() if ready else ""
 	if active_slot != _highlighted_slot:
 		_highlighted_slot = active_slot
@@ -524,18 +655,49 @@ func update_combat(combat: Combat, reloading: bool, ready: bool, health: int, ri
 			for child_name in ["Caption","Keycap"]:
 				var child := _weapon_buttons[i].find_child(child_name,true,false) as Label
 				child.add_theme_color_override("font_color", Style.HUD_LIGHT if selected else Style.PAPER)
-	for i in _skill_slots.size():
-		var skill: int = SKILLS[i]
-		var slot := _skill_slots[i]
-		var art: Dictionary = _skill_art[combat.equipped][i]
-		if skill == WEAPON_ACTION_SLOT:
-			var available := ready
-			slot.get_node("Key").text = "R" if combat.equipped == Combat.Weapon.GUN else "Ctrl"
-			slot.update_art(ICONS[combat.equipped][i], art, 0.0, 0.0, available)
-			slot.set_badge("换弹中" if reloading and combat.equipped == Combat.Weapon.GUN else "")
-		else:
-			var charge := combat.endurance if skill == Combat.Skill.CHARGED else combat.energy
-			slot.update_art(ICONS[combat.equipped][i], art, combat.cooldowns[combat.equipped][skill], charge, ready)
+	_bar_order=combat.bar_order
+	_blade_step=combat.blade_step
+	for i in _skills.size(): _skills[i].show_skill(combat,_bar_order[i],preview)
+
+func update_modules(editing: bool,selected: int,stock: int) -> void:
+	if not editing and not _modules.visible: return
+	_modules.visible = editing
+	_hotbar.visible = _gathering and not editing
+	if not editing: return
+	_item_label.text = "可用木板 × %d" % stock
+	for i in _modules.get_child_count():
+		var part := _modules.get_child(i) as Button
+		if part.has_meta("active") and part.get_meta("active")==(i==selected): continue
+		part.set_meta("active",i==selected)
+		Style.hud_button_skin(part,i==selected)
+
+func update_hotbar(selected: int, gathering: bool, swimming:=false) -> void:
+	var show_skills:=not gathering and not swimming
+	if gathering != _gathering or _gear.visible!=show_skills:
+		_gathering = gathering
+		_gear.visible = show_skills
+		_endurance_meter.get_parent().visible=not gathering
+		_skills[0].get_parent().visible = show_skills
+		_hotbar.visible = gathering
+		_item_label.visible = gathering
+		_layout.call_deferred()
+	_selected_slot = selected
+	if not craft: return
+	if not gathering:
+		var items:=craft.quick_items()
+		for i in _quick_items.size(): _quick_items[i].show_item(items[i],craft.count(items[i]))
+		return
+	var slots := craft.hotbar()
+	for i in _slots.size():
+		_slots[i].show_item(slots[i], craft.count(slots[i]), i == selected)
+	var item: String = slots[selected]
+	var caption: String = Craft.NAMES[item]
+	if item == "bow":
+		caption += "  ·  光矢 × %d" % craft.count("arrow")
+	elif not item.is_empty():
+		var count := _slots[selected].amount
+		caption += "  × %d" % count if count > 0 else "  ·  暂无"
+	_item_label.text = caption
 
 func update_prompt(caption: String, charging: bool, interact_key := KEY_F) -> void:
 	# Interaction providers include the original binding in their captions.
@@ -595,8 +757,8 @@ func _menu_box() -> void:
 	stack.add_child(_shortcut("视角与操作设置", "", "settings", page_requested.emit.bind("options")))
 	stack.add_child(_shortcut("继续游戏", "Esc", "", close_requested.emit, true))
 	stack.add_child(_shortcut("查看庄园地图", "M", "map", page_requested.emit.bind("map")))
-	stack.add_child(_shortcut("游戏帮助", "F1", "help", page_requested.emit.bind("help")))
-	stack.add_child(_shortcut("局域网同游", "F6", "journal", page_requested.emit.bind("lan")))
+	stack.add_child(_shortcut("游戏帮助", "-", "help", page_requested.emit.bind("help")))
+	stack.add_child(_shortcut("局域网同游", "P", "journal", page_requested.emit.bind("lan")))
 	stack.add_child(_shortcut("返回大厅", "", "", exit_requested.emit))
 	menu = _modal(stack, PRESET_CENTER)
 	_place(menu, Vector2(-159, -116), Vector2(318, 232))
@@ -800,12 +962,18 @@ func _journal_box() -> void:
 	var stack := _column(11)
 	_page_title = label("", 24, Style.HUD_LIGHT)
 	stack.add_child(_page_title)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", GAP)
-	for entry: Array in PAGES:
-		tabs.add_child(_shortcut(entry[0], entry[1], "", page_requested.emit.bind(entry[2])))
+	var tabs := GridContainer.new()
+	tabs.name="PageGrid"
+	tabs.columns=3
+	tabs.add_theme_constant_override("h_separation",GAP)
+	tabs.add_theme_constant_override("v_separation",GAP)
+	for entry:Array in PAGES:
+		var tab:=_shortcut(entry[0],entry[1],entry[3],page_requested.emit.bind(entry[2]))
+		tab.custom_minimum_size.y=29
+		tabs.add_child(tab)
 	stack.add_child(tabs)
 	var scroll := ScrollContainer.new()
+	_page_scroll = scroll
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -819,24 +987,33 @@ func _journal_box() -> void:
 	scroll.add_child(_page_body)
 	stack.add_child(_shortcut("返回游戏", "Esc", "", close_requested.emit, true))
 	_page_panel = _modal(stack, PRESET_CENTER)
-	_place(_page_panel, Vector2(-306, -218), Vector2(612, 436))
 
 func present(page: String, title: String, line: String, journal: Journal, indoors: bool, combat: Combat) -> void:
 	if page != "bestiary" and is_instance_valid(_beast_view):
 		_page_content.remove_child(_beast_view)
 		_beast_view.queue_free()
 		_beast_view = null
-		_place(_page_panel,Vector2(-306,-218),Vector2(612,436))
+	if page != _last_page:
+		if page in ["armory","skills"]:
+			browse_slot=combat.equipped
+			browse_id=armory.selection(browse_slot)
+		_page_scroll.scroll_vertical = 0
+		_last_page = page
+		_page_layout()
 	overlay.visible = not page.is_empty()
 	dialogue.visible = page == "talk"
 	menu.visible = page == "menu"
 	map_panel.visible = page == "map"
 	room_panel.visible = page == "lan"
-	_page_panel.visible = page in ["quest", "bestiary", "bag", "armory", "skills", "help", "garage", "options", "gallery"] or page in preload("res://games/princess/estate_outings.gd").PAGES or page in preload("res://games/princess/castle_courtyard.gd").SHOP_PAGES
+	_page_panel.visible = page in ["quest", "bestiary", "bag", "armory", "skills", "attributes", "pets", "craft", "help", "garage", "options", "gallery"] or page in preload("res://games/princess/estate_outings.gd").PAGES or page in preload("res://games/princess/castle_courtyard.gd").SHOP_PAGES
 	if dialogue.visible:
 		speaker.text = title
 		speech.text = line
 	if _page_panel.visible:
+		var tabs:=_page_title.get_parent().get_node("PageGrid")
+		for i in PAGES.size():
+			var caption:=tabs.get_child(i).find_child("Caption",true,false) as Label
+			caption.add_theme_color_override("font_color",Style.JADE if PAGES[i][2]==page else Style.PAPER)
 		refresh_page(page, journal, indoors, combat)
 
 func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat) -> void:
@@ -844,8 +1021,14 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 		_page_body.remove_child(child)
 		child.queue_free()
 	match page:
+		"pets":
+			PetPanel.render(self)
+		"skills":
+			_build_skills_page(combat)
+		"attributes":
+			preload("res://games/princess/estate_attributes.gd").render(self,combat)
 		"armory":
-			_build_armory_page()
+			_build_armory_page(combat)
 		"gallery":
 			_page_title.text="装备收藏馆 · 标本展台"
 		"garage":
@@ -866,7 +1049,7 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 			_page_body.add_child(_shortcut("取车出库","","horse",garage_action.emit.bind("drive"),true))
 		"options":
 			_page_title.text="视角与操作"
-			for setting: Array in [["fov","镜头视野",52,92,1,68],["sensitivity","鼠标灵敏度",.35,2,.05,1]]:
+			for setting: Array in [["fov","镜头视野",52,92,1,68],["sensitivity","鼠标灵敏度",.35,2,.05,1],["shoulder","户外肩位偏移（左 − / 右 +）",-1.45,1.45,.05,.55]]:
 				var caption := _paragraph("%s  %s" % [setting[1],str(estate_settings.get(setting[0],setting[5]))])
 				_page_body.add_child(caption)
 				var slider := HSlider.new()
@@ -903,9 +1086,11 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 					_page_body.add_child(_paragraph("%s · %s" % [Map.World.Geo.NAMES[int(region)],Map.World.Trails.CLUES[int(region)][stage]],13))
 			_page_body.add_child(_shortcut("导航到装备收藏馆","","map",gallery_route_requested.emit))
 		"bag":
-			_page_title.text = "背包 · 武器与补给"
+			_page_title.text = "旅行背包"
+			if craft: _bag_items()
+			_page_body.add_child(_heading("装备与补给", "bag", 16))
 			_page_body.add_child(_shortcut("武器库 · 配装、升级与涂装","","weapon",page_requested.emit.bind("armory"),true))
-			var kit := _shortcut("废墟急救包  × %d" % supply_count, "5", "medicine", supply_requested.emit)
+			var kit := _shortcut("废墟急救包  × %d" % supply_count, "", "medicine", supply_requested.emit)
 			kit.name = "UseSharedAidKit"
 			kit.disabled = supply_count == 0
 			_page_body.add_child(kit)
@@ -928,39 +1113,135 @@ func refresh_page(page: String, journal: Journal, indoors: bool, combat: Combat)
 						var wearing: bool = active_outfit.get(slot, "") == item[0]
 						_page_body.add_child(_shortcut(str(item[1]) + (" · 已穿戴" if wearing else ""), "", "backpack",
 							outfit_requested.emit.bind(slot, "" if wearing else String(item[0])), wearing))
-		"skills":
-			_page_title.text = "术法 · " + Armory.title(combat.melee_id if combat.equipped==Combat.Weapon.SWORD else firearm_name())
-			var arts := combat.loadout()
-			for i in SKILLS.size():
-				var id: int = SKILLS[i]
-				var key_caption := "Ctrl" if id == WEAPON_ACTION_SLOT and combat.equipped != Combat.Weapon.GUN else str(KEYS[i])
-				var heading := "%s  %s" % [key_caption, _skill_art[combat.equipped][i].name]
-				var note := "按 R 更换弹匣。" if combat.equipped == Combat.Weapon.GUN else "按 Ctrl 向当前移动方向闪避。"
-				if id != WEAPON_ACTION_SLOT:
-					var details: Array = arts[id]
-					note = "伤害 %d · 冷却 %s 秒" % [int(details[3]), str(details[1])] if combat.equipped != Combat.Weapon.GUN else "按装备和场地结算 · 冷却 %s 秒" % str(details[1])
-					if id == Combat.Skill.BURST: note += " · 消耗 100 点爆发能量"
-					if id == Combat.Skill.CHARGED:
-						if combat.equipped != Combat.Weapon.GUN: note += " · 也可长按左键，松开释放"
-				_page_body.add_child(_heading(heading, ICONS[combat.equipped][i], 15))
-				_page_body.add_child(_paragraph(note, 13, Style.MUTED))
+		"craft":
+			_page_title.text = "物品合成"
+			if craft: _craft_items()
 		"help":
 			_page_title.text = "游戏帮助"
 			for line: String in [
-				"WASD 移动 · 鼠标转镜头 · 空格跳跃 · 按住 Shift 奔跑",
+				"WASD 移动 · 鼠标转镜头 · 空格跳跃 · 按住 Shift 奔跑 · B 蹲起",
+				"浅水可涉水，深水自动游泳。按住 Shift 加速，松开方向键原地浮水，靠近浅岸自动站起。",
+				"按住左键采集、砍树，靠近掉落物按 F 拾取。选中建材后按右键放置。",
+				"滚轮或 1–9 切换物品。I 打开背包，选中快捷栏格子后点击物品装入。",
+				"矿坑内按 T 返回安全地点，室外按 F7 建房。",
+				"U 合成木板、磨粉和烹饪。采集模式右键吃野果、面包或蛋派。",
+				"F7 户外建房，滚轮或 1–7 选件，R 转向。右键建造，左键拆除。先铺地板，再建墙和屋顶。",
+				"P 授权共建。房主在建房时按 F8 划拨四块木板，Shift + F8 收回余量。访客只能拆自己的构件。",
+				"水果店出售麦种与母鸡，可卖木材换港币。菜畦按 F 播种和收割，鸡舍按 F 放养、喂麦和收蛋。",
+				"N 切换采集。Tab / Shift+Tab 正反选敌，Esc 取消。持弓时点击场景只选敌或取消选择。",
+				"范围技移动鼠标瞄准，松开释放，按住半秒连放，右键取消。红色表示受阻。",
+				"E 朝鼠标位置普攻，优先命中该方向的敌人，无目标也可出招。",
+				"长按 E R T、1–5 或技能图标连放，松开停止。H 更换技能。",
+				"X、C 使用食物，按 I 设置两个战斗物品栏。生命和耐力全满时不消耗。",
+				"Q 循环切换武器 · F1 剑 · F2 法杖 · F3 弓箭 · Z 收起或拔出 · H 技能 · O 属性",
+				"V 或双击方向闪避 · 8 自动奔跑 · 0/9 转向 · 右键拖动转向 · 滚轮缩放",
+				"红弧指向来袭方向。弧线变金时按 V 或双击方向，精准闪避可恢复 15 点耐力。",
+				"从右下角宠物菜单选择伙伴。自动协战会攻击你交手的敌人，也可选择仅跟随。",
+				"脱战 5 秒自动背起武器，下一次攻击时自动拔出。属性页的戒指、上衣、裤子只改变战斗数值。",
+				"F11 选项 · K 马术 · F6 上下马或呼唤 · Home 营地返回 · P/Y 同游",
 				"驾驶时 W 前进 · S 倒车 · A/D 转向 · 空格刹车 · F 下车",
-				"枪械按住右键进入机瞄，松开回到肩后 · 按住左键连射，R 换弹",
-				"C 蹲下或起身 · X 收起或拔出武器 · Ctrl 闪避 · 近战轻点左键普攻，长按后松开蓄力攻击",
-				"武器库调整武器、等级与涂装。靶场靠近武器台按 F 试用，离场自动归还",
-				"Q 爆发 · E 战技 · 4 强击 · 1 主武器 · 2 副武器 · 3 近战",
+				"武器库调整武器、等级与涂装。靶场靠近武器台按 F 试用，离场自动归还。",
 				"F 交互或上下马 · 按住 Alt 显示鼠标",
-				"M 舆图 · L 任务 · B 背包 · K 术法 · F1 帮助",
-				"5 使用急救包 · F5 创建模式 · F6 局域网同游",
-				"J 庄园活动 · P 取景拍摄 · H 呼唤栗子 · Y 记录路线旗",
-				"G 标记视线中的猎物、线索或集合地 · 在舆图点选后按 G 分享",
-				"赛道分为三段，完成后在起点按 V 再跑 · 车馆可切换影子车",
+				"M 舆图 · L 任务 · - 帮助 · F5 创建模式 · P 局域网同游",
+				"J 庄园活动 · F4 取景拍摄 · F6 呼唤栗子 · F9 记录路线旗",
+				"G 标记选中的猎物或视线中的目标 · 7 接受目标 · 在舆图点选后按 G 分享",
+				"赛道分为三段，完成后在起点按 F10 再跑 · 车馆可切换影子车",
 			]:
 				_page_body.add_child(_paragraph(line, 15))
+
+func _bar_selector(parent:Container,node_name:String) -> OptionButton:
+	var choice:=OptionButton.new()
+	choice.name=node_name
+	choice.mouse_default_cursor_shape=CURSOR_POINTING_HAND
+	choice.size_flags_horizontal=SIZE_EXPAND_FILL
+	choice.custom_minimum_size.y=36
+	choice.add_theme_font_size_override("font_size",14)
+	choice.get_popup().add_theme_font_size_override("font_size",15)
+	Style.hud_button_skin(choice)
+	parent.add_child(choice)
+	return choice
+
+func _bag_items() -> void:
+	_page_body.add_child(_heading("战斗物品", "medicine", 16))
+	var food:=HBoxContainer.new()
+	food.add_theme_constant_override("separation",GAP)
+	_page_body.add_child(food)
+	var selected:=craft.quick_items()
+	for i in Combat.ITEM_KEYS.size():
+		var key:=String.chr(Combat.ITEM_KEYS[i])
+		var choice:=_bar_selector(food,"QuickChoice"+key)
+		for id:String in Craft.QUICK_ITEMS:
+			choice.add_item("%s　%s × %d　生命 +%d"%[key,Craft.NAMES[id],craft.count(id),Craft.FOOD_HEAL[id]])
+		choice.select(Craft.QUICK_ITEMS.find(selected[i]))
+		choice.item_selected.connect(func(index:int): quick_item_assigned.emit(i,Craft.QUICK_ITEMS[index]))
+	_page_body.add_child(_paragraph("每份还可恢复 30 耐力。选择另一格的食物可互换位置。",14,Style.MUTED))
+	var title := _heading("采集快捷栏", "bag", 16)
+	title.add_child(_shortcut("合成物品", "U", "", page_requested.emit.bind("craft")))
+	_page_body.add_child(title)
+	_page_body.add_child(_paragraph("先选一个格子，再点下方物品装入。选择徒手可清空该格。", 14, Style.MUTED))
+	var slots := craft.hotbar()
+	var strip := _slot_row(slot_requested.emit)
+	strip.name = "BagHotbar"
+	_page_body.add_child(strip)
+	for i in slots.size():
+		var slot := strip.get_child(i) as HotbarSlot
+		slot.show_item(slots[i], craft.count(slots[i]), i == _selected_slot)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", GAP)
+	grid.add_theme_constant_override("v_separation", GAP)
+	_page_body.add_child(grid)
+	for id: String in Craft.NAMES:
+		var total := craft.count(id)
+		if total <= 0 and not id.is_empty(): continue
+		var caption: String = Craft.NAMES[id]
+		if not id.is_empty(): caption += "  × %d" % total
+		var entry := button(caption, "", _assign_item.bind(id))
+		entry.name = "BagItem_" + id
+		entry.size_flags_horizontal = SIZE_EXPAND_FILL
+		entry.custom_minimum_size = Vector2(154, 40)
+		entry.icon = HotbarSlot.art(id)
+		entry.add_theme_constant_override("icon_max_width", 26)
+		Style.hud_button_skin(entry, slots[_selected_slot] == id)
+		grid.add_child(entry)
+
+func _assign_item(item: String) -> void:
+	slot_assigned.emit(_selected_slot, item)
+
+func _craft_items() -> void:
+	_page_body.add_child(_paragraph("选中木镐挖矿或斧头砍树，按住左键采集，靠近后按 F 拾取。", 14))
+	_page_body.add_child(_paragraph("材料显示持有量 / 所需量。合成后打开背包，即可装入快捷栏。", 14, Style.MUTED))
+	for id: String in Craft.RECIPES:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var icon_view := TextureRect.new()
+		icon_view.custom_minimum_size = Vector2(36, 36)
+		icon_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_view.texture = HotbarSlot.art(id)
+		row.add_child(icon_view)
+		var info := _column(3)
+		info.size_flags_horizontal = SIZE_EXPAND_FILL
+		row.add_child(info)
+		var amount := int(Craft.YIELDS.get(id, 1))
+		var caption := "%s × %d　·　持有 %d" % [Craft.NAMES[id], amount, craft.count(id)]
+		info.add_child(label(caption, 15, Style.PAPER))
+		var ingredients := HBoxContainer.new()
+		ingredients.add_theme_constant_override("separation", 14)
+		info.add_child(ingredients)
+		for material: String in Craft.RECIPES[id]:
+			var have := craft.count(material)
+			var need: int = Craft.RECIPES[id][material]
+			var cost := "%s %d / %d" % [Craft.NAMES[material], have, need]
+			ingredients.add_child(label(cost, 13, Style.JADE if have >= need else Color("ffab99")))
+		var available := craft.can_craft(id)
+		var make := button("合成" if available else "无法合成", "", recipe_requested.emit.bind(id))
+		make.name = "Craft_" + id
+		make.disabled = not available
+		make.custom_minimum_size.x = 98
+		Style.hud_button_skin(make, available)
+		row.add_child(make)
+		_page_body.add_child(_card(row, Vector2(12, 8)))
 
 func _resource(parent: HBoxContainer, caption: String, readout: Label, fill: Color) -> ProgressBar:
 	var stack := _column(3)
@@ -1019,29 +1300,56 @@ func _glyph(id: String, tint: Color, extent: int) -> TextureRect:
 	glyph.modulate = tint
 	return glyph
 
-func _build_armory_page() -> void:
+var _skill_choice:=Combat.SKILL_KEYS.find(KEY_R)
+
+func _build_skills_page(combat:Combat) -> void:
+	_page_title.text="技能"
+	var tabs:=HBoxContainer.new()
+	tabs.add_theme_constant_override("separation",GAP)
+	_page_body.add_child(tabs)
+	for i in Combat.TITLES.size():
+		var title:String=Combat.TITLES[i]+(" · 已装备" if i==combat.equipped else "")
+		var tab:=_shortcut(title,"","",_preview_skills.bind(i,combat),i==browse_slot)
+		tab.name="SkillTab"+str(i)
+		tabs.add_child(tab)
+	var reset:=_shortcut("恢复默认","","",bar_reset.emit)
+	reset.name="ResetSkills"
+	reset.disabled=combat.bar_order==Combat.BAR_ORDER
+	reset.size_flags_horizontal=SIZE_SHRINK_END
+	reset.custom_minimum_size.x=100
+	tabs.add_child(reset)
+	preload("res://games/princess/estate_skill_picker.gd").render(self,combat,_skill_choice,_skill_loadout.bind(combat))
+
+func _preview_skills(index:int,combat:Combat) -> void:
+	browse_slot=index
+	refresh_page("skills",null,false,combat)
+
+func _skill_loadout(index:int,combat:Combat) -> void:
+	_skill_choice=index
+	refresh_page("skills",null,false,combat)
+
+func _build_armory_page(combat:Combat) -> void:
 	_page_title.text="庄园武器库"
 	var tabs:=HBoxContainer.new()
 	_page_body.add_child(tabs)
 	for i in Armory.SLOTS.size():
-		tabs.add_child(_shortcut(Armory.LABELS[i],"","",_browse_weapon.bind(i,armory.selection(i)),i==browse_slot))
+		tabs.add_child(_shortcut(Armory.LABELS[i],"","",_browse_weapon.bind(i,armory.selection(i),combat),i==browse_slot))
 	var list:=OptionButton.new()
 	for id: String in Armory.SLOTS[browse_slot]:
-		list.add_item(Armory.title(id)+(" · 已装备" if armory.selection(browse_slot)==id else ""))
+		list.add_item(Armory.title(id)+(" · 已装备" if active_slot==browse_slot else ""))
 	list.select(Armory.SLOTS[browse_slot].find(browse_id))
-	list.item_selected.connect(func(index: int): _browse_weapon(browse_slot,Armory.SLOTS[browse_slot][index]))
+	list.item_selected.connect(func(index: int): _browse_weapon(browse_slot,Armory.SLOTS[browse_slot][index],combat))
 	_page_body.add_child(list)
 	var rank:=armory.level(browse_id)
-	var blade:=browse_slot==2
-	var stats: Dictionary=Armory.BLADES[browse_id] if blade else Armory.Guns.PROFILES[browse_id]
-	var damage:=armory.pve_damage(browse_id,Armory.boosted(int(stats.damage if blade else Armory.FIELD_DAMAGE[browse_id]),rank))
-	var reach:=float(stats.reach if blade else Armory.REACH[browse_id])
+	var stats: Dictionary=Armory.BLADES[browse_id]
+	var damage:=combat.gear.damage(armory.pve_damage(browse_id,Armory.boosted(int(stats.damage),rank)))
+	var reach:=float(stats.reach)
 	var summary:="Lv.%d　伤害 %d　距离 %.1f 米　间隔 %.2f 秒"%[rank,damage,reach,stats.interval]
-	if not blade: summary+="　弹量 %d"%int(stats.capacity)
 	_page_body.add_child(_paragraph(summary,14,Style.PAPER))
+	_page_body.add_child(_shortcut("配置技能","H","skills",page_requested.emit.bind("skills"),false,true))
 	var actions:=HBoxContainer.new()
 	_page_body.add_child(actions)
-	actions.add_child(_shortcut("装备到"+Armory.LABELS[browse_slot],"","weapon",armory_action.emit.bind("equip",browse_id,"")))
+	actions.add_child(_shortcut("装备"+Armory.title(browse_id),"","weapon",armory_action.emit.bind("equip",browse_id,"")))
 	var upgrade:=_shortcut("已满级" if rank==Armory.MAX_LEVEL else "升级 · %d 训练点"%(rank*2),"","",armory_action.emit.bind("upgrade",browse_id,""))
 	upgrade.disabled=rank>=Armory.MAX_LEVEL or armory.credits()<rank*2
 	actions.add_child(upgrade)
@@ -1068,16 +1376,13 @@ func _build_armory_page() -> void:
 		var skin:=_shortcut(caption,"","",armory_action.emit.bind("paint",browse_id,key),active)
 		skin.disabled=not owned or active
 		_page_body.add_child(skin)
-	_page_body.add_child(_shortcut("返回背包","B","backpack",page_requested.emit.bind("bag")))
+	_page_body.add_child(_shortcut("返回背包","I","backpack",page_requested.emit.bind("bag")))
 
-func _browse_weapon(slot: int,id: String) -> void:
+func _browse_weapon(slot: int,id: String,combat:Combat) -> void:
 	browse_slot=slot
 	browse_id=id
-	page_requested.emit("armory")
+	refresh_page("armory",null,false,combat)
 
-func firearm_name() -> String:
-	var id: String=armory.selection(1) if active_slot==1 else armory.selection(0)
-	return Armory.title(id)
 
 func _keycap(key: String, tint := Style.PAPER) -> Label:
 	var text := label(key, 13, tint)

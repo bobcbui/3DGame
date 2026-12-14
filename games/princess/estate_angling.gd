@@ -222,7 +222,7 @@ func stop(message: String="") -> void:
 	if bobber: bobber.hide()
 	if line: line.hide()
 	if was_active:
-		game._equip(game.combat.equipped)
+		game._sync_weapon_visibility()
 		if not message.is_empty(): note(message)
 
 func status() -> String:

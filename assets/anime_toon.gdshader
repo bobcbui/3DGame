@@ -536,10 +536,31 @@ void light() {
         float sun = smoothstep(0.20, 0.82, band * ATTENUATION);
         gain = mix(gain, sunlit_skin_gain, sun);
         if (illustrated && outdoor_fabric) {
+            // The world uses a constant ambient colour. Shape its missing sky
+            // lobe with the world up axis, so the jaw stays in a cooler half
+            // tone while the forehead, nose and upper cheeks turn into light.
+            float up = dot(NORMAL, VIEW_MATRIX[1].xyz);
+            float crown = smoothstep(-.72, .68, up);
+            vec3 sky = mix(vec3(.91,.73,.92), vec3(1.,.93,.92), crown);
+            // Preserve the shadow cast by the fringe on the sunward cheek.
+            float wrap = (.065 + .115 * crown + .025 * facing)
+                       * mix(1., .46, smoothstep(-.28, .55, incidence));
+            float key = dot(LIGHT_COLOR, vec3(.21,.72,.07)) / PI;
+            DIFFUSE_LIGHT += sky * wrap * min(key,.70) * (1. - smoothstep(.01,.55,band*ATTENUATION));
             // Leave colour headroom for the sky and warm fill under midday sun.
-            // Keep the same light response in shade and under moonlight.
-            float bright = smoothstep(0.38, 0.95, dot(LIGHT_COLOR, vec3(.21,.72,.07)) / PI);
+            float bright = smoothstep(0.38, 0.95, key);
             gain *= 1.0 - 0.46 * bright * sun;
+        }
+    }
+    if (illustrated && outdoor_fabric && LIGHT_IS_DIRECTIONAL && (iris_material || hair_card)) {
+        // Protect the lightest painted values. Let the overlay catchlight
+        // remain the only white accent in a sunlit iris.
+        float peak = max(ALBEDO.r, max(ALBEDO.g, ALBEDO.b));
+        float sun = smoothstep(.18, .64, dot(LIGHT_COLOR, vec3(.21,.72,.07)) / PI);
+        gain *= 1. - (iris_material ? .55 : .77) * smoothstep(.48, .98, peak) * sun;
+        if (iris_material) {
+            float shade = 1. - smoothstep(.0,.59,band*ATTENUATION);
+            DIFFUSE_LIGHT += LIGHT_COLOR / PI * (.21 * shade);
         }
     }
     vec3 light_energy = LIGHT_COLOR * ATTENUATION * gain / PI;

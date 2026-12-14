@@ -1,6 +1,9 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
+// Optional sky bounce for backlit animals. Packed coats keep their original response.
+uniform bool sky_fill = false;
+
 // U follows each sculpted part from root to tip. Integer bands identify the
 // authored coat panel. V wraps the part; its seam sits on the right flank.
 float oval_mark(vec2 d) {
@@ -51,6 +54,16 @@ void fragment() {
 		float ridge = (1.0-smoothstep(.008,.065,abs(arch-.34))) * fade;
 		float shine = (1.0-smoothstep(.02,.14,abs(arch-.25))) * fade;
 		coat = coat*(1.0-.25*ridge) + vec3(.045,.096,.070)*shine;
+	}
+	if (sky_fill) {
+		float edge = 1.-clamp(dot(NORMAL,VIEW),0.,1.);
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL,0.)).y;
+		float light = smoothstep(-.27,.46,up);
+		float rim = smoothstep(.39,.86,edge)*(.2+.8*light);
+		// Warm undercoat and a cool edge along the brow, ears and back.
+		vec3 wash = sqrt(max(coat,vec3(0.)));
+		EMISSION = wash*(.095+.17*light)*vec3(1.,.93,1.) + vec3(.135,.21,.29)*rim;
+		coat *= 1.-.18*light;
 	}
 	ALBEDO = coat;
 	// Fur scatters across its silhouette, feathers carry a satin band and

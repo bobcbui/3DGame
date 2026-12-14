@@ -5,6 +5,12 @@ const Registry := preload("res://scripts/game_registry.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const CURRENT := "avatar://current"
 const SHARED := "公共角色与装扮"
+const SHARED_GROUPS := {
+	"res://assets/vehicles": "公共载具",
+	"res://assets/landscape": "公共地景",
+	"res://assets/creatures": "公共生物",
+	"res://assets/props": "公共道具",
+}
 const TITLES := {
 	"market_roof":"星渡街市歇山顶",
 	"Victoria_Rubin": "维多利亚", "Rosewatch_Adventurer": "王城男性角色", "Sendagaya_Shino": "千驮谷筱",
@@ -34,6 +40,7 @@ const TITLES := {
 }
 var entries: Dictionary[String, Dictionary] = {}
 var _last_resource: Resource
+var _moved: Dictionary[String, String] = {}
 var _titles := TITLES.duplicate()
 
 func _init() -> void:
@@ -46,6 +53,8 @@ func _init() -> void:
 	for entry in Registry.discover(true):
 		var base := entry.resource_path.get_base_dir()
 		var group := entry.title
+		for former: String in entry.moved_models:
+			_moved[base.path_join(former)] = entry.moved_models[former]
 		if ResourceLoader.list_directory(base).has("assets/"):
 			_scan(base.path_join("assets"), group)
 		var provider := base.path_join("model_assets.gd")
@@ -58,7 +67,7 @@ func _scan(folder: String, group: String) -> void:
 	for filename in files:
 		var path := folder.path_join(filename.trim_suffix("/"))
 		if filename.ends_with("/"):
-			_scan(path, group)
+			_scan(path, SHARED_GROUPS.get(path, group))
 			continue
 		var ext := path.get_extension().to_lower()
 		if ext in ["glb", "gltf", "fbx", "dae", "obj", "mesh", "blend", "tscn", "scn"]:
@@ -86,10 +95,19 @@ func _record(id: String, path: String, stem: String, group: String, kind: String
 		title += " · " + ("筱" if library.ends_with("shino") else "维多利亚")
 	entries[id] = {"id": id, "title": title, "group": group, "kind": kind, "path": path, "item": item}
 
+## Resolve a previously copied ID, including a part in a moved MeshLibrary.
+## Keep a single searchable row and always copy the up-to-date ID.
+func canonical_id(id: String) -> String:
+	var base := id.get_slice("#", 0)
+	if not _moved.has(base): return id
+	return _moved[base] + id.substr(base.length())
+
+
 func release_preview_resource() -> void:
 	_last_resource = null
 
 func instantiate_model(id: String, profile: Dictionary, parent: Node3D) -> Node3D:
+	id = canonical_id(id)
 	if not entries.has(id):
 		return null
 	if id == CURRENT:
@@ -126,4 +144,3 @@ func instantiate_model(id: String, profile: Dictionary, parent: Node3D) -> Node3
 		parent.add_child(surface)
 		return surface
 	return null
-

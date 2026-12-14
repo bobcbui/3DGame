@@ -64,7 +64,7 @@ func build(game, index: int) -> void:
 		_ring(radius,Vector3(0,.012,0),tint.darkened(.35))
 	_ring(1.54,PORTAL-BASE+Vector3.UP*1.56,tint,true)
 	Decor.light(self,PORTAL-BASE+Vector3.UP*1.41,tint,2.1,5)
-	world._placard(self,"返回地表",PORTAL-BASE+Vector3.UP*3.72,tint,11.0)
+	world._placard(self,"返回地表",PORTAL-BASE+Vector3.UP*3.72,tint,11.0).visibility_range_begin=3.5
 
 func _ring(radius: float,at: Vector3,tint: Color,upright:=false) -> void:
 	var ring:=MeshInstance3D.new()
@@ -78,6 +78,14 @@ func _ring(radius: float,at: Vector3,tint: Color,upright:=false) -> void:
 	paint.emission_enabled=true
 	paint.emission=tint
 	paint.emission_energy_multiplier=1.6 if upright else .43
+	if upright:
+		# The default shoulder orbit starts inside the arch. Fade per pixel
+		# so a nearby arc never fills the screen while crossing the portal.
+		paint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.distance_fade_mode=BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		paint.distance_fade_min_distance=2.7
+		paint.distance_fade_max_distance=4.6
+		ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh.material=paint
 	ring.mesh=mesh
 	ring.position=at

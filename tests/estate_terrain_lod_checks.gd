@@ -59,10 +59,38 @@ func verify() -> void:
 	assert(not stream.tiles[key].has_meta(Stream.SKYLINE))
 	assert(stream.tiles[key].mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]==full[Mesh.ARRAY_VERTEX])
 	_check_late_planting(stream)
+	await _check_stream_pacing(stream,distance)
 	stream.free()
 	print("TERRAIN_LOD_OK full=",Stream._walking.coords.size()," distant=",vertices.size(),
 		" samples=",Stream._walking.taps.size(),"/",Stream._skyline.taps.size()," rim=",rim.size())
 	quit()
+
+func _check_stream_pacing(stream: Stream, point: Vector2) -> void:
+	stream.remote_floors([])
+	stream.follow(point,true,true)
+	stream.follow_player(point)
+	var remaining := stream.queue.size()
+	assert(remaining>0 and not stream.needs_floor.has(stream.queue.front()))
+	for i in 6: stream.follow_player(point)
+	assert(stream.queue.size()==remaining)
+	# A guest arriving on the very same frame must still receive a floor.
+	var visitor := point+Vector2(32*Stream.TILE,0)
+	stream.remote_floors([Vector3(visitor.x,0,visitor.y)])
+	stream.follow_player(point)
+	assert(stream.tiles[Stream.key_for(visitor)].has_node("Floor"))
+	stream.remote_floors([])
+	stream.plan(point)
+	var pending := stream.queue.size()
+	var key:=stream.queue.front() as Vector2i
+	for i in 64:
+		await process_frame
+		stream.follow_player(point)
+		if stream.queue.size()<pending: break
+	assert(stream.queue.size()<pending)
+	var phased: Array=stream.tiles[key].mesh.surface_get_arrays(0)
+	var reference:=stream._mesh(key).surface_get_arrays(0)
+	assert(phased[Mesh.ARRAY_VERTEX]==reference[Mesh.ARRAY_VERTEX])
+	assert(phased[Mesh.ARRAY_NORMAL]==reference[Mesh.ARRAY_NORMAL])
 
 func _check_grove(stream: Stream,key: Vector2i,base_indices: PackedInt32Array) -> void:
 	# Repeated splits in one cell, a seam cell and an exact diagonal. A fresh

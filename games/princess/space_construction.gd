@@ -5,7 +5,7 @@ const Inventory := preload("res://scripts/space_inventory.gd")
 const Estate := preload("res://games/princess/princess_world.gd")
 const PROPS := {
 	Inventory.PERSONAL_SWORD: {"asset": preload("res://games/princess/assets/royal_sword.glb"), "radius": .39, "height": 1.16},
-	Inventory.CRYSTAL_CARBINE: {"asset": preload("res://games/shooter/assets/models/carbine.scn"), "radius": .4, "height": .52},
+	Inventory.CRYSTAL_CARBINE: {"asset": preload("res://games/cultivation/assets/models/relic_firefly_staff.glb"), "radius": .4, "height": .52},
 	Inventory.SETTEE: {"asset": preload("res://games/princess/assets/lakeside_settee.glb"), "radius": .95, "height": 1.1},
 	Inventory.DESK: {"asset": preload("res://games/princess/assets/lakeside_desk.glb"), "radius": .84, "height": .9},
 	Inventory.TROPHY: {"asset": preload("res://games/princess/assets/lakeside_trophy.glb"), "radius": .38, "height": .8},
@@ -125,10 +125,10 @@ func apply_snapshot(saved: Dictionary) -> void:
 			model.name = "Placement_" + id
 			var prop: Dictionary = PROPS[row.item]
 			if row.item==Inventory.CRYSTAL_CARBINE:
-				var rifle:=preload("res://games/shooter/shooter_weapon_model.gd").make("crystal_carbine")
-				rifle.rotation=Vector3(.18,PI*.5,0)
-				rifle.position.y=1.14
-				model.add_child(rifle)
+				var staff: Node3D = prop.asset.instantiate()
+				staff.rotation.z=.22
+				staff.position.y=1.14
+				model.add_child(staff)
 			else:
 				var asset:=Estate.Landmark.place(model,prop.asset,Vector3.ZERO)
 				if row.item==Inventory.PERSONAL_SWORD:

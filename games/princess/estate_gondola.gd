@@ -101,7 +101,7 @@ func step(game,delta: float) -> void:
 	var landing := board(bank)-forward(bank)*1.49+Vector3.UP*.075
 	game._walk_to(landing,heading(1-bank))
 	game._last_safe = landing
-	game.weapon_hand.visible = not game.holstered
+	game._sync_weapon_visibility()
 	game._note("已抵达"+NAMES[bank])
 
 func status() -> String:

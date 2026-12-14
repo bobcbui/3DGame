@@ -24,6 +24,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	await _spawn_game()
+	while game.is_loading() or game.room==null: await process_frame
 	if role == "host":
 		await host_flow()
 	elif role == "builder":
@@ -116,7 +117,7 @@ func host_flow() -> void:
 	assert(tiger and tiger.level==18 and game.player.position.distance_to(tiger.position)>900)
 	await wait_until(func():
 		var gear:=game._visitors[guest].skeleton.get_node_or_null("RoyalWeaponGrip") as BoneAttachment3D
-		return gear and gear.get_meta("item_id")=="carbine" and gear.bone_name=="J_Bip_C_Chest","访客的训练枪收在背上")
+		return gear and gear.get_meta("item_id")=="bow" and gear.bone_name=="J_Bip_C_Chest","访客的弓箭收在背上")
 	_mark("host_saw_crag")
 	await wait_until(func(): return tiger.health<tiger.maximum and tiger.participants.has(guest),"房主结算远端访客的白虎命中")
 	_mark("host_crag_hit",str(tiger.health))
@@ -191,6 +192,7 @@ func host_flow() -> void:
 	game.room.leave()
 	game.free()
 	await _spawn_game()
+	while game.is_loading() or game.room==null: await process_frame
 	assert(game.inventory.data.refunds.has(placed))
 	assert(game.room.host(port).is_empty())
 	_mark("reopened", placed)
@@ -235,7 +237,7 @@ func guest_flow() -> void:
 		var actor: Array=game.room.positions.get(stable_id,[])
 		return actor.size()>2 and Vector2(actor[0].x,actor[0].z).distance_to(crag_approach)<5.0,
 		"白虎试射前等待位置同步")
-	game._equip(Game.Weapon.GUN)
+	game._equip(Game.Weapon.BOW)
 	game._set_holstered(true)
 	var tiger_id:=game.activities.herds.TIGER_ID
 	await wait_until(func(): return is_instance_valid(game.activities.animal(tiger_id)),"访客独自在白石崖找到常驻白虎")
@@ -248,7 +250,7 @@ func guest_flow() -> void:
 	game._hit({"position":tiger.position,"collider":tiger},24)
 	await wait_marker("host_crag_hit")
 	await wait_until(func(): return tiger.health==int(_read("host_crag_hit")),"白虎血量在两端一致")
-	game._equip(Game.Weapon.GUN)
+	game._equip(Game.Weapon.BOW)
 	var move_approach:=original+Vector2(2,1)
 	game._walk_to(game.estate.ground(move_approach)+Vector3.UP*.05)
 	await create_timer(.4).timeout
@@ -410,7 +412,7 @@ func clear_pack() -> void:
 	var bank: Vector2=Game.Estate.Trails.TRAILS[0][-1]
 	game._walk_to(game.estate.ground(bank+Vector2(2,3))+Vector3.UP*.07)
 	await create_timer(.37).timeout
-	game._select_firearm("carbine")
+	game._equip(Game.Weapon.BOW)
 	for animal: Node3D in game.activities._wolves.values():
 		for skill in [Game.Skill.CHARGED,Game.Skill.NORMAL,Game.Skill.TECHNIQUE]:
 			if not is_instance_valid(animal) or animal not in game._wildlings: break
@@ -590,7 +592,7 @@ func boss_host(guest: String) -> void:
 	game._walk_to(game.estate.ground(Game.Estate.Trails.TRAILS[3][-1]+Vector2(4,7))+Vector3.UP*.06)
 	assert(game.activities.hunt_active)
 	var boss=game._wildlings.filter(func(n): return n.kind==6)[0]
-	game._select_firearm("carbine")
+	game._equip(Game.Weapon.BOW)
 	game.combat.active_skill=Game.Skill.CHARGED
 	game._hit({"position":boss.position,"collider":boss},47)
 	for attempt in 18:

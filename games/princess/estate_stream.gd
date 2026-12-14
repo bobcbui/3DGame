@@ -16,13 +16,17 @@ const DECOR_RADIUS := 6
 const DETAIL_RADIUS := 2
 const FULL_RADIUS := DETAIL_RADIUS+1
 const SKYLINE := &"skyline_grid"
+const SAMPLE_BUDGET_USEC := 4800
 static var _quay_water_detail := Rect2(Survey.Harbor.moon_street+Vector2(-38,-25),Vector2(78,89))
 static var _headwater_detail := Rect2(Survey.Harbor.moon_street+Vector2(75,8),Vector2(54,30))
+signal terrain_ready(tile: MeshInstance3D, key: Vector2i)
 var tiles := {}
 var needs_floor := {}
 var queue: Array[Vector2i] = []
 var center := Vector2i(999,999)
 var peers := {}
+var _stream_frame := -1
+var _sampling: HeightPatch
 var ground_material := ShaderMaterial.new()
 var atlas_water := ShaderMaterial.new()
 var meadow: Meadow
@@ -65,6 +69,7 @@ func plan(p: Vector2) -> void:
 	var at := key_for(p)
 	if center != at:
 		center = at
+		_sampling = null
 		var desired := {}
 		needs_floor.clear()
 		queue.clear()
@@ -117,6 +122,8 @@ func reset_world() -> void:
 	queue.clear()
 	needs_floor.clear()
 	peers.clear()
+	_stream_frame = -1
+	_sampling = null
 	center = Vector2i.MAX
 	if meadow: meadow.reset_world()
 
@@ -130,13 +137,27 @@ func set_roads(segments: Array) -> void:
 	_ensure_meadow()
 	meadow.set_roads(segments)
 
+func follow_player(p: Vector2) -> void:
+	# Several physics ticks and a presence update can share one drawn frame.
+	# Don't pay for another scenery batch on each catch-up tick.
+	_advance(p,false,Engine.get_process_frames())
+
 func follow(p: Vector2, immediate := false, warm := false) -> void:
+	# Landing, preloading and capture tools can advance explicitly between frames.
+	_advance(p,immediate or warm,-1)
+
+func _advance(p: Vector2, landing: bool, frame: int) -> void:
 	plan(p)
-	var until := Time.get_ticks_usec()+2400
+	var floors_only := frame >= 0 and frame == _stream_frame
+	var until := Time.get_ticks_usec()+(SAMPLE_BUDGET_USEC if frame >= 0 else 2400)
 	while not queue.is_empty():
 		var k := queue.front() as Vector2i
+		if floors_only and not needs_floor.has(k): break
 		if Time.get_ticks_usec()>until:
-			if not (immediate or warm) or maxi(absi(k.x-center.x),absi(k.y-center.y))>FLOOR_RADIUS: break
+			if not landing or maxi(absi(k.x-center.x),absi(k.y-center.y))>FLOOR_RADIUS: break
+		if frame >= 0:
+			_stream_frame = frame
+			if not needs_floor.has(k) and not _prepare_heights(k,until): break
 		queue.pop_front()
 		_load(k)
 	_ensure_meadow()
@@ -203,6 +224,8 @@ func _load(key: Vector2i, landmark := false) -> void:
 		# later. Retain its samples and only split faces that need support.
 		var arrays := tile.mesh.surface_get_arrays(0)
 		if _fit_roots(arrays,roots): tile.mesh = _surface(arrays)
+	if not tile.has_meta(SKYLINE):
+		terrain_ready.emit(tile,key)
 	var old := tile.get_node_or_null("Floor")
 	if needs_floor.has(key) and old == null:
 		var floor_body := StaticBody3D.new()
@@ -298,14 +321,47 @@ static var _walking := GridLayout.new(1)
 const SKYLINE_STEP := 4
 static var _skyline := GridLayout.new(SKYLINE_STEP)
 
-# Resolve the plan in global grid coordinates before emitting vertices.
+# One pending surface at a time. Never publish a partial mesh or defer a floor.
+class HeightPatch:
+	var layout: GridLayout
+	var origin: Vector2
+	var heights := PackedFloat32Array()
+	var cursor := 0
+
+	func _init(grid: GridLayout, base: Vector2) -> void:
+		layout = grid
+		origin = base
+		heights.resize(GridLayout.STRIDE*GridLayout.STRIDE)
+
+	func advance(until := 0) -> bool:
+		while cursor < layout.taps.size():
+			var stop := mini(cursor+32,layout.taps.size())
+			for i in range(cursor,stop):
+				var coord := layout.taps[i]
+				heights[GridLayout.address(coord)] = Survey.grid_height(origin+Vector2(coord)*Survey.CELL)
+			cursor = stop
+			if until and Time.get_ticks_usec() >= until: return false
+		return true
+
+func _prepare_heights(key: Vector2i, until: int) -> bool:
+	var far := maxi(absi(key.x-center.x),absi(key.y-center.y)) > FULL_RADIUS
+	var tile: MeshInstance3D = tiles.get(key)
+	if tile and (far or not tile.has_meta(SKYLINE)): return true
+	var layout := _skyline if far else _walking
+	var origin := Vector2(key*TILE)
+	if not _sampling or _sampling.origin != origin or _sampling.layout != layout:
+		_sampling = HeightPatch.new(layout,origin)
+	return _sampling.advance(until)
+
 # Full tiles, coarse rims, physics and the local map share these samples.
 func _height_patch(layout: GridLayout, origin: Vector2) -> PackedFloat32Array:
-	var heights := PackedFloat32Array()
-	heights.resize(GridLayout.STRIDE*GridLayout.STRIDE)
-	for coord in layout.taps:
-		heights[GridLayout.address(coord)] = Survey.grid_height(origin+Vector2(coord)*Survey.CELL)
-	return heights
+	var patch := _sampling
+	if patch and patch.origin == origin and patch.layout == layout:
+		_sampling = null
+	else:
+		patch = HeightPatch.new(layout,origin)
+	patch.advance()
+	return patch.heights
 
 
 func _mesh(key: Vector2i, distant := false, roots := PackedVector3Array()) -> ArrayMesh:
@@ -521,7 +577,9 @@ func _decorate(tile: MeshInstance3D,key: Vector2i,distant_tile: bool,roots: Pack
 		if i%5==1:
 			var size:=rng.randf_range(.85,2.0)
 			var yaw := rng.randf_range(0.0,TAU)
-			if distant_tile: continue
+			# These clusters are decorative only. Keep the launch clearing
+			# readable without changing the random sequence for actual trees.
+			if distant_tile or p.distance_squared_to(Survey.WHITE_CRAG)<16.*16.: continue
 			stones.append(Field.stone_placement(offset,Survey.floor_at(p),normal,yaw,size))
 		elif i%3==0:
 			var flower_size:=rng.randf_range(.82,1.2)

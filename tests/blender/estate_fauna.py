@@ -261,7 +261,7 @@ def mammal_leg(s,front,h,z,x,fur,dark,bulk,hoof,low=False):
     joint()
 
 
-def mammal(k,fur,belly,dark):
+def mammal(k,fur,belly,dark,*,leg=None,ear=None,brush=None):
     hare=k==10
     hedgehog=k==14
     cat=k in (16,33,41)
@@ -323,6 +323,9 @@ def mammal(k,fur,belly,dark):
            (0,face_y,nose+.03,r*.42,r*.42)],fur,belly=belly,sides=19,cuts=4,nap=-.052)
     for s in SIDES:
         for front in (True,False):
+            if leg:
+                leg(s,front)
+                continue
             mammal_leg(s,front,h,ln*(.538 if front else -.672),w*.66,fur,dark,
                        bulk*(1.43 if hare and not front else 1.),sheep or hog,hare or hedgehog or slim)
 
@@ -345,7 +348,10 @@ def mammal(k,fur,belly,dark):
            skull(0,-drop-.174,length*.969,width*.83,.069)],belly,belly,sides=12,cuts=3)
     for s in SIDES:
         ear_h=.458 if hare else .122 if slim or hedgehog else .163 if bear else .243 if pointed else .201
-        if not sheep:
+        if ear:
+            ear(s)
+            joint("Head")
+        elif not sheep:
             plume(s,(r*.469,face_y+r*.477,nose-.036),.11 if pointed or hog else .084,
                   ear_h,.098 if bear else .084, fur,
                   inside="a06556",round_tip=hare or bear or slim or hedgehog)
@@ -395,8 +401,11 @@ def mammal(k,fur,belly,dark):
             for s in SIDES:
                 oval((s*r*.102,low+.004,end+r*.112),(.066*r,.04*r,.042*r),"170f18",finish="Eye",n=9)
                 if cat or fox or slim or hare:
+                    # The narrow fox muzzle tapers before the whisker roots.
+                    # Start them beneath its surface, keeping the tips intact.
+                    root = r*width - (.011 if k==11 else 0.)
                     for j in range(3):
-                        sweep([(s*r*width,low-.018,end-.034,.0024),
+                        sweep([(s*root,low-.018,end-.034,.0024),
                                (s*r*.866,low-.031+j*.017,end-.042,.0012),
                                (s*r*1.41,low-.064+j*.041,end-.095,.0004)],
                               MILK,SNOW,axis=1,sides=5,cuts=2)
@@ -419,7 +428,9 @@ def mammal(k,fur,belly,dark):
                       .105 if k==40 else .065,fur,belly if bear else GOLD if k==37 else dark)
     if k==41: wings((0,.79,.21),dark,belly,GOLD,1.3)
     joint("Tail",(0,h,-ln*.76))
-    if fox:
+    if brush:
+        brush()
+    elif fox:
         count=4 if k==46 else 0
         for i in range(-count,count+1):
             a=i*.39
@@ -814,17 +825,56 @@ SPECIES = [
 
 def build(k):
     name, palette = SPECIES[k-10]
+    if name == "amber_fox":
+        if (DEST / "amber_fox.glb").is_file():
+            print("FAUNA_SKIP 11 amber_fox - rebuild with tests/blender/estate_amber_fox.py", flush=True)
+        else:
+            from estate_amber_fox import build as build_fox
+            build_fox()
+        return
+    if name == "parasol":
+        if (DEST / "parasol.glb").is_file():
+            print("FAUNA_SKIP 15 parasol - rebuild with tests/blender/estate_parasol.py", flush=True)
+        else:
+            from estate_parasol import build as build_parasol
+            build_parasol()
+        return
+    if name == "pond_turtle":
+        if (DEST / "pond_turtle.glb").is_file():
+            print("FAUNA_SKIP 20 pond_turtle - rebuild with tests/blender/estate_pond_turtle.py", flush=True)
+        else:
+            from estate_pond_turtle import build as build_turtle
+            build_turtle()
+        return
+    if name == "star_moth":
+        if (DEST / "star_moth.glb").is_file():
+            print("FAUNA_SKIP 21 star_moth - rebuild with tests/blender/estate_star_moth.py", flush=True)
+        else:
+            from estate_star_moth import build as build_moth
+            build_moth()
+        return
+    if name == "moon_owl":
+        if (DEST / "moon_owl.glb").is_file():
+            print("FAUNA_SKIP 22 moon_owl - rebuild with tests/blender/estate_moon_owl.py", flush=True)
+        else:
+            from estate_moon_owl import build as build_owl
+            build_owl()
+        return
+    family = mammal
+    if k in (29,31,44): family=bird
+    if k in (18,25,26,27,43): family=marsh
+    if k in (12,13,19,24,35,36,38,39): family=arthropod
+    if k in (15,42): family=grove
+    if k in (34,45,47): family=sky
+    export_beast(k, name, lambda: family(k,*palette.split()))
+
+
+def export_beast(k, name, sculpt):
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
     parts.clear()
     joint()
-    family = mammal
-    if k in (22,29,31,44): family=bird
-    if k in (18,20,25,26,27,43): family=marsh
-    if k in (12,13,19,21,24,35,36,38,39): family=arthropod
-    if k in (15,42): family=grove
-    if k in (34,45,47): family=sky
-    family(k,*palette.split())
+    sculpt()
     root=pivot("Wildling")
     for part, buf in parts.items():
         buf.emit(root,part)

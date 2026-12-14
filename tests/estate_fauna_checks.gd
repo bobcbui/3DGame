@@ -6,13 +6,15 @@ const Herds := preload("res://games/princess/estate_herds.gd")
 const Store := preload("res://scripts/space_inventory.gd")
 
 func _initialize() -> void:
+	# An assertion stops the deferred verification before its final quit().
+	create_timer(15.,true,false,true).timeout.connect(func(): quit(1))
 	verify.call_deferred()
 
 func verify_herds() -> void:
 	var store:=Store.new()
 	var herds:=Herds.new()
 	herds.setup(store)
-	assert(herds.habitats.size()==47)
+	assert(herds.habitats.size()==55)
 	for kind in Catalog.SPECIES.size():
 		if kind in [6,Catalog.ELDER,Catalog.NINE_TAILS,Catalog.WYRM]: continue
 		assert(herds.habitats.has(kind),Catalog.SPECIES[kind][0])
@@ -69,7 +71,20 @@ func verify() -> void:
 				beast.health=1 if rage else beast.maximum
 				beast.recovery=0
 				assert(pattern.step(beast,target,true,.1)==0)
-				assert(pattern.visible and pattern.covers(target) and not beast.combat_hint().is_empty())
+				assert(pattern.visible and pattern.covers(target),row[0])
+				assert(beast.warmup==pattern.windup and beast.warmup>0.,row[0])
+				var title:String=pattern.NAMES[pattern.move]
+				if pattern.move==Catalog.Move.RING and pattern.covers(beast.position):
+					title="近身震荡"
+				assert(not title.is_empty() and pattern.tier==Catalog.tier(kind),row[0])
+				assert(pattern.move_title()==title,row[0])
+				# Vault bosses have a separate cast bar. The same cast in
+				# the field must still show its name beside the target.
+				if pattern.tier==Catalog.Tier.BOSS:
+					assert(beast.combat_hint().is_empty(),row[0])
+					beast.in_vault=false
+				assert(title in beast.combat_hint(),row[0])
+				beast.in_vault=true
 				assert(pattern.step(beast,target+Vector3.RIGHT*20.,true,1.6)==0)
 				assert(not pattern.visible)
 				beast.recovery=0
@@ -81,6 +96,10 @@ func verify() -> void:
 				assert(not pattern.covers(beast.position+Vector3.RIGHT*1.80))
 				assert(pattern.covers(beast.position+Vector3.RIGHT*1.86))
 				assert(not pattern.covers(beast.position+Vector3.RIGHT*9.))
+				if pattern.move==Catalog.Move.RING:
+					assert(pattern.move_title()=="外环震荡")
+					pattern.cast(beast.position,target,false,true,true)
+					assert(pattern.covers(beast.position) and pattern.move_title()=="近身震荡")
 			beast.recovery=0.
 			pattern.step(beast,target,true,.05)
 			assert(pattern.step(beast,target,false,.05)==0 and not pattern.visible)
@@ -102,6 +121,6 @@ func verify() -> void:
 	fox.attack.target = hero
 	fox.warmup = .07
 	assert(fox.attack.motion(fox,Vector3.BACK*5).length()<.001)
-	assert(tiers==[32,11,8])
+	assert(tiers==[38,13,8])
 	print("ESTATE_FAUNA_OK ",tiers)
 	quit()

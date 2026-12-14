@@ -54,6 +54,9 @@ func setup(outdoors: Environment, sunlight: DirectionalLight3D, surfaces: Array[
 	environment.fog_enabled = true
 	environment.fog_sky_affect = 0.0
 	sun.directional_shadow_max_distance = 95.0
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_split_1 = .085
+	sun.shadow_normal_bias = 1.35
 	moon.name = "Moonlight"
 	moon.light_color = Color("adcbff")
 	moon.shadow_opacity = .84
@@ -92,15 +95,15 @@ func apply(hour: float, observer: Vector3) -> void:
 	var strength := 1.0 - smoothstep(-.14, .25, altitude)
 	sun.basis = Basis.looking_at(-direction, Vector3.UP)
 	moon.basis = Basis.looking_at(-moon_direction, Vector3.UP)
-	sun.light_energy = .71 * smoothstep(-.27, .49, altitude)
+	sun.light_energy = .71 * smoothstep(-.32, .42, altitude)
 	sun.light_color = Color("ffbb8d").lerp(Color("fff0d3"), smoothstep(.0, .6, altitude))
-	moon.light_energy = .43 * (1.0 - smoothstep(-.43, -.03, altitude))
+	moon.light_energy = .25 * (1.0 - smoothstep(-.43, -.03, altitude))
 	sun.visible = sun.light_energy > .001
 	moon.visible = moon.light_energy > .001
 	sun.shadow_enabled = altitude > .025
 	moon.shadow_enabled = altitude < -.12
 	environment.ambient_light_color = Color("8baff2").lerp(Color("ded8cc"), daylight).lerp(Color("ead3c8"), twilight * .72)
-	environment.ambient_light_energy = lerpf(.37, .48, daylight) + .25 * twilight
+	environment.ambient_light_energy = lerpf(.28, .48, daylight) + .34 * twilight
 	environment.fog_light_color = Color("5789c5").lerp(Color("a5c4dc"), daylight).lerp(Color("d39f99"), twilight * .60)
 	environment.fog_density = lerpf(.00068, .00032, daylight)
 	if not is_equal_approx(daylight, _sky_daylight):

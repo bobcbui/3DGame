@@ -30,7 +30,7 @@ func begin(which: String) -> void:
 	lesson=which
 	traces=0
 	if which=="recall":
-		note("下马后走开 5 至 20 米，按 H 吹哨等栗子走来")
+		note("下马后走开 5 至 20 米，按 F6 吹哨等栗子走来")
 	else:
 		game.hud._waypoints[0]=PRACTICE[0]
 		note("骑上栗子，依次辨认两组爪印")
@@ -53,7 +53,7 @@ func whistle() -> void:
 		return
 	var distance:=here().distance_to(horse_point())
 	if not skills.get("recall",false) and (lesson!="recall" or distance<5 or distance>20):
-		note("在马场练习听哨，和栗子拉开 5 至 20 米再按 H")
+		note("在马场练习听哨，和栗子拉开 5 至 20 米再按 F6")
 		return
 	if distance<1.8:
 		note("栗子就在身旁")
@@ -163,7 +163,7 @@ func panel() -> void:
 		if skills.get(entry[0],false): paragraph("已学会 · "+entry[1])
 		else: action("练习"+entry[1],begin.bind(entry[0]),near)
 	if not near: action("前往马场",navigate.bind(SCHOOL,"马术训练场"))
-	if skills.get("recall",false) or lesson=="recall": action("吹哨唤回 · H",func(): game._show(""); whistle(),ride()==0)
+	if skills.get("recall",false) or lesson=="recall": action("吹哨唤回 · F6",func(): game._show(""); whistle(),ride()==0)
 
 func _change_cloth() -> void:
 	if game.inventory.count(game.Inventory.TIGER_CLOTH)==0: return
@@ -173,6 +173,6 @@ func _change_cloth() -> void:
 
 func status() -> String:
 	if calling: return "栗子正在赶来 · %d 米" % roundi(here().distance_to(horse_point()))
-	if lesson=="recall": return "听哨课 · 下马走开 5 至 20 米，按 H"
+	if lesson=="recall": return "听哨课 · 下马走开 5 至 20 米，按 F6"
 	if lesson=="scent": return "辨迹课 · 骑近训练爪印 %d / 2" % traces
 	return ""

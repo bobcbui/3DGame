@@ -65,7 +65,7 @@ func begin(title: String,mode: int,replace: String) -> void:
 		picked=id
 		editing=false
 		game._show("")
-		note("已立起点旗 · "+TYPES[mode]+"经过想记录的地点按 Y")
+		note("已立起点旗 · "+TYPES[mode]+"经过想记录的地点按 F9")
 
 func add_gate(finish: bool) -> void:
 	if not host_world() or draft.is_empty() or draft.sealed: return
@@ -198,7 +198,7 @@ func status() -> String:
 	var row: Dictionary=standings.get(local_id(),{})
 	if not row.is_empty(): return "%s · 第 %d / %d 旗 · %d 米" % [row.name,row.index,row.total,roundi(here().distance_to(point(row.point)))]
 	if host_world() and not draft.is_empty():
-		return "回起点试跑 · J 路线" if draft.sealed else "路线记录中 · Y 加旗 · J 设置终点"
+		return "回起点试跑 · J 路线" if draft.sealed else "路线记录中 · F9 加旗 · J 设置终点"
 	return ""
 
 func panel() -> void:
@@ -212,7 +212,7 @@ func panel() -> void:
 			action("导航到试跑起点",navigate.bind(point(draft.gates[0]),"试跑起点"))
 			action("开始试跑",request_start.bind(str(draft.id),int(draft.revision),true),ride()==int(draft.mode) and here().distance_to(point(draft.gates[0]))<6 and not runs.has(local_id()))
 		else:
-			action("在此加一面途中旗 · Y",add_gate.bind(false))
+			action("在此加一面途中旗 · F9",add_gate.bind(false))
 			action("在此设终点",add_gate.bind(true))
 		action("放弃本次草稿",func():
 			cancel(local_id())

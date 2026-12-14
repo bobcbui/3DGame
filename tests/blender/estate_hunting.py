@@ -10,23 +10,24 @@ sys.path.insert(0, str(Path(__file__).parent))
 import princess_estate as art
 from princess_estate import box, loft, ellipse, mat, pivot, join_group
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
-ivory=mat("Winter ivory","eee8d9",.82)
-ink=mat("Blue charcoal","303342",.78)
-cream=mat("Vanilla guard hair","ffefdb",.84)
-copper=mat("Nose velvet","a47274",.65)
-teal=mat("Glacier iris","85dbd8",.27,.06,.15)
+ivory=mat("Winter ivory","cccdd1",.88)
+ink=mat("Blue charcoal","293449",.82)
+cream=mat("Vanilla guard hair","d6d0c9",.88)
+copper=mat("Nose velvet","754855",.77)
+teal=mat("Glacier iris","26bfc6",.39,.04,.29)
 light=mat("Eye catchlight","fff6da",.22,0,.50)
-lip=mat("Warm lip seam","41383b",.54)
-ear_fur=mat("Smoke ear fur","554c51",.83)
-eye_rim=mat("Walnut eye liner","342d30",.49)
-iris_top=mat("Deep glacial iris","287379",.32)
-iris_lower=mat("Sea glass iris","a6d8bd",.29)
-pupil=mat("Slate pupil","172b31",.23)
-ear_lining=mat("Warm inner ear","c89d96",.88)
-fur_shadow=mat("Cheek undercoat","d7c9b6",.90)
+lip=mat("Warm lip seam","352737",.74)
+ear_fur=mat("Smoke ear fur","34384b",.87)
+eye_rim=mat("Walnut eye liner","201c2b",.71)
+iris_top=mat("Deep glacial iris","144867",.46)
+iris_lower=mat("Sea glass iris","98fbda",.3,0,.23)
+pupil=mat("Slate pupil","0d1626",.42)
+ear_lining=mat("Warm inner ear","b48981",.88)
+fur_shadow=mat("Cheek undercoat","9197ab",.90)
 
 def pigment(area):
     w,h=768,384
@@ -34,41 +35,64 @@ def pigment(area):
     def smooth(lo,hi,t):
         a=np.clip((t-lo)/(hi-lo),0,1)
         return a*a*(3-2*a)
+    # Brush strokes have a broad root, a sharp tip and a fixed, sub-texel feather.
+    def stroke(distance,half_width):
+        return 1-smooth(half_width-.002,half_width+.003,np.abs(distance))
+    bands=np.zeros_like(u)
     if area=="Flanks":
         side=np.abs(v-.5)*2
-        wave=u*12.5+.45*np.sin(25*u)+.52*np.sin(5.6*side+u*11)+.19*np.sin(u*22+side*8)
-        taper=1-smooth(.45,.94,side+.13*np.sin(18*u))
-        width=(.115+.069*np.sin(u*22)**2)*(.35+.65*taper)
-        bands=(1-smooth(width-.015,width+.02,np.abs((wave+.5)%1-.5)))*taper
-        fork=1-smooth(.039,.063,np.abs((wave+.20+side*.39+.5)%1-.5))
-        bands=np.maximum(bands,fork*smooth(.12,.26,side)*(1-smooth(.38,.61,side))*(.5+.5*np.sin(17*u))**3)
-        warm=.12+.44*side
+        # Follow the haunch, ribs and shoulder. End before the cylindrical UV poles.
+        for root,length,bend,width in [
+                (.116,.58,.028,.016),(.181,.389,.025,.026),(.265,.53,.039,.023),
+                (.34,.69,.063,.022),(.413,.61,.042,.024),(.485,.73,.015,.023),
+                (.562,.51,-.022,.019),(.625,.61,-.044,.027),(.705,.37,-.021,.026),
+                (.793,.54,-.047,.032),(.854,.41,-.015,.018)]:
+            t=side/length
+            path=root+bend*(.62*np.sin(t*math.pi)-.43*t*t)
+            taper=1-smooth(.33,1,t)
+            bands=np.maximum(bands,stroke(u-path,width*.83*taper)*smooth(0,.13,taper))
+        for root,bend,length in [(.315,.026,.45),(.472,-.040,.6),(.636,.043,.56),(.795,.052,.48)]:
+            t=(side-.21)/(length-.21)
+            bands=np.maximum(bands,stroke(u-root-bend*t,.009*(1-t))*smooth(0,.2,t)*(1-smooth(.84,1,t)))
+        warm=.09+.28*side
     elif area=="Mask":
         temple=2*np.abs(u-.5)
-        bands=np.zeros_like(u)
-        for y,start,end,curl,width in ((.45,.11,.72,-.03,.022),(.54,.22,.8,.083,.022),
-                    (.68,.19,.84,.065,.030),(.78,.05,.67,.065,.026),(.865,.018,.63,.020,.022)):
-            reach=smooth(start,start+.095,temple)*(1-smooth(end-.11,end,temple))
-            path=y+curl*np.sin(temple*7)-.04*temple
-            bands=np.maximum(bands,reach*(1-smooth(.004,width*reach+.010,np.abs(v-path))))
-        forehead=(1-smooth(.006,.031,temple+.012*np.sin(v*30)))*smooth(.64,.70,v)*(1-smooth(.86,.91,v))
-        bands=np.maximum(bands,forehead)
-        warm=.11+.48*(1-v)
+        # Three swept bars share a central blade, echoing the king mark on a tiger.
+        for level,reach,arc,width in [(.664,.191,.042,.018),(.746,.235,.041,.022),(.821,.29,.023,.023)]:
+            t=temple/reach
+            breadth=width*(1-.27*np.sin(t*math.pi))*(1-smooth(.49,1,t))
+            bands=np.maximum(bands,stroke(v-level-arc*t*t,breadth)*(1-smooth(.94,1,t)))
+        spine=smooth(.60,.70,v)*(1-smooth(.806,.878,v))
+        bands=np.maximum(bands,stroke(temple,.032*spine)*spine)
+        for level,start,end,arc,width in [(.385,.16,.67,.075,.029),(.487,.245,.81,.062,.026),
+                (.593,.205,.87,.046,.04),(.699,.212,.74,.047,.031),(.803,.298,.60,.034,.028)]:
+            t=(temple-start)/(end-start)
+            path=level+arc*np.sin(4.2*t)-.115*t*t
+            reach=smooth(0,.35,t)*(1-smooth(.48,1,t))
+            bands=np.maximum(bands,stroke(v-path,width*reach)*smooth(0,.12,reach))
+        t=(.61-v)/.147
+        tear=.119+.051*t*t-.012*np.sin(t*math.pi)
+        bands=np.maximum(bands,stroke(temple-tear,.014*(1-smooth(.34,.97,t)))*smooth(0,.23,t)*(1-smooth(.81,1,t)))
+        warm=.15+.37*(1-v)
     else:
-        wave=v*4.5+.27*np.sin(u*math.tau)+.1*np.sin(u*math.tau*2+v*3)
-        bands=(1-smooth(.09,.14,np.abs((wave+.5)%1-.5)))*smooth(.16,.4,v)*(1-smooth(.78,1.,v))
+        wave=v*4.5+.19*np.sin(u*math.tau)+.12*np.sin(u*math.tau*2+v*3)
+        taper=smooth(.06,.81,np.cos(u*math.tau*2)*.5+.5)
+        width=(.015+.113*taper)*smooth(.13,.51,v)
+        bands=(1-smooth(width-.007,width+.012,np.abs((wave+.5)%1-.5)))*smooth(.16,.39,v)*(1-smooth(.75,.86,v))
         warm=.22+.34*(1-v)
-    noise=np.random.default_rng(742).normal(0,.008,u.shape)
-    white=np.array([.879,.881,.875])+warm[:,:,None]*np.array([.098,.053,-.021])
-    dark=np.array([.155,.172,.213])+(.024*np.sin(11*u))[:,:,None]
+    noise=np.random.default_rng(742).normal(0,.004,u.shape)
+    white=np.array([.735,.758,.8])+warm[:,:,None]*np.array([.108,.063,.002])
+    dark=np.array([.129,.17,.239])+(.023*np.sin(11*u))[:,:,None]
     # Paint forms that still read in open shade, with a short directional guard-hair grain.
     if area=="Flanks":
-        shade=.085*np.exp(-((side-.52)/.18)**2)+.047*np.cos(u*math.tau*2.1)**2
+        shade=.102*np.exp(-((side-.48)/.18)**2)+.057*np.cos(u*math.tau*2.1)**2
     elif area=="Mask":
-        shade=.19*(1-smooth(.27,.69,v))+.08*np.exp(-((temple-.24)/.13)**2-((v-.59)/.065)**2)
+        shade=.135*(1-smooth(.27,.69,v))+.17*np.exp(-((temple-.20)/.13)**2-((v-.6)/.062)**2)
+        shade+=.19*(1-smooth(.035,.153,temple))*(1-smooth(.58,.699,v))
+        shade-=.11*np.exp(-((temple-.22)/.108)**2-((v-.676)/.055)**2)
     else:
         shade=.12*(1-smooth(.08,.49,v))+.085*np.sin(u*math.tau)**2
-    grain=.011*np.sin(1520*u+18*np.sin(v*101)+3*np.sin(u*38))+.014*np.sin(112*v+3*np.sin(u*54))
+    grain=.004*np.sin(620*u+11*np.sin(v*70)+3*np.sin(u*38))+.005*np.sin(72*v+3*np.sin(u*54))
     rgb=(white+(dark-white)*bands[:,:,None])*(1-shade[:,:,None])+(noise+grain)[:,:,None]
     # Blender treats the pixels on this generated sRGB image as encoded colour.
     pixels=np.ones((h,w,4),dtype=np.float32)
@@ -113,40 +137,60 @@ def soften(ob,step,budget):
         bpy.ops.object.modifier_apply(modifier=modifier.name)
     for poly in ob.data.polygons: poly.use_smooth=True
 
-def eye(side):
-    # The iris and lid follow the slanted plane of the eye socket.
-    center=Vector((side*.200,1.589,1.385))
-    n=Vector((side*.50,.12,.86)).normalized()
-    horizontal=Vector((side*.86,.15,-.50)).normalized()
-    vertical=Vector((0,1,0))
-    vertical=(vertical-n*n.dot(vertical)-horizontal*horizontal.dot(vertical)).normalized()
-    def local(h,v,d):
-        return tuple(center+horizontal*h+vertical*v+n*d)
-    def lens(name,w,h,depth,forward,material):
-        verts=[art.point(*local(0,0,forward+depth))]
-        rings,count=5,32
+def surface(tree,origin,normal):
+    hit=tree.ray_cast(art.point(*(origin+normal*.38)),art.point(*-normal),.84)[0]
+    if hit is None:
+        raise ValueError("Facial feature falls outside the remeshed skull")
+    return Vector((hit.x,hit.z,-hit.y))
+
+def eye(side,tree):
+    # Project every layer along one socket normal so the far eye stays seated in profile.
+    center=Vector((side*.18,1.578,1.372))
+    n=Vector((side*.51,.088,.86)).normalized()
+    horizontal=Vector((side*.86,.267,-.53)).normalized()
+    vertical=(n.cross(horizontal)*side).normalized()
+    def local(x,y,d):
+        p=surface(tree,center+horizontal*x+vertical*y,n)
+        bulge=.012*max(0,1-(x/.103)**2-(y/.054)**2)
+        return tuple(p+n*(d+bulge))
+    def lens(name,width,height,d,paint,pinch=0,offset=0):
+        verts=[art.point(*local(offset,0,d))]
+        rings,count=4,24
         for i in range(1,rings+1):
             radius=i/rings
             for j in range(count):
                 c,s=math.cos(math.tau*j/count),math.sin(math.tau*j/count)
-                verts.append(art.point(*local(w*radius*c,h*radius*s*(1-.40*abs(c)),forward+depth*(1-radius*radius))))
+                verts.append(art.point(*local(offset+width*radius*c,height*radius*s*(1-pinch*abs(c)),d)))
         faces=[(0,1+j,1+(j+1)%count) for j in range(count)]
         for i in range(rings-1):
             a=1+i*count
             faces.extend((a+j,a+count+j,a+count+(j+1)%count,a+(j+1)%count) for j in range(count))
         if side<0: faces=[tuple(reversed(f)) for f in faces]
-        return art.mesh(name,verts,faces,material,True)
-    pieces=[lens("Almond socket",.094,.048,.024,0,eye_rim),
-            lens("Warm ivory of eye",.078,.037,.015,.014,cream),
-            lens("Teal limbal ring",.045,.039,.011,.023,iris_top),
-            lens("Glass iris",.036,.031,.007,.031,teal),
-            lens("Round tiger pupil",.0255,.027,.005,.036,pupil)]
-    for h,v,a,b,material in [(-.016,.016,.012,.009,light),(.018,-.016,.005,.004,iris_lower)]:
-        pos=local(h,v,.045)
-        pieces.append(ellipse("Reflected sky",pos,(a,b,a*.63),material,14))
-    upper=[(*local(w,h,d),r,r*.46) for w,h,d,r in [(-.088,-.004,.004,.005),(-.046,.031,.015,.012),
-             (.010,.044,.014,.013),(.063,.027,.009,.008),(.108,.013,-.006,.002)]]
-    pieces.append(loft("Upper eyelid",upper,eye_rim,12))
+        return art.mesh(name,verts,faces,paint,True)
+    pieces=[lens("Almond socket",.102,.051,.003,eye_rim,.48),
+            lens("Teal limbal ring",.084,.041,.006,iris_top,.47,-.003),
+            lens("Glass iris",.052,.036,.010,teal,.16,-.01),
+            lens("Round tiger pupil",.023,.032,.013,pupil,0,-.01)]
+    for h,v,a,b,material in [(-.01-side*.014,.012,.009,.008,light),(.012,-.018,.007,.004,iris_lower)]:
+        pieces.append(ellipse("Reflected sky",local(h,v,.017),(a,b,a*.71),material,10))
+    upper=[(*local(w,h,.006),r,r*.55) for w,h,r in [
+        (-.099,-.009,.004),(-.072,.011,.011),(-.026,.032,.017),(.010,.038,.018),
+        (.058,.031,.013),(.093,.018,.008),(.124,.01,.002)]]
+    pieces.append(loft("Upper eyelid",upper,eye_rim,10))
+    return pieces
+
+def crest(tree):
+    # A low, kite-cut inset in the natural dark forehead stripe. Reuse the iris palette.
+    normal=Vector((0,.52,.85)).normalized()
+    def point(x,y,d):
+        pos=surface(tree,Vector((x,y,1.365)),normal)
+        return art.point(*(pos+normal*d))
+    pieces=[]
+    for w,h,d,paints in [(.046,.062,.004,[ink]*4),(.032,.048,.015,[teal,iris_top,teal,iris_lower])]:
+        vertices=[point(0,1.721+h,d),point(-w,1.721,d),point(0,1.721-h,d),
+                  point(w,1.721,d),point(0,1.721,d+.016)]
+        for i,paint in enumerate(paints):
+            pieces.append(art.mesh("Ice vein",[vertices[4],vertices[i],vertices[(i+1)%4]],[(0,1,2)],paint))
     return pieces
 
 def tiger():
@@ -163,48 +207,52 @@ def tiger():
     torso.data.materials.clear()
     torso.data.materials.append(fur["Flanks"])
     headparts=[ellipse("Cranium",(0,1.535,1.11),(.345,.30,.318),ivory,28),
-               ellipse("Nasal bridge",(0,1.50,1.365),(.187,.188,.224),ivory,22)]
+               ellipse("Nasal bridge",(0,1.489,1.35),(.141,.189,.228),ivory,22)]
     for s in (-1,1): headparts.append(ellipse("Zygomatic arch",(s*.221,1.438,1.208),(.176,.205,.194),ivory,22))
     head=join_group("Striped brow and cheekbones",headparts)
     soften(head,.016,4800)
     unwrap(head,"Mask")
     head.data.materials.clear()
     head.data.materials.append(fur["Mask"])
+    skull=BVHTree.FromObject(head,bpy.context.evaluated_depsgraph_get())
     jaw=ellipse("Lower jaw",(0,1.298,1.421),(.172,.102,.160),cream,24)
     upper=[ellipse("Left muzzle",(-.088,1.389,1.475),(.138,.100,.146),cream,28),
            ellipse("Right muzzle",(.088,1.389,1.475),(.138,.100,.146),cream,28)]
     muzzle=join_group("Rounded whisker pads",upper)
     soften(muzzle,.009,2300)
-    parts=[head,jaw,muzzle,loft("Short philtrum",[(0,1.420,1.619,.011,.008),(0,1.390,1.608,.013,.008),
-            (0,1.358,1.605,.009,.007),(0,1.334,1.594,.007,.006)],lip,12)]
+    parts=[head,jaw,muzzle,*crest(skull),loft("Short philtrum",[(0,1.420,1.619,.010,.008),(0,1.390,1.608,.009,.008),
+            (0,1.358,1.605,.008,.007),(0,1.334,1.594,.007,.006)],lip,12)]
     for s in (-1,1):
         parts.append(loft("Curved lip",[(0,1.334,1.594,.006,.008),(s*.048,1.318,1.588,.007,.008),
                     (s*.108,1.307,1.543,.006,.007),(s*.168,1.331,1.520,.004,.006)],lip,12))
     for s in (-1,1):
-        for i in range(5):
-            x=s*(.255+.015*i)
-            parts.append(loft("Layered cheek fur",[(x,1.53-i*.018,1.22-i*.027,.064,.068),
-                (s*(.315+.016*i),1.433-i*.018,1.20-i*.029,.072,.082),
-                (s*(.343+.019*i),1.355-i*.020,1.16-i*.036,.042,.061),
-                (s*(.352+.019*i),1.295-i*.014,1.14-i*.048,.004,.006)],(cream,ivory,fur_shadow,ivory,cream)[i],16))
-        parts.extend(eye(s))
+        # Overlap the sweep of each tip with the root below. Shorter locks frame the jaw.
+        for i,(reach,fall,end) in enumerate([(.455,.049,1.002),(.445,.134,1.031),(.386,.151,1.072)]):
+            y=1.512-.067*i
+            parts.append(loft("Layered cheek fur",[(s*.272,y,1.277,.058,.062),
+                (s*(.354-.01*i),y-.021,1.191,.057,.068),
+                (s*(reach-.038),y-fall*.71,1.114,.031,.046),(s*reach,y-fall,end,.002,.003)],
+                ivory if i<2 else fur_shadow,14))
+        parts.extend(eye(s,skull))
         parts.extend([loft("Rounded ear leather",[(s*.221,1.690,1.016,.072,.054),(s*.240,1.765,1.015,.112,.058),
                     (s*.250,1.839,1.011,.095,.045),(s*.261,1.874,1.016,.057,.025),
                     (s*.266,1.883,1.016,.029,.013)],ear_fur,24),
-            ellipse("Ear ocellus",(s*.248,1.800,.966),(.055,.044,.012),cream,20),
-            ellipse("Ear lining",(s*.239,1.791,1.058),(.078,.064,.014),ear_lining,24),
-            loft("Inner ear tuft",[(s*.223,1.708,1.071,.048,.015),(s*.219,1.739,1.080,.037,.013),
-                 (s*.213,1.770,1.077,.012,.007)],ivory,16)])
+            ellipse("Ear ocellus",(s*.248,1.800,.966),(.055,.044,.012),cream,16),
+            ellipse("Ear lining",(s*.239,1.791,1.058),(.078,.064,.014),ear_lining,18),
+            loft("Inner ear tuft",[(s*.251,1.736,1.071,.052,.015),(s*.273,1.766,1.080,.032,.013),
+                 (s*.292,1.815,1.072,.004,.005)],ivory,12)])
         for j in range(6):
-            x=s*(.105+.033*(j%3))
-            y=1.389+.021*(j//3)
+            x=s*(.105+.032*(j%3)-.012*(j//3))
+            y=1.382+.017*(j//3)+.005*(j%3)
             z=1.475+.146*math.sqrt(max(.01,1-((abs(x)-.088)/.138)**2-((y-1.389)/.100)**2))+.004
-            parts.append(ellipse("Whisker pore",(x,y,z),(.007,.006,.005),ink,9))
+            parts.append(ellipse("Whisker pore",(x,y,z),(.005,.004,.004),ink,7))
             if j<3:
                 parts.append(loft("Curved whisker",[(x,y,z,.0038,.004),(s*(.25+.023*j),y+.013-.006*j,z+.026,.003,.0028),
                          (s*(.34+.032*j),y+.031-.016*j,z+.044,.002,.0018),(s*(.39+.034*j),y+.024-.029*j,z+.041,.0008,.0008)],cream,8))
-    parts.append(loft("Velvet triangular nose",[(0,1.428,1.588,.10,.038),(0,1.444,1.613,.095,.046),
-                      (0,1.435,1.638,.063,.032),(0,1.422,1.642,.024,.014)],copper,20))
+        parts.append(ellipse("Nostril",(s*.051,1.447,1.636),(.016,.009,.009),lip,12))
+    parts.append(loft("Velvet triangular nose",[(0,1.404,1.602,.016,.028),(0,1.423,1.602,.047,.042),
+                      (0,1.449,1.602,.093,.045),(0,1.466,1.602,.09,.033),
+                      (0,1.478,1.602,.058,.019),(0,1.483,1.602,.03,.01)],copper,24))
     join_group("Mask ears and whiskers",parts,pivot("TigerHead",(0,1.435,.92)))
     for s in (-1,1):
         for front in (False,True):
@@ -212,8 +260,11 @@ def tiger():
             x=s*(.275 if front else .285)
             knee=z+(.018 if front else .216)
             ankle=z+(.021 if front else -.125)
-            leg=loft("Muscle and hock",[(x*.9,1.31,z,.119,.146),(x,1.12,z,.162,.187),(x*1.03,.82,knee,.134,.15),
-                      (x*1.04,.59,knee,.095,.109),(x*1.06,.38,ankle,.087,.076),(x*1.07,.15,ankle+.023,.086,.083),
+            leg=loft("Muscle and hock",[(x*.72,1.31,z,.042,.072),(x*.84,1.23,z,.114,.144),
+                      (x*.98,1.12,z,.159,.182),(x*1.02,.978,(z+knee)*.45+z*.1,.158,.178),
+                      (x*1.03,.82,knee,.134,.15),(x*1.04,.64,knee,.098,.112),
+                      (x*1.04,.564,knee*.82+ankle*.18,.095,.109),(x*1.06,.42,knee*.14+ankle*.86,.086,.09),
+                      (x*1.06,.355,ankle,.087,.076),(x*1.07,.15,ankle+.023,.086,.083),
                       (x*1.07,.10,ankle+.062,.079,.076)],fur["Limbs"],22)
             unwrap(leg,"Limbs",(x,z))
             paw=ellipse("Wide velvet paw",(x*1.07,.110,ankle+.125),(.134,.109,.168),ivory,24)
@@ -252,4 +303,5 @@ def practice_rack():
     art.finish("estate_practice_rack")
 
 tiger()
-practice_rack()
+if "--tiger-only" not in sys.argv:
+    practice_rack()

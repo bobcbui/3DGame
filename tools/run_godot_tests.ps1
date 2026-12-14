@@ -8,6 +8,7 @@
 -ScriptArgs 传给 -- 后的游戏脚本，-GodotArgs 传给引擎。多项共用这些参数。
 -Mode Auto 为强制渲染和独立像素检查选择 Graphics。可选截图默认不启用，传入输出目录时启用。
 -SuccessPattern 是匹配单行日志的正则表达式，可覆盖脚本的默认成功标记。
+-StopOnScriptError 监听每项的 godot.log，脚本报错后最多等 1.5 秒再结束该项，继续下一项。默认关闭。
 默认在 build/godot-tests 下生成每次运行的 summary.json 和每项的三份日志。
 .EXAMPLE
 pwsh -File tools/run_godot_tests.ps1 -Tests character_dna_checks,estate_land_protection_checks -TimeoutSeconds 60
@@ -26,11 +27,13 @@ param(
     [Alias('TestArgs')][string[]]$ScriptArgs = @(),
     [string]$SuccessPattern,
     [string]$OutputRoot = "$PSScriptRoot/../build/godot-tests",
-    [switch]$List
+    [switch]$List,
+    [switch]$StopOnScriptError
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
+$scriptErrorPattern = '(SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed)'
 
 function Get-SuccessPattern([string]$Name, [string]$Source, [string]$Display) {
     if ($SuccessPattern) { return $SuccessPattern }
@@ -125,6 +128,56 @@ function Get-TestPlan([string]$Name) {
     [pscustomobject]@{ Test = $name; Mode = $display; RequiresGraphics = $policy -eq 'Required'; Expected = $expected }
 }
 
+function Wait-GodotExit([Diagnostics.Process]$Child, [string]$Log) {
+    $limit = $TimeoutSeconds * 1000
+    if (-not $StopOnScriptError) {
+        if (-not $Child.WaitForExit($limit)) { return 'timeout' }
+        return
+    }
+
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $reader = $null
+    $buffer = [char[]]::new(32768)
+    $partial = ''
+    try {
+        while ($clock.ElapsedMilliseconds -lt $limit) {
+            $remaining = [Math]::Max(0, $limit - [int]$clock.ElapsedMilliseconds)
+            if ($Child.WaitForExit([Math]::Min(500, $remaining))) { return }
+            if (-not $reader) {
+                if (-not [IO.File]::Exists($Log)) { continue }
+                try {
+                    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+                    $reader = [IO.StreamReader]::new([IO.File]::Open($Log,'Open','Read',$share))
+                } catch [IO.IOException], [UnauthorizedAccessException] {
+                    # The writer can still be opening its log. Keep the normal timeout.
+                    continue
+                }
+            }
+            # Keep one cursor. Read appended text in bounded blocks, preserving the
+            # prefix of any split line until its newline arrives.
+            while ($clock.ElapsedMilliseconds -lt $limit -and ($count = $reader.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $text = $partial + [string]::new($buffer, 0, $count)
+                $end = $text.LastIndexOf([char]10) + 1
+                $partial = $text.Substring($end, [Math]::Min(256, $text.Length - $end))
+                if ($end -and ($text.Substring(0, $end) -replace '\x1b\[[0-9;]*m','') -cmatch "(?m)^[ \t]*$scriptErrorPattern") {
+                    # Allow normal shutdown and the remaining backtrace to flush.
+                    $remaining = [Math]::Max(0, $limit - [int]$clock.ElapsedMilliseconds)
+                    if ($Child.WaitForExit([Math]::Min(1500, $remaining))) { return }
+                    if ($remaining -lt 1500) { return 'timeout' }
+                    return 'stopped-on-script-error'
+                }
+            }
+        }
+        return 'timeout'
+    } catch [IO.IOException], [UnauthorizedAccessException] {
+        # A lost log stream must not abort a healthy process.
+        $remaining = [Math]::Max(0, $limit - [int]$clock.ElapsedMilliseconds)
+        if (-not $Child.WaitForExit($remaining)) { return 'timeout' }
+    } finally {
+        if ($reader) { $reader.Dispose() }
+    }
+}
+
 function Invoke-GodotProcess($Plan, [string]$Folder, $Result) {
     $start = [Diagnostics.ProcessStartInfo]::new($Godot)
     $start.WorkingDirectory = $root
@@ -157,9 +210,10 @@ function Invoke-GodotProcess($Plan, [string]$Folder, $Result) {
         # Drain both pipes concurrently; Godot can fill stderr before it exits.
         $out = $child.StandardOutput.BaseStream.CopyToAsync($stdout)
         $err = $child.StandardError.BaseStream.CopyToAsync($stderr)
-        if (-not $child.WaitForExit($TimeoutSeconds * 1000)) {
-            $Result.Issues += 'timeout'
-            $child.Kill($true)
+        $reason = Wait-GodotExit $child "$Folder/godot.log"
+        if ($reason) {
+            $Result.Issues += $reason
+            if (-not $child.HasExited) { $child.Kill($true) }
             if (-not $child.WaitForExit(5000)) { throw 'Godot did not terminate' }
         }
         $Result.ExitCode = $child.ExitCode
@@ -177,7 +231,7 @@ function Invoke-GodotProcess($Plan, [string]$Folder, $Result) {
 function Read-GodotResult($Plan, [string]$Folder, $Result) {
     $passed = $false
     $diagnostics = @{
-        'script-error' = '^\s*(SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed)'
+        'script-error' = "^\s*$scriptErrorPattern"
         'engine-error' = '^\s*((USER |SHADER |FATAL )?ERROR:|FATAL:|.*crashed with signal)'
         'resource-leak' = 'leaked at exit|resources? still in use at exit|pages in use exist at exit|leaked instance:|RID.*leak'
     }

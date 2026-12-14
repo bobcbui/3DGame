@@ -47,7 +47,7 @@ func _ready() -> void:
 	lens.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	lens.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	lens.mouse_filter = MOUSE_FILTER_STOP
-	lens.mouse_default_cursor_shape = CURSOR_DRAG
+	lens.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	lens.gui_input.connect(_control)
 	var tip := Label.new()
 	tip.text = "拖动旋转     滚轮缩放     双击复位"

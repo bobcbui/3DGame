@@ -27,7 +27,7 @@ func toggle() -> void:
 	if viewing:
 		viewing=false
 		now_subject=""
-		game._equip(game.combat.equipped)
+		game._sync_weapon_visibility()
 		return
 	if game.indoors or ride()!=0 or game.building or game.outings.fish.active(): return
 	game._show("")
@@ -148,7 +148,7 @@ func panel() -> void:
 		show_print(shot)
 		if host_world(): action("挂进我的书房",hang.bind(shot))
 	action("标记观察地点",navigate.bind(World.Geo.DRINK if selected=="drink" else (World.Trails.BASK_BANK if selected=="bask" else World.Trails.WOLF_GROVE),"观察地点"))
-	if not game.indoors: action("举起相机 · P",toggle,ride()==0 and not viewing)
+	if not game.indoors: action("举起相机 · F4",toggle,ride()==0 and not viewing)
 	if not hanging.is_empty():
 		paragraph("书房墙上 · "+str(TITLES.get(hanging.get("subject"),"风景")))
 		if not host_world(): show_print(hanging)

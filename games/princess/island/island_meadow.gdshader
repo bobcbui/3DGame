@@ -4,6 +4,9 @@ render_mode world_vertex_coords, cull_disabled, specular_disabled;
 #include "res://engine/rendering/landscape/meadow_wind.gdshaderinc"
 uniform vec2 fade_range = vec2(14.,30.);
 uniform bool horizontal_press = false;
+uniform bool has_edits = false;
+uniform sampler2D edits : hint_default_black, filter_nearest, repeat_disable;
+uniform vec2 edit_origin;
 uniform vec3 footsteps = vec3(0., -100., 0.);
 varying vec3 paint;
 varying vec3 up;
@@ -14,6 +17,12 @@ void vertex() {
 	float tip = UV.y * UV.y;
 	float height = VERTEX.y - origin.y;
 	float fade = 1.0 - smoothstep(fade_range.x + INSTANCE_CUSTOM.g*6.0, fade_range.y, distance(CAMERA_POSITION_WORLD,origin));
+	if (has_edits) {
+		vec2 local_uv = (origin.xz-edit_origin)/96.;
+		if (all(greaterThanEqual(local_uv,vec2(0.))) && all(lessThan(local_uv,vec2(1.)))) {
+			fade *= 1.-textureLod(edits,local_uv,0.).r;
+		}
+	}
 	vec3 offset = origin - footsteps;
 	float press = 1.0 - smoothstep(.14, .64, horizontal_press ? length(offset.xz) : length(offset));
 	VERTEX.xz += tip * (vec2(.89, .46) * height * (.14 + .36 * gust) + offset.xz * press * .65);

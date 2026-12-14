@@ -52,6 +52,7 @@ var interior_map := ""
 var local_position := Vector2.ZERO
 var local_marks := PackedVector2Array()
 var _wildlife := PackedVector3Array()
+var _winding := PackedByteArray()
 var _chart_seed := -1
 var _local_chart: ImageTexture
 var _local_bounds := Rect2()
@@ -60,6 +61,7 @@ var _local_samples: Dictionary[Vector2i,Vector4] = {}
 func set_wildlife(live: Dictionary) -> void:
 	# Keep only a snapshot, so unloading a herd leaves no references to actors.
 	var next := PackedVector3Array()
+	var warnings:=PackedByteArray()
 	if not overview and not inside and not underground and interior_map.is_empty():
 		for id: int in live:
 			var beast = live[id]
@@ -69,7 +71,9 @@ func set_wildlife(live: Dictionary) -> void:
 			if point.distance_squared_to(at)>40.*40.: continue
 			point = point.snapped(Vector2.ONE*.2)
 			next.append(Vector3(point.x,point.y,Fauna.tier(beast.kind)))
-	if next!=_wildlife:
+			warnings.append(int(beast.warmup>0.))
+	if next!=_wildlife or warnings!=_winding:
+		_winding=warnings
 		_wildlife = next
 		queue_redraw()
 
@@ -82,7 +86,7 @@ func show_interior(kind: String, foot: Vector3, marks: PackedVector2Array) -> vo
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP if overview else MOUSE_FILTER_IGNORE
-	mouse_default_cursor_shape = CURSOR_DRAG if overview else CURSOR_ARROW
+	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	resized.connect(queue_redraw)
 
 func locate(world_point: Vector3, room: bool, yaw: float, upper := false, below := false) -> void:
@@ -358,19 +362,12 @@ func _update_local_chart(frame: Rect2) -> void:
 
 static func _sample_surface(point: Vector2) -> Vector4:
 	var h := Geo.grid_height(point)
-	var water := Atlas.water_kind(point)
-	var level := Atlas.water_level(point) if water!=Atlas.WATER_NONE else -INF
-	if Atlas.ORIGINAL_WATER.has_point(point) or Geo.TARN.grow(10.).has_point(point):
-		water = Atlas.WATER_LAKE
-		level = Geo.LAKE_LEVEL
-	elif Geo.river_surface_contains(point):
-		water = Atlas.WATER_RIVER
-		level = Geo.river_level(point.y)
-	elif Rect2(Geo.DRINK-Vector2(20.,15.5),Vector2(40.,31.)).has_point(point):
-		water = Atlas.WATER_LAKE
-		level = 2.50
+	var level:=Geo.surface_water(point)
 	var tint: Color
 	if h<level:
+		var water:=Atlas.water_kind(point)
+		if Geo.river_surface_contains(point): water=Atlas.WATER_RIVER
+		elif water==Atlas.WATER_NONE or Geo.TARN.grow(10.).has_point(point): water=Atlas.WATER_LAKE
 		tint = WATER_TINTS[water].lerp(Color("81d5c8"),.45*(1.-smoothstep(0.,2.,level-h)))
 		h = level
 	else:
@@ -401,7 +398,8 @@ func _draw_wildlife(frame: Rect2) -> void:
 	var safe := frame.grow(-7.)
 	var center := project(at)
 	var used := PackedVector2Array()
-	for marker in _wildlife:
+	for i in _wildlife.size():
+		var marker:=_wildlife[i]
 		var point := project(Vector2(marker.x,marker.y))
 		if not safe.has_point(point): continue
 		var p := _nearby_marker(center,point,used)
@@ -409,6 +407,8 @@ func _draw_wildlife(frame: Rect2) -> void:
 		used.append(p)
 		if p.distance_squared_to(point)>5.*5.:
 			draw_line(point,p,Style.INK,1.4,true)
+		if _winding[i]:
+			draw_arc(p,6.5,0,TAU,20,Color("ffe7ac"),1.8,true)
 		var tier := int(marker.z)
 		if tier==Fauna.Tier.COMMON:
 			draw_circle(p,4.,Style.INK,true,-1,true)

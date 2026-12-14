@@ -3,6 +3,9 @@ extends Resource
 
 const Lobby := preload("res://scripts/game_lobby.gd")
 
+## Relative former model paths mapped to canonical shared resources. These
+## are strings so a lobby card never causes a mesh or scene to load.
+@export var moved_models: Dictionary[String, String] = {}
 @export var lobby_script: Script
 @export var listed := true
 @export var lobby_order := 1000

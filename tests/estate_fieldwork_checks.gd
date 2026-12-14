@@ -107,7 +107,14 @@ func building() -> void:
 	id=game.construction.nearest(point,1.0)
 	var original:=game.construction.position_of(game.construction.rows[id])
 	game.room.submit("move",id,point+Vector2(3,0),.9,{"undoable":true})
-	game._undo_build()
+	var undo:=InputEventKey.new()
+	undo.physical_keycode=KEY_Z
+	undo.pressed=true
+	undo.ctrl_pressed=true
+	game._input(undo)
+	assert(game.construction.position_of(game.construction.rows[id])!=original)
+	undo.ctrl_pressed=false
+	game._input(undo)
 	assert(game.construction.position_of(game.construction.rows[id])==original)
 	game.room.submit("remove",id,point,0,{"undoable":true})
 	assert(not game.construction.rows.has(id))
@@ -150,7 +157,7 @@ func field_marks() -> void:
 
 func crossings() -> void:
 	var trails:=game.estate.trails
-	assert(trails.direction_at(Geo.FORK,Geo.CAMPS[2],0,true).contains("木桥"))
+	assert(trails.direction_at(Geo.FORK,Geo.CAMPS[2],0,true).contains("河谷石桥"))
 	assert(trails.direction_at(Geo.FORK,Geo.FORD,0,false).contains("浅渡"))
 	assert(trails.direction_at(Geo.FORK+Vector2(20,30),Geo.CAMPS[2],0,true)=="")
 	assert(not game.estate.drivable(Geo.FORD))
@@ -177,7 +184,7 @@ func crossings() -> void:
 		if game.player.position.x>Geo.BRIDGE.x+27: break
 		await physics_frame
 	key(KEY_W,false)
-	assert(on_deck and game.player.position.x>Geo.BRIDGE.x+27,"车辆应通过有实体桥面的河谷木桥")
+	assert(on_deck and game.player.position.x>Geo.BRIDGE.x+27,"车辆应通过有实体桥面的河谷石桥")
 	game.activities.leave_car(game)
 
 func laps() -> void:

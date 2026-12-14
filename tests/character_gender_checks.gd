@@ -79,12 +79,25 @@ func check() -> void:
 	assert(play._visitors[guest].settings.name=="澄月" and play.character.settings.gender=="male")
 	assert(play._visitors[guest].settings.hair_style == 9 and is_instance_valid(play._visitors[guest].hair_accessory.strands))
 	for appearance: Dictionary in [play.room.avatars[guest], recorded.male]:
-		play.character.build(appearance)
-		await physics_frame
+		if appearance.gender == "male":
+			play.sandbox.toggle()
+			play.sandbox.select(1)
+			assert(play.sandbox.hand.item == "pickaxe")
+		await _switch_body(play, appearance)
 		play._update_foot_contacts()
 		for index in play.foot_bones.size():
 			var side := "L" if index == 0 else "R"
 			assert(play.foot_bones[index] == play.character.skeleton.find_bone("J_Bip_%s_Foot" % side))
+	play.sandbox.toggle()
+	play._set_holstered(false)
+	await _switch_body(play,recorded.female.merged({"outfit_base":1}, true))
+	await _switch_body(play,recorded.female.merged({"outfit_base":0}, true))
+	await _switch_body(play,recorded.male)
+	var same_grip := play.weapon_hand
+	var same_arm := play._travel_arms[0]
+	play.character.build(recorded.male.merged(Profile.hair_choice("male", 4),true))
+	assert(play.weapon_hand == same_grip and play._travel_arms[0] == same_arm)
+	play._set_holstered(true)
 	var visitor := play._visitors[guest]
 	play.room.positions[guest].append(true)
 	play._update_visitors(.016)
@@ -100,6 +113,29 @@ func check() -> void:
 	DirAccess.remove_absolute(path)
 	print("CHARACTER_GENDER_OK legacy migration, both editors, fitted clothing, independent saves and in-game rig")
 	quit()
+
+func _switch_body(game: Game, appearance: Dictionary) -> void:
+	var previous: WeakRef = weakref(game.character.skeleton)
+	var stowed := game.holstered
+	var finish: String = game.weapon_hand.get_meta("finish")
+	var tool := game.sandbox.hand.item
+	game.character.build(appearance)
+	var skeleton := game.character.skeleton
+	assert(game.weapon_hand.get_parent() == skeleton and game.weapon_view.get_parent() == game.weapon_hand)
+	assert(game.holstered == stowed and game.weapon_hand.get_meta("finish") == finish)
+	assert(game.weapon_hand.bone_name == (Game.WeaponGrip.BACK if stowed else Game.WeaponGrip.HAND))
+	if not tool.is_empty():
+		assert(game.sandbox.hand.item == tool and game.sandbox.hand.grip.get_parent() == skeleton)
+		assert(game.character.motion._right_weapon == game.sandbox.hand.grip)
+	elif not stowed:
+		assert(game.character.motion._right_weapon == game.weapon_hand)
+	assert(not game._legs.is_empty() and not game._travel_arms.is_empty())
+	for part: MeshInstance3D in game._legs + game._travel_arms:
+		assert(part.get_node(part.skeleton) == skeleton)
+	await process_frame
+	await process_frame
+	assert(previous.get_ref() == null and is_instance_valid(game.weapon_hand))
+	game._refresh()
 
 func active_male_hair(avatar: MorphAvatar) -> int:
 	var variants := 0

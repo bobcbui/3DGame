@@ -44,8 +44,19 @@ func _run() -> void:
 	for resident in game.yunlan._residents:
 		assert(resident.rig.sculpted and not skeletons.has(resident.rig.skeleton))
 		skeletons.append(resident.rig.skeleton)
-	var skills := game.find_child("SkillHotbar", true, false) as HBoxContainer
-	assert(skills.is_visible_in_tree() and skills.get_child_count() == 5)
+	var items := game.find_child("ItemHotbar", true, false) as HBoxContainer
+	# The gathering bar is contextual. Use the same input path as the player
+	# and leave gathering mode before testing the normal movement controller.
+	assert(items and not items.is_visible_in_tree() and not game.sandbox.active)
+	var gather := InputEventKey.new()
+	gather.physical_keycode = KEY_N
+	gather.pressed = true
+	game._focused = true
+	game._sync_lock()
+	game._input(gather)
+	assert(game.sandbox.active and items.is_visible_in_tree() and items.get_child_count() == 9)
+	game._input(gather)
+	assert(not game.sandbox.active and not items.is_visible_in_tree())
 
 	# Simulate releasing the direction key while moving, then jumping in place.
 	game._locked = false

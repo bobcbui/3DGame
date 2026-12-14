@@ -1,9 +1,12 @@
 extends SceneTree
 ## Run with a graphics driver: godot --path . --script res://tools/render_estate_fauna.gd
+## Append -- portrait 11 to stage one species in build/estate-fauna/ without
+## replacing other species' custom portraits or writing to the live atlas.
 ## All portraits use the actual runtime actors and a review light rig.
 const Monster := preload("res://games/princess/princess_wildling.gd")
 const Fauna := Monster.Fauna
 const P := "res://build/estate-fauna/"
+const PORTRAITS := "res://games/princess/assets/fauna/portraits.webp"
 const VEC := Vector2i(960,660)
 var NAMES := Monster.SPECIES.map(func(r):return r[0])
 var ORDER := range(Monster.SPECIES.size())
@@ -91,6 +94,7 @@ func build_stage():
 
 func frame(monster: Monster, i: int):
 	var a:=deg_to_rad(float([35,-36,26,-28][i%4]))
+	if i==Fauna.AMBER_FOX: a=deg_to_rad(-48.)
 	if Fauna.is_slime(i): a = deg_to_rad(-22. if i==Fauna.TIDE_SLIME else 22.)
 	var tilt:=deg_to_rad(float(11 if i not in [12,19,21,24,26,34,35,38,39] else 25))
 	var orientation:=Basis(Vector3.UP,a)*Basis(Vector3.RIGHT,-tilt)
@@ -126,6 +130,9 @@ func frame(monster: Monster, i: int):
 	key.light_energy=.385 if white else .79
 	fill.light_energy=.108 if white else .24
 	rim.light_energy=.31 if white else .70
+	if i==Fauna.AMBER_FOX:
+		key.light_energy=.64
+		rim.light_energy=.39
 	(scene.get_child(0) as WorldEnvironment).environment.ambient_light_energy=.30 if white else .45
 	var scheme:= [["577e7c","b7c999","d3c290"],["405f72","9bc1cb","97aea8"],["236068","8fc7b2","b4b484"],["465560","bdb398","dfb682"],["504a54","c6a272","d4c998"],["37406b","8abace","a0bdc8"],["2a3d4c","7aaf9c","aeb49c"],["2a4260","8ca8bf","8296b1"],["12545b","8ac2af","9db5ac"],["405c7a","a7bfc8","d4b28c"]]
 	var palette: Array = scheme[i%10]
@@ -149,9 +156,16 @@ func frame(monster: Monster, i: int):
 	print(i," ",NAMES[i]," pts=",pts, " span=",snappedf(span,.001), " foot=",snappedf(min_foot,.001)," max=",snappedf(ymax,.001))
 
 func run():
-	if DirAccess.make_dir_recursive_absolute(P)!=OK:
+	if DisplayServer.get_name()=="headless" or DirAccess.make_dir_recursive_absolute(P)!=OK:
 		quit(1)
 		return
+	var args:=OS.get_cmdline_user_args()
+	if not args.is_empty():
+		if args.size()!=2 or args[0]!="portrait" or not args[1].is_valid_int() or args[1].to_int() not in ORDER:
+			push_error("Expected -- portrait <species index>")
+			quit(1)
+			return
+		ORDER=[args[1].to_int()]
 	build_stage()
 	for idx in ORDER.size():
 		var i: int=ORDER[idx]
@@ -163,18 +177,48 @@ func run():
 			m.phase=.58
 			m.pose_tiger(.85)
 		if i==0: m.pose_stag(.17)
+		if i==Fauna.AMBER_FOX:
+			# Open the brush away from the hind legs to show its petal markings.
+			m.animated_cast.pose.pose(0.,9.,0.,0.,.60,Vector3.UP,false)
+			m.visual.get_node("Wildling/Head").rotation.y=-.36
+			m.visual.get_node("Wildling/Tail").rotation=Vector3(.36,.39,0.)
 		frame(m,i)
 		for j in 2: await RenderingServer.frame_post_draw
 		var shot:=board.get_texture().get_image()
-		var file: String=P+"%02d-"%(idx+1)+NAMES[i]+".png"
+		var file: String=P+"%02d-"%(i+1)+NAMES[i]+".png"
 		if shot.save_png(file)!=OK:
 			quit(1)
 			return
-		previews.append(ImageTexture.create_from_image(shot))
 		m.free()
+		if not args.is_empty():
+			quit(stage_portrait(shot,i))
+			return
+		previews.append(ImageTexture.create_from_image(shot))
 	board.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	var error:=await atlas()
 	quit(error)
+
+func stage_portrait(shot:Image, kind:int) -> Error:
+	var before:=Image.new()
+	var err:=before.load_webp_from_buffer(FileAccess.get_file_as_bytes(PORTRAITS))
+	if err!=OK: return err
+	if before.get_size()!=Fauna.atlas_size(): return ERR_INVALID_DATA
+	var cell:=Fauna.portrait_rect(kind)
+	shot.convert(before.get_format())
+	shot.resize(cell.size.x,cell.size.y,Image.INTERPOLATE_LANCZOS)
+	var candidate:=before.duplicate() as Image
+	candidate.blit_rect(shot,Rect2i(Vector2i.ZERO,cell.size),cell.position)
+	err=candidate.save_webp(P+"portraits.webp",false)
+	if err!=OK: return err
+	var saved:=Image.new()
+	err=saved.load_webp_from_buffer(FileAccess.get_file_as_bytes(P+"portraits.webp"))
+	if err!=OK: return err
+	if saved.get_size()!=before.get_size() or saved.get_region(cell).get_data()!=shot.get_data():
+		return ERR_INVALID_DATA
+	saved.blit_rect(before,cell,cell.position)
+	if saved.get_data()!=before.get_data(): return ERR_INVALID_DATA
+	print("ESTATE_PORTRAIT_OK ",kind," ",NAMES[kind]," ",cell," other pixels unchanged")
+	return OK
 
 const UI:=preload("res://assets/ui_font.ttc")
 func box(view: Node, pos: Vector2, size: Vector2, tint: String):
@@ -228,4 +272,4 @@ func atlas() -> Error:
 		index+=1
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	return page.get_texture().get_image().save_webp("res://games/princess/assets/fauna/portraits.webp",false,.93)
+	return page.get_texture().get_image().save_webp(PORTRAITS,false,.93)

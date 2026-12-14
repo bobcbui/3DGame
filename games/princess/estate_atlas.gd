@@ -41,6 +41,8 @@ const RUIN_PASS := Rect2(-328,-1210,530,249)
 const RUIN_WEST_LINK := Rect2(-737,-267,616,134)
 const RUIN_SHORE := Rect2(113,-355,322,589)
 const ORIGINAL_WATER := Rect2(-655,59,970,273)
+# The west arm of the lake continues into a low valley beyond the atlas blend.
+const WEST_INLET := Rect2(-510,-1350,190,240)
 const WATER_NONE := 0
 const WATER_SEA := 1
 const WATER_LAKE := 2
@@ -127,6 +129,7 @@ static func to_pixel(point: Vector2) -> Vector2:
 	return (point-ORIGIN)/MAP_METRES_PER_PIXEL
 
 static func bind_water_field(material: ShaderMaterial) -> void:
+	preload("res://games/princess/estate_water_pattern.gd").bind(material)
 	material.set_shader_parameter("atlas_ground",GROUND)
 	material.set_shader_parameter("atlas_hydrology",WATER)
 	material.set_shader_parameter("atlas_origin",ORIGIN)
@@ -200,7 +203,7 @@ static func _index_lane(trace: Array, origin := Vector2.INF) -> void:
 					if not _lanes.has(cell): _lanes[cell] = PackedVector4Array()
 					if not _lanes[cell].has(edge): _lanes[cell].append(edge)
 
-static func road_at(point: Vector2) -> float:
+static func _lane_distance_squared(point: Vector2, key: Vector2i) -> float:
 	if _lanes.is_empty():
 		for route: Dictionary in ROUTES.data: _index_lane(route.trace)
 		for plan: JSON in LANE_PLANS:
@@ -239,13 +242,28 @@ static func road_at(point: Vector2) -> float:
 				23: origin = to_world(Vector2(720,230))
 				28: origin = to_world(Vector2(652.4,238))
 			_index_lane(row[1],origin)
-	var key := Vector2i((point/LANE_CELL).floor())
-	if not _lanes.has(key): return 0.0
-	var nearest := VERGE*VERGE
+	if not _lanes.has(key): return INF
+	var nearest := INF
 	for segment in _lanes[key]:
 		var foot := Geometry2D.get_closest_point_to_segment(point,Vector2(segment.x,segment.y),Vector2(segment.z,segment.w))
 		nearest = minf(nearest,point.distance_squared_to(foot))
-	return 1.0-smoothstep(1.62,VERGE,sqrt(nearest))
+	return nearest
+
+static func road_at(point: Vector2) -> float:
+	var nearest := _lane_distance_squared(point,Vector2i((point/LANE_CELL).floor()))
+	return 1.0-smoothstep(1.62,VERGE,sqrt(nearest)) if nearest < VERGE*VERGE else 0.0
+
+static func overlaps_road(point: Vector2, radius: float) -> bool:
+	# Segments are indexed with the verge included. A building may reach into
+	# a neighbouring bin even when the centre of its footprint is clear.
+	var extent := Vector2.ONE*radius
+	var lo := Vector2i(((point-extent)/LANE_CELL).floor())
+	var hi := Vector2i(((point+extent)/LANE_CELL).floor())
+	var reach := VERGE+radius
+	for y in range(lo.y,hi.y+1):
+		for x in range(lo.x,hi.x+1):
+			if _lane_distance_squared(point,Vector2i(x,y)) < reach*reach: return true
+	return false
 
 static func road_traces() -> Array[PackedVector2Array]:
 	if _roads.is_empty():
@@ -409,13 +427,17 @@ static func tint_at(point: Vector2,height: float) -> Color:
 static func water_kind(point: Vector2) -> int:
 	if lake_steps.bounds.has_point(point) and lake_steps.channel(point): return WATER_LAKE
 	if canal_bounds.has_point(point): return WATER_RIVER
-	if not BOUNDS.has_point(point) or ORIGINAL_WATER.has_point(point) or terrain_weight(point) < .27:
+	if WEST_INLET.has_point(point): return WATER_LAKE
+	# Bays reach into the blended estate and valley edges. Keep the water
+	# until the bank, not just the outer part of the terrain transition.
+	if not BOUNDS.has_point(point) or ORIGINAL_WATER.has_point(point) or terrain_weight(point) < .02:
 		return WATER_NONE
 	_prepare()
 	return int(_water_bytes[_index(point)+2])
 
 static func water_level(point: Vector2) -> float:
 	if canal_bounds.has_point(point): return canal_level
+	if WEST_INLET.has_point(point): return .4
 	_prepare()
 	var p := _bilinear_pixel(point)
 	var whole := Vector2i(p)

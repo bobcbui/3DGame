@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode specular_disabled;
 
+#include "res://games/princess/island/grove_view.gdshaderinc"
 uniform bool bark = false;
 varying vec3 p;
 varying float tilt;
@@ -29,6 +30,7 @@ void vertex() {
 void fragment() {
     vec3 paint;
     if (bark) {
+        if (grove_hides(VERTEX,FRAGCOORD.xy)) discard;
         float a = atan(p.x + 0.0001,p.z);
         vec2 q = vec2(14.0*a + p.y*1.7, p.y*3.0);
         float fibres = grain(q + grain(q*.22)*3.3);

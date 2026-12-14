@@ -156,7 +156,10 @@ func build_landscape(warm := true) -> void:
 	shallows_material.shader=preload("res://games/princess/assets/lakeside_cove.gdshader")
 	Lakefront.bind_water(shallows_material)
 	shallows_material.set_shader_parameter("cove_bounds",Vector4(bay.position.x,bay.position.y,bay.end.x,bay.end.y))
-	shallows_material.set_shader_parameter("painted_horizon",preload("res://games/cultivation/assets/yunling_horizon.png"))
+	for material:ShaderMaterial in [lake_material,shallows_material]:
+		# Draw the shelf after opaque swimmers but before the wake.
+		material.render_priority=-4
+		material.set_shader_parameter("painted_horizon",preload("res://games/cultivation/assets/yunling_horizon.png"))
 	_build_light()
 	var lake := Geo.Atlas.ORIGINAL_WATER
 	for face: Rect2 in [
@@ -184,8 +187,8 @@ func _water_plane(area: Rect2, material: ShaderMaterial) -> void:
 func _build_river() -> void:
 	var water := SurfaceTool.new()
 	water.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var start_z := -2384.0
-	var end_z := -1296.0
+	var start_z := Geo.RIVER_MOUTH
+	var end_z := Geo.RIVER_SOURCE
 	var row_step := Geo.RIVER_SHORE_SAMPLE_STEP
 	var row_count := ceili((end_z-start_z)/row_step)+1
 	var river_left_widths := PackedFloat32Array()
@@ -290,7 +293,7 @@ func build_estate(lazy := false) -> void:
 	_timber(ground(Geo.GATE)+Vector3.UP*4.4,Vector3(8,.48,.74),Color("865c41"))
 	display = Landmark.place(outside,PLINTH,ground(STAND))
 	for stand: Vector2 in [GUN_STAND,BLADE_STAND]: Landmark.place(outside,PLINTH,ground(stand))
-	for place: Array in [[STAND,"狩猎藏品"],[GUN_STAND,"枪械陈列"],[BLADE_STAND,"长剑陈列"]]:
+	for place: Array in [[STAND,"狩猎藏品"],[GUN_STAND,"法杖陈列"],[BLADE_STAND,"长剑陈列"]]:
 		_placard(outside,place[1],ground(place[0])+Vector3(0,1.45,-.60),Color("ffe9bc"),10)
 	_gate_sign = _placard(outside,"湖畔城堡",castle_point(Vector3(0,3.83,6.6)),Color("fff0c9"),32.0)
 
@@ -774,7 +777,7 @@ func protection_at(point: Vector2, radius: float, upper := false) -> String:
 			var nearest := Geometry2D.get_closest_point_to_segment(point, line[i - 1], line[i])
 			if point.distance_to(nearest) < float(path.clearance) + radius:
 				return str(path.reason)
-	return ""
+	return Geo.land_protection(point,radius)
 
 static func race_curve() -> Array[Vector2]:
 	var line: Array[Vector2] = []

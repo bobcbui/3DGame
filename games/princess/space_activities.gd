@@ -9,6 +9,7 @@ const Touring := preload("res://engine/vehicles/touring_body.gd")
 const TOURING_SCENE := preload("res://games/harbor/assets/models/car.scn")
 const Inventory := preload("res://scripts/space_inventory.gd")
 const Combat := preload("res://games/princess/princess_combat.gd")
+const Pets := preload("res://games/princess/estate_pet_data.gd")
 const PACKS := [[0,1],[1,2,4,1],[2,3,5],[3,6]]
 const GATES := [0, 2, 4, 6, 8, 0]
 const COLORS := {"rose": Color("ba5f52"), "touring": Color("478772"), "sprint": Color("647bb5")}
@@ -35,10 +36,19 @@ var drifting := false
 var range_marks := {}
 var races := {}
 var _wolves: Dictionary[int, Wildling] = {}
+# Hunts and residents have distinct replication and reward lifetimes, but
+# should steer around one another when a pursuit crosses their boundaries.
+var _field_pack: Dictionary[int, Wildling] = {}
 var _hunt_sync_left := 0.0
 var _marks_next := 0.0
 var _last_hunt_hit := {}
+var _last_resonance := {}
+var _last_bloom:Dictionary[String,float]={}
+var _pet_targets:Dictionary[int,Dictionary]={}
+var _pet_ready:Dictionary[String,float]={}
 var _hunt_clock := 0.0
+var _finishing_models:Array[Node3D]=[]
+var _hunt_result:=""
 var _track_mark: Label3D
 
 func setup(game) -> void:
@@ -158,6 +168,35 @@ func drive(axis: Vector2, delta: float) -> Vector3:
 	heading = wrapf(heading - steer * delta * (1.52 if drifting else 1.0) * clampf(absf(speed) * .48, 0.0, 2.75) * signf(speed), -PI, PI)
 	return Vector3(-sin(heading), 0, -cos(heading)) * signf(speed)
 
+# Keep rewards and the roster authoritative immediately. Wait for the last
+# visible hit of a finishing volley before announcing the result.
+func finishing_hit(beast:Wildling) -> void:
+	if beast.health==0 and beast.visual.has_meta("defeated"):
+		_finishing_models.append(beast.visual)
+
+func awaiting_contact() -> bool:
+	return not _finishing_models.is_empty()
+
+func loot_received(game) -> void:
+	if _hunt_result.is_empty(): _result(game,"猎场战利品已放入背包")
+
+func _result(game,caption:String) -> void:
+	if awaiting_contact():
+		_hunt_result=caption
+	else:
+		game._note(caption)
+
+func _finish_contacts(game) -> void:
+	for i in range(_finishing_models.size()-1,-1,-1):
+		var model:=_finishing_models[i]
+		if not is_instance_valid(model) or model.has_meta("finished"):
+			_finishing_models.remove_at(i)
+	if not awaiting_contact():
+		if not _hunt_result.is_empty() and not game._private_scene() and not game.indoors:
+			game._note(_hunt_result)
+		_hunt_result=""
+		game._refresh()
+
 func _step_car(game, delta: float) -> void:
 	kart.global_position = game.player.global_position + CAR_LIFT
 	kart.rotation.y = heading
@@ -170,6 +209,7 @@ func _step_car(game, delta: float) -> void:
 
 func step(game, delta: float) -> void:
 	_hunt_clock+=delta
+	if awaiting_contact(): _finish_contacts(game)
 	if car:
 		if not races.has(game.inventory.player_id()) and _near(game.player.global_position,Estate.RACE_SITE,6):
 			request(game,"race_begin")
@@ -179,7 +219,10 @@ func step(game, delta: float) -> void:
 		_step_residents(game,delta)
 		_step_races(game)
 	elif game.room.mode==Room.Mode.GUEST:
-		for beast: Wildling in herds.live.values(): beast.follow_echo(delta)
+		# The room broadcasts the union of every visitor's territories.
+		var player:=game.get("player") as Node3D
+		var viewer:=player.position if is_instance_valid(player) else Vector3.INF
+		for id in _field_pack: _field_pack[id].follow_echo(delta,viewer)
 	if not marks.active.is_empty():
 		_marks_next-=delta
 		if _marks_next<=0:
@@ -225,8 +268,17 @@ func receive(game, kind: String, values: Dictionary, actor: String) -> void:
 			var region := Estate.Geo.camp_at(Vector2(position.x,position.z),9.0)
 			if region>=0 and not hunt_active:
 				_start_hunt(game,region,Estate.Trails.TRAILS[region][-1])
+		"hunt_resonance":
+			if mount==0: _resonate(actor,Combat.WIRE_WEAPONS.find(int(values.get("weapon",-1))))
 		"hunt_hit":
 			_hunt_hit(game, values, actor, position)
+		"pet_attack":
+			if game.room.mode!=Room.Mode.HOST or mount!=0 or actor==game.inventory.player_id() or actor not in game.room.members: return
+			if not values.get("id") is int or not values.get("pet") is String: return
+			var owner:Array=game.room.positions[actor]
+			if owner.size()<13 or owner[6]=="" or owner[10]<=0: return
+			if owner[11]!=values.pet or not owner[12]: return
+			_pet_hit(game,animal(values.id),values.pet,actor,position,owner[5])
 		"range_begin":
 			if _near(position, Estate.RANGE_SITE, 5.0):
 				range_marks[actor] = 0
@@ -249,6 +301,8 @@ func receive(game, kind: String, values: Dictionary, actor: String) -> void:
 				_share(game, "race", races)
 
 func _start_hunt(game,region: int, origin: Vector2) -> void:
+	_hunt_result=""
+	_finishing_models.clear()
 	hunt_region = region
 	if origin==Estate.Trails.TRAILS[region][-1]: followed_trails[region]=true
 	_origin = origin
@@ -276,18 +330,31 @@ func _start_hunt(game,region: int, origin: Vector2) -> void:
 func animal(id: int) -> Wildling:
 	return herds.live.get(id) if id<0 else _wolves.get(id)
 
-func _spawn_wolf(game,id: int,position: Vector3,species: int,level:=1) -> Wildling:
+const STRIKE_SOUNDS:={
+	Wildling.Fauna.AMBER_FOX:&"fox_rush",
+	3:&"quake", 6:&"quake", Wildling.CRANE:&"frost_wing",
+	Wildling.Fauna.MOON_OWL:&"moon_claw", Wildling.Fauna.STAR_MOTH:&"star_pollen",
+	Wildling.Fauna.POND_TURTLE:&"pond_wave", Wildling.Fauna.PARASOL:&"spore_pop",
+}
+
+func _spawn_wolf(game,id: int,position: Vector3,species: int,level:=1,replicated:=false) -> Wildling:
 	var wolf := Wildling.new()
 	wolf.name = "HuntAnimal%d" % id
 	wolf.set_meta("space_wolf", id)
 	wolf.setup(position,species,level)
+	if species==5 and game.get("combat_audio"):
+		wolf.bite_warning.connect(game.combat_audio.growl.bind(game.player))
+	if STRIKE_SOUNDS.has(species) and game.get("combat_audio"):
+		wolf.ground_strike.connect(game.combat_audio.landing.bind(STRIKE_SOUNDS[species],game.player,0.))
 	wolf.resident=id<0
 	if wolf.resident: wolf.observation_clock=posmod(-id,37)*.35
 	wolf.reward_key = encounter+str(id)
 	game.estate.outside.add_child(wolf)
+	if not replicated: wolf.place_in_field(id,game.get("player"))
 	game._wildlings.append(wolf)
 	if id<0: herds.live[id]=wolf
 	else: _wolves[id]=wolf
+	_field_pack[id]=wolf
 	return wolf
 
 func _remove_wolf(game, id: int) -> void:
@@ -300,7 +367,78 @@ func _remove_wolf(game, id: int) -> void:
 	wolf.queue_free()
 	if id<0: herds.live.erase(id)
 	else: _wolves.erase(id)
+	_field_pack.erase(id)
 	_last_hunt_hit.erase(id)
+	_pet_targets.erase(id)
+
+# The host also keeps per-target hit timers. Resonance refreshes only the casting
+# player's equipped weapon. A second request cannot refresh those timers
+# again until the shared support cooldown expires.
+func _resonate(actor:String, weapon:int) -> void:
+	if weapon<0: return
+	var cooldown:=float(Combat.SUPPORT[4][1])
+	if _hunt_clock-float(_last_resonance.get(actor,-cooldown))<cooldown-.15: return
+	_last_resonance[actor]=_hunt_clock
+	if weapon==Combat.Weapon.STAFF: _last_bloom.erase(actor)
+	var prefix:="%s/%d/"%[actor,weapon]
+	for shots:Dictionary in _last_hunt_hit.values():
+		for key:String in shots.keys():
+			if key.begins_with(prefix): shots.erase(key)
+
+# Select recipients once on the host, from the same radius as the targeting ring.
+# A guest never sends a target list or a healing amount.
+func share_bloom(game,actor:String) -> void:
+	if game.room.mode!=Room.Mode.HOST: return
+	var local:String=game.inventory.player_id()
+	var origin:Vector3=game.player.global_position
+	if actor==local:
+		if game._gear_id()!="staff" or game._private_scene() or game.health<=0: return
+	else:
+		var caster:Array=game.room.positions.get(actor,[])
+		if caster.size()<7 or caster[6]=="" or caster[2]!=0: return
+		if caster.size()>10 and int(caster[10])<=0: return
+		origin=caster[0]
+	var skill:=Combat.weapon_skill(Combat.Weapon.STAFF,Combat.BLOOM_SLOT)
+	var cooldown:float=skill[1]
+	if _hunt_clock-float(_last_bloom.get(actor,-cooldown))<cooldown-.15: return
+	_last_bloom[actor]=_hunt_clock
+	var radius:float=skill[2]
+	var targets:Array[String]=[]
+	for id:String in game.room.members:
+		if id==actor: continue
+		var foot:Vector3
+		if id==local:
+			if not _can_receive_bloom(game): continue
+			foot=game.player.global_position
+		else:
+			var ally:Array=game.room.positions.get(id,[])
+			# The latest snapshot may predate a hit. Check the cap on receipt.
+			if ally.size()<=10 or ally[2]!=0 or ally[6]=="" or ally[10]<=0: continue
+			foot=ally[0]
+		if not _within_bloom(game,origin,foot,radius): continue
+		targets.append(id)
+	if targets.is_empty(): return
+	_share(game,"party_bloom",{"allies":targets})
+	_restore_allies(game,targets)
+
+func _within_bloom(game,origin:Vector3,foot:Vector3,radius:float) -> bool:
+	var offset:=foot-origin
+	if absf(offset.y)>3. or offset.slide(Vector3.UP).length_squared()>radius*radius: return false
+	var ray:=PhysicsRayQueryParameters3D.create(origin+Vector3.UP,foot+Vector3.UP,1,[game.player.get_rid()])
+	return game.player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _can_receive_bloom(game) -> bool:
+	return game.health>0 and game.health<100 and not (game.indoors or game.underground or game.mounted or car or game._in_transit() or game._private_scene())
+
+func _restore_allies(game,targets:Array) -> void:
+	for id:String in targets:
+		if id==game.inventory.player_id():
+			if _can_receive_bloom(game) and Combat.restore(game,Combat.BLOOM_HEAL)>0:
+				Combat.Fx.bloom(game,game.player)
+		else:
+			var ally:Node3D=game._visitors.get(id)
+			if is_instance_valid(ally) and ally.global_position.distance_squared_to(game.player.global_position)<45.*45.:
+				Combat.Fx.bloom(game,ally)
 
 func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 	var id := int(values.get("id", -1))
@@ -309,19 +447,14 @@ func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 	if game.outings.runes.blocked(id): return
 	var weapon := Combat.WIRE_WEAPONS.find(int(values.get("weapon",-1)))
 	var skill := int(values.get("skill",-1))
-	if weapon<0 or weapon>=Combat.LOADOUTS.size() or skill<0 or skill>=4: return
-	var attack: Array = Combat.LOADOUTS[weapon][skill]
-	var model:=str(values.get("model","carbine" if weapon==Combat.Weapon.GUN else "sword"))
+	if weapon<0 or weapon>=Combat.LOADOUTS.size(): return
+	var attack := Combat.weapon_skill(weapon,skill)
+	if attack.is_empty(): return
+	var model: String = game.Armory.IDS[weapon]
+	if values.get("model",model)!=model: return
 	var reach:=float(attack[2])
-	if weapon==Combat.Weapon.SWORD:
-		# Older clients always sent their firearm ID with a sword swing.
-		if model in game.Armory.FIELD_DAMAGE: model="sword"
-		if model not in game.Armory.BLADES: return
-		attack=Combat.melee_skills(model)[skill]
-		reach=float(attack[2])
-	else:
-		if not game.Armory.FIELD_DAMAGE.has(model): return
-		reach=float(game.Armory.REACH[model])*(49.0/37.0 if skill==Combat.Skill.CHARGED else 1.0)
+	var pattern:Array=Combat.AreaPreview.PATTERNS[weapon].get(skill,[])
+	if pattern and pattern[0]==Combat.AreaPreview.Shape.GROUND: reach+=float(pattern[1])
 	if not Estate.Geo.hunt_contains(Vector2(from.x,from.z)) or from.distance_to(wolf.position)>reach+3: return
 	var sight := PhysicsRayQueryParameters3D.create(from+Vector3.UP*1.3,wolf.position+Vector3.UP*.61,1,[game.player.get_rid()])
 	if not game.player.get_world_3d().direct_space_state.intersect_ray(sight).is_empty(): return
@@ -332,14 +465,10 @@ func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 	var shots: Dictionary=_last_hunt_hit.get(id,{})
 	var interval:=float(attack[1])
 	var amount := int(attack[3])
-	if weapon==Combat.Weapon.GUN:
-		var damage := int(game.Firearm.FIELD_DAMAGE.get(model,0))
-		if damage<=0: return
-		if skill==Combat.Skill.NORMAL: interval=float(game.Firearm.Arsenal.PROFILES[model].interval)
-		amount=mini(66,roundi(damage*([1.,2.,4.,1.55][skill] as float)))
 	amount=game.Armory.boosted(amount,int(values.get("level",1)))
 	if actor==game.inventory.player_id():
-		amount=game.armory.pve_damage(model,amount)
+		var rank:=int(values.get("cast_rank",game.inventory.hunter_level()))
+		amount=roundi(amount*game.Armory.multiplier(rank,game.armory.refinement(model)))
 	else:
 		var presence: Array=game.room.positions.get(actor,[])
 		var rank:=int(presence[5]) if presence.size()>5 else 1
@@ -348,14 +477,94 @@ func _hunt_hit(game, values: Dictionary, actor: String, from: Vector3) -> void:
 	shots[key]=_hunt_clock
 	_last_hunt_hit[id]=shots
 	if wolf.kind==Wildling.TIGER and wolf.tiger_move==Wildling.TigerMove.EXPOSED: amount=roundi(amount*1.5)
+	_credit_hit(game,wolf,actor)
+	if Combat.is_fire(weapon,skill): wolf.ignite(amount)
+	var ring:Variant=game.combat.gear.equipped("ring") if actor==game.inventory.player_id() else values.get("ring","")
+	amount=Combat.Gear.ring_damage(amount,ring)
+	_apply_damage(game,id,wolf,amount,weapon,skill,int(values.get("step",0)),from,actor)
+
+func _credit_hit(game,wolf:Wildling,actor:String) -> void:
 	wolf.participants[actor]=str(game.room.members.get(actor,{}).get("name",game.character_data.name))
 	var role: Dictionary=wolf.roles.get(actor,{})
 	role.hits=int(role.get("hits",0))+1
 	wolf.roles[actor]=role
+
+# Only an exchange between the owner and this beast opens the window.
+# A pet hit, a burn tick or another player's hit cannot keep it open.
+func _engage(game,id:int,beast:Wildling,actor:String) -> void:
+	if actor==game.inventory.player_id():
+		if game.pet.equipped=="" or not game.pet.automatic: return
+		game.pet.engage(beast)
+	var owners:Dictionary=_pet_targets.get(id,{})
+	owners[actor]=_hunt_clock+Pets.ENGAGE_TIME
+	_pet_targets[id]=owners
+
+func pet_attack(game,beast:Wildling,pet_id:String) -> bool:
+	if not Pets.PETS.has(pet_id) or game.pet.equipped!=pet_id or not game.pet.automatic: return false
+	if game.health<=0 or not game._skills_ready(): return false
+	if not is_instance_valid(beast) or beast.health<=0 or beast.is_queued_for_deletion(): return false
+	var origin:Vector3=game.player.global_position
+	if game.dungeons.active():
+		return _pet_sight(game,origin,beast) and game.dungeons.pet_attack(game,beast,pet_id)
+	if not beast.has_meta("space_wolf") or game.room.mode==Room.Mode.CONNECTING: return false
+	var id:int=beast.get_meta("space_wolf")
+	if animal(id)!=beast: return false
+	if game.room.mode==Room.Mode.GUEST:
+		if game.outings.runes.blocked(id) or not _pet_sight(game,origin,beast): return false
+		game.room.broadcast_activity("pet_attack",{"id":id,"pet":pet_id})
+		return true
+	return _pet_hit(game,beast,pet_id,game.inventory.player_id(),origin,game.inventory.hunter_level())
+
+func _pet_sight(game,origin:Vector3,beast:Wildling) -> bool:
+	if origin.distance_squared_to(beast.global_position)>Pets.RANGE*Pets.RANGE: return false
+	var ray:=PhysicsRayQueryParameters3D.create(origin+Vector3.UP*1.3,game.combat.aim_point(beast),1,[game.player.get_rid()])
+	return game.player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _pet_hit(game,beast:Wildling,pet_id:String,actor:String,origin:Vector3,rank:int) -> bool:
+	if not Pets.PETS.has(pet_id) or not is_instance_valid(beast) or beast.health<=0: return false
+	var id:int=beast.get_meta("space_wolf")
+	if _hunt_clock>=float(_pet_targets.get(id,{}).get(actor,0.)): return false
+	if _hunt_clock+.00001<float(_pet_ready.get(actor,0.)): return false
+	if not Estate.Geo.hunt_contains(Vector2(origin.x,origin.z)) or game.outings.runes.blocked(id): return false
+	if not _pet_sight(game,origin,beast): return false
+	# One timer per owner, regardless of changes to the target or the pet.
+	_pet_ready[actor]=_hunt_clock+maxf(1.25,Pets.PETS[pet_id].interval)
+	var amount:=Pets.damage(pet_id,rank)
+	if beast.kind==Wildling.TIGER and beast.tiger_move==Wildling.TigerMove.EXPOSED: amount=roundi(amount*1.5)
+	_credit_hit(game,beast,actor)
+	_apply_damage(game,id,beast,amount,0,-1,0,origin,actor,pet_id)
+	return true
+
+func pet_contact(game,beast:Wildling,dealt:int,origin:Vector3,pet_id:String,actor:="") -> float:
+	# The owner already launched their projectile locally.
+	if not actor.is_empty() and actor!=game.inventory.player_id() and is_instance_valid(game.get("_visitor_view")):
+		game._visitor_view.pet_strike(actor,pet_id,game.combat.aim_point(beast))
+	var delay:=clampf(origin.distance_to(beast.global_position)/44.,.11,.32)
+	game.cues.strike(beast,dealt,Pets.PETS[pet_id].tint,delay,false,.74,origin,false,pet_id)
+	if beast.has_meta("space_wolf"): finishing_hit(beast)
+	return delay
+
+func _apply_damage(game,id:int,wolf:Wildling,amount:int,weapon:=0,skill:=-1,blade_step:=0,origin:=Vector3.INF,actor:="",pet_id:="") -> void:
+	var before:=wolf.health
 	wolf.health = maxi(0,wolf.health-amount)
 	if wolf.kind==6 and wolf.health*2<=wolf.maximum and not wolf.has_meta("shield_used"):
 		wolf.health=ceili(wolf.maximum*.5)
+		wolf.sync_burn(0.)
 		game.outings.runes.raise_shield(wolf,id)
+	var dealt:=before-wolf.health
+	# Send contact before the hunt snapshot can unload a defeated creature.
+	if pet_id.is_empty():
+		game.combat.contact(game,wolf,dealt,weapon,skill,blade_step,origin)
+		finishing_hit(wolf)
+		if dealt>0 and wolf.health>0 and not actor.is_empty(): _engage(game,id,wolf,actor)
+		if game.room.mode==Room.Mode.HOST and dealt>0:
+			var impact:={"id":id,"health":wolf.health,"amount":dealt,"weapon":weapon,
+				"slot":skill,"step":blade_step,"source":origin if origin.is_finite() else wolf.position,"burn":wolf.burn_left}
+			if not actor.is_empty(): impact.actor=actor
+			_share(game,"combat_impact",impact)
+	elif dealt>0:
+		pet_contact(game,wolf,dealt,origin,pet_id,actor)
+		_share(game,"pet_impact",{"id":id,"health":wolf.health,"amount":dealt,"pet":pet_id,"source":origin,"actor":actor})
 	if wolf.health==0: _settle_animal(game,id)
 	if id<0: herds.sync_left=0
 	else: _share_hunt(game)
@@ -379,8 +588,8 @@ func _settle_animal(game,id: int) -> void:
 	if boss and game.inventory.count(Inventory.TIGER_CLOTH)>0:
 		game.horse.set_tiger_cloth(game.inventory.preference("tiger_cloth",true))
 	game.room.publish_boss_report()
-	if boss: game._note(title+"讨伐结束 · L 查看队伍收获")
-	elif not resident and not hunt_active: game._note("狩猎完成 · 战利品可带回装备收藏馆")
+	if boss: _result(game,title+"讨伐结束 · L 查看队伍收获")
+	elif not resident and not hunt_active: _result(game,"狩猎完成 · 战利品可带回装备收藏馆")
 
 func _step_hunt(game,delta: float) -> void:
 	if not hunt_active: return
@@ -417,11 +626,22 @@ func _step_residents(game,delta: float) -> void:
 		for id: int in herds.live:
 			var beast:=herds.live[id]
 			var frame: Array=[beast.position,beast.rotation.y,beast.health,beast.kind,beast.level,beast.home]
-			if beast.kind==Wildling.TIGER: frame.append_array([beast.tiger_move,beast.tiger_time,beast.tiger_speed,beast.phase,beast.velocity.length()])
+			if beast.kind==Wildling.TIGER: frame.append_array([beast.tiger_move,beast.tiger_time,beast.tiger_speed,beast.phase,beast.velocity.length(),beast.pounces])
 			else:
 				frame.append_array([beast.velocity.slide(Vector3.UP).length(),beast.drink_pose])
 				if beast.attack and beast.warmup>0:
 					frame.append_array([beast.warmup,beast.attack.origin,beast.attack.target,beast.attack.angry,beast.attack.surge])
+			var winding:=beast.warmup>0. or beast.tiger_move in [Wildling.TigerMove.WARN,Wildling.TigerMove.POUNCE]
+			if beast.animated_cast:
+				var extra:={"burn":beast.burn_left,"prey":beast.prey}
+				beast.animated_cast.snapshot(beast,extra)
+				frame.append(extra)
+			elif beast.kind in [3,6,Wildling.CRANE]:
+				var extra:={"burn":beast.burn_left,"windup":beast.warmup,"prey":beast.prey}
+				beast.store_strike(extra)
+				frame.append(extra)
+			elif winding or beast.burn_left>0:
+				frame.append({"burn":beast.burn_left,"windup":beast.warmup,"prey":beast.prey,"struck":beast.struck})
 			stream[id]=frame
 		_share(game,"residents",stream)
 
@@ -430,16 +650,33 @@ func _advance_animal(game,id: int,delta: float) -> void:
 	if beast.health<=0:
 		_settle_animal(game,id)
 		return
-	if game.outings.runes.blocked(id): return
+	if game.outings.runes.blocked(id):
+		beast.step(delta,beast.position)
+		return
+	var burn:=beast.step_burn(delta)
+	if burn>0:
+		_apply_damage(game,id,beast,burn)
+		if beast.health<=0 or game.outings.runes.blocked(id): return
 	var local_id: String=game.inventory.player_id()
 	var target_id:=local_id
 	var nearest: Vector3=game.player.position if not game.indoors else Vector3.INF
-	for other: String in game.room.positions:
-		if other==local_id: continue
-		var p: Vector3=game.room.positions[other][0]
-		if p.distance_squared_to(beast.position)<nearest.distance_squared_to(beast.position):
-			nearest=p
-			target_id=other
+	# Changing places during a warning must not transfer the pending hit
+	# or the perfect-evade window to a different player.
+	if beast.attack and beast.warmup>0. and not beast.prey.is_empty():
+		target_id=beast.prey
+		if target_id!=local_id:
+			nearest=game.room.positions[target_id][0] if game.room.positions.has(target_id) else Vector3.INF
+		if not nearest.is_finite():
+			beast.attack.step(beast,beast.position,false,delta)
+			beast.prey=""
+			return
+	else:
+		for other: String in game.room.positions:
+			if other==local_id: continue
+			var p: Vector3=game.room.positions[other][0]
+			if p.distance_squared_to(beast.position)<nearest.distance_squared_to(beast.position):
+				nearest=p
+				target_id=other
 	if not nearest.is_finite(): return
 	if id<0 and nearest.distance_squared_to(beast.position)>76*76: return
 	if id<0 and beast.kind!=Wildling.TIGER:
@@ -451,10 +688,21 @@ func _advance_animal(game,id: int,delta: float) -> void:
 			if other!=beast and other.habitat=="greet" and other.health==other.maximum:
 				beast.partner=other.position
 				beast.meeting=beast.home.lerp(other.home,.5)
-	var damage:=beast.step(delta,nearest,herds.live if id<0 else _wolves)
-	if damage>0:
-		if target_id==local_id: game.health-=game.combat.defend(damage)
-		else: _share(game,"hunt_damage",{"actor":target_id,"amount":damage})
+	beast.prey=target_id
+	if target_id==local_id and nearest==game.player.position:
+		var before:int=game.health
+		game.combat.step_foe(game,beast,delta,_field_pack)
+		if game.health>0 and game.health<before: _engage(game,id,beast,local_id)
+	else:
+		var was_winding:=beast.warmup>0.
+		var damage:=beast.step(delta,nearest,_field_pack)
+		if damage>0 and target_id!=local_id:
+			_engage(game,id,beast,target_id)
+			_share(game,"hunt_damage",{"actor":target_id,"amount":damage,"id":id})
+		elif target_id!=local_id and was_winding and beast.warmup<=0. and beast.recovery>0.:
+			# A guest can leave the circle before impact. A resolved miss
+			# carries no damage and never engages the guest's companion.
+			_share(game,"hunt_damage",{"actor":target_id,"amount":0,"id":id,"miss":true})
 
 func _step_races(game) -> void:
 	for id: String in races.keys():
@@ -490,8 +738,76 @@ func _share_hunt(game) -> void:
 	var wolves := {}
 	for id in _wolves:
 		var wolf := _wolves[id]
-		wolves[id] = [wolf.position, wolf.rotation.y, wolf.health,wolf.kind,wolf.warmup,wolf.drink_pose,wolf.observation,wolf.level]
+		# Preserve the eight original hunt slots and the optional burn map.
+		var extra:={"pace":wolf.velocity.slide(Vector3.UP).length(),"burn":wolf.burn_left}
+		if wolf.animated_cast: wolf.animated_cast.snapshot(wolf,extra)
+		if wolf.kind in [3,6,Wildling.CRANE]: wolf.store_strike(extra)
+		if wolf.kind in [3,6]:
+			extra.shielded=wolf.shielded
+			extra.stagger=wolf.stagger_left
+		if wolf.warmup>0. or wolf.kind==Wildling.TIGER: extra.prey=wolf.prey
+		if wolf.kind==Wildling.TIGER:
+			extra.struck=wolf.struck
+			extra.pounce=[wolf.tiger_move,wolf.tiger_time,wolf.tiger_speed,wolf.phase,wolf.velocity.length(),wolf.pounces]
+		elif wolf.attack and wolf.warmup>0.:
+			extra.cast=[wolf.warmup,wolf.attack.origin,wolf.attack.target,wolf.attack.angry,wolf.attack.surge]
+		wolves[id]=[wolf.position,wolf.rotation.y,wolf.health,wolf.kind,wolf.warmup,wolf.drink_pose,wolf.observation,wolf.level,extra]
 	_share(game, "hunt", {"active":hunt_active,"wolves":wolves,"left":hunt_left,"region":hunt_region,"origin":_origin})
+
+func _sample_animal(game,id:int,state:Array) -> void:
+	var resident:=id<0
+	var species:=int(state[3])
+	var count:=state.size()-int(state.back() is Dictionary)
+	var extra:Dictionary=state.back() if count<state.size() else {}
+	var beast:=animal(id)
+	var level:=beast.level if is_instance_valid(beast) else 1
+	if resident: level=int(state[4])
+	elif count>7: level=int(state[7])
+	if is_instance_valid(beast) and (beast.kind!=species or beast.level!=level):
+		_remove_wolf(game,id)
+		beast=null
+	if not is_instance_valid(beast):
+		beast=_spawn_wolf(game,id,state[5] if resident else state[0],species,level,true)
+	if beast.animated_cast and beast._echo_age<=.75 and beast.animated_cast.stale(extra):
+		# The local landing has already consumed this cast. A late pre-hit
+		# sample must not restart the warning or rewind the flight path.
+		return
+	beast.health=int(state[2])
+	beast.prey=str(extra.get("prey",""))
+	beast.struck=bool(extra.get("struck",false))
+	beast.sync_burn(float(extra.get("burn",0.)))
+	var pace:=float(extra.get("pace",-1.))
+	var period:=.18
+	if resident: period=.12 if beast.attack or species==Wildling.TIGER else .24
+	if species==Wildling.TIGER:
+		var pounce:Array=state.slice(6,count) if resident else extra.get("pounce",[])
+		if pounce.size()>=5:
+			beast.tiger_move=int(pounce[0]) as Wildling.TigerMove
+			beast.tiger_time=float(pounce[1])
+			beast.tiger_speed=float(pounce[2])
+			beast.phase=float(pounce[3])
+			pace=float(pounce[4])
+			beast.pounces=int(pounce[5]) if pounce.size()>5 else 0
+			beast.tiger_dir=Basis(Vector3.UP,float(state[1])).z
+		else:
+			beast.tiger_move=Wildling.TigerMove.STALK
+	else:
+		if resident: pace=float(state[6])
+		beast.echo_drink=float(state[7]) if resident else (float(state[5]) if count>5 else 0.)
+		beast.observation=str(state[6]) if not resident and count>6 else ""
+		if beast.attack:
+			var cast:Array=state.slice(8,count) if resident else extra.get("cast",[])
+			beast.warmup=float(cast[0]) if cast.size()>=5 else 0.
+			if beast.warmup<=0.:
+				beast.attack.hide()
+			elif not beast.attack.visible or beast.attack.origin!=cast[1] or beast.attack.target!=cast[2] \
+					or beast.attack.angry!=cast[3] or beast.attack.surge!=cast[4]:
+				beast.attack.cast(cast[1],cast[2],cast[3],cast[4],false)
+		else:
+			beast.warmup=float(extra.get("windup",0.)) if resident else float(state[4])
+	if species in [3,6,Wildling.CRANE]: beast.sample_strike(extra,state[0],float(state[1]))
+	if beast.animated_cast: beast.animated_cast.receive(beast,extra,not beast.echo_position.is_finite() or beast._echo_age>.75)
+	beast.sample_echo(state[0],float(state[1]),pace,period)
 
 func _share(game, kind: String, values: Dictionary) -> void:
 	if game.room.mode == Room.Mode.HOST:
@@ -504,37 +820,19 @@ func _receive_snapshot(game, kind: String, values: Dictionary) -> void:
 	match kind:
 		"party_marks":
 			marks.apply(game,values)
+		"party_bloom":
+			_restore_allies(game,values.allies)
 		"boss_report":
 			var encounter_id:=str(values.get("encounter",""))
 			if not encounter_id.is_empty() and encounter_id!=str(game.get_meta("seen_boss_report","")):
 				game.set_meta("seen_boss_report",encounter_id)
-				game._note(Wildling.Fauna.boss_name(int(values.get("species",6)))+"讨伐结束 · L 查看队伍收获")
+				_result(game,Wildling.Fauna.boss_name(int(values.get("species",6)))+"讨伐结束 · L 查看队伍收获")
 			if game._page=="quest": game._show("quest")
 		"residents":
 			for id: int in herds.live.keys():
 				if not values.has(id): _remove_wolf(game,id)
 			for id: int in values:
-				var state: Array=values[id]
-				var beast:=animal(id)
-				if not is_instance_valid(beast):
-					beast=_spawn_wolf(game,id,state[5],int(state[3]),int(state[4]))
-					beast.position=state[0]
-				beast.echo_position=state[0]
-				beast.echo_heading=float(state[1])
-				beast.health=int(state[2])
-				if beast.kind==Wildling.TIGER:
-					beast.tiger_move=int(state[6]) as Wildling.TigerMove
-					beast.tiger_time=float(state[7])
-					beast.tiger_speed=float(state[8])
-					beast.phase=float(state[9])
-					beast.echo_speed=float(state[10])
-				else:
-					beast.echo_speed=float(state[6])
-					beast.bask_pose=float(state[7])
-					if beast.attack:
-						beast.warmup=float(state[8]) if state.size()>=13 else 0.
-						if beast.warmup>0. and (not beast.attack.visible or beast.attack.origin!=state[9] or beast.attack.target!=state[10]):
-							beast.attack.cast(state[9],state[10],state[11],state[12],false)
+				_sample_animal(game,id,values[id])
 		"hunt":
 			hunt_active = values.active
 			hunt_region = int(values.region)
@@ -545,23 +843,24 @@ func _receive_snapshot(game, kind: String, values: Dictionary) -> void:
 				if not values.wolves.has(id):
 					_remove_wolf(game, id)
 			for id: int in values.wolves:
-				var state: Array = values.wolves[id]
-				if not _wolves.has(id):
-					_spawn_wolf(game,id,state[0],int(state[3]),int(state[7]) if state.size()>7 else 1)
-				var wolf := _wolves[id]
-				wolf.position = state[0]
-				wolf.rotation.y = float(state[1])
-				wolf.health = int(state[2])
-				wolf.warmup=float(state[4])
-				if wolf.head and state.size()>5: wolf.pose_stag(float(state[5]))
-				if state.size()>6:
-					wolf.observation=str(state[6])
-					wolf.visual.position.y=wolf.rest_height
-					if wolf.serpent_neck: wolf.pose_basking(wolf.observation=="bask",.18)
-				if wolf.telegraph: wolf.telegraph.visible=wolf.warmup>0
+				_sample_animal(game,id,values.wolves[id])
 		"hunt_damage":
 			if values.actor == game.inventory.player_id():
-				game.health -= game.combat.defend(int(values.amount))
+				var beast:=animal(values.id) if values.has("id") else null
+				if values.get("miss",false):
+					if is_instance_valid(beast): game.combat.missed_strike(game,beast)
+					return
+				var before:int=game.health
+				game.combat.receive_hit(game,int(values.amount),beast)
+				if game.health>0 and game.health<before and values.has("id"):
+					if is_instance_valid(beast) and beast.health>0: game.pet.engage(beast)
+		"pet_impact":
+			var beast:=animal(values.id)
+			if not is_instance_valid(beast) or beast.health<=0 or not Pets.PETS.has(values.pet): return
+			beast.health=values.health
+			if game._private_scene() or game.indoors or game.underground: return
+			if beast.global_position.distance_squared_to(game.player.global_position)>game.combat_link.VIEW_RANGE**2: return
+			pet_contact(game,beast,values.amount,values.source,values.pet,values.get("actor",""))
 		"range":
 			for actor: String in values:
 				if actor == game.inventory.player_id():
@@ -581,7 +880,7 @@ func status(game) -> String:
 	if car:
 		var race: Dictionary = races.get(id, {})
 		if float(race.get("time", 0)) > 0:
-			return "一圈完成 · %.2f 秒 · 起点按 V 再跑" % (float(race.time) / 1000.0)
+			return "一圈完成 · %.2f 秒 · 起点按 F10 再跑" % (float(race.time) / 1000.0)
 		if race.has("gate"):
 			return "路段 %d / 3 · 检查点 %d / %d\n%s" % [mini(3,race.get("sectors",[]).size()+1),maxi(0,int(race.gate)-1),GATES.size()-1,lap.split_text]
 		return "驾驶中 · 可沿道路探索庄园"
@@ -590,7 +889,7 @@ func status(game) -> String:
 	if is_instance_valid(tiger) and point.distance_squared_to(tiger.position)<48*48:
 		var tell:=tiger.combat_hint().trim_prefix(" · ")
 		if tell=="破绽": tell+="，反击伤害 ×1.5"
-		if tell=="伏身蓄势": tell+="，向侧面闪避"
+		if tell=="伏身蓄势": tell=("二次飞扑" if tiger.pounces>0 else "伏身蓄势")+"，向侧面闪避"
 		return "白石崖白虎  Lv.18\n"+(tell if not tell.is_empty() else "留意脚下的飞扑方向")
 	for guardian: int in herds.GUARDIANS:
 		var chief:=animal(guardian)
@@ -614,6 +913,10 @@ func _near(position: Vector3, point: Vector2, reach: float) -> bool:
 	return Vector2(position.x, position.z).distance_to(point) <= reach
 
 func visitor_left(game,actor: String) -> void:
+	_last_bloom.erase(actor)
+	_last_resonance.erase(actor)
+	_pet_ready.erase(actor)
+	for owners:Dictionary in _pet_targets.values(): owners.erase(actor)
 	game.outings.courses.cancel(actor)
 	game.outings.bells.leave(actor)
 	if races.has(actor) and int(races[actor].time)==0:
@@ -622,6 +925,8 @@ func visitor_left(game,actor: String) -> void:
 	marks.prune(game)
 
 func reset_activities(game,all := true) -> void:
+	_hunt_result=""
+	_finishing_models.clear()
 	game.outings.runes.reset()
 	for id in _wolves.keys():
 		_remove_wolf(game, id)
@@ -629,6 +934,10 @@ func reset_activities(game,all := true) -> void:
 	hunt_started = false
 	hunt_left = 0
 	if all:
+		_last_resonance.clear()
+		_last_bloom.clear()
+		_pet_ready.clear()
+		_pet_targets.clear()
 		herds.reset(game)
 		followed_trails.clear()
 		marks.expiry.clear()

@@ -49,7 +49,15 @@ var influence_joints := PackedInt32Array()
 var influence_offsets := PackedVector4Array()
 var joint_palette := PackedVector3Array()
 var face_order := PackedInt32Array()
-var native_mesh := PackedVector3Array()
+var _pose_valid := false
+var _pending_skin := false
+var native_mesh := PackedVector3Array():
+	get:
+		# Even a direct reader after a cuff adjustment sees the final pose.
+		if _pending_skin:
+			_pending_skin = false
+			native_mesh = _skin_mesh()
+		return native_mesh
 var native_binding := false
 var use_native_binding := native_enabled and Zig.supports(&"cloth_groups") and Zig.supports(&"bind_cloth")
 var _has_native_contact_query := native_enabled and Zig.supports(&"contact_nearby")
@@ -92,6 +100,9 @@ func sync_clothing(rig: Skeleton3D, sources: Array[Dictionary], wardrobe: Dictio
 	_bind(rig, selected)
 
 func _bind(rig: Skeleton3D, sources: Array[Dictionary]) -> void:
+	_pose_valid = false
+	_pending_skin = false
+	native_mesh = PackedVector3Array()
 	native_binding = native_enabled and use_native_binding
 	if native_binding:
 		binding_sources = sources
@@ -305,21 +316,39 @@ func _add_surface(arrays: Array, skin: Skin, joints: PackedInt32Array, sleeves: 
 				var box: AABB = patch.bind_bounds.get(joint, AABB(v, Vector3.ZERO))
 				patch.bind_bounds[joint] = box.expand(v)
 
-func update(rig: Skeleton3D, hip_inverse: Transform3D) -> void:
+func _skin_mesh() -> PackedVector3Array:
+	return ClassDB.class_call_static(KERNEL, &"pose", influence_starts, influence_joints, influence_offsets, joint_palette, triangles)
+
+func update(rig: Skeleton3D, hip_inverse: Transform3D, defer_skin := false) -> void:
 	frame += 1
+	var changed := not _pose_valid
 	for joint in used_joints:
-		transforms[joint] = hip_inverse * rig.get_bone_global_pose(joint)
-	if native_enabled:
-		for joint in used_joints:
-			var pose := transforms[joint]
+		var pose := hip_inverse * rig.get_bone_global_pose(joint)
+		# IK and the cuff springs can leave every cloth joint unchanged.
+		# Compare exactly, including small movements at the end of a spring.
+		if _pose_valid and transforms[joint] == pose:
+			continue
+		changed = true
+		transforms[joint] = pose
+		if native_enabled:
 			joint_palette[4 * joint] = pose.basis.x
 			joint_palette[4 * joint + 1] = pose.basis.y
 			joint_palette[4 * joint + 2] = pose.basis.z
 			joint_palette[4 * joint + 3] = pose.origin
-		native_mesh = ClassDB.class_call_static(KERNEL, &"pose", influence_starts, influence_joints, influence_offsets, joint_palette, triangles)
+	if native_enabled:
+		if not changed:
+			return
+		# Capture the matrices now, even if the skeleton changes before a read.
+		# Validate each new binding eagerly before allowing deferred evaluation.
+		_pending_skin = defer_skin and _pose_valid
+		if _pending_skin:
+			return
+		native_mesh = _skin_mesh()
 		var count := influence_starts.size() - 1
 		if native_mesh.size() == count + 2 * owners.size():
+			_pose_valid = true
 			return
+		_pose_valid = false
 		native_enabled = false
 		push_warning("Garment pose data could not be processed by Zig. Using the script solver.")
 		if native_binding:
@@ -576,4 +605,3 @@ static func _in_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> bool
 	var u := ap.cross(ac).dot(n)
 	var v := ab.cross(ap).dot(n)
 	return u >= 0.0 and v >= 0.0 and u + v <= n.length_squared()
-

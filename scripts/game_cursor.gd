@@ -2,11 +2,31 @@ extends Node
 
 const CursorArt := preload("res://scripts/game_cursor_art.gd")
 
+var _images: Array[Image] = []
+var _hand_users := 0
+
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	for shape in range(Input.CURSOR_ARROW, Input.CURSOR_HELP + 1):
-		Input.set_custom_mouse_cursor(CursorArt.make_image(shape), shape as Input.CursorShape, CursorArt.hotspot(shape))
+		_images.append(CursorArt.make_image(shape))
+	_apply_art(false)
+
+# Native controls can request their own cursor (text, drag, resize). Override
+# their artwork too, and restore the normal set when the last owner exits.
+func use_pointing_hand(active: bool) -> void:
+	var before := _hand_users
+	_hand_users = maxi(0, _hand_users + (1 if active else -1))
+	if (before == 0) == (_hand_users == 0): return
+	_apply_art(_hand_users > 0)
+
+func _apply_art(hand: bool) -> void:
+	if _images.is_empty(): return
+	for shape in _images.size():
+		var art := Input.CURSOR_POINTING_HAND if hand else shape
+		Input.set_custom_mouse_cursor(_images[art], shape as Input.CursorShape, CursorArt.hotspot(art))
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hand else Input.CURSOR_ARROW)
+	get_viewport().update_mouse_cursor_state()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN and is_inside_tree():

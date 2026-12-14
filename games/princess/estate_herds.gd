@@ -13,6 +13,16 @@ const COLONIES := {
 	102: [Vector2(-353,-1410),Wildling.Fauna.TIDE_SLIME],
 	103: [Vector2(520,-2945),Wildling.Fauna.EMBER_SLIME],
 }
+const FRONTIER := {
+	111: [Vector2(-65,-675),Wildling.Fauna.MAPLE_PANDA],
+	112: [Vector2(135,-945),Wildling.Fauna.ORCHID_MANTIS],
+	113: [Vector2(-229,-1455),Wildling.Fauna.CORAL_NEWT],
+	114: [Vector2(-79,-1828),Wildling.Fauna.RIVER_KINGFISHER],
+	115: [Vector2(236,-3454),Wildling.Fauna.DUSK_SAIL],
+	116: [Vector2(389,-3070),Wildling.Fauna.SOLAR_SCARAB],
+	117: [Vector2(90,-4250),Wildling.Fauna.FROST_IBEX],
+	118: [Vector2(36,-4602),Wildling.Fauna.STAR_PEAFOWL],
+}
 const GUARDIANS := {
 	TIGER_ID: [Geo.WHITE_CRAG,Wildling.TIGER,18],
 	-900001: [Vector2(-400,-1668),Wildling.Fauna.TORTOISE,10],
@@ -65,11 +75,12 @@ func setup(store) -> void:
 		cursor[zone]+=1
 		for kind: int in pack.slice(0,3):
 			if not habitats.has(kind): habitats[kind]=at
-	for key: int in COLONIES:
-		var site: Vector2 = COLONIES[key][0]
-		var kind: int = COLONIES[key][1]
+	var colonies := COLONIES.merged(FRONTIER)
+	for key: int in colonies:
+		var site: Vector2 = colonies[key][0]
+		var kind: int = colonies[key][1]
 		route_sites[key] = site
-		route_packs[key] = [kind] if kind == Wildling.Fauna.EMBER_SLIME else [kind,kind]
+		route_packs[key] = [kind] if Wildling.Fauna.tier(kind)==Wildling.Fauna.Tier.ELITE else [kind,kind]
 		habitats[kind] = site
 	for row: Array in GUARDIANS.values():
 		habitats[row[1]]=row[0]

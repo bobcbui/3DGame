@@ -148,7 +148,7 @@ func panel(page: String) -> void:
 		"fishing": fish.panel()
 		"bells": bells.panel()
 		"runeguide":
-			paragraph("古岩巨像受伤过半时会举起岩盾。到西侧符石按 F，再到东侧符石按 F。两次激活间隔最多二十四秒。队友可提前在两侧就位。")
+			paragraph("古岩巨像在半血时举盾。到西侧符石按 F，再在 24 秒内到东侧符石按 F。两块符石共鸣后，巨像会倒伏 3 秒，趁机反击。队友可以提前在两侧就位。")
 			paragraph("击中首领或亲手激活符石都计入讨伐收获，在旅程手记中查看贡献与战利品。")
 			action("标记古岩营地",navigate.bind(World.Geo.CAMPS[3],"古岩营地"))
 	action("返回庄园活动",game._show.bind("pastimes"))

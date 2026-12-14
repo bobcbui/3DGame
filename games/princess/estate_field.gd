@@ -12,7 +12,21 @@ const SPECIES := {Model.BROADLEAF:"oak",Model.PINE:"pine",Model.WILLOW:"willow"}
 const CELL := 72.0
 const DISTANT := &"distant_forest"
 const COVER := &"estate_ground_cover"
+const TIMBER := &"estate_timber"
 static var _forest_meshes := {}
+static var _near_paints:Array[ShaderMaterial]=[]
+static var _subject_view:=Vector2.ZERO
+
+# Project the actual pivot. The character can be on either side of centre
+# after changing the shoulder offset, zooming or passing a camera obstacle.
+static func frame_actor(pivot:Vector3=Vector3.ZERO) -> void:
+	var depth:=maxf(0.,-pivot.z)
+	var projected:=Vector2(clampf(pivot.x/maxf(depth,.25),-1.,1.),depth) if depth>0. else Vector2.ZERO
+	if projected==_subject_view: return
+	if depth>0. and _subject_view.y>0. and absf(_subject_view.y-depth)<.035 and absf(_subject_view.x-projected.x)<.008: return
+	_subject_view=projected
+	for paint in _near_paints: paint.set_shader_parameter("subject_view",projected)
+
 static var _tufts: Dictionary[int,ArrayMesh] = {}
 static var _daisy: ArrayMesh
 
@@ -46,10 +60,14 @@ static func _mesh(kind: String, far: bool, tint: Vector3, fill: float) -> ArrayM
 		var paint: ShaderMaterial = parts.bark
 		if not layer.begins_with("trunk"):
 			paint = parts.tips if layer == "sprigs" else parts.leaves
-			if tint != Vector3.ONE or fill != 0.0:
-				paint = paint.duplicate() as ShaderMaterial
+		if not far or tint != Vector3.ONE or fill != 0.0:
+			paint = paint.duplicate() as ShaderMaterial
+			if not layer.begins_with("trunk"):
 				paint.set_shader_parameter("canopy_tint",tint)
 				paint.set_shader_parameter("canopy_fill",fill)
+			if not far:
+				paint.set_shader_parameter("subject_view",_subject_view)
+				_near_paints.append(paint)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,src.surface_get_arrays(0))
 		mesh.surface_set_material(mesh.get_surface_count()-1,paint)
 	_forest_meshes[key] = mesh
@@ -77,6 +95,9 @@ static func _batch_node(parent: Node3D, label: String, mesh: Mesh, transforms: A
 static func forest(parent: Node3D, label: String, kind: String, frames: Array[Transform3D],
 		reach: float, tint := Vector3.ONE, fill := 0.0) -> void:
 	if frames.is_empty(): return
+	var owner: Node = parent
+	while owner != null and not owner.has_meta(TIMBER): owner = owner.get_parent()
+	var timber = owner.get_meta(TIMBER) if owner != null and kind != "bush" else null
 	var distant := parent.has_meta(DISTANT)
 	var near_mesh := null if distant else _mesh(kind,false,tint,fill)
 	var far_mesh := _mesh(kind,true,tint,fill)
@@ -93,7 +114,8 @@ static func forest(parent: Node3D, label: String, kind: String, frames: Array[Tr
 		groups[cell].append(stamp.scaled_local(fit))
 	for group: Array in groups.values():
 		if distant:
-			_batch_node(parent,label+"Distant",far_mesh,group,reach)
+			var skyline := _batch_node(parent,label+"Distant",far_mesh,group,reach)
+			if timber: timber.register_batch(kind,group,skyline)
 			continue
 		var near := _batch_node(parent,label,near_mesh,group,reach)
 		near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -104,11 +126,13 @@ static func forest(parent: Node3D, label: String, kind: String, frames: Array[Tr
 			bounds = bounds.merge(transform*near_mesh.get_aabb())
 		near.custom_aabb = bounds
 		var cut := (.5*bounds.size.length()) + (23.0 if kind == "bush" else 52.0)
-		if reach <= cut+6.0: continue
-		var far := _batch_node(parent,label+"Distant",far_mesh,group,reach)
-		far.custom_aabb = bounds
-		far.visibility_range_begin = cut
-		near.visibility_range_end = cut
+		var far: MultiMeshInstance3D
+		if reach > cut+6.0:
+			far = _batch_node(parent,label+"Distant",far_mesh,group,reach)
+			far.custom_aabb = bounds
+			far.visibility_range_begin = cut
+			near.visibility_range_end = cut
+		if timber: timber.register_batch(kind,group,near,far)
 
 ## Separate each viewport's live footprints from the shared mesh templates.
 static func cover_paint() -> ShaderMaterial:

@@ -3,6 +3,7 @@ extends Node
 
 signal changed
 signal message(text: String)
+signal hunt_rewarded
 signal positions_changed
 signal world_seed_changed(value: int)
 signal visitor_left(id: String)
@@ -10,18 +11,22 @@ signal activity_received(kind: String, values: Dictionary, actor: String)
 
 const Address := preload("res://engine/network/room_address.gd")
 const Inventory := preload("res://scripts/space_inventory.gd")
+const Pets := preload("res://games/princess/estate_pet_data.gd")
 const Seed := preload("res://games/princess/estate_world_seed.gd")
 const Construction := preload("res://games/princess/space_construction.gd")
 const Profile := preload("res://scripts/character_profile.gd")
 const Harbor := Construction.Estate.Geo.Harbor
 const Gondola := preload("res://games/princess/estate_gondola.gd")
 const Caves := Construction.Estate.Underground.Plan
+# One-shot events must never be included in the world snapshot sent on join.
+const TRANSIENT := ["hunt_damage","combat_cast","combat_impact","pet_impact","party_bloom"]
 const DEFAULT_PORT := 29762
 const MAX_GUESTS := 5
 const JOIN_TIMEOUT := 12.0
 const ACTIONS := ["place", "move", "remove", "undo", "finish"]
 enum Mode { SOLO, HOST, CONNECTING, GUEST }
 
+var sandbox
 var mode := Mode.SOLO
 var address := ""
 var host_id := ""
@@ -115,6 +120,7 @@ func leave() -> void:
 	host_id = ""
 	address = ""
 	_use_world_seed(_local_seed)
+	if sandbox: sandbox.restore(sandbox.craft.world())
 	_construction.apply_snapshot(_inventory.data.placements)
 	changed.emit()
 	positions_changed.emit()
@@ -124,6 +130,34 @@ func _use_world_seed(value: int) -> void:
 		world_seed = value
 		# Listeners must switch the ground before the corresponding props are placed.
 		world_seed_changed.emit(value)
+
+func publish_sandbox() -> void:
+	if mode==Mode.HOST and sandbox and not _visiting.is_empty():
+		var data: Dictionary = sandbox.data()
+		for peer: int in _visiting: _terrain_snapshot.rpc_id(peer,data)
+
+@rpc("authority","call_remote","reliable")
+func _terrain_snapshot(data: Dictionary) -> void:
+	if mode==Mode.GUEST and sandbox: sandbox.restore(data)
+
+func request_module(point: Vector2,part: int,turn: int,remove: bool,revision: int) -> void:
+	if not can_build() or not sandbox: return
+	if mode==Mode.GUEST:
+		_module_edit.rpc_id(1,point,part,turn,remove,revision)
+	else:
+		var error: String = sandbox.home.edit(_inventory.player_id(),point,part,turn,remove,revision)
+		message.emit(error if error else ("已拆除" if remove else "建造完成"))
+
+@rpc("any_peer","call_remote","reliable")
+func _module_edit(point: Vector2,part: int,turn: int,remove: bool,revision: int) -> void:
+	var peer := _api.get_remote_sender_id()
+	if mode!=Mode.HOST or not sandbox or not _visiting.has(peer): return
+	var error: String = sandbox.home.edit(_visiting[peer],point,part,turn,remove,revision)
+	_module_notice.rpc_id(peer,error if error else ("已拆除" if remove else "建造完成"))
+
+@rpc("authority","call_remote","reliable")
+func _module_notice(caption: String) -> void:
+	if mode==Mode.GUEST: message.emit(caption)
 
 func can_build() -> bool:
 	if mode in [Mode.SOLO, Mode.HOST]:
@@ -180,22 +214,29 @@ func submit(kind: String, item: String, point: Vector2, yaw: float, details := {
 	_request_edit.rpc_id(1, operation, kind, item, point, yaw, details)
 	changed.emit()
 
-func update_presence(point: Vector3, heading: float, mount: int, vehicle := "rose", crouched := false, rank := 1,gear := "",stowed := false,tiger_cloth := false,finish := "original") -> void:
+func _store_presence(id:String,state:Array,pet_id:String,pet_auto:bool) -> void:
+	# The first eleven fields stay compatible with rooms without companions.
+	if not Pets.PETS.has(pet_id): pet_id=""
+	state.append(pet_id)
+	state.append(pet_auto and not pet_id.is_empty())
+	positions[id]=state
+
+func update_presence(point: Vector3, heading: float, mount: int, vehicle := "rose", crouched := false, rank := 1,gear := "",stowed := false,tiger_cloth := false,finish := "original",health := 100,pet_id:="",pet_auto:=false) -> void:
 	var id := _inventory.player_id()
 	if mount in [1,2] and Construction.Estate.Geo.pedestrian_only(Vector2(point.x,point.z)):
 		mount = 0
 	if mount==Harbor.FERRY_RIDE and not Harbor.validated_passenger(point): return
 	if mount==Gondola.RIDE and not Gondola.valid_passenger(point): return
 	if mode == Mode.HOST:
-		positions[id] = [point,heading,mount,vehicle,crouched,rank,gear,stowed,tiger_cloth,finish]
+		_store_presence(id,[point,heading,mount,vehicle,crouched,rank,gear,stowed,tiger_cloth,finish,clampi(health,0,100)],pet_id,pet_auto)
 		if not _visiting.is_empty():
 			_mirror_positions.rpc(positions)
 	elif mode == Mode.GUEST:
-		_report_position.rpc_id(1,point,heading,mount,vehicle,crouched,rank,gear,stowed,tiger_cloth,finish)
+		_report_position.rpc_id(1,point,heading,mount,vehicle,crouched,rank,gear,stowed,tiger_cloth,finish,health,pet_id,pet_auto)
 
 func broadcast_activity(kind: String, values: Dictionary) -> void:
 	if mode == Mode.HOST:
-		if kind != "hunt_damage":
+		if kind not in TRANSIENT:
 			actor_states[kind] = values.duplicate(true)
 		if not _visiting.is_empty():
 			_sync_activity.rpc(kind, values)
@@ -284,6 +325,7 @@ func _hello(id: String, token: String, appearance: Dictionary, stock: Dictionary
 	var snapshot := actor_states.duplicate()
 	snapshot["estate_clock"] = {"hour": _construction.estate.clock.hours()}
 	snapshot["estate_world"] = {"seed": world_seed}
+	if sandbox: snapshot.estate_world.sandbox = sandbox.data()
 	_receive_world.rpc_id(peer, host_id, members, avatars, _construction.rows, snapshot)
 	_publish()
 	_replay_refunds()
@@ -326,6 +368,7 @@ func _receive_world(owner: String, roster: Dictionary, appearances: Dictionary, 
 	_use_world_seed(int(world.seed))
 	_construction.apply_snapshot(placements)
 	mode = Mode.GUEST
+	if sandbox: sandbox.restore(world.get("sandbox",{}))
 	changed.emit()
 	for activity: String in actor_states:
 		activity_received.emit(activity, actor_states[activity], host_id)
@@ -439,7 +482,7 @@ func _confirm_refund(id: String, bag: Dictionary) -> void:
 		_available_props[owner][item] = _join_stock(owner,bag.get("stock",{}),bag.get("held",{})).get(item,0)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func _report_position(point: Vector3, heading: float, mount: int, vehicle: String, crouched := false, rank := 1,gear := "",stowed := false,tiger_cloth := false,finish := "original") -> void:
+func _report_position(point: Vector3, heading: float, mount: int, vehicle: String, crouched := false, rank := 1,gear := "",stowed := false,tiger_cloth := false,finish := "original",health := 100,pet_id:="",pet_auto:=false) -> void:
 	var id: String = _visiting.get(_api.get_remote_sender_id(), "")
 	if mode != Mode.HOST or id.is_empty() or not is_finite(heading) or not _position_allowed(point,mount):
 		return
@@ -450,7 +493,8 @@ func _report_position(point: Vector3, heading: float, mount: int, vehicle: Strin
 	const Armory=preload("res://games/princess/estate_armory.gd")
 	if Armory.slot_for(gear)<0: gear=""
 	if not Armory.FINISHES.has(finish): finish="original"
-	positions[id] = [point,wrapf(heading,-PI,PI),mount,vehicle,crouched and mount==0,clampi(rank,1,Inventory.LEVEL_CAP),gear,stowed,tiger_cloth,finish]
+	_store_presence(id,[point,wrapf(heading,-PI,PI),mount,vehicle,crouched and mount==0,clampi(rank,1,Inventory.LEVEL_CAP),
+		gear,stowed,tiger_cloth,finish,clampi(health,0,100)],pet_id,pet_auto)
 	positions_changed.emit()
 
 static func _position_allowed(point: Vector3,mount: int) -> bool:
@@ -458,7 +502,16 @@ static func _position_allowed(point: Vector3,mount: int) -> bool:
 	if point.y<Caves.origin.y+25.0: return mount==0 and Caves.has_passenger(point)
 	if mount==Harbor.FERRY_RIDE: return Harbor.validated_passenger(point)
 	if mount==Gondola.RIDE: return Gondola.valid_passenger(point)
-	return mount in [0,1,2] and Construction.Estate.Geo.playable(Vector2(point.x,point.z))
+	var site:=Vector2(point.x,point.z)
+	const Geo:=Construction.Estate.Geo
+	if not Geo.can_explore(site): return false
+	if mount!=0: return mount in [1,2] and Geo.playable(site)
+	# Decks and piers are valid at their own heights. In open water allow
+	# floating, jumping and entering, but not walking at cable-car altitude.
+	if Geo.playable(site): return true
+	var water:=Geo.surface_water(site)
+	if not is_finite(water) or Geo.floor_at(site)>=water: return true
+	return point.y>=water-2.4 and point.y<=water+3.5
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _mirror_positions(next: Dictionary) -> void:
@@ -478,7 +531,7 @@ func _sync_activity(kind: String, values: Dictionary) -> void:
 		if kind == "estate_clock":
 			_construction.estate.clock.follow_host(float(values.get("hour", -1.0)))
 			return
-		if kind != "hunt_damage":
+		if kind not in TRANSIENT:
 			actor_states[kind] = values
 		activity_received.emit(kind, values, host_id)
 
@@ -497,7 +550,7 @@ func deliver_hunt_rewards() -> void:
 		if slip.owner == _inventory.player_id():
 			if _inventory.claim_hunt(key,slip):
 				_acknowledge_hunt(key,slip.owner,_loot_receipt(key),{})
-				message.emit("猎场战利品已放入背包")
+				hunt_rewarded.emit()
 		elif mode == Mode.HOST:
 			var peer: Variant = _visiting.find_key(slip.owner)
 			if peer != null:
@@ -513,7 +566,7 @@ func deliver_hunt_rewards() -> void:
 func _hunt_delivery(key: String, slip: Dictionary) -> void:
 	if mode == Mode.GUEST and slip.get("owner") == _inventory.player_id() and _inventory.claim_hunt(key,slip):
 		_hunt_receipt.rpc_id(1,key,_loot_receipt(key),_local_stock())
-		message.emit("猎场战利品已放入背包")
+		hunt_rewarded.emit()
 		changed.emit()
 
 @rpc("any_peer","call_remote","reliable")

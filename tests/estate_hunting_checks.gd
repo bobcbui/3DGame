@@ -30,14 +30,14 @@ func run() -> void:
 	check_shortcut_hint_skin()
 	game.estate.clock.follow_host(13.8)
 	check_armory()
-	await check_dressed_sights()
+	await frames(2)
 	await check_range()
 	await check_herds()
 	await check_crag()
 	var store:=game.inventory
 	game.free()
 	for path in [file,store.path,file.get_basename()+".estate.json"]: DirAccess.remove_absolute(path)
-	print("ESTATE_HUNTING_OK five pickups, real target fire, sights, two-hand grip and holster, mounted encounters, four brackets, three tracks, two lunges, exposed damage, loot and persisted respawns")
+	print("ESTATE_HUNTING_OK three loadouts, skill bar, target cycling and holster, mounted encounters, four brackets, three tracks, two lunges, exposed damage, loot and persisted respawns")
 	quit()
 
 func check_shortcut_hint_skin() -> void:
@@ -52,7 +52,8 @@ func check_shortcut_hint_skin() -> void:
 	probe.free()
 	for keycap: Label in game.hud.find_children("Keycap", "Label", true, false):
 		assert(keycap.get_theme_constant("outline_size") == 0, "HUD shortcut text has a decorative outline")
-	var framed_shortcuts := ["MapQuickButton", "QuestQuickButton", "BagQuickButton", "SkillsQuickButton", "HelpButton", "CreationModeButton"]
+	var framed_shortcuts := ["MapQuickButton", "QuestQuickButton", "BagQuickButton", "CraftQuickButton",
+		"SkillsQuickButton", "AttributesQuickButton", "HelpButton", "CreationModeButton", "CycleWeapon"]
 	for shortcut in game.hud.find_children("*", "Button", true, false):
 		var keycap := shortcut.find_child("Keycap", true, false) as Label
 		if keycap == null or shortcut.find_child("Contents", true, false) == null:
@@ -76,6 +77,8 @@ func key(code: Key) -> void:
 	var event:=InputEventKey.new()
 	event.physical_keycode=code
 	event.pressed=true
+	game._input(event)
+	event.pressed=false
 	game._input(event)
 
 func held(code: Key,pressed: bool) -> void:
@@ -121,145 +124,49 @@ func screen(title: String) -> void:
 	assert(root.get_texture().get_image().save_jpg(folder.path_join(title+".jpg"),.94)==OK)
 
 func check_armory() -> void:
-	var gear:=game.armory
-	assert(gear.selection(0)=="carbine" and gear.selection(1)=="auto_pistol" and gear.selection(2)=="sword")
-	for slot in Game.Armory.SLOTS.size():
-		for id: String in Game.Armory.SLOTS[slot]:
-			assert(id in Game.Armory.FIELD_DAMAGE or id in Game.Armory.MELEE)
-			assert(gear.choose(id))
-			game._switch_slot(slot)
-			assert(game._gear_id()==id,"slot %d selected %s but held %s" % [slot,id,game._gear_id()])
-			assert(game.weapon_hand.get_meta("item_id")==id)
-			if id in Game.Armory.FIELD_DAMAGE:
-				assert(game.firearm.rounds==int(game.Firearm.Arsenal.PROFILES[id].capacity))
-				assert(game.firearm.view_id==id and game.firearm.view.weapon!=null)
-	var points:=gear.credits()
-	assert(points>=4 and gear.upgrade("ak"))
-	assert(gear.level("ak")==2 and gear.credits()==points-2)
-	assert(Game.Armory.new(Game.Inventory.new(file)).level("ak")==2)
+	assert(Game.Armory.IDS==["sword","staff","bow"])
+	for slot in 3:
+		game._switch_slot(slot)
+		assert(game._gear_id()==Game.Armory.IDS[slot])
+		assert(game.weapon_hand.bone_name=="J_Bip_R_Hand")
+		assert(game.combat.loadout().size()==5)
+		if slot in [Game.Weapon.BOW, Game.Weapon.STAFF]:
+			var prop := game.weapon_view.get_child(0) as Node3D
+			var fit := prop.transform
+			game._set_holstered(true)
+			assert(game.weapon_hand.bone_name=="J_Bip_C_Chest" and prop.transform.is_equal_approx(fit))
+			game._set_holstered(false)
+			var drawn := game.weapon_view.get_child(0) as Node3D
+			assert(drawn.transform.is_equal_approx(fit))
+	assert(game.armory.upgrade("staff"))
+	assert(Game.Armory.new(Game.Inventory.new(file)).level("staff")==2)
 	assert(Game.Profile.Collection.grant(file,"mint_jacket") in [OK,ERR_ALREADY_EXISTS])
-	assert(gear.owns_finish("rally") and gear.paint("ak","rally"))
-	assert(Game.Armory.new(Game.Inventory.new(file)).finish("ak")=="rally")
-	gear.choose("carbine")
+	assert(game.armory.paint("staff","rally"))
+	assert(Game.Armory.new(Game.Inventory.new(file)).finish("staff")=="rally")
 	game._switch_slot(0)
-	gear.choose("auto_pistol")
-	game._switch_slot(1)
-	gear.choose("sword")
-	game._switch_slot(2)
-	gear.choose("carbine")
-	game._switch_slot(0)
-
-func check_dressed_sights() -> void:
-	await visit(Game.Estate.RANGE_SITE+Vector2(0,2.8))
-	var outfits := Game.Profile.Collection
-	var rifle := game.firearm.view.weapon
-	for top: String in ["cream_knit", "mint_jacket", "night_jacket", ""]:
-		if top in ["mint_jacket","night_jacket"]:
-			assert(outfits.grant(file,top) in [OK,ERR_ALREADY_EXISTS])
-		if top!="cream_knit":
-			game._show("bag")
-			game._wear("top",top)
-			game._show("")
-		assert(game.hud.aim_mark.visible)
-		button(MOUSE_BUTTON_RIGHT,true)
-		assert(game._ranged_aiming() and not game.hud.aim_mark.visible)
-		await frames(24)
-		aim(game.estate.targets[1].get_node("PlateCenter").global_position)
-		await frames(4)
-		var view := game.firearm.view
-		assert(view.visible and view.weapon == rifle and view.aim_weight > .95)
-		var worn := game.character.wardrobe_nodes.get("top") as MeshInstance3D
-		var found_top := false
-		for piece: MeshInstance3D in view.arms.find_children("*","MeshInstance3D",true,false):
-			for i in piece.mesh.get_surface_count():
-				var paint := piece.get_active_material(i) as ShaderMaterial
-				assert(not paint.get_shader_parameter("wardrobe_hidden"))
-				if piece.has_meta("item_id"):
-					assert(worn and piece.get_meta("item_id")==top)
-					assert(paint==worn.get_active_material(0))
-					found_top=true
-		assert(found_top==not top.is_empty())
-		if top=="mint_jacket": await screen("薄荷夹克持枪瞄准")
-		if top=="night_jacket": await screen("夜蓝上衣持枪瞄准")
-		button(MOUSE_BUTTON_RIGHT,false)
-		assert(game.hud.aim_mark.visible)
-	for top: String in ["mint_jacket","night_jacket"]:
-		DirAccess.remove_absolute(outfits.directory(file).path_join(top+".owned"))
-	DirAccess.remove_absolute(outfits.directory(file))
 
 func check_range() -> void:
 	var rack:=game.estate.practice
-	var store:=game.inventory
-	var initial: Dictionary=store.data.items.duplicate()
-	assert(game.combat.equipped==Game.Weapon.GUN and game.firearm.id=="carbine")
-	assert(rack.stations.size()==13 and rack.stations.size()==Game.Estate.RangeRack.SLOTS.size())
-	var base:=game.estate.ground(Game.Estate.RANGE_SITE)
-	for id: String in rack.SLOTS:
-		var station:=rack.stations[id]
-		await visit(Vector2(station.x,station.z+.92))
-		assert(game._near()=="range_"+id,game._near())
+	assert(rack.stations.size()==3)
+	for id in rack.stations:
+		await visit(Vector2(rack.stations[id].x,rack.stations[id].z+1.1))
 		key(KEY_F)
-		assert(game._trial==id and game._gear_id()==id and is_instance_valid(game.weapon_view))
-		if id in Game.Armory.FIELD_DAMAGE:
-			assert(game.firearm.view_id==id and game.firearm.view.weapon!=null)
-			await frames(4)
-			var k:=game.character.skeleton
-			var wrist:=k.to_global(k.get_bone_global_pose(game.character.motion.limbs[1].hand).origin)
-			var other:=k.to_global(k.get_bone_global_pose(game.character.motion.limbs[0].hand).origin)
-			var support:=game.weapon_view.to_global(game.weapon_view.support)
-			assert(wrist.distance_to(game.weapon_view.global_position)<.14,"trigger %s %f" % [id,wrist.distance_to(game.weapon_view.global_position)])
-			assert(other.distance_to(support)<.18,"support %s %f" % [id,other.distance_to(support)])
-	assert(store.data.items==initial)
-	await still("靶场五个武器展位",base+Vector3(7.4,4.4,19),base+Vector3(0,.98,7.4))
-	# Leave the racks for the firing line while retaining the borrowed rifle.
-	await visit(Game.Estate.RANGE_SITE+Vector2(0,20))
+		assert(game._trial==id and game._gear_id()==id)
+		await visit(Game.Estate.RANGE_SITE+Vector2(0,22))
+		assert(game._trial=="" and game._gear_id()=="sword")
 	await visit(Game.Estate.RANGE_SITE+Vector2(0,2.8))
-	key(KEY_X)
+	key(KEY_F3)
+	key(KEY_Z)
 	assert(game.holstered and game.weapon_hand.bone_name=="J_Bip_C_Chest")
-	var count:=game.firearm.rounds
-	button(MOUSE_BUTTON_LEFT,true)
-	button(MOUSE_BUTTON_LEFT,false)
-	assert(not game.holstered and game.firearm.rounds==count and game.weapon_hand.bone_name=="J_Bip_R_Hand")
-	await frames(12)
-	var body:=game.character.global_position
-	await still("靶场双手持枪",body+Vector3(2.55,1.66,-1.80),body+Vector3(0,1.15,-.12))
-	key(KEY_X)
-	button(MOUSE_BUTTON_RIGHT,true)
-	assert(game._first_person_view() and not game.holstered,
-		"first %s aimed %s ready %s locked %s holstered %s weapon %s outing %s page %s" %
-		[game._first_person_view(),game._aim,game._ranged_ready(),game._locked,game.holstered,game._gear_id(),game.outings.tool_active(),game._page])
-	await frames(18)
-	var board: Node3D=game.estate.targets[1].get_node("PlateCenter")
-	aim(board.global_position)
-	await frames(8)
-	await screen("靶场右键瞄准")
-	button(MOUSE_BUTTON_LEFT,true)
-	await frames(39)
-	button(MOUSE_BUTTON_LEFT,false)
-	assert(count-game.firearm.rounds>=3 and (game.journal.targets & 2)!=0,"rounds %d marks %d" % [game.firearm.rounds,game.journal.targets])
-	var fired:=game.firearm.rounds
-	button(MOUSE_BUTTON_RIGHT,false)
-	await frames(18)
-	assert(not game._first_person_view() and game.firearm.rounds==fired)
-	key(KEY_R)
-	assert(game.firearm.reload_left>0)
-	await frames(200)
-	assert(game.firearm.rounds==int(Game.Firearm.Arsenal.PROFILES[game.firearm.id].capacity))
-	# A quick swap returns to the same magazine; stow and sprint keep the gun out of ADS.
-	button(MOUSE_BUTTON_LEFT,true)
-	button(MOUSE_BUTTON_LEFT,false)
-	var partial:=game.firearm.rounds
-	for id: String in ["machine_gun","crystal_carbine"]:
-		var station:=rack.stations[id]
-		await visit(Vector2(station.x,station.z+.9))
-		key(KEY_F)
-	assert(game.firearm.magazines.get("carbine",game.firearm.rounds)==partial)
-	key(KEY_CTRL)
-	assert(game.combat.evasive)
+	key(KEY_Z)
+	assert(not game.holstered)
+	for board in game.estate.targets:
+		game.combat.target=board
+		key(KEY_E)
+		key(KEY_E)
+		await frames(45)
+	assert(game.journal.target_count()==3)
 	await visit(Game.Estate.STABLE_SITE,38)
-	assert(game._trial=="" and game.combat.equipped==Game.Weapon.GUN and game.firearm.id=="carbine")
-	for id: String in Game.Armory.FIELD_DAMAGE:
-		assert(game.firearm.allowed(store,id),"Starter armory withheld %s" % id)
 
 func check_herds() -> void:
 	var herds:=game.activities.herds
@@ -303,11 +210,9 @@ func check_herds() -> void:
 	var deer:=game.activities.animal(-8)
 	assert(is_instance_valid(deer) and deer.kind==0)
 	var health:=deer.health
-	game._equip(Game.Weapon.GUN)
-	button(MOUSE_BUTTON_RIGHT,true)
-	aim(game.combat.aim_point(deer))
-	button(MOUSE_BUTTON_LEFT,true)
-	button(MOUSE_BUTTON_LEFT,false)
+	game._equip(Game.Weapon.BOW)
+	game.combat.target=deer
+	game.combat.cast(game,0)
 	assert(deer.health<health)
 	var remaining:=deer.health
 	await visit(Game.Estate.RANGE_SITE,51)
@@ -338,13 +243,11 @@ func check_crag() -> void:
 	assert(game.hud.task.text.contains("闪避"))
 	await still("白虎飞扑预警",tiger.position+tiger.basis*Vector3(9.4,7.2,6),tiger.position+direction*3.5+Vector3.UP*.45)
 	var baseline:=tiger.health
-	game._equip(Game.Weapon.GUN)
-	button(MOUSE_BUTTON_RIGHT,true)
-	aim(game.combat.aim_point(tiger))
-	button(MOUSE_BUTTON_LEFT,true)
-	button(MOUSE_BUTTON_LEFT,false)
+	game._equip(Game.Weapon.BOW)
+	game.combat.target=tiger
+	game.combat.cast(game,0)
 	var normal:=baseline-tiger.health
-	assert(normal==Game.Firearm.FIELD_DAMAGE.carbine,"ordinary hit %d" % normal)
+	assert(normal==Game.Combat.LOADOUTS[Game.Weapon.BOW][0][3],"ordinary hit %d" % normal)
 	var step_aside:=game.player.position+tiger.tiger_dir.cross(Vector3.UP)*3.5
 	game._walk_to(game.estate.ground(Vector2(step_aside.x,step_aside.z))+Vector3.UP*.05)
 	assert(tiger.tiger_dir==direction)
@@ -359,16 +262,16 @@ func check_crag() -> void:
 	# A player can turn around to punish the second leap.
 	game._update_camera(1)
 	baseline=tiger.health
-	aim(game.combat.aim_point(tiger))
-	button(MOUSE_BUTTON_LEFT,true)
-	button(MOUSE_BUTTON_LEFT,false)
+	game.combat.target=tiger
+	game.combat.cast(game,0)
 	assert(baseline-tiger.health==roundi(normal*1.5),"vulnerable hit %d" % (baseline-tiger.health))
 	var old_xp:=int(game.inventory.preference("hunter_xp",0))
 	var receipt:=tiger.reward_key+"/"+game.inventory.player_id()
-	button(MOUSE_BUTTON_LEFT,true)
+	game.combat.automatic=true
 	for i in 830:
 		if not is_instance_valid(game.activities.animal(herds.TIGER_ID)): break
 		aim(game.combat.aim_point(tiger))
+		for slot in [5,7,4,3,1]: game._skill(slot)
 		await physics_frame
 	button(MOUSE_BUTTON_LEFT,false)
 	button(MOUSE_BUTTON_RIGHT,false)

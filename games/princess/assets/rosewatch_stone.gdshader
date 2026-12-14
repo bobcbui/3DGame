@@ -39,6 +39,8 @@ void fragment() {
 		vec2 course = ashlar(point.zy)*weights.x+ashlar(point.xy)*weights.z;
 		vec3 limestone = pigment.rgb * mix(.82,1.04,grain) * (.96+.08*course.y);
 		ALBEDO = mix(limestone, limestone * vec3(.80,.75,.66), course.x*.64);
+		AO = 1.0-.24*course.x;
+		ALBEDO *= mix(vec3(.94,.97,1.),vec3(1.04,1.02,.98),course.y);
 	} else {
 		vec3 chips = texture(aggregate,point.zy*1.86).rgb*weights.x
 			+texture(aggregate,point.xz*1.86).rgb*weights.y

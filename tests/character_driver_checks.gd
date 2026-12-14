@@ -1,9 +1,13 @@
 extends SceneTree
-## Real karts and avatars in a small stage, without loading the racetrack.
+## Real karts, avatars and visitor playback in a small stage, without either map.
 const Session := preload("res://games/princess/princess_session.gd")
 const Racing := preload("res://games/racing/racing_session.gd")
 const Kart := Racing.Kart
 const DT := 1. / 60.
+
+class EstateOnly extends Session:
+	func _update_camera(_delta: float) -> void: pass
+	func _note(_caption: String) -> void: pass
 
 class RaceOnly extends Racing:
 	func _update_camera(_delta: float) -> void: pass
@@ -95,10 +99,89 @@ func _race(world: Node3D) -> bool:
 	race.free()
 	return true
 
+func _estate(world: Node3D) -> bool:
+	var game := EstateOnly.new()
+	game.estate = Session.Estate.new()
+	world.add_child(game.estate)
+	game.room = Session.Room.new()
+	game.inventory = Session.Inventory.new()
+	game.player = CharacterBody3D.new()
+	world.add_child(game.player)
+	var col := CollisionShape3D.new()
+	col.shape = CapsuleShape3D.new()
+	game.player.add_child(col)
+	game.character_data = Session.Profile.defaults()
+	game.character = game._spawn_avatar(game.player, game.character_data, PI)
+	game.weapon_hand = Session.WeaponGrip.new()
+	game.armory = Session.Armory.new(game.inventory)
+	var events := game.activities
+	events.setup(game)
+	game.player.position = events.kart.position
+	var parked := events.kart.position
+	events.enter_car(game)
+	assert(events.car and events.kart.position.is_equal_approx(parked) and _seated(game.character, events.kart))
+	var visitors := Session.Visitors.new(game.estate, game.room, events, game._spawn_avatar, Callable())
+	game.room.members.guest = {"name":"guest"}
+	game.room.avatars.guest = game.character_data
+	for direction in [-1., 1.]:
+		for tick in 18:
+			var travel := events.drive(Vector2(1., direction), DT)
+			game.player.position += travel * absf(events.speed) * DT
+			game.character.animate(DT, absf(events.speed))
+			events._step_car(game, DT)
+			assert(_seated(game.character, events.kart))
+			if tick % 5 == 0:
+				game.room.positions.guest = [game.player.position, game.character.rotation.y, 2, "rose"]
+			visitors.step(DT, "host")
+			assert(_seated(visitors.avatars.guest, visitors._rides.guest))
+			assert(visitors._rides.guest.global_basis.z.dot(events.kart.global_basis.z) > .9)
+		assert(visitors._rides.guest.steering > .25)
+		events.speed = 0.
+	assert(is_equal_approx(game.character.motion.elapsed, DT * 36))
+	assert(is_equal_approx(visitors.avatars.guest.motion.elapsed, DT * 36))
+	var thumb: int = game.character.motion.limbs[0].thumb_joints[0]
+	var grip := game.character.skeleton.get_bone_pose_rotation(thumb)
+	events.leave_car(game)
+	assert(game.character.skeleton.get_bone_pose_rotation(thumb).angle_to(grip) > .2)
+	assert(not events.car and game.character.position.is_zero_approx() and game.weapon_hand.visible)
+	assert(is_zero_approx(game.character.motion.gait) and col.shape.height > 1.5)
+	assert(is_zero_approx(events.kart.steering))
+	parked = events.kart.position
+	events.enter_car(game)
+	events.leave_car(game)
+	assert(events.kart.position.is_equal_approx(parked))
+	# A driver can switch vehicle type or board shared transport. The other
+	# ride types keep their own axis, visibility and deck offsets.
+	var point := game.player.position
+	game.room.positions.guest = [point, .5, 2, "sprint"]
+	visitors.step(DT, "host")
+	assert(_seated(visitors.avatars.guest, visitors._rides.guest))
+	game.room.positions.guest = [point, .5, 2, "touring"]
+	visitors.step(DT, "host")
+	assert(not visitors.avatars.guest.visible and visitors._rides.guest is Session.Activities.Touring)
+	game.room.positions.guest = [point, .5, Session.Harbor.FERRY_RIDE, "rose"]
+	visitors.step(DT, "host")
+	assert(visitors.avatars.guest.visible and visitors.avatars.guest.global_position == point)
+	assert(visitors._rides.guest.position.is_equal_approx(point - Vector3.UP * Session.Harbor.PASSENGER_Y))
+	game.room.positions.guest = [point, .5, Session.Gondola.RIDE, "rose"]
+	visitors.step(DT, "host")
+	assert(visitors._rides.guest.position.is_equal_approx(point - Vector3.UP * .079))
+	game.room.positions.guest = [game.player.position, game.character.rotation.y, 0, "rose"]
+	visitors.step(DT, "host")
+	assert(not visitors._rides.has("guest") and visitors.avatars.guest.global_position == game.player.position)
+	game.room.free()
+	game.weapon_hand.free()
+	game.cues.free()
+	game.combat_audio.free()
+	game.sandbox.visuals.free()
+	game.free()
+	return true
+
 func _run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
 	assert(_race(world))
+	assert(_estate(world))
 	world.free()
 	await process_frame
 	await process_frame
