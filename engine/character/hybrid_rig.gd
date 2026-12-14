@@ -47,8 +47,8 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 		if role.contains("Face") and role.ends_with("_SKIN"):
 			material.set_shader_parameter("normal_depth", 0.11)
 			material.next_pass = material.next_pass.duplicate()
-			material.next_pass.set_shader_parameter("width", 0.00055)
-			material.next_pass.set_shader_parameter("outline_color", Color("75434c"))
+			material.next_pass.set_shader_parameter("width", 0.00092)
+			material.next_pass.set_shader_parameter("outline_color", Color("623340"))
 		elif role.ends_with("_SKIN") and material.next_pass:
 			# A narrow contour avoids a thick dark stroke where a bent
 			# elbow or a finger folds over itself. Skin is dyed per actor.

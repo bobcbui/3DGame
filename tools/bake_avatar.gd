@@ -383,11 +383,16 @@ func _wardrobe() -> void:
 # metres relative to the eye line. Only the lens is weighted to the eye.
 func _width(h: float) -> float:
 	var dome := sqrt(maxf(.0001,1.-pow((h-.025)/.122,2.)))
-	return [.103,.10,.106][style]*dome*(.69+.31*smoothstep(-.097,-.018,h))
+	return [.103,.10,.106][style]*dome*(.31+.69*sqrt(smoothstep(-.099,-.027,h)))
+
+# Carry the tip of the chin forward with the whole jaw ring so it
+# stays round in profile and the silhouette is continuous at the ears.
+func _jaw_axis(h: float) -> float:
+	return .004 - .032*pow(smoothstep(.048,.099,-h),3.)
 
 func _depth(x: float,h: float) -> float:
 	var d := sqrt(maxf(.0001,1.-pow((h-.025)/.122,2.)))
-	var z := .004-(.110 if style==1 else .114)*d*sqrt(maxf(0.,1.-pow(x/_width(h),2.)))
+	var z := _jaw_axis(h)-(.110 if style==1 else .114)*d*sqrt(maxf(0.,1.-pow(x/_width(h),2.)))
 	z -= .012*exp(-pow(x/.012,2.)-pow((h+.029)/.018,2.))
 	z -= .008*exp(-pow(x/.036,2.)-pow((h+.06)/.024,2.))
 	return z
@@ -405,7 +410,7 @@ func _face() -> void:
 		for j in 97:
 			var phi := (float(j)/96.-.5)*TAU
 			var x := _width(h)*sin(phi)
-			var z := _depth(x,h) if cos(phi)>0. else .004-.108*cos(phi)*sin(a)
+			var z := _depth(x,h) if cos(phi)>0. else _jaw_axis(h)-.108*cos(phi)*sin(a)
 			var n := Vector3(sin(phi)*sin(a),-cos(a),-cos(phi)*sin(a))
 			if cos(phi)>.38:
 				var dx := _depth(x+.0004,h)-_depth(x-.0004,h)
@@ -415,6 +420,7 @@ func _face() -> void:
 			var uv := Vector2(u,.57-3.25*h)
 			face.add(Vector3(x,eye+h,z),n,uv,Color.WHITE,head)
 			if i and j: face.quad(97)
+	for side: int in [-1,1]: _ear(face, side, head)
 	face.emit(mesh,"Face_00_SKIN")
 	for layer in ["EyeIris","FaceEyeline","FaceBrow","FaceMouth"]:
 		var part := Surface.new()
@@ -424,7 +430,7 @@ func _face() -> void:
 				var t := (j-16)/16.
 				var x := .015*t
 				for k in 2:
-					var h := -.0566+.0014*t*t+.0015*(k-.5)*sqrt(1.-t*t)
+					var h := -.0566+.00135*t*t+.00155*(k-.5)*pow(1.-t*t,.38)*(.55+.62*absf(t))
 					part.add(Vector3(x,eye+h,_depth(x,h)-.001),Vector3.FORWARD,Vector2.ZERO,Color.WHITE,head)
 					if j and k: part.quad(2)
 		else:
@@ -433,52 +439,103 @@ func _face() -> void:
 		part.emit(mesh,layer+"_00",Color("854044") if layer=="FaceMouth" else INK)
 	_mount("Face",mesh)
 
+# The helix, inner fold and lobe form one inset surface on each temple.
+# Reuse the cheek material and head weights including all expression poses.
+func _ear(part: Surface, s: int, head: int) -> void:
+	var out := Vector3(.75*s,0,-.66)
+	var axis := Vector3(.66*s,0,.75)
+	for j in 33:
+		var a := TAU*j/32.
+		var v := sin(a)
+		var u := cos(a)*(.89+.18*v)
+		for ring in 9:
+			var r: float = [.002,.27,.49,.61,.75,.86,.97,1.,.84][ring]
+			var depth: float = [1,3,5,3,8,10,8,4,-9][ring]
+			var col: float = [.58,.67,.84,.70,.89,1.,.95,.88,.73][ring]
+			var radial := axis*u+Vector3.UP*v
+			var p := Vector3(.093*s,eye-.014,-.025)+out*depth*.001
+			p += r*(axis*(.016*u+.004*v)+Vector3.UP*(.024*v))
+			var n := out.lerp(radial,smoothstep(5.,8.,ring))
+			part.add(p,n,Vector2(.97,.63),Color(1,col,col),head)
+			if j and ring: part.quad(9)
+
+# One contour drives the lens, upper and lower ink, crease and lash roots.
+# Return the corner height, open top/bottom and the closed pose.
+func _lid(t: float) -> Vector4:
+	var male := style==2
+	var slope := (.0006 if male else .001)*t
+	var ball := maxf(0.,1.-t*t)
+	var top := (.014 if male else .017)*pow(ball,.76 if male else .68)
+	var bottom := (.0105 if male else .0125)*pow(ball,.61)
+	return Vector4(slope, slope+top*(1.+.065*t), slope-bottom-.001*ball*t, slope-.003*ball)
+
 func _features(part: Surface,s: int,layer: String) -> void:
 	var head: int = joints["J_Bip_C_Head"]
 	var gaze: int = joints["J_Adj_"+("L" if s<0 else "R")+"_FaceEye"]
 	var arch := layer=="FaceBrow"
 	var iris := layer=="EyeIris"
-	var height := .014 if style==2 else .017
-	for edge in (2 if layer=="FaceEyeline" else 1):
+	var male := style==2
+	for edge in (3 if layer=="FaceEyeline" else 1):
 		for j in 41:
 			var t := (j-20)/20.
 			var x := s*(.041+.025*t)
-			var slope := (.0028 if style==2 else .002)*t
-			var roundness := pow(maxf(0.,1.-t*t),.72)
-			var top := slope+height*roundness
-			var low := slope-.68*height*roundness
+			var lid := _lid(t)
+			var roundness := sqrt(maxf(0.,1.-t*t))
 			var count := 8 if iris else 1
 			for k in count+1:
 				var v := float(k)/count
-				var h := lerpf(low,top,v)
+				var h := lerpf(lid.z,lid.y,v)
 				var arch_move := Vector3.ZERO
-				var thin := 0.
+				var closed := lid.w
+				var paint := Color.WHITE
 				if arch:
-					h = .031+.006*roundness+slope+(v-.5)*(.0025 if style!=2 else .0045)*(1.-.48*t)
+					var thick := (.005 if male else .0031)*pow(roundness,.66)*(1.-.39*t)
+					h = .029+.006*roundness+(.004 if male else .001)*t+(v-.5)*thick
 					arch_move.y = .009-.005*t
 				elif not iris:
-					thin = (v-.24)*(.0013 if edge else .0044)*(.28+.72*roundness+.32*t)
-					h = (low if edge else top)+thin
-				var z := _depth(x,h)-(.0027 if not iris else .0017)
-				var closed := slope-.003*roundness+thin
+					if edge==2:
+						# A warm, fine eyelid fold, partially closing with the lid.
+						var crease := .001*roundness*(v-.5)
+						h = lid.y*.68+.012+crease
+						closed = lid.w+.005+crease*.32
+						paint.a = .56*smoothstep(-1.,-.34,t)*(1.-smoothstep(.18,.92,t))
+					else:
+						var width := .0013 if edge else .0056
+						var taper := .12+.86*roundness+.40*t
+						var ink := (v-(.76 if edge else .24))*width*maxf(.1,taper)
+						h = (lid.z if edge else lid.y)+ink
+						closed += ink
+						if edge: paint.a = .32+.68*smoothstep(-.95,-.18,t)
+				var z := _depth(x,h)-(.0032 if not iris else .0017)
 				var blink := Vector3(0,closed-h,_depth(x,closed)-_depth(x,h)) if not arch else Vector3.ZERO
-				var wide := Vector3(0,(h-slope)*.42,0) if not arch else Vector3.ZERO
-				var uv := Vector2((.75 if s>0 else .25)+s*.115*t*1.64,.50-(h-.002)*.26/.017) if iris else Vector2(.5+s*(.20+t*.14),.34+.19*edge)
-				part.add(Vector3(x,eye+h,z),Vector3(.42*s,0,-1),uv,Color.WHITE,head,gaze,.38 if iris else 0.,blink,wide,arch_move)
+				var wide := Vector3(0,(h-lid.x)*.42,0) if not arch else Vector3.ZERO
+				var uv := Vector2(.5+s*(.20+t*.14),.34+.19*edge)
+				if iris:
+					var span := 2.07 if male else 1.68
+					uv = Vector2((.75 if s>0 else .25)+s*.115*t*span,.50-(h-.002)*.26/(.0146 if male else .0165))
+				part.add(Vector3(x,eye+h,z),Vector3(.42*s,0,-1),uv,paint,head,gaze,.38 if iris else 0.,blink,wide,arch_move)
 				if j and k: part.quad(count+1)
 	if layer=="FaceEyeline":
-		for root_t: float in [.60,.82,.97]:
-			var x := s*(.041+.025*root_t)
-			var y := (.0028 if style==2 else .002)*root_t
-			var h := y + height*pow(1.-root_t*root_t,.72)
-			for j in 7:
-				var t := j/6.
-				var px := x+s*t*(.004+.005*root_t)
-				for k in 2:
-					var py := h+.005*t*t+(k-.45)*.005*(1.-.99*t)
-					var offset := Vector3(0,y-.003-h,_depth(px,py+y-.003-h)-_depth(px,py))
-					part.add(Vector3(px,eye+py,_depth(px,py)-.003),Vector3.FORWARD,Vector2(.25,.32),Color.WHITE,head,0,0.,offset,Vector3.UP*(h-y)*.42)
-					if j and k: part.quad(2)
+		_lash(part,s,head,.73,11.,4.,5.9)
+		_lash(part,s,head,.92,11.,3.6,5.8)
+		if not male: _lash(part,s,head,.54,4.8,6.2,3.4)
+		_lash(part,s,head,.43,2.6,-3.,2.2)
+		_lash(part,s,head,.71,4.2,-3.4,2.3)
+
+func _lash(part: Surface, s: int, head: int, at: float, length: float, rise_mm: float, width: float) -> void:
+	var lower := rise_mm < 0.
+	var lid := _lid(at)
+	var y := lid.z if lower else lid.y
+	for j in 7:
+		var t := j/6.
+		for k in 2:
+			var x := s*(.041+.025*at+.001*t*length+.001*(k-.5)*width*(1.-t)*(.97 if lower else .58))
+			var h := y+.001*(rise_mm*t*t+width*(k-.28)*(1.-t))
+			var closed := lid.w+(h-y)*(.17 if lower else .72)
+			var offset := Vector3(0,closed-h,_depth(x,closed)-_depth(x,h))
+			part.add(Vector3(x,eye+h,_depth(x,h)-.0035),Vector3.FORWARD,Vector2(.25,.55 if lower else .32),
+				Color.WHITE,head,0,0.,offset,Vector3.UP*(y-lid.x)*.42)
+			if j and k: part.quad(2)
 
 func _hair(cut: int) -> void:
 	var mesh := ArrayMesh.new()

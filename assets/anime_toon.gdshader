@@ -58,7 +58,7 @@ void vertex() {
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
         float h = VERTEX.y - fringe_eye_height;
-        neck_blend = smoothstep(-0.26, -0.15, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
+        neck_blend = smoothstep(-0.145, -0.092, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
@@ -398,12 +398,19 @@ void fragment() {
                 foundation *= 1. - vec3(.01,.12,.10)*cheek*blush_strength;
                 // Fold the bridge into two narrow planes with a single lit edge.
                 vec2 tip = vec2((UV.x - .5) * 2., UV.y - .669);
-                float blade = abs(tip.x - .16*tip.y) + .61 * abs(tip.y);
-                float nose = 1.-smoothstep(.006-aa,.007+aa,blade);
+                float blade = abs(tip.x - .18*tip.y) + .59 * abs(tip.y);
+                float nose = 1.-smoothstep(.010-aa,.011+aa,blade);
                 float lit = smoothstep(-aa,aa,tip.x - .14*tip.y);
                 foundation *= 1. - mix(vec3(.34,.48,.46),vec3(.06,.21,.19),lit)*nose;
                 foundation = mix(foundation, lip_color.rgb * .30, line * (.84+.14*lip_tint));
                 base = mix(base, foundation, plane * (.82 - freckles*cheek*.72));
+                // A cool shadow under the fringe, warm reflected light at
+                // the temple and the painted inner folds of the ear.
+                float side = smoothstep(.165,.36,half_uv.x);
+                base *= mix(vec3(1.),vec3(.99,.88,.86),side);
+                base *= COLOR.rgb;
+                float blush = oval(half_uv, vec2(.157,.631), vec2(.10,.061));
+                base *= 1.-vec3(.0,.12,.09)*blush*(.24+blush_strength);
                 gloss_mask *= .04;
             }
             // Keep a single painted shadow under the chin. Original body
@@ -411,6 +418,8 @@ void fragment() {
             vec3 neck = tint.rgb * (OUTPUT_IS_SRGB ? vec3(0.90, 0.71, 0.64) : vec3(0.79, 0.46, 0.37));
             base = mix(base, neck, 0.61 * neck_blend);
             contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
+            float collar = smoothstep(.53,.85,neck_blend);
+            base *= mix(vec3(1.),vec3(.84,.65,.62),collar*neck_blend);
             // Keep some warm fill in the shadows. Compress the palest tones
             // before the outdoor skylight washes out lips and cheek colour.
             vec3 fill = vec3(0.196, 0.174, 0.180);
@@ -457,7 +466,7 @@ void fragment() {
                 float disc = 1. - smoothstep(.48-aa, .65+aa, r);
                 base = mix(base, shade + dye * (.09+.22*lower), disc*.76);
                 float d = q.x + q.y + (star ? 1.74 * min(q.x, q.y) : 0.);
-                float size = star ? .63 : .47;
+                float size = star ? .54 : .34;
                 float mark = 1. - smoothstep(size-aa*1.6, size+aa*1.6, d);
                 vec3 foil = star ? vec3(1., .79, .30) : vec3(.84, .96, 1.);
                 float ring = 1.-smoothstep(.009,.023+aa,abs(r-.57));
@@ -469,7 +478,7 @@ void fragment() {
                 float crown = abs(eye.x) + .70*abs(eye.y + .58);
                 float facet = 1.-smoothstep(.097-aa,.157+aa,crown);
                 base = mix(base,vec3(1.,.982,.94),facet * detail);
-                float inner = 1. - smoothstep(.116, .215+aa, d);
+                float inner = 1. - smoothstep(.06, .125+aa, d);
                 base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * (.64+.36*detail));
                 base += foil * (.16*mark + .23*facet)*detail;
             }
@@ -485,7 +494,7 @@ void fragment() {
             EMISSION = base*.19 + pool*(.42+iris_gloss*.32)
                      + (vec3(.075,.125,.24)*sky + glints*detail)*iris_gloss;
             float sclera = smoothstep(.98-aa,1.+aa,r);
-            vec3 white = mix(vec3(.55,.45,.58),vec3(.98,.94,.93),smoothstep(-.84,.12,eye.y));
+            vec3 white = mix(vec3(.49,.35,.47),vec3(.98,.94,.93),smoothstep(-.78,.13,eye.y));
             base = mix(base,white,sclera);
             EMISSION = mix(EMISSION,white*.23,sclera);
             float shine = oval(eye,vec2(-.32,-.42),vec2(.155,.17));
