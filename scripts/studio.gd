@@ -873,6 +873,7 @@ func _rebuild_parameters() -> void:
 				grid.add_child(card)
 		Pane.HAIR:
 			hair_swatches = _swatches("hair_color", HAIR_COLORS, "发色")
+			_add_finish("hair_sheen", "发泽", ["柔雾", "丝光", "亮泽"], [12., 54., 88.])
 			var grid := _choice_grid(5)
 			grid.name = "HairGrid"
 			var cuts := Profile.hair_styles(data.gender)
@@ -884,6 +885,7 @@ func _rebuild_parameters() -> void:
 		Pane.COLORS:
 			_swatches("skin_color", SKIN_COLORS, "肤色")
 			_swatches("eye_color", EYE_COLORS, "瞳色")
+			_add_finish("iris_gloss", "眼神光", ["柔光", "清透", "星辉"], [22., 50., 86.])
 			_swatches("lip_color", ["#ad7b70", "#bb747e", "#ce829a", "#b47265", "#a76680", "#c55b58"], "唇色")
 		Pane.FEATURES:
 			for group in Profile.FEATURE_GROUPS.size():
@@ -914,6 +916,27 @@ func _rebuild_parameters() -> void:
 					Profile.build_choice(data.gender, i))
 	panel_host.add_child(parameters)
 	_refresh_selection()
+
+func _add_finish(key: String, caption: String, labels: Array, levels: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 7)
+	row.add_child(workshop_title(caption, 19))
+	parameters.add_child(row)
+	for i in labels.size():
+		var choice := {key: levels[i]}
+		var item := workshop_button(labels[i], "", _select_finish.bind(choice))
+		item.name = key + str(i)
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item.custom_minimum_size.y = 38
+		_panel_choices[category][item] = choice
+		_sync_choice(item, _matches(choice))
+		row.add_child(item)
+
+func _select_finish(choice: Dictionary) -> void:
+	if _matches(choice): return
+	if choice.has("iris_gloss"):
+		_set_shape_only(true)
+	_apply_appearance_choice(choice)
 
 func _refresh_panel() -> void:
 	# Within one rig the controls are immutable. Reuse their bound choices
@@ -1411,7 +1434,11 @@ func _set_bangs(index: int) -> void:
 	# A look or a legacy save can have custom lengths for a catalogue cut.
 	# Clicking its highlighted card must not change them or consume redo.
 	if data.hair_style != index:
-		_apply_appearance_choice(Profile.hair_choice(data.gender, index))
+		var cut := Profile.hair_choice(data.gender, index)
+		var previous := Profile.hair_choice(data.gender, data.hair_style)
+		if not is_equal_approx(data.hair_sheen, previous.hair_sheen):
+			cut.hair_sheen = data.hair_sheen
+		_apply_appearance_choice(cut)
 
 func _apply_appearance_choice(choice: Dictionary) -> bool:
 	var next := data.merged(choice, true)
