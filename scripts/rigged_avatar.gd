@@ -463,9 +463,12 @@ func _add_alternate_hair(cut: int) -> void:
 	var path := "res://assets/characters/" + ("Sendagaya_Shino" if cut == 1 else "Victoria_Rubin")
 	var scene := path + ".glb"
 	if not _hair_templates.has(cut):
-		if not model_scenes.has(scene):
-			model_scenes[scene] = load(scene)
-		var donor := model_scenes[scene].instantiate()
+		# Borrow an existing character when available. A haircut alone only
+		# needs to keep the hair mesh and the donor's head rest transform.
+		var donor_scene: PackedScene = model_scenes.get(scene)
+		if not donor_scene:
+			donor_scene = load(scene)
+		var donor := donor_scene.instantiate()
 		var hair := donor.find_child("Hair001", true, false) as MeshInstance3D
 		var origin := hair.get_node(hair.skeleton) as Skeleton3D
 		_hair_templates[cut] = {"mesh":hair.mesh,
