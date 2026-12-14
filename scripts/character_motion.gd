@@ -27,6 +27,7 @@ var leg_scale := 1.0
 var idle_foot_offset := Vector2.ZERO
 var skirt_panels: Array[SkirtPanel] = []
 var pleated_skirt := false
+var _split_jump_coat := false
 var outfit := Outfit.new()
 var combat := Combat.new()
 var panel_by_joint := {}
@@ -193,6 +194,13 @@ class SkirtPanel:
 func bind_skeleton(skeleton: Skeleton3D, sources: Array[Dictionary], bind_key := "",
 		wardrobe: Dictionary = {}, shape := Vector3.INF) -> void:
 	rig = skeleton
+	_split_jump_coat = false
+	for source in sources:
+		for role: String in source.get("roles", []):
+			if role.begins_with("Rosewatch_Wear_Tops_"):
+				_split_jump_coat = true
+				break
+		if _split_jump_coat: break
 	# A refit can replace the entire skeleton while a pose stays selected.
 	_shown_gesture = gesture
 	_gesture_progress = 1.
@@ -305,6 +313,13 @@ func advance(delta: float, speed: float, grounded: bool, vertical_speed: float, 
 	rig.set_bone_pose_rotation(chest, Quaternion.from_euler(shoulders - hip_angles + Vector3(breath, 0, 0)))
 	var idle_gaze := sin(elapsed * 0.55) * 0.022 * (1.0 - ground_blend)
 	rig.set_bone_pose_rotation(head, Quaternion.from_euler(gaze * 0.48 - shoulders + Vector3(0.60 * forward_lean, idle_gaze, -0.55 * turn * weight)))
+	if airborne > 0. and not _holds_right_weapon():
+		var lift := airborne * apex * (1. - descent)
+		var pitch := (.058 + .055 * run) * lift
+		var across := (.10 + .06 * run) * lift * lead_side
+		rig.set_bone_pose_rotation(spine, rig.get_bone_pose_rotation(spine) * Quaternion(Vector3.RIGHT, -pitch))
+		rig.set_bone_pose_rotation(chest, rig.get_bone_pose_rotation(chest) * Quaternion(Vector3.UP, across))
+		rig.set_bone_pose_rotation(head, rig.get_bone_pose_rotation(head) * Quaternion.from_euler(Vector3(.60 * pitch, -.80 * across, 0.)))
 	for limb in limbs:
 		var cycle := fposmod(phase + (0.5 if limb.side < 0.0 else 0.0), 1.0)
 		_pose_leg(limb, cycle, stride, stance, weight, run, grounded, idle_stance, delta)
@@ -650,7 +665,8 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 	if not grounded:
 		if was_grounded:
 			# Keep whichever leg was already leading when the feet leave the ground.
-			lead_side = 1.0 if cos(TAU * phase) >= 0.0 else -1.0
+			var swing_phase := phase + .10 * smoothstep(3.65, 5.85, gait)
+			lead_side = 1.0 if cos(TAU * swing_phase) >= 0.0 else -1.0
 			air_time = 0.0
 			fall_speed = 0.0
 		air_time += delta
@@ -658,9 +674,12 @@ func _update_air(delta: float, grounded: bool, vertical_speed: float) -> void:
 		apex = smoothstep(0.04, 0.19, air_time) * (1.0 - smoothstep(1.5, 7.0, -vertical_speed))
 		descent = smoothstep(0.0, 6.5, -vertical_speed)
 	elif not was_grounded:
+		# Rejoin a running stride at heel strike, not at a frozen swing frame.
+		if delta > 0. and air_time > .14 and gait > 2. and fall_speed > 1.:
+			phase = 0. if lead_side > 0. else .5
 		impact = smoothstep(1.0, 8.0, fall_speed)
 		landing_age = 0.0
-	airborne = move_toward(airborne, 0.0 if grounded else 1.0, (14.0 if grounded else 11.0) * delta)
+	airborne = move_toward(airborne, 0.0 if grounded else 1.0, (14.0 if grounded else 8.3) * delta)
 	landing_age += delta
 	was_grounded = grounded
 
@@ -699,19 +718,29 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 		target.z += correction.y * pin
 	else:
 		limb.planted = false
+	if grounded and _split_jump_coat and cycle > stance and landing_age < .25 and impact > 0. and run > 0.:
+		# Widen the first recovering shin while keeping the supporting foot fixed.
+		var swing := smoothstep(.03, .10, landing_age) * (1. - smoothstep(.17, .25, landing_age))
+		swing *= smoothstep(stance, stance + .16, cycle) * (1. - smoothstep(.83, .99, cycle))
+		target.x -= limb.side * .044 * leg_scale * swing * run * impact
 	var parent := rig.get_bone_global_pose(rig.get_bone_parent(limb.thigh))
 	var flight_thigh := Quaternion.IDENTITY
 	var flight_shin := Quaternion.IDENTITY
 	var flight_ankle := Quaternion.IDENTITY
 	if airborne > 0.:
 		var front := 0.5 + 0.5 * limb.side * lead_side
-		var asymmetry := lerpf(0.35, 1.0, weight)
-		var air_thigh := 0.15 + 0.62 * apex + (front - 0.5) * asymmetry * (0.65 + 0.32 * apex)
-		var air_knee := 0.35 + 0.83 * apex + (1.0 - front) * asymmetry * 0.52
-		air_thigh = lerpf(air_thigh, 0.20 + 0.20 * front, descent)
-		air_knee = lerpf(air_knee, 0.26 + 0.23 * (1.0 - front), descent)
-		var pitch := -lerpf(0.44, 0.03, descent)
-		flight_thigh = Quaternion(Vector3.RIGHT, air_thigh)
+		# Tuck the leading knee and let the rear heel float higher.
+		var back := 1. - front
+		var float_time := smoothstep(.19, .51, air_time)
+		var fold := apex * (1. - descent)
+		var knee_lead := .878 + .022 * run - .08 * float_time
+		var knee_trail := .22 - .15 * run + .08 * float_time
+		var air_thigh := lerpf(.10 + .24 * front, lerpf(knee_lead, knee_trail, back), apex)
+		var air_knee := lerpf(.45 + .16 * back, 1.19 + .28 * back + .06 * float_time, apex)
+		air_thigh = lerpf(air_thigh, .20 + .20 * front, descent)
+		air_knee = lerpf(air_knee, .26 + .23 * back, descent)
+		var pitch := -lerpf(.29 + .17 * back, .03, descent) - (.19 * back - .05 * front) * fold
+		flight_thigh = Quaternion(Vector3.FORWARD, limb.side * .048 * fold) * Quaternion(Vector3.RIGHT, air_thigh)
 		flight_shin = Quaternion(Vector3.RIGHT, -air_knee)
 		flight_ankle = Quaternion(Vector3.RIGHT, air_knee - air_thigh + pitch)
 		if grounded:
@@ -846,12 +875,24 @@ func pose_rider(stride: float, mount: Transform3D) -> void:
 func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: float, landing: float) -> void:
 	var swing := -cos(cycle * TAU - 0.22) * weight * lerpf(0.27, 0.73, run)
 	var ground_arm := swing + 0.045 * (1.0 - weight) - 0.62 * crouch + 0.32 * landing
-	var air_arm := 0.68 - limb.side * lead_side * 0.32 * weight - 0.70 * descent
-	var open := 1.49 - airborne * (0.13 + 0.22 * descent) - landing * 0.09
-	var drop := Quaternion(Vector3.FORWARD, -limb.side * open)
-	rig.set_bone_pose_rotation(limb.arm, Quaternion(Vector3.RIGHT, lerpf(ground_arm, air_arm, airborne)) * drop)
+	var angle := ground_arm
+	var open := 1.49 - landing * .09
 	var bend := 0.32 + weight * (0.12 + 0.10 * sin(cycle * TAU)) + run * 0.55
-	bend = lerpf(bend, 0.42 + 0.52 * apex - 0.18 * descent, airborne)
+	if airborne > 0.:
+		# The hand opposite the raised knee leads, relaxing towards the next plant.
+		var forward := .5 - .5 * limb.side * lead_side
+		var drive := lerpf(.82, 1., run)
+		var float_time := smoothstep(.19, .51, air_time)
+		var swing_peak := lerpf(-.88 + .09 * float_time, .74 - .12 * float_time, forward) * drive
+		var swing_air := lerpf(-.48, .36, forward) * drive
+		var air_arm := lerpf(lerpf(swing_air, swing_peak, apex), -.14 + .22 * forward, descent)
+		open -= airborne * (.17 + .12 * descent + .07 * (1. - forward))
+		angle = lerpf(angle, air_arm, airborne)
+		var elbow_lift := lerpf(.41 + .12 * run, 1.27 + .16 * run, forward)
+		var bend_air := lerpf(.41 + .19 * forward, elbow_lift, apex)
+		bend = lerpf(bend, lerpf(bend_air, .34 + .17 * forward, descent), airborne)
+	var drop := Quaternion(Vector3.FORWARD, -limb.side * open)
+	rig.set_bone_pose_rotation(limb.arm, Quaternion(Vector3.RIGHT, angle) * drop)
 	rig.set_bone_pose_rotation(limb.elbow, Quaternion(Vector3.UP, -limb.side * bend))
 	if ground_blend > 0.001:
 		var shoulder_space := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.inverse()
@@ -879,7 +920,8 @@ func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: floa
 
 func _pose_hand(limb: Limb, cycle: float, weight: float, run: float, landing: float, delta: float) -> void:
 	var swing := sin(TAU * cycle - 0.62) * weight * (1.0 - airborne)
-	var effort := lerpf(0.20 * weight + 0.58 * run + 0.17 * swing, 0.14 + 0.12 * apex, airborne) + 0.16 * landing
+	var air_grip := .20 + (.28 + .18 * run - .13 * limb.side * lead_side) * apex
+	var effort := lerpf(0.20 * weight + 0.58 * run + 0.17 * swing, air_grip, airborne) + 0.16 * landing
 	limb.grip = lerpf(limb.grip, effort, 1.0 - exp(-11.0 * delta))
 	var wrist := Vector3(-0.065, -0.035 + swing * 0.075, 0.065 + swing * 0.05)
 	rig.set_bone_pose_rotation(limb.hand, Quaternion.from_euler(wrist * limb.side))
@@ -1025,4 +1067,26 @@ func _pose_skirt(panel: SkirtPanel, delta: float, run: float) -> void:
 		panel.hem_angle = panel.hem_angle.lerp(panel.angle, 1.0 - exp(-7.5 * delta))
 		var trail := (panel.hem_angle - panel.angle) * 0.9
 		rig.set_bone_pose_rotation(panel.hem, Quaternion.from_euler(Vector3(trail.x + breeze, 0, trail.y)))
-
+	# Carry the front hem past the raised thigh until the landing compresses.
+	if panel.section == "Back" or (airborne <= 0. and landing_age >= .245):
+		return
+	var cushion := smoothstep(.25, .65, impact) * (1. - smoothstep(.105, .245, landing_age))
+	var drive := maxf(airborne, cushion) * smoothstep(.27, .83, thigh_pitch)
+	if drive <= 0.: return
+	var high := smoothstep(.88, 1.17, thigh_pitch)
+	var shift := Vector3(-.021 * panel.side, 0., -.016 - .017 * high)
+	var lift := .19 + .09 * high
+	if panel.section == "Front":
+		if _split_jump_coat:
+			shift = Vector3.LEFT * (.091 * panel.side)
+			lift = -.16
+		elif panel.hem >= 0:
+			shift = Vector3(-.004 * panel.side, 0., -.020 - .016 * high)
+			lift = .20 + .10 * high
+		else:
+			shift = Vector3(-.004 * panel.side, .030 + .066 * high, -.061 - .032 * high)
+			lift = .30 + .13 * high
+	var pos := rig.get_bone_pose_position(panel.bone)
+	var rot := rig.get_bone_pose_rotation(panel.bone)
+	rig.set_bone_pose_position(panel.bone, pos + parent_in_hips.basis.inverse() * shift * drive)
+	rig.set_bone_pose_rotation(panel.bone, rot * Quaternion(Vector3.RIGHT, drive * lift))
