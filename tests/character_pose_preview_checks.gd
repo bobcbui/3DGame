@@ -191,6 +191,15 @@ func _exercise(dt: float, hz: int) -> void:
 	wheel.pressed = true
 	editor._preview_input(wheel)
 	var distance := editor.target_zoom
+	_choose(Pose.STRIDE)
+	_step(dt, hz)
+	assert(absf(actor.motion.gait - TryOn.Motion.WALK_SPEED) < .1)
+	_step(dt, hz * 2)
+	assert(absf(actor.motion.gait - TryOn.Motion.RUN_SPEED) < .1)
+	_step(dt, hz * 3)
+	assert(actor.motion.gait < .001)
+	_choose(Pose.IDLE)
+	assert(is_equal_approx(editor.target_zoom, distance))
 	_choose(Pose.WALK)
 	assert(editor.view_mode == 2)
 	_step(dt, hz)

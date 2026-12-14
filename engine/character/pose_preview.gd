@@ -2,8 +2,9 @@ extends RefCounted
 ## Drive the real skeleton at the same cadence as a playable character.
 ## The studio has no CharacterBody3D, so only the root arc is sampled here.
 const Motion := preload("res://engine/character/locomotion.gd")
-enum Pose { IDLE, RAISE, TURN, SLOPE, WALK, RUN, JUMP }
-const NAMES := ["静立", "抬手", "转身", "迈步上坡", "行走", "奔跑", "跳跃"]
+enum Pose { IDLE, RAISE, TURN, SLOPE, WALK, RUN, JUMP, STRIDE }
+const NAMES := ["静立", "抬手", "转身", "迈步上坡", "行走", "奔跑", "跳跃", "走跑停"]
+const STRIDE_PERIOD := 6.0
 const TURN_TIME := 3.2
 const TURN_PERIOD := 4.3
 const JUMP_PERIOD := 2.25
@@ -46,6 +47,13 @@ static func turn_at(clock: float) -> float:
 
 static func advance(actor: MorphAvatar, pose: int, delta: float, clock: float, normal: Vector3) -> void:
 	match pose:
+		Pose.STRIDE:
+			# A full stop lets cloth and hair settle before the next cycle.
+			var t := fmod(clock, STRIDE_PERIOD)
+			var speed := Motion.WALK_SPEED * smoothstep(.25, .85, t)
+			speed = lerpf(speed, Motion.RUN_SPEED, smoothstep(1.85, 2.65, t))
+			speed *= 1. - smoothstep(4., 4.65, t)
+			actor.animate(delta, speed)
 		Pose.WALK:
 			actor.animate(delta, Motion.WALK_SPEED)
 		Pose.RUN:
