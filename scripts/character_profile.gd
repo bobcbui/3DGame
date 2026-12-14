@@ -10,7 +10,7 @@ const MAX_NAME_LENGTH := 24
 const GENDERS := ["female", "male"]
 const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
-const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss"]
+const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss", "iris_pattern"]
 const FINE_FEATURES := ["cheek_fullness", "nose_width", "lip_fullness"]
 const SHAPE_KEYS := ["face_width", "face_length", "jaw", "chin", "cheek_fullness"]
 const EYE_KEYS := ["eye_size", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss", "brow", "brow_arch", "brow_density"]
@@ -30,6 +30,10 @@ const FEATURE_GROUPS := [
 		["清澈", {"eye_size":68.0, "eye_space":55.0, "eyelid_open":63.0, "pupil_size":58.0, "iris_gloss":76.0, "brow_arch":57.0}],
 		["凤眼", {"eye_size":45.0, "eye_tilt":77.0, "eyelid_open":36.0, "brow":58.0, "brow_arch":73.0, "brow_density":75.0}],
 		["温柔", {"eye_tilt":30.0, "eye_space":56.0, "eyelid_open":44.0, "brow_arch":34.0, "iris_gloss":65.0}],
+		["星圆", {"eye_size":78.0, "eye_tilt":52.0, "eyelid_open":76.0, "pupil_size":73.0, "iris_gloss":82.0, "brow_arch":60.0, "brow_density":50.0}],
+		["月弧", {"eye_size":48.0, "eye_tilt":72.0, "eyelid_open":30.0, "pupil_size":52.0, "iris_gloss":73.0, "brow_arch":39.0, "brow_density":39.0}],
+		["剑锋", {"eye_size":39.0, "eye_tilt":86.0, "eyelid_open":23.0, "pupil_size":38.0, "iris_gloss":75.0, "brow_arch":65.0, "brow_density":89.0}],
+		["冰晶", {"eye_size":63.0, "eye_tilt":65.0, "eyelid_open":55.0, "pupil_size":58.0, "iris_gloss":88.0, "brow_arch":51.0, "brow_density":42.0}],
 	]],
 	["鼻形", NOSE_KEYS, [
 		["自然", {}],
@@ -63,6 +67,9 @@ const FEMALE_FACE_STYLES := [
 		"eye_tilt": 24.0, "eye_size": 49.0, "eyelid_open": 41.0, "iris_gloss": 83.0, "brow_arch": 32.0, "lip_fullness": 62.0, "smile": 61.0}],
 	["灵动", {"face_width": 41.0, "face_length": 40.0, "jaw": 25.0, "chin": 37.0, "eye_space": 54.0,
 		"eye_size": 74.0, "eyelid_open": 68.0, "iris_gloss": 80.0, "brow_arch": 69.0, "nose_height": 36.0, "smile": 63.0}],
+	["桃心", {"face_width":57.0, "face_length":37.0, "jaw":24.0, "chin":30.0, "cheek_fullness":69.0, "smile":62.0}],
+	["月影", {"face_width":35.0, "face_length":67.0, "jaw":25.0, "chin":62.0, "cheek_fullness":31.0, "smile":51.0}],
+	["梨花", {"face_width":59.0, "face_length":54.0, "jaw":38.0, "chin":40.0, "cheek_fullness":65.0, "smile":56.0}],
 ]
 const MALE_FACE_STYLES := [
 	["儒雅", {}],
@@ -76,6 +83,9 @@ const MALE_FACE_STYLES := [
 		"eye_size": 65.0, "eyelid_open": 64.0, "brow_arch": 69.0, "nose_size": 43.0, "pupil_size": 64.0, "smile": 68.0}],
 	["沉静", {"face_width": 46.0, "face_length": 60.0, "jaw": 52.0, "chin": 55.0, "eye_tilt": 28.0,
 		"eye_height": 44.0, "eye_size": 46.0, "brow_density": 41.0, "iris_gloss": 33.0, "nose_height": 59.0, "smile": 53.0}],
+	["棱锋", {"face_width":57.0, "face_length":74.0, "jaw":72.0, "chin":65.0, "cheek_fullness":26.0, "smile":50.0}],
+	["初雪", {"face_width":46.0, "face_length":45.0, "jaw":35.0, "chin":42.0, "cheek_fullness":55.0, "smile":59.0}],
+	["长风", {"face_width":52.0, "face_length":65.0, "jaw":64.0, "chin":57.0, "cheek_fullness":36.0, "smile":54.0}],
 ]
 const PRESETS := [
 	["晴岚", "DAYBREAK", "#edce9a", "#549dca", "#f9dacb"],
@@ -99,6 +109,10 @@ const EXTRA_HAIR_STYLES := [
 	"高马尾", "低马尾", "双马尾", "低双尾", "侧马尾", "鱼骨辫", "双麻花",
 	"侧编发", "云顶髻", "双丸子", "低盘发", "半束长发", "飞羽狼尾", "层叠披肩",
 	"长波浪", "高束长辫", "半扎双髻",
+	"桃羽侧辫", "潮汐长卷", "赤翎碎辫", "雪羽短发", "燕尾层剪",
+	"拂柳低束", "流云双结", "斜月长辫", "卷叶短发", "晴空高束",
+	"风铃双辫", "落霞半束", "垂樱侧尾", "绸缎直发", "飞星双尾",
+	"晚香低髻", "墨羽狼尾", "蝶翼双髻", "海风披肩", "流星长束",
 ]
 const MALE_HAIR_STYLES := ["侧梳层尾", "纹理短发", "轻卷碎发"] + EXTRA_HAIR_STYLES
 const FEMALE_HAIR_STYLES := ["长卷发", "长直发", "短卷发"] + EXTRA_HAIR_STYLES
@@ -136,7 +150,7 @@ static func defaults(gender := "female") -> Dictionary:
 		"eye_size": 55.0, "eye_space": 50.0, "eye_tilt": 55.0, "eye_height": 50.0,
 		"nose_height": 45.0, "nose_size": 40.0, "mouth_width": 45.0, "smile": 60.0,
 		"blush": 45.0, "brow": 50.0,
-		"eyelid_open": 50.0, "brow_arch": 50.0, "pupil_size": 50.0, "brow_density": 50.0, "iris_gloss": 50.0,
+		"eyelid_open": 50.0, "brow_arch": 50.0, "pupil_size": 50.0, "brow_density": 50.0, "iris_gloss": 50.0, "iris_pattern": 0.0,
 		"lip_color": "#bb747e", "lip_tint": 42.0, "freckles": 0.0,
 		"skin_color": "#f9dacb", "hair_color": "#e7d3a7", "eye_color": "#729dce",
 		"outfit_base": 0, "outfit_color": "#596b91", "name": "晴岚", "preset": 0, "wardrobe": {},
@@ -154,6 +168,21 @@ static func defaults(gender := "female") -> Dictionary:
 		data.merge(MALE_PRESETS[0][1], true)
 	return data
 
+# Hair id, dye, iris, skin and pupil motif. No wardrobe or body overrides.
+const LOOKS := [
+	["桃星", 20, "#f39897", "#77be49", "#ffe1d4", 50.0],
+	["深澜", 21, "#244465", "#9750d6", "#fae0da", 100.0],
+	["赤曜", 22, "#703b35", "#e59a24", "#d99b75", 50.0],
+	["霜羽", 23, "#e5e6fb", "#54bdf6", "#ffe1d4", 100.0],
+]
+
+static func portrait_choice(gender: String, slot: int) -> Dictionary:
+	var look: Array = LOOKS[slot + (2 if gender == "male" else 0)]
+	var result := face_choice(gender, 6 + slot)
+	result.merge(hair_choice(gender, look[1]))
+	result.merge({"hair_color":look[2], "eye_color":look[3], "skin_color":look[4], "iris_pattern":look[5]})
+	return result
+
 static func face_styles(gender: String) -> Array:
 	return MALE_FACE_STYLES if gender == "male" else FEMALE_FACE_STYLES
 
@@ -161,7 +190,11 @@ static func face_choice(gender: String, index: int) -> Dictionary:
 	var base := defaults(gender)
 	var edits: Dictionary = face_styles(gender)[index][1]
 	var result := {}
+	if index >= 6:
+		var eyes := [2, 3, 1] if gender == "male" else [0, 1, 3]
+		result = feature_choice(gender, 0, 4 + eyes[index - 6])
 	for key: String in FACE_STYLE_KEYS:
+		if result.has(key): continue
 		result[key] = edits.get(key,base[key])
 	return result
 
@@ -183,9 +216,9 @@ static func hair_choice(gender: String, index: int) -> Dictionary:
 	var cuts := [[59.0,45.0,52.0],[35.0,53.0,47.0],[55.0,58.0,50.0]] if male \
 		else [[78.0,55.0,51.0],[86.0,45.0,57.0],[36.0,55.0,49.0]]
 	var cap := index
-	if index in [14, 19]:
+	if index in [14, 19, 31, 33, 39]:
 		cap = 0 if male else 1
-	elif index == 17:
+	elif index in [17, 21, 38]:
 		cap = 2 if male else 0
 	elif index >= 3:
 		cap = 1 if male else 2

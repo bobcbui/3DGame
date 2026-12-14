@@ -16,7 +16,7 @@ var _hat: bool
 var _locks: Array[Dictionary] = []
 
 static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, rim: float, pack: AABB) -> ArrayMesh:
-	if style < 3 or style > 19: return ArrayMesh.new()
+	if style < 3 or style > 39: return ArrayMesh.new()
 	var shape := new()
 	shape._origin = Vector3(0.0, eye, bounds.position.z + 0.119)
 	shape._scale = Vector3(clampf(bounds.size.x / 0.215, 0.90, 1.08),
@@ -29,11 +29,14 @@ static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, rim
 	shape._compose(style)
 	if data.gender == "male":
 		shape._nape()
-	elif style not in [14, 19]:
+	elif style < 19 and style != 14:
 		shape._side_layers()
 	return shape._sweep()
 
 func _compose(style: int) -> void:
+	if style >= 20:
+		_portrait_cut(style)
+		return
 	# Each gathering starts inside the cap. Lower high knots beneath a brim.
 	match style:
 		3, 4, 7, 14:
@@ -60,6 +63,80 @@ func _compose(style: int) -> void:
 		var end := float(TEMPLE_LENGTHS[style - 3])
 		_add([Vector3(80 * side, _rim - 5 if _hat else 72, -24), Vector3(side * 101, 8, -33),
 			Vector3(side * 109, -end * 0.54, -46), Vector3(side * (95 if end > 125 else 105), -end, -75)], 12, 6)
+
+# Fringe, layered silhouette and gathering are separate so hats only
+# suppress the exposed crown, never the identifying side locks.
+func _portrait_cut(style: int) -> void:
+	match style:
+		20, 22:
+			_cheek_plait(1.0 if style == 22 else -1.0)
+		21: _mane(17)
+		24, 36: _mane(15, true)
+		25: _tail(0, false, false)
+		26, 37:
+			for side: float in SIDES: _bun(side, style == 37)
+		27: _braid(1, false)
+		29, 31: _tail(0, true, style == 31)
+		39: _braid(0, true)
+		30:
+			for side: float in SIDES: _braid(side, false)
+		32: _tail(-1, false, false)
+		33: _mane(14)
+		34:
+			for side: float in SIDES: _tail(side, true, false, 7)
+		35: _bun(0, false)
+		38: _mane(16)
+	var feather := style in [20, 22, 23, 24, 28, 29, 34, 36, 37]
+	var sweep := -1.0 if style in [22, 25, 27, 32, 36, 38] else 1.0
+	var fall := 178.0 if style in [21, 25, 26, 31, 33, 38, 39] else 82.0
+	if style in [28, 36]: fall = 122.0
+	for side: float in SIDES:
+		var root := _rim - 6 if _hat else 81.0
+		if style == 21:
+			_add([Vector3(side * 77, root, -40), Vector3(side * 105, 17, -66),
+				Vector3(side * 124, -44, -88), Vector3(side * 103, -98, -99),
+				Vector3(side * 120, -147, -102), Vector3(side * 145, -164, -87)], 15, 7)
+		if feather and not _hat:
+			_add([Vector3(side * 24, 133, -19), Vector3(side * 73, 114, -70),
+				Vector3(side * 95, 77, -78), Vector3(side * 118, 60, -70),
+				Vector3(side * 134, 77 + side * sweep * 14, -58)], 21, 10)
+		for i in (3 if feather else 2):
+			var y := minf(root, 86 - i * 30 + side * sweep * 9)
+			var tip := (int([145, 128, 137][i]) if feather else 118 + i * 13) + side * sweep * 6
+			var z := -49 + 21 * i
+			_add([Vector3(side * 70, y, z), Vector3(side * 98, y - 34, z - 9),
+				Vector3(side * 113, y - 67, z - 13),
+				Vector3(side * tip, y - (46 + i * 16 if feather else 101), z - 22)], 21, 13)
+		_add([Vector3(side * 78, root, -45), Vector3(side * 97, 14, -65),
+			Vector3(side * 108, -fall * .55, -78),
+			Vector3(side * (76 if style != 28 else 59), -fall, -95)], 14, 7)
+	if _hat: return
+	_add([Vector3(-sweep * 25, 126, -49), Vector3(-sweep * 39, 97, -98),
+		Vector3(-sweep * 23, 47, -120), Vector3(28 if style == 21 else sweep * 9, 11 if style == 21 else -4, -126)], 16, 6)
+	for side: float in SIDES:
+		var part := side * sweep
+		_add([Vector3(-sweep * 17, 137, -42), Vector3(side * 37, 110, -95),
+			Vector3(side * 65, 73, -106), Vector3(side * 94, 48 + part * 7, -85),
+			Vector3(side * 109, 54 + part * 14, -68)], 20, 7)
+		_add([Vector3(side * 11, 125, -65), Vector3(side * 25, 99, -104),
+			Vector3(side * 46, 64, -115), Vector3(side * (50 + part * 17), 24 + part * 12, -113)], 14, 6)
+	if feather or style == 39:
+		_add([Vector3(0, 121, -12), Vector3(-sweep * 16, 159, -15),
+			Vector3(-sweep * 56, 173, -26), Vector3(-sweep * 88, 152, -48),
+			Vector3(-sweep * 91, 130 if style == 20 else 158, -56)], 8, 5)
+
+func _cheek_plait(side: float) -> void:
+	for strand in 3:
+		var path := [Vector3(side * 87, _rim - 8 if _hat else 58, -38)]
+		for j in 24:
+			var t := j / 23.0
+			var phase := TAU * (strand / 3.0 + 2.2 * t)
+			path.append(Vector3(side * (104 + 18 * t + 8 * cos(phase)), -176 * t,
+				-75 - 45 * t + 6 * sin(phase * 2)))
+		path.append(Vector3(side * 120, -181, -120))
+		_add(path, 8, 6)
+	_add([Vector3(side * 119, -145, -113), Vector3(side * 120, -173, -120),
+		Vector3(side * 116, -190, -121), Vector3(side * 99, -208, -118)], 10, 7)
 
 func _add(path: Array, width: float, depth: float, stride := 1, side_tie := false) -> void:
 	# Short layers stop above the shoulders and never need a pack contour.
@@ -157,7 +234,7 @@ func _side_layers() -> void:
 			path.append(Vector3(side * (104 - 9 * t), -16 - 47 * fall, z + 31 * t - 9))
 			_add(path, 20 - 2 * fall, 8 + sin(i * 2.5))
 
-func _tail(side: float, high: bool, half: bool) -> void:
+func _tail(side: float, high: bool, half: bool, layers := 9) -> void:
 	var top := high and not _hat
 	var single := side == 0.0
 	var lift := _rim - 58.0 if _hat else 0.0
@@ -165,7 +242,7 @@ func _tail(side: float, high: bool, half: bool) -> void:
 	var tie := Vector3(side * 102, 100 if top else -12 + lift, 118 if single else 69)
 	var drop := (394.0 if high else 300.0) * (0.66 if half else 1.0)
 	var width := (48.0 if single else 36.0) * (0.72 if half else 1.0)
-	var count := 7 if half else 9
+	var count := 7 if half else layers
 	for i in count:
 		var angle := (i - 1) * TAU / (count - 1)
 		var ring := Vector2.from_angle(angle) * (0.0 if i == 0 else width * 0.72)
@@ -231,7 +308,7 @@ func _bun(side: float, high: bool) -> void:
 		path.append(base + axis * width * 1.42)
 		_add(path, width * 0.45, width * 0.38)
 
-func _mane(style: int) -> void:
+func _mane(style: int, layered := false) -> void:
 	var wolf := style == 15
 	var wave := style == 17
 	for i in 17:
@@ -255,7 +332,7 @@ func _mane(style: int) -> void:
 			var z := depth + 24 + 59 * t + strand * 10
 			z += (22 if wave else 12) * cos(4 * PI * t + x) * t
 			path.append(Vector3(span, -length * t, z))
-		_add(path, 20, 12)
+		_add(path, 20, 12, 2 if layered and spread < .5 else 1)
 
 # Retain the recipe's transported frames and shader UVs, sharing an octagonal
 # ring at each sample. This avoids tessellating a cylinder per added braid.

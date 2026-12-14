@@ -108,7 +108,7 @@ func build(data: Dictionary) -> void:
 	var streamed_vertices := false
 	var palette := [_wearing_pack(), data.hair_color, data.eye_color, data.skin_color, data.outfit_color, data.blush,
 		data.get("hair_sheen", 48.0), data.get("pupil_size", 50.0), data.get("lip_color", "#bb747e"), data.get("lip_tint", 42.0), data.get("freckles", 0.0),
-		data.get("brow_density", 50.0), data.get("iris_gloss", 50.0)]
+		data.get("brow_density", 50.0), data.get("iris_gloss", 50.0), data.get("iris_pattern", 0.0)]
 	var recolor := palette != last_palette or haircut_changed
 	for source in sources:
 		var instance: MeshInstance3D = source.node
@@ -651,6 +651,7 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 		material.set_shader_parameter("hair_sheen", float(settings.get("hair_sheen", 48.0)) / 100.0)
 	elif role.contains("EyeIris"):
 		tint = Color(settings.eye_color)
+		material.set_shader_parameter("iris_pattern", float(settings.get("iris_pattern", 0.0)) / 100.0)
 		material.set_shader_parameter("iris_gloss", float(settings.get("iris_gloss", 50.0)) / 100.0)
 		material.set_shader_parameter("pupil_size", float(settings.get("pupil_size", 50.0)) / 100.0)
 	elif role.contains("SKIN"):

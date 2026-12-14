@@ -6,8 +6,8 @@ extends SceneTree
 const Profile := preload("res://scripts/character_profile.gd")
 const Preview := preload("res://scripts/avatar_preview.gd")
 const CELL := 160
-const HAIR_GRID := Vector2i(5, 4)
-const FACE_GRID := Vector2i(3, 2)
+const HAIR_GRID := Vector2i(5, 8)
+const FACE_GRID := Vector2i(3, 3)
 const OUTPUT := "res://assets/characters/hairstyles"
 
 func _initialize() -> void:
@@ -73,7 +73,8 @@ func _sheet(studio: Preview, gender: String, faces: bool) -> Image:
 			data.merge(Profile.face_choice(gender, index), true)
 		else:
 			data.merge(Profile.hair_choice(gender, index), true)
-			data.hair_color = "#ad7352"
+			data.hair_color = Profile.LOOKS[index - 20][2] if index in [20, 21, 22, 23] else "#ad7352"
+			rig.rotation.y = deg_to_rad(12.0 if index in [20, 22, 23, 28] else 147.0)
 		data.wardrobe = {"top":"night_jacket", "pants":"denim", "shoes":"cream_shoes"}
 		rig.build(data)
 		var eye_y := rig.skeleton.to_global(Vector3.UP * rig.eye_y).y

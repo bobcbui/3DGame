@@ -6,6 +6,8 @@ uniform vec4 shadow_tint : source_color = vec4(0.67, 0.65, 0.79, 1.0);
 uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
+uniform vec4 strand_tips : source_color = vec4(1.0);
+uniform float gradient_depth = 0.0;
 uniform bool strand_material = false;
 uniform float strand_light_gain = 0.85;
 uniform float fringe_height = 0.302;
@@ -131,7 +133,11 @@ void fragment() {
         vec3 rest = head_point - vec3(0.0, fringe_height - 0.084, 0.0);
         float variation = (COLOR.r - 0.952) * 6.0 - UV.x * UV.x * 0.45;
         float sheen = clamp((graphic_highlight - 0.02) / 0.06, 0.0, 1.0);
-        painted_hair(tint.rgb, rest, UV.x, UV.y, variation,
+        vec3 dye = tint.rgb;
+        if (gradient_depth > 0.0) {
+            dye = mix(dye, strand_tips.rgb, smoothstep(-.015, gradient_depth, -rest.y));
+        }
+        painted_hair(dye, rest, UV.x, UV.y, variation,
                      sheen, dot(NORMAL, VIEW), ALBEDO, EMISSION);
     }
     // A broad transition keeps shapes readable under flat ambient fill.

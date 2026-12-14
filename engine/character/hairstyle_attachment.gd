@@ -58,7 +58,17 @@ func fit(rig) -> void:
 		_offset = Vector3.ZERO
 		_velocity = Vector3.ZERO
 	_paint.set_shader_parameter("fringe_height", eye + 0.084)
-	_paint.set_shader_parameter("tint", Color(data.hair_color))
+	var dye := Color(data.hair_color)
+	_paint.set_shader_parameter("tint", dye)
+	# Shift the lower layers relative to the chosen dye, including custom colours.
+	var tips := dye
+	match style:
+		20: tips = Color.from_hsv(fposmod(dye.h + .075, 1.), dye.s * .8, dye.v)
+		21: tips = Color.from_hsv(fposmod(dye.h - .077, 1.), dye.s, minf(1., dye.v * 1.6))
+		22: tips = Color.from_hsv(dye.h, minf(1., dye.s * 1.45), minf(1., dye.v * 1.38))
+		23: tips = dye.lerp(Color("#819ce2"), .48)
+	_paint.set_shader_parameter("strand_tips", tips)
+	_paint.set_shader_parameter("gradient_depth", .31 if style == 21 else .096)
 	_paint.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, data.hair_sheen * 0.01))
 	_paint.set_shader_parameter("strand_light_gain", rig.direct_light_gain)
 	_strength = 0.18 if style in [11, 12, 13] else 0.78 if style in [8, 9, 10, 18] else 1.0

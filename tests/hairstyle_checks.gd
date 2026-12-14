@@ -60,7 +60,7 @@ func _run() -> void:
 					assert(paint.get_shader_parameter("tip_displacement") == before)
 					assert(paint.get_shader_parameter("tint") == Color(data.hair_color))
 				await process_frame
-			assert(seen.size() == 17)
+			assert(seen.size() == 37)
 		_check_fit(rig, data)
 		# Switching back on the same skeleton must also restore the authored tie.
 		data.merge(Profile.hair_choice(gender, 3), true)
@@ -74,7 +74,7 @@ func _run() -> void:
 			if source.node.name == &"Hair001":
 				assert(source.node.get_surface_override_material(2) == null)
 	rig.free()
-	print("HAIRSTYLES_OK: 2 genders x 20 styles x 4 outfits, peak added triangles ", peak_triangles)
+	print("HAIRSTYLES_OK: 2 genders x 40 styles x 4 outfits, peak added triangles ", peak_triangles)
 	quit()
 
 func _check_motion(rig: Rig, paint: ShaderMaterial) -> void:

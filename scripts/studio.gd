@@ -22,13 +22,13 @@ const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
 	Profile.SHAPE_KEYS,
 	Profile.HAIR_STYLE_KEYS + ["hair_color"],
-	["skin_color", "eye_color", "iris_gloss", "lip_color"],
+	["skin_color", "eye_color", "iris_gloss", "iris_pattern", "lip_color"],
 	Profile.BODY_FEATURES,
 	Profile.FEATURE_KEYS,
 ]
-const SKIN_COLORS := ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b"]
-const EYE_COLORS := ["#549dca", "#8a9e80", "#a87645", "#a285bf", "#677f9e", "#574438"]
-const HAIR_COLORS := ["#e7d3a7", "#8b685d", "#392c2b", "#514e68", "#d3a0ad", "#b4bbbe"]
+const SKIN_COLORS := ["#fce5dc", "#f9dacb", "#efc5ac", "#d9a58a", "#b57d65", "#865c4b", "#ffe1d4", "#fae0da", "#d99b75"]
+const EYE_COLORS := ["#549dca", "#8a9e80", "#a87645", "#a285bf", "#677f9e", "#574438", "#77be49", "#9750d6", "#e59a24", "#54bdf6"]
+const HAIR_COLORS := ["#e7d3a7", "#8b685d", "#392c2b", "#514e68", "#d3a0ad", "#b4bbbe", "#f39897", "#244465", "#703b35", "#e5e6fb"]
 
 const HAIR_PAGE_SIZE := 10
 const HAIR_PORTRAITS := {
@@ -412,19 +412,23 @@ func _build_editor_controls(body: VBoxContainer, include_modes := true) -> void:
 	hair_pages = HBoxContainer.new()
 	hair_pages.name = "HairPages"
 	hair_pages.add_theme_constant_override("separation", 5)
-	for i in 2:
-		var page := workshop_button(["01–10", "11–20"][i], "", _show_hair_page.bind(i))
+	var count := Profile.hair_styles(data.gender).size()
+	for first in range(0, count, HAIR_PAGE_SIZE):
+		var i := floori(first / float(HAIR_PAGE_SIZE))
+		var page := workshop_button("%02d–%02d" % [first + 1, mini(first + HAIR_PAGE_SIZE, count)], "", _show_hair_page.bind(i))
 		page.name = "HairPage%d" % i
-		page.custom_minimum_size = Vector2(66, 40)
+		page.custom_minimum_size = Vector2(66, 34)
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		page.add_theme_font_size_override("font_size", 16)
 		hair_pages.add_child(page)
 	hair_pages.hide()
-	title_row.add_child(hair_pages)
+	face_tools.add_child(hair_pages)
 	var reset_part := workshop_button("重置本组", "reset", _reset_category)
 	reset_part.add_theme_font_size_override("font_size", 16)
 	reset_part.custom_minimum_size.y = 40
 	title_row.add_child(reset_part)
 	face_tools.add_child(title_row)
+	face_tools.move_child(hair_pages, -1)
 	parameter_scroll = ScrollContainer.new()
 	parameter_scroll.name = "AppearanceParameters"
 	parameter_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -862,6 +866,16 @@ func _rebuild_parameters() -> void:
 	_panel_swatches[category] = {}
 	match category:
 		Pane.FACE:
+			var looks := _choice_grid(2)
+			for slot in 2:
+				var look: Array = Profile.LOOKS[slot + (2 if data.gender == "male" else 0)]
+				var apply := _apply_appearance_choice.bind(Profile.portrait_choice(data.gender, slot))
+				var button := workshop_button("套用 · " + look[0], "", apply)
+				button.name = "PortraitLook%d" % slot
+				button.tooltip_text = "搭配脸型、五官、发型与配色，保留体型和装扮"
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				button.custom_minimum_size.y = 42
+				looks.add_child(button)
 			var grid := _choice_grid(3)
 			var faces := Profile.face_styles(data.gender)
 			for i in faces.size():
@@ -885,6 +899,7 @@ func _rebuild_parameters() -> void:
 		Pane.COLORS:
 			_swatches("skin_color", SKIN_COLORS, "肤色")
 			_swatches("eye_color", EYE_COLORS, "瞳色")
+			_add_finish("iris_pattern", "瞳纹", ["自然", "金星", "菱晶"], [0., 50., 100.])
 			_add_finish("iris_gloss", "眼神光", ["柔光", "清透", "星辉"], [22., 50., 86.])
 			_swatches("lip_color", ["#ad7b70", "#bb747e", "#ce829a", "#b47265", "#a76680", "#c55b58"], "唇色")
 		Pane.FEATURES:
@@ -893,6 +908,11 @@ func _rebuild_parameters() -> void:
 				var row := HBoxContainer.new()
 				row.add_theme_constant_override("separation", 7)
 				row.add_child(workshop_title(spec[0], 18))
+				var options := GridContainer.new()
+				options.columns = 4
+				options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				options.add_theme_constant_override("h_separation", 7)
+				row.add_child(options)
 				for i in spec[2].size():
 					var choice := Profile.feature_choice(data.gender, group, i)
 					var item := workshop_button(spec[2][i][0], "", _select_features.bind(choice))
@@ -901,7 +921,7 @@ func _rebuild_parameters() -> void:
 					item.custom_minimum_size.y = 42
 					_panel_choices[category][item] = choice
 					_sync_choice(item, _matches(choice))
-					row.add_child(item)
+					options.add_child(item)
 				parameters.add_child(row)
 		Pane.BODY:
 			parameters.add_child(workshop_title("身高", 19))

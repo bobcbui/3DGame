@@ -30,6 +30,7 @@ uniform bool outdoor_fabric = false;
 uniform bool satin_material = false;
 uniform float normal_depth = 0.0;
 uniform float hair_sheen : hint_range(0.0, 1.0) = 0.48;
+uniform float iris_pattern : hint_range(0.0, 1.0) = 0.0;
 uniform float iris_gloss : hint_range(0.0, 1.0) = 0.5;
 uniform float pupil_size : hint_range(0.0, 1.0) = 0.5;
 uniform vec4 lip_color : source_color = vec4(0.73, 0.45, 0.49, 1.0);
@@ -436,6 +437,16 @@ void fragment() {
             vec3 pupil_paint = vec3(.013,.014,.042)+dye*mix(.03,.19,smoothstep(.07,.56,eye.y));
             vec3 rim_ink = vec3(.011,.009,.023)+dye*vec3(.095,.095,.142);
             base = mix(base, mix(pupil_paint, mix(rim_ink,gem,edge),pupil), .951);
+            if (iris_pattern > .25) {
+                vec2 q = abs(eye) * vec2(1.12, .85);
+                bool star = iris_pattern < .75;
+                float d = q.x + q.y + (star ? 3.4 * min(q.x, q.y) : 0.);
+                float size = star ? .48 : .31;
+                float mark = 1. - smoothstep(size-aa, size+aa, d);
+                float inner = 1. - smoothstep(.09, .17+aa, d);
+                vec3 foil = star ? vec3(1., .69, .18) : vec3(.82, .94, 1.);
+                base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * detail);
+            }
             float peak = max(base.r,max(base.g,base.b));
             float bright = max(peak-.56,0.);
             base *= 1.0 - bright/max(.001,peak)*(1.0 - 1.0/(1.0+2.0*bright));

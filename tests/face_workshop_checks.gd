@@ -37,7 +37,7 @@ func _check() -> void:
 	assert(studio.avatar.settings == studio.data)
 	studio._select_category(Studio.Pane.HAIR)
 	assert(not studio.parameters.find_child("hair_length", true, false))
-	assert(studio.parameters.find_children("HairChoice*", "Button", true, false).size() == 20)
+	assert(studio.parameters.find_children("HairChoice*", "Button", true, false).size() == 40)
 	assert(studio.parameters.find_child("HairChoice1", true, false).icon is AtlasTexture)
 	var first_page := studio.data.duplicate(true)
 	studio.hair_pages.get_child(1).pressed.emit()
@@ -72,7 +72,7 @@ func _check() -> void:
 	studio._redo()
 	assert(studio.data.bangs == 1)
 	studio._select_category(Studio.Pane.FEATURES)
-	assert(studio.parameters.find_children("Feature*_*", "Button", true, false).size() == 16)
+	assert(studio.parameters.find_children("Feature*_*", "Button", true, false).size() == 20)
 	var before_detail := studio.data.duplicate(true)
 	for group in Profile.FEATURE_GROUPS.size():
 		(studio.parameters.find_child("Feature%d_2" % group, true, false) as Button).pressed.emit()
