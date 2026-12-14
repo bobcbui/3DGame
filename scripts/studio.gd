@@ -866,16 +866,19 @@ func _rebuild_parameters() -> void:
 	_panel_swatches[category] = {}
 	match category:
 		Pane.FACE:
-			var looks := _choice_grid(2)
-			for slot in 2:
-				var look: Array = Profile.LOOKS[slot + (2 if data.gender == "male" else 0)]
-				var apply := _apply_appearance_choice.bind(Profile.portrait_choice(data.gender, slot))
-				var button := workshop_button("套用 · " + look[0], "", apply)
+			var designs: Array = Profile.Portrait.DESIGNS[data.gender]
+			var looks := _choice_grid(designs.size())
+			for slot in designs.size():
+				var design: Dictionary = designs[slot]
+				var choice := Profile.portrait_choice(data.gender, slot)
+				var title := "%s · %s" % [design.name, Profile.hair_styles(data.gender)[design.hair]]
+				var button := _portrait_card(title, _apply_appearance_choice.bind(choice),
+					_matches(choice), Profile.face_styles(data.gender).size() + slot, true)
 				button.name = "PortraitLook%d" % slot
 				button.tooltip_text = "搭配脸型、五官、发型与配色，保留体型和装扮"
-				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				button.custom_minimum_size.y = 42
+				_panel_choices[category][button] = choice
 				looks.add_child(button)
+			parameters.add_child(workshop_title("脸型与轮廓", 18))
 			var grid := _choice_grid(3)
 			var faces := Profile.face_styles(data.gender)
 			for i in faces.size():
@@ -903,7 +906,7 @@ func _rebuild_parameters() -> void:
 			_add_finish("iris_gloss", "眼神光", ["柔光", "清透", "星辉"], [22., 50., 86.])
 			_swatches("lip_color", ["#ad7b70", "#bb747e", "#ce829a", "#b47265", "#a76680", "#c55b58"], "唇色")
 		Pane.FEATURES:
-			for group in Profile.FEATURE_GROUPS.size():
+			for group: int in [0, 4, 1, 2, 3]:
 				var spec: Array = Profile.FEATURE_GROUPS[group]
 				var row := HBoxContainer.new()
 				row.add_theme_constant_override("separation", 7)
@@ -915,12 +918,12 @@ func _rebuild_parameters() -> void:
 				row.add_child(options)
 				for i in spec[2].size():
 					var choice := Profile.feature_choice(data.gender, group, i)
-					var item := workshop_button(spec[2][i][0], "", _select_features.bind(choice))
+					var tile: int = Profile.Portrait.feature_start(data.gender, group) + i
+					var item := _portrait_card(spec[2][i][0], _select_features.bind(choice), _matches(choice), tile, true)
 					item.name = "Feature%d_%d" % [group, i]
 					item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					item.custom_minimum_size.y = 42
+					item.custom_minimum_size.y = 66
 					_panel_choices[category][item] = choice
-					_sync_choice(item, _matches(choice))
 					options.add_child(item)
 				parameters.add_child(row)
 		Pane.BODY:
@@ -966,7 +969,10 @@ func _refresh_panel() -> void:
 	var choices: Dictionary = _panel_choices[category]
 	for item: Button in choices:
 		if category == Pane.FACE:
-			_sync_choice(item, _matches(choices[item], Profile.SHAPE_KEYS), "catalog")
+			var keys := [] if choices[item].has("hair_style") else Profile.SHAPE_KEYS
+			_sync_choice(item, _matches(choices[item], keys), "catalog")
+		elif category == Pane.FEATURES:
+			_sync_choice(item, _matches(choices[item]), "catalog")
 		else:
 			_sync_choice(item, _matches(choices[item]))
 	var colors: Dictionary = _panel_swatches[category]
@@ -981,7 +987,9 @@ func _matches(choice: Dictionary, keys := []) -> bool:
 	if choice == Profile.SOFT_SMILE and data.smile == Profile.PREVIOUS_SMILE.smile:
 		choice = Profile.PREVIOUS_SMILE
 	for key: String in (choice.keys() if keys.is_empty() else keys):
-		if not is_equal_approx(data[key], choice[key]): return false
+		if choice[key] is String:
+			if data[key] != choice[key]: return false
+		elif not is_equal_approx(data[key], choice[key]): return false
 	return true
 
 func _choice_grid(columns: int) -> GridContainer:

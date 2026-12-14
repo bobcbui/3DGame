@@ -7,6 +7,7 @@ uniform float face_softness : hint_range(0.0, 1.0) = 0.0;
 uniform float graphic_highlight : hint_range(0.0, 0.15) = 0.0;
 uniform bool neck = false;
 uniform vec4 strand_tips : source_color = vec4(1.0);
+uniform bool portrait_cut = false;
 uniform float gradient_depth = 0.0;
 uniform bool strand_material = false;
 uniform float strand_light_gain = 0.85;
@@ -139,6 +140,21 @@ void fragment() {
         }
         painted_hair(dye, rest, UV.x, UV.y, variation,
                      sheen, dot(NORMAL, VIEW), ALBEDO, EMISSION);
+        if (portrait_cut) {
+            float edge = smoothstep(.74, .98, abs(UV.x));
+            float arc = rest.y - .09 + .8 * rest.x * rest.x + .009 * abs(UV.x);
+            float band = 1. - smoothstep(.003, .005, abs(arc));
+            float light = smoothstep(.09,.17,dot(NORMAL, VIEW));
+            vec3 ink = dye * vec3(.65,.60,.69);
+            vec3 paint = mix(ink, dye, light * (1. - .50 * edge));
+            paint += (dye * .22 + vec3(.08,.08,.12)) * band * (1.-edge) * sheen;
+            ALBEDO = mix(ALBEDO, paint, .84);
+            EMISSION = paint * .18;
+            if (UV2.y > 1.5) {
+                ALBEDO = painted_colour;
+                EMISSION = painted_colour * .24;
+            }
+        }
     }
     // A broad transition keeps shapes readable under flat ambient fill.
     float facing_view = clamp(dot(NORMAL, VIEW), 0.0, 1.0);

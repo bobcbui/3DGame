@@ -12,81 +12,19 @@ const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
 const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss", "iris_pattern"]
 const FINE_FEATURES := ["cheek_fullness", "nose_width", "lip_fullness"]
-const SHAPE_KEYS := ["face_width", "face_length", "jaw", "chin", "cheek_fullness"]
-const EYE_KEYS := ["eye_size", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss", "brow", "brow_arch", "brow_density"]
-const NOSE_KEYS := ["nose_height", "nose_size", "nose_width"]
-const MOUTH_KEYS := ["mouth_width", "lip_fullness", "smile"]
-const PREVIOUS_SMILE := {"mouth_width":57.0, "lip_fullness":43.0, "smile":67.0}
-const SOFT_SMILE := {"mouth_width":57.0, "lip_fullness":43.0, "smile":84.0}
-const TINT_KEYS := ["blush", "lip_tint", "freckles"]
-const FACE_STYLE_KEYS := SHAPE_KEYS + EYE_KEYS + NOSE_KEYS + MOUTH_KEYS
-const FEATURE_KEYS := EYE_KEYS + NOSE_KEYS + MOUTH_KEYS + TINT_KEYS
-
-# Each row owns a disjoint subset of the existing DNA. Fill from the selected
-# gender first so mixing styles never carries over the previous row's edits.
-const FEATURE_GROUPS := [
-	["眉眼", EYE_KEYS, [
-		["自然", {}],
-		["清澈", {"eye_size":68.0, "eye_space":55.0, "eyelid_open":63.0, "pupil_size":58.0, "iris_gloss":76.0, "brow_arch":57.0}],
-		["凤眼", {"eye_size":45.0, "eye_tilt":77.0, "eyelid_open":36.0, "brow":58.0, "brow_arch":73.0, "brow_density":75.0}],
-		["温柔", {"eye_tilt":30.0, "eye_space":56.0, "eyelid_open":44.0, "brow_arch":34.0, "iris_gloss":65.0}],
-		["星圆", {"eye_size":78.0, "eye_tilt":52.0, "eyelid_open":76.0, "pupil_size":73.0, "iris_gloss":82.0, "brow_arch":60.0, "brow_density":50.0}],
-		["月弧", {"eye_size":48.0, "eye_tilt":72.0, "eyelid_open":30.0, "pupil_size":52.0, "iris_gloss":73.0, "brow_arch":39.0, "brow_density":39.0}],
-		["剑锋", {"eye_size":39.0, "eye_tilt":86.0, "eyelid_open":23.0, "pupil_size":38.0, "iris_gloss":75.0, "brow_arch":65.0, "brow_density":89.0}],
-		["冰晶", {"eye_size":63.0, "eye_tilt":65.0, "eyelid_open":55.0, "pupil_size":58.0, "iris_gloss":88.0, "brow_arch":51.0, "brow_density":42.0}],
-	]],
-	["鼻形", NOSE_KEYS, [
-		["自然", {}],
-		["秀气", {"nose_width":30.0, "nose_height":42.0, "nose_size":31.0}],
-		["高挺", {"nose_width":46.0, "nose_height":76.0, "nose_size":66.0}],
-		["圆润", {"nose_width":69.0, "nose_height":39.0, "nose_size":54.0}],
-	]],
-	["唇形", MOUTH_KEYS, [
-		["自然", {}],
-		["浅笑", SOFT_SMILE],
-		["柔润", {"mouth_width":43.0, "lip_fullness":76.0, "smile":56.0}],
-		["清冷", {"mouth_width":48.0, "lip_fullness":26.0, "smile":50.0}],
-	]],
-	["妆感", TINT_KEYS, [
-		["自然", {}],
-		["素净", {"blush":9.0, "lip_tint":22.0}, {"blush":3.0, "lip_tint":6.0}],
-		["桃粉", {"blush":66.0, "lip_tint":64.0}],
-		["雀斑", {"blush":35.0, "lip_tint":38.0, "freckles":74.0}],
-	]],
-]
-const HAIR_STYLE_KEYS := ["hair_style", "bangs", "hair_length", "hair_volume", "hair_sheen"]
-const FEMALE_FACE_STYLES := [
-	["清秀", {}],
-	["柔圆", {"face_width": 65.0, "face_length": 32.0, "jaw": 47.0, "chin": 23.0, "cheek_fullness": 76.0,
-		"eye_size": 66.0, "eye_space": 60.0, "eyelid_open": 61.0, "pupil_size": 69.0, "nose_size": 35.0, "smile": 62.0}],
-	["明朗", {"face_width": 56.0, "face_length": 57.0, "jaw": 51.0, "chin": 48.0, "eye_size": 58.0,
-		"eye_tilt": 75.0, "brow": 66.0, "iris_gloss": 75.0, "nose_height": 55.0, "mouth_width": 64.0, "smile": 68.0}],
-	["英气", {"face_width": 38.0, "face_length": 68.0, "jaw": 54.0, "chin": 63.0, "cheek_fullness": 27.0,
-		"eye_size": 41.0, "eyelid_open": 32.0, "eye_tilt": 83.0, "brow_density": 72.0, "pupil_size": 37.0, "smile": 54.0}],
-	["温婉", {"face_width": 48.0, "face_length": 59.0, "jaw": 32.0, "chin": 49.0, "brow_density": 28.0,
-		"eye_tilt": 24.0, "eye_size": 49.0, "eyelid_open": 41.0, "iris_gloss": 83.0, "brow_arch": 32.0, "lip_fullness": 62.0, "smile": 61.0}],
-	["灵动", {"face_width": 41.0, "face_length": 40.0, "jaw": 25.0, "chin": 37.0, "eye_space": 54.0,
-		"eye_size": 74.0, "eyelid_open": 68.0, "iris_gloss": 80.0, "brow_arch": 69.0, "nose_height": 36.0, "smile": 63.0}],
-	["桃心", {"face_width":57.0, "face_length":37.0, "jaw":24.0, "chin":30.0, "cheek_fullness":69.0, "smile":62.0}],
-	["月影", {"face_width":35.0, "face_length":67.0, "jaw":25.0, "chin":62.0, "cheek_fullness":31.0, "smile":51.0}],
-	["梨花", {"face_width":59.0, "face_length":54.0, "jaw":38.0, "chin":40.0, "cheek_fullness":65.0, "smile":56.0}],
-]
-const MALE_FACE_STYLES := [
-	["儒雅", {}],
-	["硬朗", {"face_width": 65.0, "face_length": 55.0, "jaw": 81.0, "chin": 51.0, "cheek_fullness": 44.0,
-		"eye_size": 37.0, "brow_density": 86.0, "brow": 36.0, "nose_width": 61.0, "mouth_width": 63.0, "smile": 54.0}],
-	["清秀", {"face_width": 42.0, "face_length": 50.0, "jaw": 38.0, "chin": 38.0, "cheek_fullness": 53.0,
-		"eye_size": 58.0, "eyelid_open": 56.0, "iris_gloss": 69.0, "brow_density": 49.0, "lip_fullness": 44.0}],
-	["锐利", {"face_width": 44.0, "face_length": 72.0, "jaw": 50.0, "chin": 67.0, "cheek_fullness": 29.0,
-		"eye_size": 39.0, "eyelid_open": 30.0, "eye_tilt": 87.0, "pupil_size": 32.0, "nose_height": 66.0, "smile": 53.0}],
-	["明朗", {"face_width": 61.0, "face_length": 38.0, "jaw": 52.0, "chin": 32.0, "cheek_fullness": 69.0,
-		"eye_size": 65.0, "eyelid_open": 64.0, "brow_arch": 69.0, "nose_size": 43.0, "pupil_size": 64.0, "smile": 68.0}],
-	["沉静", {"face_width": 46.0, "face_length": 60.0, "jaw": 52.0, "chin": 55.0, "eye_tilt": 28.0,
-		"eye_height": 44.0, "eye_size": 46.0, "brow_density": 41.0, "iris_gloss": 33.0, "nose_height": 59.0, "smile": 53.0}],
-	["棱锋", {"face_width":57.0, "face_length":74.0, "jaw":72.0, "chin":65.0, "cheek_fullness":26.0, "smile":50.0}],
-	["初雪", {"face_width":46.0, "face_length":45.0, "jaw":35.0, "chin":42.0, "cheek_fullness":55.0, "smile":59.0}],
-	["长风", {"face_width":52.0, "face_length":65.0, "jaw":64.0, "chin":57.0, "cheek_fullness":36.0, "smile":54.0}],
-]
+const Portrait := preload("res://engine/character/portrait_catalog.gd")
+const SHAPE_KEYS := Portrait.SHAPE_KEYS
+const EYE_KEYS := Portrait.EYE_KEYS
+const BROW_KEYS := Portrait.BROW_KEYS
+const NOSE_KEYS := Portrait.NOSE_KEYS
+const MOUTH_KEYS := Portrait.MOUTH_KEYS
+const PREVIOUS_SMILE := Portrait.PREVIOUS_SMILE
+const SOFT_SMILE := Portrait.SOFT_SMILE
+const TINT_KEYS := Portrait.TINT_KEYS
+const FACE_STYLE_KEYS := Portrait.FACE_STYLE_KEYS
+const FEATURE_KEYS := Portrait.FEATURE_KEYS
+const FEATURE_GROUPS := Portrait.FEATURE_GROUPS
+const HAIR_STYLE_KEYS := Portrait.HAIR_STYLE_KEYS
 const PRESETS := [
 	["晴岚", "DAYBREAK", "#edce9a", "#549dca", "#f9dacb"],
 	["樱时", "SAKURA", "#d3a0ad", "#a76c8d", "#fce0d3"],
@@ -168,45 +106,17 @@ static func defaults(gender := "female") -> Dictionary:
 		data.merge(MALE_PRESETS[0][1], true)
 	return data
 
-# Hair id, dye, iris, skin and pupil motif. No wardrobe or body overrides.
-const LOOKS := [
-	["桃星", 20, "#f39897", "#77be49", "#ffe1d4", 50.0],
-	["深澜", 21, "#244465", "#9750d6", "#fae0da", 100.0],
-	["赤曜", 22, "#703b35", "#e59a24", "#d99b75", 50.0],
-	["霜羽", 23, "#e5e6fb", "#54bdf6", "#ffe1d4", 100.0],
-]
-
 static func portrait_choice(gender: String, slot: int) -> Dictionary:
-	var look: Array = LOOKS[slot + (2 if gender == "male" else 0)]
-	var result := face_choice(gender, 6 + slot)
-	result.merge(hair_choice(gender, look[1]))
-	result.merge({"hair_color":look[2], "eye_color":look[3], "skin_color":look[4], "iris_pattern":look[5]})
-	return result
+	return Portrait.assemble(defaults(gender), slot, hair_choice)
 
 static func face_styles(gender: String) -> Array:
-	return MALE_FACE_STYLES if gender == "male" else FEMALE_FACE_STYLES
+	return Portrait.face_styles(gender)
 
 static func face_choice(gender: String, index: int) -> Dictionary:
-	var base := defaults(gender)
-	var edits: Dictionary = face_styles(gender)[index][1]
-	var result := {}
-	if index >= 6:
-		var eyes := [2, 3, 1] if gender == "male" else [0, 1, 3]
-		result = feature_choice(gender, 0, 4 + eyes[index - 6])
-	for key: String in FACE_STYLE_KEYS:
-		if result.has(key): continue
-		result[key] = edits.get(key,base[key])
-	return result
+	return Portrait.face(defaults(gender), index)
 
 static func feature_choice(gender: String, group: int, index: int) -> Dictionary:
-	var row: Array = FEATURE_GROUPS[group]
-	var base := defaults(gender)
-	var option: Array = row[2][index]
-	var edits: Dictionary = option[2] if gender == "male" and option.size() > 2 else option[1]
-	var result := {}
-	for key: String in row[1]:
-		result[key] = edits.get(key, base[key])
-	return result
+	return Portrait.feature(defaults(gender), group, index)
 
 static func hair_styles(gender: String) -> Array:
 	return MALE_HAIR_STYLES if gender == "male" else FEMALE_HAIR_STYLES

@@ -67,6 +67,7 @@ func fit(rig) -> void:
 		21: tips = Color.from_hsv(fposmod(dye.h - .077, 1.), dye.s, minf(1., dye.v * 1.6))
 		22: tips = Color.from_hsv(dye.h, minf(1., dye.s * 1.45), minf(1., dye.v * 1.38))
 		23: tips = dye.lerp(Color("#819ce2"), .48)
+	_paint.set_shader_parameter("portrait_cut", style in [20, 21, 22, 23])
 	_paint.set_shader_parameter("strand_tips", tips)
 	_paint.set_shader_parameter("gradient_depth", .31 if style == 21 else .096)
 	_paint.set_shader_parameter("graphic_highlight", lerpf(0.02, 0.08, data.hair_sheen * 0.01))

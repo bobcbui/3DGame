@@ -2,6 +2,7 @@ extends RefCounted
 ## Additional hair in the head bone rest frame. Recipes use millimetres
 ## relative to the eye line, with positive Z towards the back of the head.
 
+const PortraitHair := preload("res://engine/character/portrait_hair.gd")
 const Hair := preload("res://engine/character/sdf_hair_recipe.gd")
 const SIDES := [-1.0, 1.0]
 const TEMPLE_LENGTHS := [86, 126, 65, 132, 151, 86, 115, 138, 108, 73, 169, 155, 67, 167, 217, 105, 150]
@@ -27,11 +28,11 @@ static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, rim
 	# Only the female half-up base includes a long loose underlayer.
 	if style == 14 and data.gender == "male": shape._mane(style)
 	shape._compose(style)
-	if data.gender == "male":
+	if data.gender == "male" or style in [20, 22, 23]:
 		shape._nape()
 	elif style < 19 and style != 14:
 		shape._side_layers()
-	return shape._sweep()
+	return shape._sweep(style)
 
 func _compose(style: int) -> void:
 	if style >= 20:
@@ -67,10 +68,10 @@ func _compose(style: int) -> void:
 # Fringe, layered silhouette and gathering are separate so hats only
 # suppress the exposed crown, never the identifying side locks.
 func _portrait_cut(style: int) -> void:
+	if PortraitHair.CROWNS.has(style):
+		PortraitHair.compose(self, style, _hat, _rim)
+		return
 	match style:
-		20, 22:
-			_cheek_plait(1.0 if style == 22 else -1.0)
-		21: _mane(17)
 		24, 36: _mane(15, true)
 		25: _tail(0, false, false)
 		26, 37:
@@ -86,16 +87,12 @@ func _portrait_cut(style: int) -> void:
 			for side: float in SIDES: _tail(side, true, false, 7)
 		35: _bun(0, false)
 		38: _mane(16)
-	var feather := style in [20, 22, 23, 24, 28, 29, 34, 36, 37]
-	var sweep := -1.0 if style in [22, 25, 27, 32, 36, 38] else 1.0
-	var fall := 178.0 if style in [21, 25, 26, 31, 33, 38, 39] else 82.0
+	var feather := style in [24, 28, 29, 34, 36, 37]
+	var sweep := -1.0 if style in [25, 27, 32, 36, 38] else 1.0
+	var fall := 178.0 if style in [25, 26, 31, 33, 38, 39] else 82.0
 	if style in [28, 36]: fall = 122.0
 	for side: float in SIDES:
 		var root := _rim - 6 if _hat else 81.0
-		if style == 21:
-			_add([Vector3(side * 77, root, -40), Vector3(side * 105, 17, -66),
-				Vector3(side * 124, -44, -88), Vector3(side * 103, -98, -99),
-				Vector3(side * 120, -147, -102), Vector3(side * 145, -164, -87)], 15, 7)
 		if feather and not _hat:
 			_add([Vector3(side * 24, 133, -19), Vector3(side * 73, 114, -70),
 				Vector3(side * 95, 77, -78), Vector3(side * 118, 60, -70),
@@ -112,7 +109,7 @@ func _portrait_cut(style: int) -> void:
 			Vector3(side * (76 if style != 28 else 59), -fall, -95)], 14, 7)
 	if _hat: return
 	_add([Vector3(-sweep * 25, 126, -49), Vector3(-sweep * 39, 97, -98),
-		Vector3(-sweep * 23, 47, -120), Vector3(28 if style == 21 else sweep * 9, 11 if style == 21 else -4, -126)], 16, 6)
+		Vector3(-sweep * 23, 47, -120), Vector3(sweep * 9, -4, -126)], 16, 6)
 	for side: float in SIDES:
 		var part := side * sweep
 		_add([Vector3(-sweep * 17, 137, -42), Vector3(side * 37, 110, -95),
@@ -123,7 +120,7 @@ func _portrait_cut(style: int) -> void:
 	if feather or style == 39:
 		_add([Vector3(0, 121, -12), Vector3(-sweep * 16, 159, -15),
 			Vector3(-sweep * 56, 173, -26), Vector3(-sweep * 88, 152, -48),
-			Vector3(-sweep * 91, 130 if style == 20 else 158, -56)], 8, 5)
+			Vector3(-sweep * 91, 158, -56)], 8, 5)
 
 func _cheek_plait(side: float) -> void:
 	for strand in 3:
@@ -131,12 +128,12 @@ func _cheek_plait(side: float) -> void:
 		for j in 24:
 			var t := j / 23.0
 			var phase := TAU * (strand / 3.0 + 2.2 * t)
-			path.append(Vector3(side * (104 + 18 * t + 8 * cos(phase)), -176 * t,
-				-75 - 45 * t + 6 * sin(phase * 2)))
-		path.append(Vector3(side * 120, -181, -120))
+			path.append(Vector3(side * (98 + 5 * t + 8 * cos(phase)), -148 * t,
+				-56 - 17 * t + 6 * sin(phase * 2)))
+		path.append(Vector3(side * 104, -152, -74))
 		_add(path, 8, 6)
-	_add([Vector3(side * 119, -145, -113), Vector3(side * 120, -173, -120),
-		Vector3(side * 116, -190, -121), Vector3(side * 99, -208, -118)], 10, 7)
+	_add([Vector3(side * 105, -124, -75), Vector3(side * 104, -145, -74),
+		Vector3(side * 99, -160, -77), Vector3(side * 84, -176, -72)], 10, 7)
 
 func _add(path: Array, width: float, depth: float, stride := 1, side_tie := false) -> void:
 	# Short layers stop above the shoulders and never need a pack contour.
@@ -336,7 +333,7 @@ func _mane(style: int, layered := false) -> void:
 
 # Retain the recipe's transported frames and shader UVs, sharing an octagonal
 # ring at each sample. This avoids tessellating a cylinder per added braid.
-func _sweep() -> ArrayMesh:
+func _sweep(style: int) -> ArrayMesh:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var shades := PackedColorArray()
@@ -382,6 +379,8 @@ func _sweep() -> ArrayMesh:
 	arrays[Mesh.ARRAY_TEX_UV2] = flex
 	arrays[Mesh.ARRAY_COLOR] = shades
 	arrays[Mesh.ARRAY_INDEX] = indices
+	if not _hat and style in [20, 21, 23]:
+		PortraitHair.enamel(style, _origin, _scale, arrays)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh

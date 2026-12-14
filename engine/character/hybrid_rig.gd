@@ -14,7 +14,14 @@ var sculpted := false
 var locks := Locks.new()
 var appearance_seed := DEFAULT_SEED
 
+func _uses_crown(data: Dictionary) -> bool:
+	return data.get("gender") == "male" and data.get("hair_style") in [20, 21, 22, 23] and not data.get("wardrobe", {}).has("hat")
+
 func build(data: Dictionary) -> void:
+	# Several designs use the same scalp and dye. Refresh the underlayer
+	# even when only the procedural crown or hat has changed.
+	if _uses_crown(settings) != _uses_crown(data):
+		last_palette.clear()
 	super.build(data)
 	if get_parent() is CharacterBody3D:
 		motion.follow_ground(get_parent())
@@ -121,6 +128,8 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 
 func _update_color(material: ShaderMaterial, role: String) -> void:
 	super._update_color(material, role)
+	if "HAIR" in role and material.shader == TOON:
+		material.set_shader_parameter("crown_underlay", _uses_crown(settings))
 	if role.ends_with("_SKIN"):
 		material.set_shader_parameter("fringe_eye_height", eye_y)
 		if "Face" in role and material.next_pass:

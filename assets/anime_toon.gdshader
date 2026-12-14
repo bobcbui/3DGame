@@ -13,6 +13,7 @@ uniform sampler2D embroidery_tex : source_color, hint_default_transparent, filte
 uniform vec4 embroidery_rect = vec4(0.0);
 uniform vec4 tint : source_color = vec4(1.0);
 uniform bool illustrated = false;
+uniform bool crown_underlay = false;
 uniform int coat_panel = 0;
 uniform bool hair_material = false;
 uniform bool hair_card = false;
@@ -61,6 +62,12 @@ void vertex() {
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
+        if (crown_underlay) {
+            float mask = smoothstep(.04,.11,CUSTOM0.y-fringe_eye_height)
+                       * (1.-smoothstep(.045,.092,abs(CUSTOM0.x)))
+                       * (1.-smoothstep(-.055,.008,CUSTOM0.z));
+            VERTEX += vec3(0.,-.032,.036) * mask;
+        }
         if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
             float loose = smoothstep(.26,.98,UV.y)*(1.0-smoothstep(-.19,.04,CUSTOM0.y-fringe_eye_height));
@@ -369,30 +376,19 @@ void fragment() {
                 vec2 half_uv = vec2(abs(UV.x - 0.5), UV.y);
                 float cheek = oval(half_uv, vec2(0.174, 0.637), vec2(0.132, 0.085));
                 base.gb += vec2(0.22, 0.15) * max(0.0, tex.r - tex.g) * cheek * tint.gb;
-                // Keep the smile corners and soften the atlas' vertical nose ink.
-                float lip = oval(half_uv, vec2(0.0, 0.756), vec2(0.051, 0.007));
-                float nose = oval(half_uv, vec2(0.0, 0.667), vec2(0.014, 0.030));
-                float nose_tip = oval(half_uv, vec2(0.0, 0.659), vec2(0.011, 0.007));
-                vec3 bridge = texture(albedo_tex, vec2(0.518, UV.y)).rgb * tint.rgb;
-                base = mix(base, bridge, 0.94 * nose);
-                base *= mix(vec3(1.0), vec3(0.79, 0.64, 0.70), lip);
-                // Makeup is anchored to the face UV islands. Preserve the
-                // painted crease and move the highlights with the sculpt.
-                float sidewall = oval(half_uv, vec2(.021,.645),vec2(.019,.048));
-                float under_nose = oval(half_uv, vec2(.0,.678),vec2(.022,.009));
-                float orbit = oval(half_uv, vec2(.124,.524),vec2(.092,.060));
-                float lower_lip = oval(half_uv, vec2(.0,.768),vec2(.041,.010));
-                float lip_line = oval(half_uv,vec2(.0,.753),vec2(.061,.015));
-                float lip_sheen = oval(half_uv,vec2(.012,.766),vec2(.017,.0035));
-                // The bridge already has a baked shadow and a sculpted normal.
-                // Let the profile carry its shape instead of stacking dark masks.
-                float nose_shade = masculine_face ? .20*(sidewall + under_nose) : .42*sidewall + .72*under_nose;
-                base *= 1.0 - vec3(.075,.147,.141) * (.74*orbit + nose_shade);
-                nose_tip *= masculine_face ? .54 : .75;
-                base *= mix(vec3(1.),vec3(.95,.74,.75),cheek*blush_strength*.68);
-                base = mix(base,lip_color.rgb*tint.rgb,lip_line*lip_tint*.38);
-                base += tint.rgb*(vec3(.082,.066,.044)*nose_tip+vec3(.074,.036,.028)*lower_lip);
-                gloss_mask += lip_sheen*.43 + nose_tip*.27;
+                // Hold the face in a warm midtone. Keep the animated lip seam
+                // on the skinned UVs and leave the eye sockets and freckles intact.
+                float plane = smoothstep(.35,.57,UV.y) * (1.-smoothstep(.21,.39,half_uv.x));
+                float mouth = abs(UV.y-.754+.002*pow(half_uv.x/.05,2.));
+                float aa = clamp(fwidth(UV.y), .0006, .004);
+                float line = (1.-smoothstep(.001,.002+aa,mouth))*(1.-smoothstep(.038,.048,half_uv.x));
+                vec3 foundation = tint.rgb * (OUTPUT_IS_SRGB ? vec3(.90,.762,.70) : vec3(.79,.573,.478));
+                foundation *= 1. - vec3(.01,.12,.10)*cheek*blush_strength;
+                float nose = oval(half_uv, vec2(0.,.669), vec2(.009,.013));
+                foundation *= 1. - vec3(.12,.31,.30)*nose;
+                foundation = mix(foundation, lip_color.rgb * .30, line * (.84+.14*lip_tint));
+                base = mix(base, foundation, plane * (.82 - freckles*cheek*.72));
+                gloss_mask *= .04;
             }
             // Keep a single painted shadow under the chin. Original body
             // textures have a darker baked collar than the face atlas.
@@ -502,7 +498,7 @@ void light() {
     }
     if (illustrated && face_skin) {
         float cheek_band = smoothstep(-0.40, 0.03, incidence);
-        band = mix(smoothstep(-.46,.92,incidence), .10+.84*cheek_band, .23);
+        band = .41 + .32 * cheek_band + .09 * smoothstep(-.46,.92,incidence);
     }
     float diffuse = mix(skin_material ? .23 : (face_material ? .19 : .07), .88, band);
     float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
