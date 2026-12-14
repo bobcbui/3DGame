@@ -66,7 +66,14 @@ void vertex() {
             // Recess the front of the cap behind the authored fringe.
             float front = 1. - smoothstep(-.095,-.04,CUSTOM0.z);
             float edge = 1. - smoothstep(.062,.116,CUSTOM0.y-fringe_eye_height);
-            VERTEX.z += .018 * front * edge;
+            // Tuck the cap inside the authored temples and nape. A full
+            // hemisphere otherwise leaves a hard horizontal bar below the ears.
+            float tuck = 1. - smoothstep(-.035, .084, CUSTOM0.y - fringe_eye_height);
+            VERTEX -= NORMAL * (.013 * edge + .014 * tuck);
+            VERTEX.z += .009 * front * edge;
+            // Indent the hairline at the part rather than drawing a straight fringe.
+            float part = abs(CUSTOM0.x + .023);
+            VERTEX.y += (1.-smoothstep(.0,.044,part)) * front * edge * .017;
         }
         if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
@@ -213,7 +220,7 @@ vec3 original_outfit(vec3 cloth, vec3 p) {
 
 void fragment() {
     if (wardrobe_hidden || band_distance > 0.003) discard;
-    if (hair_card && crown_underlay && detail_bind.z < -.052 && abs(detail_bind.x) < .083) discard;
+    if (hair_card && crown_underlay) discard;
     vec2 sample_uv = UV;
     vec2 eye = vec2(0.0);
     float pupil_radius = mix(0.32, 0.60, pupil_size);
@@ -491,6 +498,7 @@ void fragment() {
                 painted_hair(tint.rgb, rest, 2.0 * UV.x - 1.0, UV.y, variation,
                              hair_sheen, dot(NORMAL, VIEW), base, EMISSION);
             } else {
+                if (crown_underlay) base *= vec3(.78, .70, .82);
                 EMISSION = base * 0.113;
             }
         } else if (face_material) {

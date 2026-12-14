@@ -141,21 +141,31 @@ void fragment() {
         painted_hair(dye, rest, UV.x, UV.y, variation,
                      sheen, dot(NORMAL, VIEW), ALBEDO, EMISSION);
         if (portrait_cut) {
-            float edge = smoothstep(.74, .98, abs(UV.x));
-            float arc = rest.y - .09 + .8 * rest.x * rest.x + .009 * abs(UV.x);
-            float band = 1. - smoothstep(.003, .005, abs(arc));
-            float light = smoothstep(.09,.17,dot(NORMAL, VIEW));
-            // Taper a second flat tone along the swept edge. Keep fine
-            // lines out of the distance LOD to avoid flickering.
-            float flow = abs(UV.x + .12 * sin(UV.y * 5.));
-            float aa = clamp(fwidth(flow), .02, .3);
-            float flank = smoothstep(.6-aa, .6+aa, flow);
-            float stroke = smoothstep(.85-aa, .85+aa, flow) * (1.-smoothstep(.1,.27,aa));
-            vec3 ink = dye * vec3(.54,.48,.62);
-            vec3 paint = mix(ink, dye, light * (1. - .50 * edge));
-            paint = mix(paint, ink, .29 * flank + .36 * stroke);
-            paint += (dye * .22 + vec3(.085,.085,.12)) * band * (1.-edge) * (.48 + .52*sheen);
-            ALBEDO = mix(ALBEDO, paint, .84);
+            // A broad light plane, a smaller folded plane, then a dark seam.
+            // Ink width is in pixels, so it vanishes when a lock is too thin.
+            float u = UV.x;
+            float v = UV.y;
+            float aa = clamp(fwidth(u), .018, .38);
+            float visible = 1. - smoothstep(.13,.36,aa);
+            float flow = u + .22 * sin(4.6*v + .1) - .08;
+            float fold = smoothstep(.53-aa, .58+aa, abs(flow));
+            float shadow = 1.-smoothstep(.25,.42,abs(dot(NORMAL,VIEW)));
+            float seam = smoothstep(.948-1.2*aa,.985,abs(u)) * visible;
+            float lit = smoothstep(-.028,.053,rest.y+.015*sin(41.*rest.x));
+            float root = smoothstep(.14,.195,rest.y);
+            vec3 side = mix(vec3(.57,.43,.49),vec3(.56,.6,.82),smoothstep(.04,.22,dye.b-dye.r+.08));
+            vec3 ink = dye * side;
+            vec3 paint = mix(dye, ink, .49*fold+.22*shadow+.23*root+.14*(1.-lit));
+            paint *= 1. + .13*variation;
+            // One head-space reflection breaks into brush points on the ridges.
+            float crest = rest.y - .089 + .74*rest.x*rest.x + .007*abs(u) + .005*sin(42.*rest.x);
+            float light = 1.-smoothstep(.003,.0048+fwidth(crest),abs(crest));
+            float tip = 1.-smoothstep(.72,.96,abs(u));
+            float sliver = 1.-smoothstep(.01,.017+aa,abs(flow+.54));
+            float fine = sliver * smoothstep(.42,.86,v) * visible;
+            paint += (dye*.21+vec3(.096,.094,.124)) * (.25+.7*sheen) * (light*tip + fine*.52);
+            paint = mix(paint, ink*.49, seam*.87);
+            ALBEDO = mix(ALBEDO,paint,.91);
             EMISSION = paint * .18;
             if (UV2.y > 1.5) {
                 ALBEDO = painted_colour;

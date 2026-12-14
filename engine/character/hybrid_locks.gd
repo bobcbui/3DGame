@@ -61,7 +61,8 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 	var short_cut: bool = data.bangs == (1 if male else 2)
 	var volume := lerpf(0.89, 1.10, data.hair_volume * 0.01)
 	var length := lerpf(0.014, 0.036, data.hair_length * 0.01) if male else lerpf(0.10, 0.19, data.hair_length * 0.01)
-	if short_cut: length *= 0.72
+	if authored: length = .031 if male else .049
+	elif short_cut: length *= 0.72
 	var width := bounds.size.x * (0.45 if male else 0.49)
 	var center := Vector3(0, eye + 0.021, bounds.position.z + 0.111)
 	var cheek := {"op":"ellipsoid", "offset":center, "radii":Vector3(width, 0.123, 0.103)}

@@ -9,6 +9,11 @@ const TEMPLE_LENGTHS := [86, 126, 65, 132, 151, 86, 115, 138, 108, 73, 169, 155,
 const SECTION := [Vector2(1,0), Vector2(0.707107,0.707107), Vector2(0,1), Vector2(-0.707107,0.707107),
 	Vector2(-1,0), Vector2(-0.707107,-0.707107), Vector2(0,-1), Vector2(0.707107,-0.707107)]
 
+# A shallow ridge with a folded underside. The sharp side seams give the
+# illustrated locks a tapered silhouette in both front and profile view.
+const LEAF := [Vector2(1,0), Vector2(.73,.55), Vector2(-.06,1), Vector2(-.76,.50),
+	Vector2(-1,0), Vector2(-.70,-.57), Vector2(0,-.71), Vector2(.74,-.5)]
+
 var _origin: Vector3
 var _scale: Vector3
 var _pack: AABB
@@ -30,7 +35,7 @@ static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, rim
 	shape._compose(style)
 	# The long wave already has a full curtain on both rigs.
 	if style != 21 and (data.gender == "male" or style in [20, 22, 23]):
-		shape._nape(3 if style == 22 else 2)
+		shape._nape(3 if style in [20,22,23] else 2)
 	elif style < 19 and style != 14:
 		shape._side_layers()
 	return shape._sweep(style)
@@ -341,7 +346,8 @@ func _sweep(style: int) -> ArrayMesh:
 	var uvs := PackedVector2Array()
 	var flex := PackedVector2Array()
 	var indices := PackedInt32Array()
-	var n := SECTION.size()
+	var section := LEAF if PortraitHair.CROWNS.has(style) else SECTION
+	var n := section.size()
 	for lock in _locks:
 		var spine: PackedVector3Array = lock.spine
 		var radii: PackedVector2Array = lock.radii
@@ -357,7 +363,7 @@ func _sweep(style: int) -> ArrayMesh:
 			bend *= lerpf(0.20, 1.0, smoothstep(0.0, 0.06, spine[j].z - _origin.z))
 			var start := points.size()
 			for k in n:
-				var p: Vector2 = SECTION[k]
+				var p: Vector2 = section[k]
 				points.append(spine[j] + w * (p.x * r.x) + d * (p.y * r.y))
 				normals.append((w * (p.x / r.x) + d * (p.y / r.y)).normalized())
 				uvs.append(Vector2(p.x, v))
