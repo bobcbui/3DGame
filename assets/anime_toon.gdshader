@@ -44,7 +44,7 @@ uniform float alpha_cut = 0.35;
 uniform bool wardrobe_hidden = false;
 
 uniform float fringe_eye_height = 1.48;
-
+uniform sampler2D fringe_profile : hint_default_white, filter_linear, repeat_disable;
 uniform vec2 fringe_scale = vec2(1.0);
 varying float gloss_mask;
 varying vec3 lock_axis;
@@ -58,22 +58,17 @@ void vertex() {
     neck_blend = 0.0;
     if (illustrated && skin_material && !face_skin) {
         float h = VERTEX.y - fringe_eye_height;
-        neck_blend = smoothstep(-0.145, -0.092, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
+        neck_blend = smoothstep(-0.26, -0.15, h) * (1.0 - smoothstep(0.06, 0.15, abs(VERTEX.x)));
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
-        if (crown_underlay && !hair_card) {
-            // Recess the front of the cap behind the authored fringe.
-            float front = 1. - smoothstep(-.095,-.04,CUSTOM0.z);
-            float edge = 1. - smoothstep(.062,.116,CUSTOM0.y-fringe_eye_height);
-            // Tuck the cap inside the authored temples and nape. A full
-            // hemisphere otherwise leaves a hard horizontal bar below the ears.
-            float tuck = 1. - smoothstep(-.035, .084, CUSTOM0.y - fringe_eye_height);
-            VERTEX -= NORMAL * (.013 * edge + .014 * tuck);
-            VERTEX.z += .009 * front * edge;
-            // Indent the hairline at the part rather than drawing a straight fringe.
-            float part = abs(CUSTOM0.x + .023);
-            VERTEX.y += (1.-smoothstep(.0,.044,part)) * front * edge * .017;
+        if (crown_underlay) {
+            float mask = smoothstep(-.015,.035,CUSTOM0.y-fringe_eye_height)
+                       * (1.-smoothstep(.045,.092,abs(CUSTOM0.x)))
+                       * (1.-smoothstep(-.055,.008,CUSTOM0.z));
+            // Tuck the source bangs inside the scalp, keeping their roots.
+            float comb = smoothstep(.065,.135,CUSTOM0.y-fringe_eye_height);
+            VERTEX += vec3(0.,mix(.026,-.032,comb),.042) * mask;
         }
         if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
@@ -220,7 +215,6 @@ vec3 original_outfit(vec3 cloth, vec3 p) {
 
 void fragment() {
     if (wardrobe_hidden || band_distance > 0.003) discard;
-    if (hair_card && crown_underlay) discard;
     vec2 sample_uv = UV;
     vec2 eye = vec2(0.0);
     float pupil_radius = mix(0.32, 0.60, pupil_size);
@@ -237,7 +231,6 @@ void fragment() {
         }
     }
     vec4 tex = texture(albedo_tex, sample_uv);
-    if (skin_material) tex.rgb = OUTPUT_IS_SRGB ? vec3(.975,.855,.796) : vec3(.948,.701,.597);
     if (tex.a < alpha_cut) discard;
     vec3 base = tex.rgb * tint.rgb;
     float value = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
@@ -376,7 +369,7 @@ void fragment() {
                 // hair morph around the same 7 cm anchor as the geometry.
                 float h = detail_bind.y - fringe_eye_height;
                 float u = 0.5 + (detail_bind.x + 0.002) / (0.20 * fringe_scale.x);
-                float edge = .042 - .024 * abs(cos(u * 15.)) - .035 * abs(u - .5);
+                float edge = texture(fringe_profile, vec2(u, 0.5)).r * 0.15 - 0.03;
                 edge += min(0.0, edge - 0.07) * (fringe_scale.y - 1.0);
                 // The cropped underlayer no longer casts its original pointed
                 // shadows. Use a soft, curved contact band under the new locks.
@@ -398,19 +391,12 @@ void fragment() {
                 foundation *= 1. - vec3(.01,.12,.10)*cheek*blush_strength;
                 // Fold the bridge into two narrow planes with a single lit edge.
                 vec2 tip = vec2((UV.x - .5) * 2., UV.y - .669);
-                float blade = abs(tip.x - .18*tip.y) + .59 * abs(tip.y);
-                float nose = 1.-smoothstep(.010-aa,.011+aa,blade);
+                float blade = abs(tip.x - .16*tip.y) + .61 * abs(tip.y);
+                float nose = 1.-smoothstep(.006-aa,.007+aa,blade);
                 float lit = smoothstep(-aa,aa,tip.x - .14*tip.y);
                 foundation *= 1. - mix(vec3(.34,.48,.46),vec3(.06,.21,.19),lit)*nose;
                 foundation = mix(foundation, lip_color.rgb * .30, line * (.84+.14*lip_tint));
                 base = mix(base, foundation, plane * (.82 - freckles*cheek*.72));
-                // A cool shadow under the fringe, warm reflected light at
-                // the temple and the painted inner folds of the ear.
-                float side = smoothstep(.165,.36,half_uv.x);
-                base *= mix(vec3(1.),vec3(.99,.88,.86),side);
-                base *= COLOR.rgb;
-                float blush = oval(half_uv, vec2(.157,.631), vec2(.10,.061));
-                base *= 1.-vec3(.0,.12,.09)*blush*(.24+blush_strength);
                 gloss_mask *= .04;
             }
             // Keep a single painted shadow under the chin. Original body
@@ -418,8 +404,6 @@ void fragment() {
             vec3 neck = tint.rgb * (OUTPUT_IS_SRGB ? vec3(0.90, 0.71, 0.64) : vec3(0.79, 0.46, 0.37));
             base = mix(base, neck, 0.61 * neck_blend);
             contact = mix(contact, vec3(1.0), 0.56 * neck_blend);
-            float collar = smoothstep(.53,.85,neck_blend);
-            base *= mix(vec3(1.),vec3(.84,.65,.62),collar*neck_blend);
             // Keep some warm fill in the shadows. Compress the palest tones
             // before the outdoor skylight washes out lips and cheek colour.
             vec3 fill = vec3(0.196, 0.174, 0.180);
@@ -466,7 +450,7 @@ void fragment() {
                 float disc = 1. - smoothstep(.48-aa, .65+aa, r);
                 base = mix(base, shade + dye * (.09+.22*lower), disc*.76);
                 float d = q.x + q.y + (star ? 1.74 * min(q.x, q.y) : 0.);
-                float size = star ? .54 : .34;
+                float size = star ? .63 : .47;
                 float mark = 1. - smoothstep(size-aa*1.6, size+aa*1.6, d);
                 vec3 foil = star ? vec3(1., .79, .30) : vec3(.84, .96, 1.);
                 float ring = 1.-smoothstep(.009,.023+aa,abs(r-.57));
@@ -478,7 +462,7 @@ void fragment() {
                 float crown = abs(eye.x) + .70*abs(eye.y + .58);
                 float facet = 1.-smoothstep(.097-aa,.157+aa,crown);
                 base = mix(base,vec3(1.,.982,.94),facet * detail);
-                float inner = 1. - smoothstep(.06, .125+aa, d);
+                float inner = 1. - smoothstep(.116, .215+aa, d);
                 base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * (.64+.36*detail));
                 base += foil * (.16*mark + .23*facet)*detail;
             }
@@ -493,12 +477,6 @@ void fragment() {
             vec3 glints = vec3(.27,.39,.60)*glimmer + vec3(1.55,1.75,1.85)*spark;
             EMISSION = base*.19 + pool*(.42+iris_gloss*.32)
                      + (vec3(.075,.125,.24)*sky + glints*detail)*iris_gloss;
-            float sclera = smoothstep(.98-aa,1.+aa,r);
-            vec3 white = mix(vec3(.49,.35,.47),vec3(.98,.94,.93),smoothstep(-.78,.13,eye.y));
-            base = mix(base,white,sclera);
-            EMISSION = mix(EMISSION,white*.23,sclera);
-            float shine = oval(eye,vec2(-.32,-.42),vec2(.155,.17));
-            EMISSION += vec3(1.6)*shine*(.45+iris_gloss);
             SPECULAR = .09;
         } else if (hair_material && !hair_clip) {
             if (hair_card) {
@@ -507,7 +485,6 @@ void fragment() {
                 painted_hair(tint.rgb, rest, 2.0 * UV.x - 1.0, UV.y, variation,
                              hair_sheen, dot(NORMAL, VIEW), base, EMISSION);
             } else {
-                if (crown_underlay) base *= vec3(.78, .70, .82);
                 EMISSION = base * 0.113;
             }
         } else if (face_material) {
@@ -523,11 +500,6 @@ void fragment() {
             EMISSION = base * contact * (coat_panel == 4 ? 0.205 : 0.087);
 
         }
-    }
-    if (cloth_material && original_cut >= 0) {
-        vec3 fabric = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb,vec3(2.2));
-        base = fabric * mix(vec3(1.),tint.rgb,.42);
-        EMISSION = base*.105;
     }
     ALBEDO = base * contact;
     ROUGHNESS = iris_material ? (illustrated ? .42 : .17) : (face_skin ? .64 : (hair_card ? .54 : .88));

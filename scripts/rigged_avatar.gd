@@ -11,6 +11,8 @@ const Zig := preload("res://engine/native/zig_kernel.gd")
 const Profile = preload("res://scripts/character_profile.gd")
 const TOON = preload("res://assets/anime_toon.gdshader")
 const FACE_INK = preload("res://assets/anime_face_ink.gdshader")
+const DRESS_EMBROIDERY = preload("res://assets/dress_embroidery.svg")
+const VEST_EMBROIDERY = preload("res://assets/uniform_embroidery.svg")
 const OUTLINE = preload("res://assets/anime_outline.gdshader")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
 const WardrobeAccessories := preload("res://scripts/wardrobe_accessories.gd")
@@ -197,10 +199,6 @@ func build(data: Dictionary) -> void:
 func _fit_vertices(original: PackedVector3Array, role: String, coefficients: PackedFloat64Array) -> PackedVector3Array:
 	var fitted := PackedVector3Array()
 	if native_geometry and Zig.supports(&"morph_vertices"):
-		# Hair length changes free locks only. The scalp fixes the hat seat.
-		if "HairBack" in role:
-			coefficients = coefficients.duplicate()
-			coefficients[1] = 1.
 		fitted = Zig.morph(original, coefficients, role)
 	if fitted.is_empty():
 		fitted = original.duplicate()
@@ -267,12 +265,12 @@ func _setup_model(style: int,male := false) -> void:
 	_alternate_loaded = false
 	current_style = style
 	masculine = male
-	var model_path := "res://assets/characters/" + ("Academy" if style == 1 else "Meadow")
-	var mesh_path := "res://assets/characters/Voyager.scn" if male else model_path + ".scn"
+	var model_path := "res://assets/characters/" + ("Sendagaya_Shino" if style == 1 else "Victoria_Rubin")
+	var mesh_path := "res://assets/characters/Rosewatch_Adventurer.glb" if male else model_path + ".glb"
 	if not model_scenes.has(mesh_path):
 		model_scenes[mesh_path] = load(mesh_path)
 	model = model_scenes[mesh_path].instantiate()
-	# The bind pose faces -Z. Present the character facing the +Z camera.
+	# VRM 0.x faces -Z. Present the character facing the +Z camera.
 	model.rotation.y = PI
 	add_child(model)
 	_collect(model, model_path, {})
@@ -314,7 +312,11 @@ func _setup_model(style: int,male := false) -> void:
 
 func _sync_shared_wardrobe() -> void:
 	var equipped := Wardrobe.clean(settings.get("wardrobe"))
+	# Keep independent slots mounted. Victoria's one-piece dress has a split
+	# section only when exactly one half is replaced. Its tint belongs to it.
 	var signature := equipped.duplicate()
+	if current_style == 0 and equipped.has("top") != equipped.has("pants"):
+		signature.original = [equipped.has("top"), settings.outfit_color]
 	var outfit_changed := signature != _wardrobe_signature
 	var pack_changed: bool = _last_clothing_shape != body_shape.last_shape or (
 		signature.get("backpack") != _wardrobe_signature.get("backpack") or
@@ -342,7 +344,10 @@ func _sync_shared_wardrobe() -> void:
 			if WardrobeAccessories.BONES.has(slot):
 				piece = WardrobeAccessories.mount(skeleton, slot, equipped[slot], render_layer)
 			elif not body.is_empty():
-				piece = WardrobeFitted.fitted(skeleton, body, current_style, slot, equipped[slot], render_layer)
+				if slot == "original":
+					piece = WardrobeFitted.original_dress(skeleton, body, equipped.has("top"), render_layer)
+				else:
+					piece = WardrobeFitted.fitted(skeleton, body, current_style, slot, equipped[slot], render_layer)
 			if piece:
 				wardrobe_nodes[slot] = piece
 		_wardrobe_signature = signature
@@ -382,7 +387,7 @@ func enable_outdoor_fabric() -> void:
 		for paint: ShaderMaterial in source.materials:
 			if paint.shader == TOON:
 				paint.set_shader_parameter("outdoor_fabric", true)
-	for slot: String in ["top", "pants", "shoes"]:
+	for slot: String in ["top", "pants", "shoes", "original"]:
 		var piece:= wardrobe_nodes.get(slot) as MeshInstance3D
 		if is_instance_valid(piece):
 			for index in piece.mesh.get_surface_count():
@@ -395,7 +400,7 @@ func _fit_clothing(equipped: Dictionary) -> void:
 		for i in source.roles.size():
 			if WardrobeFitted.original_cut(source.roles[i], current_style) >= 0:
 				WardrobeFitted.apply_fit(source.materials[i], shape, waistband)
-	for slot: String in ["top", "pants", "shoes"]:
+	for slot: String in ["top", "pants", "shoes", "original"]:
 		var piece := wardrobe_nodes.get(slot) as MeshInstance3D
 		if is_instance_valid(piece):
 			for i in piece.mesh.get_surface_count():
@@ -409,7 +414,7 @@ func _update_base_clothes(body: Dictionary, equipped: Dictionary) -> void:
 		var role: String = body.roles[i]
 		var hide := false
 		if role.contains("_Tops_"):
-			hide = equipped.has("top")
+			hide = equipped.has("top") or (current_style != 1 and equipped.has("pants"))
 		elif role.contains("_AccessoryNeck_"):
 			hide = equipped.has("top")
 		elif role.contains("_Bottoms_"):
@@ -455,8 +460,8 @@ func _show_shared_slots() -> void:
 # the active head without importing a second skeleton or changing bind poses
 # on the shared resource. The original scalp remains part of the body.
 func _add_alternate_hair(cut: int) -> void:
-	var path := "res://assets/characters/" + ("Academy" if cut == 1 else "Meadow")
-	var scene := path + ".scn"
+	var path := "res://assets/characters/" + ("Sendagaya_Shino" if cut == 1 else "Victoria_Rubin")
+	var scene := path + ".glb"
 	if not _hair_templates.has(cut):
 		# Borrow an existing character when available. A haircut alone only
 		# needs to keep the hair mesh and the donor's head rest transform.
@@ -503,7 +508,7 @@ func _collect(node: Node, model_path: String, material_cache: Dictionary) -> voi
 		var source := {"node": node, "arrays": [], "roles": [], "materials": [], "poses": [], "pose_names": [], "lods": []}
 		var part_name := String(node.name)
 		if part_name.begins_with("Hair001"):
-			source.hair_variant = int(model_path.ends_with("Academy"))
+			source.hair_variant = int(model_path.ends_with("Sendagaya_Shino"))
 		elif part_name.begins_with("MasculineHair"):
 			source.hair_variant = int(part_name.trim_prefix("MasculineHair"))
 		var mesh := node.mesh as ArrayMesh
@@ -535,7 +540,7 @@ func _read_surfaces(imported: ArrayMesh) -> Array:
 		var original := imported.surface_get_material(i) as StandardMaterial3D
 		var role := original.resource_name if original else ""
 		var arrays := imported.surface_get_arrays(i)
-		if WardrobeFitted.original_cut(role, current_style) >= 0 or "HAIR" in role or ("Face" in role and role.ends_with("_SKIN")):
+		if WardrobeFitted.original_cut(role, current_style) >= 0 or ("HAIR" in role and not "HairBack" in role):
 			var rest: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			arrays[Mesh.ARRAY_CUSTOM0] = rest.to_byte_array().to_float32_array()
 		arrays.make_read_only()
@@ -565,7 +570,7 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 
 func _make_material_template(original: StandardMaterial3D, role: String, model_path: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
-	var is_ink := role.contains("FaceMouth") or role.contains("FaceBrow") or role.contains("FaceEyeline") or role.contains("FaceEyelash") or role.contains("EyeHighlight") or role.contains("EyeExtra")
+	var is_ink := role.contains("FaceBrow") or role.contains("FaceEyeline") or role.contains("FaceEyelash") or role.contains("EyeHighlight") or role.contains("EyeExtra")
 	material.shader = FACE_INK if is_ink else TOON
 	if original and original.albedo_texture:
 		material.set_shader_parameter("albedo_tex", original.albedo_texture)
@@ -577,8 +582,13 @@ func _make_material_template(original: StandardMaterial3D, role: String, model_p
 	var skin := role.contains("SKIN")
 	var hair := role.contains("HAIR")
 	var cloth := role.contains("CLOTH")
-	var card := hair and not role.contains("HairBack")
-	material.set_shader_parameter("illustrated", true)
+	var tailored := role.begins_with("Rosewatch_Wear_")
+	if tailored:
+		material.set_meta(&"authored_tint", original.albedo_color)
+		material.set_shader_parameter("satin_material", role.contains("Leather") or role.contains("Piping"))
+
+	var clip:= not masculine and model_path.ends_with("Sendagaya_Shino") and role.ends_with("_HAIR_02")
+	var card:= hair and not role.contains("HairBack") and not clip
 	material.set_shader_parameter("face_material", skin or role.contains("Face") or role.contains("Eye"))
 	material.set_shader_parameter("skin_material", skin)
 	material.set_shader_parameter("face_skin", skin and role.contains("Face"))
@@ -587,9 +597,25 @@ func _make_material_template(original: StandardMaterial3D, role: String, model_p
 	material.set_shader_parameter("iris_material", role.contains("EyeIris"))
 	material.set_shader_parameter("hair_material", hair)
 	material.set_shader_parameter("hair_card", card)
+	material.set_shader_parameter("hair_clip", clip)
 	material.set_shader_parameter("cloth_material", cloth)
+	if not tailored:
+		material.set_shader_parameter("satin_material", role.contains("AccessoryNeck"))
 	if card:
-		material.set_shader_parameter("sculpted_hair", true)
+		material.set_shader_parameter("strand_map", preload("res://assets/characters/hair_strands.png"))
+		material.set_shader_parameter("normal_depth", 0.28 if role.begins_with("Rosewatch_") else 0.43)
+		material.set_shader_parameter("sculpted_hair", role.begins_with("Rosewatch_"))
+	elif skin or (hair and not clip):
+		var map_stem := "F00_000_HairBack_00" if hair else role.trim_suffix("_SKIN")
+		var prefix := "res://assets/characters/Sendagaya_Shino" if hair or role.contains("Face") else model_path
+		material.set_shader_parameter("normal_tex", load(prefix + "_" + map_stem + "_nml.png"))
+		material.set_shader_parameter("normal_depth", 0.48 if hair else (0.24 if role.contains("Face") else 0.20))
+	if role.contains("Tops") and cloth and not tailored:
+		var vest := current_style == 1
+		material.set_shader_parameter("embroidery_tex", VEST_EMBROIDERY if vest else DRESS_EMBROIDERY)
+		# Both garment layouts are expressed in the original atlas' 600-unit artboard.
+		var rect := Vector4(225, 215, 165, 135) if vest else Vector4(0, 145, 600, 415)
+		material.set_shader_parameter("embroidery_rect", rect / 600.0)
 	if skin or cloth:
 		var outline := ShaderMaterial.new()
 		outline.shader = OUTLINE
@@ -636,6 +662,10 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 		var requested := Color(settings.skin_color)
 		var reference := Color("f9dacb")
 		tint = Color(requested.r / reference.r, requested.g / reference.g, requested.b / reference.b)
+	elif material.has_meta(&"authored_tint"):
+		tint = material.get_meta(&"authored_tint")
+		if role.contains("_Tops_Wool_"):
+			tint = tint.lerp(Color(settings.outfit_color), .22)
 	elif role.contains("CLOTH"):
 		tint = Color.WHITE.lerp(Color(settings.outfit_color).lightened(0.18), 0.40)
 	material.set_shader_parameter("tint", tint)
@@ -667,7 +697,7 @@ func _deform(original: Vector3, role: String) -> Vector3:
 	if is_hair:
 		p.x *= lerpf(0.90, 1.12, settings.hair_volume / 100.0)
 		var anchor := eye_y + 0.07
-		if p.y < anchor and not "HairBack" in role:
+		if p.y < anchor:
 			var length_scale := lerpf(0.62, 1.20, settings.hair_length / 100.0)
 			if not masculine and settings.bangs == 2:
 				length_scale *= 0.52

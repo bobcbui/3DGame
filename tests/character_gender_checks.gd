@@ -27,7 +27,7 @@ func check() -> void:
 	studio.gender_buttons.male.pressed.emit()
 	assert(studio.data.gender == "male" and studio.avatar.masculine)
 	assert(studio.avatar.model.scene_file_path != original_path)
-	assert(studio.avatar.model.scene_file_path.ends_with("Voyager.scn"))
+	assert(studio.avatar.model.scene_file_path.ends_with("Rosewatch_Adventurer.glb"))
 	assert(studio.avatar.skeleton.find_bone("J_Bip_R_Hand") >= 0)
 	assert(studio.avatar.expression_face.mesh.get_blend_shape_count() == 4)
 	assert(not studio.avatar.wardrobe_nodes.has("top") and not studio.avatar.wardrobe_nodes.has("pants"))

@@ -7,7 +7,7 @@ const CURRENT := "avatar://current"
 const SHARED := "公共角色与装扮"
 const TITLES := {
 	"market_roof":"星渡街市歇山顶",
-	"Meadow": "晴原 · 女", "Voyager": "远舟 · 男", "Academy": "青枝 · 女",
+	"Victoria_Rubin": "维多利亚", "Rosewatch_Adventurer": "王城男性角色", "Sendagaya_Shino": "千驮谷筱",
 	"yunling_ancient_ginkgo": "云岭古银杏", "yunling_chain_bridge": "云岭锁链桥",
 	"yunling_lotus": "云岭荷花", "yunling_pavilion": "云岭亭", "sect_main_hall": "萝莉宗主殿",
 	"relic_ginkgo_sword": "银杏灵剑", "relic_firefly_staff": "流萤法杖", "relic_ember_finch": "烬羽灵铳",
@@ -83,7 +83,7 @@ func _record(id: String, path: String, stem: String, group: String, kind: String
 		title = "货物"
 	var library := path.get_file().get_basename()
 	if item >= 0 and (library.ends_with("shino") or library.ends_with("victoria")):
-		title += " · " + ("青枝" if library.ends_with("shino") else "晴原")
+		title += " · " + ("筱" if library.ends_with("shino") else "维多利亚")
 	entries[id] = {"id": id, "title": title, "group": group, "kind": kind, "path": path, "item": item}
 
 func release_preview_resource() -> void:
@@ -98,16 +98,6 @@ func instantiate_model(id: String, profile: Dictionary, parent: Node3D) -> Node3
 		avatar.build(MorphAvatar.Profile.validate(profile))
 		return avatar
 	var entry := entries[id]
-	if id.begins_with("res://assets/characters/") and id.ends_with(".scn"):
-		var name_: String = entry.path.get_file().get_basename()
-		var data := MorphAvatar.Profile.defaults("male" if name_ == "Voyager" else "female")
-		if name_ == "Academy":
-			data.outfit_base = 1
-			data.bangs = 1
-		var rig := MorphAvatar.new()
-		parent.add_child(rig)
-		rig.build(data)
-		return rig
 	if entry.has("build"):
 		var part: Node3D = entry.build.call()
 		parent.add_child(part)

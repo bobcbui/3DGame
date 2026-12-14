@@ -54,7 +54,6 @@ static func apply(driver: MorphAvatar, vehicle: Transform3D, seat: Vector3,
 		rig.set_bone_pose_rotation(limb.arm, eased)
 		rig.set_bone_pose_rotation(limb.elbow, eased.inverse() * upper * rig.get_bone_pose_rotation(limb.elbow))
 		_grip(rig, limb, reach, steer)
-		_fit_thumb(rig, limb, rim, radius)
 	_fold_skirt(motion, short_skirt)
 
 static func _grip(rig: Skeleton3D, limb: Motion.Limb, reach: float, steer: float) -> void:
@@ -71,23 +70,6 @@ static func _grip(rig: Skeleton3D, limb: Motion.Limb, reach: float, steer: float
 	rig.set_bone_pose_rotation(limb.thumb_joints[0], Quaternion.from_euler(Vector3(thumb_pitch, side * .64, side * .74)))
 	rig.set_bone_pose_rotation(limb.thumb_joints[1], Quaternion.from_euler(Vector3(-.08, side * .11, side * .22)))
 	rig.set_bone_pose_rotation(limb.thumb_joints[2], Quaternion(Vector3.BACK, side * .23))
-
-# The thumb phalanx has a fixed length. Rotate its base a few degrees
-# toward the closest point on the grip, in wheel metres, for each stature.
-static func _fit_thumb(rig: Skeleton3D, limb: Motion.Limb, rim: Transform3D, radius: float) -> void:
-	var base := limb.thumb_joints[0]
-	var space := rim.affine_inverse() * rig.get_bone_global_pose(base)
-	var knuckle := rig.get_bone_rest(limb.thumb_joints[1]).origin
-	var aim := knuckle
-	for pass_index in 3:
-		var tip := space * aim
-		var axis := Vector3(tip.x,tip.y,0).normalized() * radius
-		var delta := tip - axis
-		if absf(delta.length() - .0375) < .001: break
-		var ideal := axis + delta.normalized() * .0375
-		aim = (space.affine_inverse() * ideal).normalized() * knuckle.length()
-	var turn := Quaternion(knuckle.normalized(),aim.normalized())
-	rig.set_bone_pose_rotation(base,rig.get_bone_pose_rotation(base) * turn)
 
 static func _fold_skirt(motion: Motion, short_skirt: bool) -> void:
 	# Some panels inherit a thigh, others the pelvis. Fold the front across the lap

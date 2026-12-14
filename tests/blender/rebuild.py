@@ -69,11 +69,39 @@ def install_cultivation_models(stage):
         os.replace(pending, target)
 
 
-def build_character_detail(options, stage):
-    godot(options.godot, ["--script", "res://tools/bake_avatar.gd"],
-          stage / "avatars.log", "Baked Voyager.scn")
-    godot(options.godot, ["--script", "res://tests/blender/bake_island_clothing.gd"],
-          stage / "wardrobe.log", "MORPH_ISLAND_CLOTH_BAKED")
+def import_character_meshes(options, stage, coarse=False):
+    # Godot 4's headless editor has no per-file reimport switch. Invalidate
+    # only the two generated scene cache files owned by these source GLBs.
+    cache = (ROOT / ".godot/imported").resolve()
+    for name in ("Victoria_Rubin", "Sendagaya_Shino"):
+        for path in cache.glob(name + ".glb-*.scn"):
+            if path.resolve().parent != cache:
+                raise ValueError("Unexpected import cache path")
+            path.unlink()
+    env = os.environ.copy()
+    env["MORPH_IMPORT_SOURCE_MESH"] = "1" if coarse else "0"
+    godot(options.godot, ["--editor", "--import"], stage / ("source-import.log" if coarse else "detail-import.log"), env=env)
+
+
+def build_character_detail(options, stage, source_imported=False):
+    directory = TOOLS / "character_detail"
+    targets = {name + ".res": directory for name in ("Victoria_Rubin", "Sendagaya_Shino")}
+    for name in ("victoria", "shino"):
+        targets[name + ".res"] = ROOT / "assets/characters/equipment"
+        targets["wardrobe_" + name + ".res"] = ROOT / "games/cultivation/assets/models"
+    try:
+        if not source_imported:
+            import_character_meshes(options, stage, coarse=True)
+        script = ["--script", "res://tests/blender/character_detail/exchange.gd", "--"]
+        godot(options.godot, [*script, "capture", stage], stage / "detail-source.log", "CHARACTER_DETAIL_OK capture")
+        blender(options.blender, directory / "refine.py", [stage], stage)
+        godot(options.godot, [*script, "install", stage], stage / "detail-pack.log", "CHARACTER_DETAIL_OK install")
+        for name, folder in targets.items():
+            pending = folder / (name + ".tmp")
+            shutil.copyfile(stage / name, pending)
+            os.replace(pending, folder / name)
+    finally:
+        import_character_meshes(options, stage)
 
 
 def build_illustrated_scenery(options, stage):
@@ -101,9 +129,12 @@ def main():
     parser.add_argument("--godot", required=True, type=Path, help="Godot 4.7 executable")
     parser.add_argument("--blender", type=Path, default=BLENDER)
     parser.add_argument("--lakeside", action="store_true", help="Rebuild the lakeside manor, galleries, grounds and collectibles")
+    parser.add_argument("--characters-in", type=Path, help="Optional directory of original VRoid GLBs")
     parser.add_argument("--rebuild-base", action="store_true", help="Also rebuild the underlying legacy mesh banks before rebuilding the illustrated scenery")
     parser.add_argument("--character-detail", action="store_true", help="Rebake high-detail characters and any new fitted garments")
     options = parser.parse_args()
+    if options.characters_in and not options.rebuild_base:
+        parser.error("--characters-in requires --rebuild-base")
     with tempfile.TemporaryDirectory(prefix="morph-meshes-") as temp:
         stage = Path(temp)
         if options.lakeside:
@@ -118,10 +149,20 @@ def main():
                 return
             build_illustrated_scenery(options, stage)
             return
+        if options.characters_in:
+            baked = stage / "characters"
+            blender(options.blender, TOOLS / "prepare_characters.py", [options.characters_in.resolve(), baked], stage)
+            for model in baked.glob("*.glb"):
+                target = ROOT / "assets/characters" / model.name
+                pending = target.with_suffix(".tmp")
+                shutil.copyfile(model, pending)
+                os.replace(pending, target)
+        blender(options.blender, TOOLS / "bake_hair_material.py", [ROOT], stage)
         build_illustrated_scenery(options, stage)
         subprocess.run([sys.executable, ROOT / "tests/terrain/generate_yunling.py"], cwd=ROOT, check=True)
         blender(options.blender, TOOLS / "finish_cultivation.py",
                 ["joinery", ROOT / "games/cultivation/assets/joinery"], stage)
+        import_character_meshes(options, stage, coarse=True)
         godot(options.godot, ["--script", "res://tests/blender/bake_overworld_chart.gd"], stage / "chart.log", "WORLD_CHART")
         godot(options.godot, ["--editor", "--import"], stage / "chart-import.log")
         blender(options.blender, TOOLS / "sculpt_beasts.py", [stage], stage)
@@ -131,8 +172,10 @@ def main():
         godot(options.godot, [*recipe, "capture", stage], stage / "capture.log", "success=true")
         blender(options.blender, rigid, [stage], stage)
         godot(options.godot, [*recipe, "pack", stage], stage / "pack.log", "success=true")
+        godot(options.godot, ["--script", "res://tests/blender/bake_island_clothing.gd"],
+              stage / "wardrobe.log", "MORPH_ISLAND_CLOTH_BAKED")
         finish_cultivation_native(options.blender, options.godot, stage)
-        build_character_detail(options, stage)
+        build_character_detail(options, stage, source_imported=True)
         godot(options.godot, ["--script", "res://tests/model_bake_checks.gd", "--quit-after", "200"],
               stage / "check.log", "MORPH_MODEL_BAKE_OK")
 

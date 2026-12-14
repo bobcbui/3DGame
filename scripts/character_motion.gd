@@ -1,6 +1,7 @@
 extends RefCounted
-## Procedural ground locomotion, jump poses and garment response for both -Z facing rigs.
-const Stride := preload("res://engine/character/stride.gd")
+## Retargeted ground locomotion, jump poses and garment response for both -Z facing rigs.
+const WALK: Animation = preload("res://assets/characters/walk_cycle.tres")
+const RUN: Animation = preload("res://assets/characters/run_cycle.tres")
 const Outfit = preload("res://scripts/outfit_clearance.gd")
 const Combat = preload("res://scripts/character_combat_motion.gd")
 # The shared hand bones run from wrist to knuckles along +X, with the thumb at -Z.
@@ -582,7 +583,12 @@ func _clear_forearm(limb: Limb, hips: Transform3D, hip_inverse: Transform3D, del
 	rig.set_bone_pose_rotation(limb.arm, rig.get_bone_pose_rotation(limb.arm) * correction)
 
 func _gait_sample(track: int) -> Vector3:
-	return Stride.sample(track, phase, run_blend)
+	if run_blend >= 1.0:
+		return RUN.position_track_interpolate(track, phase)
+	var walk := WALK.position_track_interpolate(track, phase)
+	if run_blend <= 0.0:
+		return walk
+	return walk.lerp(RUN.position_track_interpolate(track, phase), run_blend)
 
 func swim(delta: float, speed: float, depth: float) -> void:
 	_last_support_origin = Vector3.INF
@@ -686,7 +692,7 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 	var strike_z := -0.33 * leg_scale
 	var pitch_down := minf(0.0, foot_pitch)
 	var toe_roll := limb.rest_ankle.y * sin(pitch_down) - limb.toe_length * (1.0 - cos(pitch_down))
-	# Match the stride to the actual travel distance during
+	# The runner travels farther per stride than the capture. Match travel during
 	# support, rolling the ankle forward around the stationary ball of the foot.
 	if run > 0.0:
 		var relative_phase := cycle - 1.0 if cycle > 0.65 else cycle
@@ -745,11 +751,6 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 			target = target.lerp(parent * ankle, airborne)
 			target.y = maxf(target.y, limb.rest_ankle.y)
 			foot_pitch = lerpf(foot_pitch, pitch, airborne)
-	# Complete the heel strike at the phase boundary, including during
-	# directional blending. A flat foot must not slide into the next plant.
-	if grounded and cycle > .85 and weight > .7 and not limb.planted:
-		var contact := smoothstep(.85, .975, cycle) * weight
-		foot_pitch = lerpf(foot_pitch, .22, contact)
 	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
 	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
 	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)
@@ -897,7 +898,7 @@ func _pose_arm(limb: Limb, cycle: float, weight: float, run: float, crouch: floa
 		var shoulder_space := rig.get_bone_global_pose(rig.get_bone_parent(limb.arm)).basis.inverse()
 		var upper := (shoulder_space * _gait_sample(limb.gait_track + 2)).normalized()
 		var lower := (shoulder_space * _gait_sample(limb.gait_track + 3)).normalized()
-		# Preserve the forward swing while bringing the elbow closer to the ribs.
+		# Preserve the captured forward swing while bringing the elbow closer to the ribs.
 		upper.x *= lerpf(0.54, 0.57, run)
 		lower.x *= lerpf(0.90, 0.58, run)
 		lower = lower.normalized()

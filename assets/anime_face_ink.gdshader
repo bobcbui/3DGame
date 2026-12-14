@@ -81,11 +81,6 @@ void fragment() {
         vec3 brown = mix(vec3(.23,.107,.108), vec3(.10,.048,.09),smoothstep(.14,.46,p.y));
         brown = mix(brown, vec3(.32,.112,.133),smoothstep(.46,.55,p.y));
         ink.rgb = OUTPUT_IS_SRGB ? brown : pow(brown, vec3(2.2));
-        // The generated fold and inner waterline carry their own soft ends.
-        ink.a *= COLOR.a;
-        if (lid_ink && UV.y > .65) {
-            ink.rgb = vec3(1.0, .61, .48);
-        }
     }
     ALBEDO = ink.rgb * tint.rgb;
     if (catchlight) {

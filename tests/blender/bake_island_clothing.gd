@@ -1,6 +1,5 @@
 extends SceneTree
 ## Tailor island costume panels against each rig in bind space, before export.
-const Lod := preload("res://tools/avatar_lod.gd")
 const Fit := preload("res://games/cultivation/cultivation_costume_fit.gd")
 const Starter := preload("res://games/cultivation/cultivation_wardrobe_starter_view.gd")
 const Wish := preload("res://games/cultivation/cultivation_wish_costume_view.gd")
@@ -33,7 +32,6 @@ func _bake() -> void:
 		_prepare(avatar)
 		var library := MeshLibrary.new()
 		for id: String in Fit.Fabric:
-			if id == "huawu_robe": continue # Recolours cloud_robe at runtime.
 			var holder: BoneAttachment3D
 			if Starter.SLOTS.has(id):
 				holder = Starter.mount(avatar.skeleton, id)
@@ -77,8 +75,8 @@ func _prepare(avatar: MorphAvatar) -> void:
 				torso_binds[i] = 1
 		for i in source.roles.size():
 			var role: String = source.roles[i]
-			var is_skin := role.contains("_Tops_")
-			var is_skirt := role.contains("_Bottoms_")
+			var is_skin := role.contains("Body_00") and role.contains("SKIN")
+			var is_skirt := role.contains("_Bottoms_") if avatar.current_style == 1 else role.contains("_Tops_")
 			if is_skin or is_skirt:
 				var mesh := ArrayMesh.new()
 				# The source also carries custom shader data; ray queries need only shape and topology.
@@ -189,7 +187,7 @@ func _layer_shapes(base_mesh: ArrayMesh, id: String) -> ArrayMesh:
 			pose[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
 			pose[Mesh.ARRAY_TANGENT] = arrays[Mesh.ARRAY_TANGENT]
 			shapes.append(pose)
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes, Lod.levels(arrays,.018))
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes)
 		var source := base_mesh.surface_get_material(i) as StandardMaterial3D
 		if source and source.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 			var silk := ShaderMaterial.new()

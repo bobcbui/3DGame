@@ -60,15 +60,16 @@ func _run() -> void:
 					for i in source.roles.size():
 						if "HAIR" not in source.roles[i]: continue
 						var positions: PackedVector3Array = source.arrays[i][Mesh.ARRAY_VERTEX]
-						if "HairBack" not in source.roles[i]:
-							assert(positions.size() > 1000)
-							assert(source.arrays[i][Mesh.ARRAY_CUSTOM0].size() == positions.size()*3)
-							swept = true
+						var patches: Dictionary = actor.rig.PORTRAITS.get_meta("fringe")
+						for patch: Array in patches.values():
+							if patch[0][-1] >= positions.size(): continue
+							if positions[patch[0][0]] == patch[1][0]:
+								swept = true
 				if source.node != actor.rig.expression_face: continue
 				for i in source.roles.size():
 					if not ("Face" in source.roles[i] and source.roles[i].ends_with("_SKIN")): continue
-					var fit := actor.rig.last_coefficients
-					assert(source.materials[i].get_shader_parameter("fringe_scale") == Vector2(fit[0],fit[1]))
+					var profile: Texture2D = source.materials[i].get_shader_parameter("fringe_profile")
+					assert(profile.get_width() == 256 and profile.get_height() == 1)
 					assert(face.surface_get_array_index_len(i) >= 5000 * 3)
 					assert(not source.lods[i].is_empty())
 					for pose: Array in face.surface_get_blend_shape_arrays(i):

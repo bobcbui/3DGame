@@ -1,6 +1,6 @@
 # 我的空间 · 漂游岛与混合人物
 
-岛屿配方、庭院、植被与居民行为留在本目录。[共享引擎](../../../engine/README.md) 提供距离场提取、曲线、角色、材质与原生扩展。下文的 `hybrid_avatar.gd` 是本岛的角色适配器，`hybrid_rig.gd`、`hybrid_locks.gd`、`hybrid_eyewear.gd`、和 `sdf_avatar.gd` 位于 `res://engine/character/`。
+岛屿配方、庭院、植被与居民行为留在本目录。[共享引擎](../../../engine/README.md) 提供距离场提取、曲线、角色、材质与原生扩展。下文的 `hybrid_avatar.gd` 是本岛的角色适配器，`hybrid_rig.gd`、`hybrid_locks.gd`、`hybrid_eyewear.gd`、`sdf_avatar.gd` 和 `portrait_sculpt.res` 位于 `res://engine/character/`。
 
 大厅只保留一个《我的空间》入口，使用 `games/princess/game.tscn`、同一份角色档案、庄园进度和背包。按 M 打开地图，选择「传送至漂游岛」。登岛后地图上可选择「返回湖畔城堡」。再次进入游戏时从最近的安全传送点继续。
 
@@ -16,7 +16,7 @@
 
 - `hybrid_avatar.gd` 接入大厅共用的男女基模、Zig 顶点变形、表情 BlendShape、骨骼、脚部 IK 与换装。玩家读取大厅档案，三名居民使用独立档案。角色以头骨静止高度做比例校准，帽子与马尾不参与身高计算。
 - `hybrid_locks.gd` 按变形后面部的包围范围建立椭球距离场，约束曲线发束的截面。局部 SDF 曲面经样条扫掠后挂到头骨。相同配方共享网格，各角色的材质、表情和发梢运动独立。
-- `hybrid_rig.gd` 共享程序化基模的表情、骨骼和服装，按捏脸参数应用动态发束与眼镜。
+- `hybrid_rig.gd` 在大厅原有表情与捏脸变形前，按基模名称和绑定顶点校验值加载 `portrait_sculpt.res`。替换面部皮肤，按发型修正刘海的顶点、法线和切线，保留原始眼睛、牙齿、眉毛和骨骼。眼镜由 `hybrid_eyewear.gd` 根据变形后的脸宽、鼻梁与眼睛位置生成。
 - `scripts/character_dna.gd` 可在统一档案与带版本的 JSON 参数间转换。用 `DNA.encode(profile, seed)` 导出，`DNA.decode(packet)` 还原。参数保持大厅的 0–100 单位，款式用目录 ID。游戏可接收参数包或旧档案。参数包不授予物品所有权，不会覆盖大厅存档。
 - 原生扩展不可用时，网格变形与场采样保留 GDScript 实现。原纯 SDF 角色 `sdf_avatar.gd` 用于独立回归与对照。
 
@@ -31,7 +31,15 @@
 
 操作：WASD 移动，Shift 奔跑，空格跳跃，鼠标移动转动镜头，按住 Alt 显示鼠标，滚轮缩放，F 推开城堡门或与角色交谈。M 地图、L 手记、B 背包、K 术法、F1 帮助，Esc 打开菜单。底部技能栏、装备和战斗功能沿用庄园玩法。
 
-人物和衣库的烘焙步骤见[项目说明](../../../README.md)。
+## 更新基模后的面部重建
+
+在项目根目录依次执行以下命令，每一步成功结束后再进行下一步。导出和 Blender 处理的中间数据位于 `build/portrait`。安装后重新运行上面的人物和场景检查。
+
+```powershell
+Godot --headless --path . --script res://tests/blender/character_detail/portrait.gd -- --export
+& 'C:\Program Files\Blender Foundation\Blender 4.5\blender-launcher.exe' --background --factory-startup --python-exit-code 1 --python tests/blender/character_detail/portrait.py
+Godot --headless --path . --script res://tests/blender/character_detail/portrait.gd -- --install
+```
 
 ## 纯 SDF 对照角色
 

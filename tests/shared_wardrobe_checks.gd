@@ -99,10 +99,7 @@ func _check_workshop(hub: Control) -> Dictionary:
 				outfit[slot] = Wardrobe.ITEMS[slot][choice - 1][0]
 				_verify_outfit(avatar, outfit)
 			if rig_style == 0 and slot == "top":
-				# The skirt now has an independent surface on both rigs.
-				var body: Dictionary = avatar.sources[0]
-				var skirt: int = body.roles.find("Voyager_Bottoms_CLOTH")
-				assert(skirt >= 0 and not body.materials[skirt].get_shader_parameter("wardrobe_hidden"))
+				assert(is_instance_valid(avatar.wardrobe_nodes.get("original")))
 		assert(not avatar.wardrobe_nodes.has("original"))
 		for look: String in Wardrobe.LOOKS:
 			studio.look_buttons[look].pressed.emit()
