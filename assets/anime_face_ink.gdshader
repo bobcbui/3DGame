@@ -29,6 +29,23 @@ float wing(vec2 p, float aa) {
     stroke = max(stroke, taper(p, vec2(.736,.407), vec2(.89,.35), .051, aa) * lid_weight);
     return stroke;
 }
+// The lower strip begins at v=.48 on both rigs. Its own edge vertices
+// move with the lid, including the outer corner during a full blink.
+float waterline(vec2 p, float aa) {
+    float length_mask = smoothstep(.09,.38,p.x) * (1.-smoothstep(.69,.76,p.x));
+    float edge = 1. - smoothstep(.026-aa,.037+aa,abs(p.y-.54));
+    float lash = taper(p,vec2(.465,.52),vec2(.456,.676),.03,aa);
+    lash = max(lash,taper(p,vec2(.56,.51),vec2(.56,.66),.03,aa));
+    lash = max(lash,taper(p,vec2(.642,.513),vec2(.674,.633),.025,aa));
+    return max(length_mask*edge, lash*(.74+.26*lid_weight));
+}
+
+float fold(vec2 p, float aa) {
+    float offset = p.x - .335;
+    float edge = .169 + 1.24 * offset * offset;
+    float line = 1.-smoothstep(.006-aa,.016+aa,abs(p.y-edge));
+    return line*(1.-smoothstep(.107,.244,abs(offset)));
+}
 uniform float direct_light_gain = 1.0;
 
 void fragment() {
@@ -53,12 +70,16 @@ void fragment() {
         float fade = 1.-smoothstep(.022,.075,aa);
         if (lid_ink) {
             float solid = smoothstep(.16,.61,ink.a);
-            ink.a = mix(ink.a,max(solid,wing(p,aa)),fade);
+            float contour = max(solid,wing(p,aa));
+            contour = max(contour,.87*waterline(p,aa));
+            contour = max(contour,.39*fold(p,aa));
+            ink.a = mix(ink.a,contour,fade);
         } else {
             ink.a *= .16 + .52*lid_weight;
         }
         // Black plum along the waterline, warm reflected colour at the tips.
         vec3 brown = mix(vec3(.23,.107,.108), vec3(.10,.048,.09),smoothstep(.14,.46,p.y));
+        brown = mix(brown, vec3(.32,.112,.133),smoothstep(.46,.55,p.y));
         ink.rgb = OUTPUT_IS_SRGB ? brown : pow(brown, vec3(2.2));
     }
     ALBEDO = ink.rgb * tint.rgb;

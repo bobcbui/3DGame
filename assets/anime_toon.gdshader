@@ -389,8 +389,12 @@ void fragment() {
                 float line = (1.-smoothstep(.001,.002+aa,mouth))*(1.-smoothstep(.038,.048,half_uv.x));
                 vec3 foundation = tint.rgb * (OUTPUT_IS_SRGB ? vec3(.90,.762,.70) : vec3(.79,.573,.478));
                 foundation *= 1. - vec3(.01,.12,.10)*cheek*blush_strength;
-                float nose = oval(half_uv, vec2(0.,.669), vec2(.009,.013));
-                foundation *= 1. - vec3(.12,.31,.30)*nose;
+                // Fold the bridge into two narrow planes with a single lit edge.
+                vec2 tip = vec2((UV.x - .5) * 2., UV.y - .669);
+                float blade = abs(tip.x - .16*tip.y) + .61 * abs(tip.y);
+                float nose = 1.-smoothstep(.006-aa,.007+aa,blade);
+                float lit = smoothstep(-aa,aa,tip.x - .14*tip.y);
+                foundation *= 1. - mix(vec3(.34,.48,.46),vec3(.06,.21,.19),lit)*nose;
                 foundation = mix(foundation, lip_color.rgb * .30, line * (.84+.14*lip_tint));
                 base = mix(base, foundation, plane * (.82 - freckles*cheek*.72));
                 gloss_mask *= .04;
@@ -442,19 +446,25 @@ void fragment() {
                 // A broad, coloured inner disc keeps the motif visible at
                 // gameplay scale. Only the fine gold filigree fades with distance.
                 bool star = iris_pattern < .75;
-                vec2 q = abs(eye) * vec2(1.08,.81);
+                vec2 q = abs(eye) * vec2(1.09,.81);
                 float disc = 1. - smoothstep(.48-aa, .65+aa, r);
                 base = mix(base, shade + dye * (.09+.22*lower), disc*.76);
-                float d = q.x + q.y + (star ? 2.25 * min(q.x, q.y) : 0.);
-                float size = star ? .56 : .38;
-                float mark = 1. - smoothstep(size-aa, size+aa, d);
+                float d = q.x + q.y + (star ? 1.74 * min(q.x, q.y) : 0.);
+                float size = star ? .63 : .47;
+                float mark = 1. - smoothstep(size-aa*1.6, size+aa*1.6, d);
                 vec3 foil = star ? vec3(1., .79, .30) : vec3(.84, .96, 1.);
                 float ring = 1.-smoothstep(.009,.023+aa,abs(r-.57));
                 float flake = 1.-smoothstep(.16,.205+aa,abs(eye.x)+abs(eye.y-.695)*.84);
                 float petals = smoothstep(.24,.65,eye.y) * smoothstep(.32,.81,r+.105*cos(10.*angle));
                 base = mix(base, foil, detail*(star ? .65*ring+.82*flake : .42*petals));
+                // Cut a small second facet into the top of the jewel. Its
+                // centre follows the iris even while the eyes track a target.
+                float crown = abs(eye.x) + .70*abs(eye.y + .58);
+                float facet = 1.-smoothstep(.097-aa,.157+aa,crown);
+                base = mix(base,vec3(1.,.982,.94),facet * detail);
                 float inner = 1. - smoothstep(.116, .215+aa, d);
                 base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * (.64+.36*detail));
+                base += foil * (.16*mark + .23*facet)*detail;
             }
             float peak = max(base.r,max(base.g,base.b));
             float bright = max(peak-.56,0.);
