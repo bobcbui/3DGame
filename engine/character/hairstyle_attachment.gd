@@ -63,6 +63,11 @@ func fit(rig) -> void:
 	_paint.set_shader_parameter("strand_light_gain", rig.direct_light_gain)
 	_strength = 0.18 if style in [11, 12, 13] else 0.78 if style in [8, 9, 10, 18] else 1.0
 	_paint.set_shader_parameter("tip_displacement", _offset)
+	_paint.set_shader_parameter("strand_lead", _strand_lead())
+
+# The middle follows the head slightly earlier than the swinging tips.
+func _strand_lead() -> Vector3:
+	return (_velocity * .022).limit_length(.012 * _strength)
 
 # The fitted pack and its straps share a mesh. Exclude hip pouches and
 # measure in skeleton rest space so cached shapes are independent of pose.
@@ -104,6 +109,7 @@ func advance(delta: float, motion, vertical_speed: float, swim_depth := 0.0) -> 
 		var buoyancy := Vector3(sin(stroke) * 0.023, 0.048 + cos(stroke * 2.0) * 0.008, 0.079)
 		target = target.lerp(buoyancy, smoothstep(0.65, 1.37, swim_depth))
 	target *= _strength
+	if target == Vector3.ZERO and _offset == Vector3.ZERO and _velocity == Vector3.ZERO: return
 
 	# Exact damped spring step. Only the per-wearer vector changes at runtime.
 	const DAMPING := 11.0
@@ -115,8 +121,12 @@ func advance(delta: float, motion, vertical_speed: float, swim_depth := 0.0) -> 
 	var next := target + decay * (error * (c + DAMPING * s) + _velocity * s)
 	_velocity = decay * (_velocity * (c - DAMPING * s)
 		- error * (FREQUENCY * FREQUENCY + DAMPING * DAMPING) * s)
-	next.z = maxf(0.0, next.z)
-	if next.is_zero_approx(): next = Vector3.ZERO
-	if _offset == next: return
+	if next.z < 0.:
+		next.z = 0.
+		_velocity.z = maxf(0., _velocity.z)
+	if next.is_zero_approx() and target.is_zero_approx() and _velocity.length_squared() < .000001:
+		next = Vector3.ZERO
+		_velocity = Vector3.ZERO
 	_offset = next
 	_paint.set_shader_parameter("tip_displacement", _offset)
+	_paint.set_shader_parameter("strand_lead", _strand_lead())

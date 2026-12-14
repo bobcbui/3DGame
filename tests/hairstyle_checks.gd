@@ -82,6 +82,8 @@ func _check_motion(rig: Rig, paint: ShaderMaterial) -> void:
 	for i in 12: rig.animate(STEP, 6.0)
 	var running: Vector3 = paint.get_shader_parameter("tip_displacement")
 	assert(running.z > 0.04)
+	var lead: Vector3 = paint.get_shader_parameter("strand_lead")
+	assert(lead.length() > .0001 and lead.length() <= .01201)
 	for i in 10: rig.animate(STEP, 0.0, false, 5.0, 5.0)
 	var rising: Vector3 = paint.get_shader_parameter("tip_displacement")
 	assert(rising.y < -0.01 and rising.x < -0.02)
@@ -99,6 +101,7 @@ func _check_motion(rig: Rig, paint: ShaderMaterial) -> void:
 	assert(settling.z > 0.0 and settling.z < floating.z)
 	for i in 45: rig.animate(STEP)
 	assert(paint.get_shader_parameter("tip_displacement") == Vector3.ZERO)
+	assert(paint.get_shader_parameter("strand_lead") == Vector3.ZERO)
 
 func _check_fit(rig: Rig, data: Dictionary) -> void:
 	data.merge(Profile.hair_choice(data.gender, 3), true)

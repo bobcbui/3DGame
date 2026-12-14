@@ -10,6 +10,7 @@ uniform bool strand_material = false;
 uniform float strand_light_gain = 0.85;
 uniform float fringe_height = 0.302;
 uniform vec3 tip_displacement = vec3(0.0);
+uniform vec3 strand_lead = vec3(0.0);
 uniform bool rib_collar = false;
 uniform bool sole = false;
 uniform bool shoe = false;
@@ -39,7 +40,10 @@ void vertex() {
         float length_mask = 1.0 - smoothstep(fringe_height - 0.10, fringe_height - 0.05, VERTEX.y);
         // UV2.y marks a sweep with an authored root-to-tip motion weight.
         float bend = UV2.y > 0.5 ? UV2.x : smoothstep(0.47, 1.0, UV.y) * mix(0.20, 1.0, length_mask);
-        VERTEX += tip_displacement * bend;
+        // Keep the roots pinned and the authored tip trajectory intact.
+        vec3 swing = tip_displacement * bend + strand_lead * (4.0 * bend * (1.0 - bend));
+        swing.z = max(0.0, swing.z);
+        VERTEX += swing;
     }
     if (portrait && VERTEX.z < -0.04) {
         // Slight orbital recess around a convex lens, continuous through the cheek.
