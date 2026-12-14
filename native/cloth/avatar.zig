@@ -15,9 +15,10 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
     const s = args[1].view(f64);
     const flags = args[2].integer();
     const facial_surface = flags & 4 != 0;
-    if (s.len != 22 and s.len != 23) return 0;
+    if (s.len < 22 or s.len > 24) return 0;
     // Older callers supply only the combined depth in s[12].
-    const nose_base = if (s.len == 23) s[22] else s[12];
+    const nose_base = if (s.len >= 23) s[22] else s[12];
+    const span = if (s.len == 24 and facial_surface) s[23] else 0;
     const dest = out.alloc(V3, 0, source.len) orelse return 0;
     for (source, dest) |original, *v| {
         var p = original;
@@ -34,7 +35,10 @@ export fn morph_vertices(args: [*]const b.Buffer, out: *b.Output) c_int {
             // Match the smooth transition between mirrored eye offsets in MorphAvatar.
             const eye = @exp(-fourth(ex / 0.048) - fourth(ey / 0.036)) * b.smooth(0.001, 0.013, @abs(p.x));
             const side: f64 = if (p.x < 0) -1 else if (p.x > 0) 1 else 0;
-            p.x = @floatCast(p.x + side * (ex * s[6] + s[7]) * eye);
+            // Keep the inner corner clear of the nasal bridge. The same
+            // profile runs on all lid poses, the lash cards and the iris.
+            const width = span * b.smooth(0.014, 0.034, @abs(p.x));
+            p.x = @floatCast(p.x + side * (ex * (s[6] + width) + s[7]) * eye);
             p.y = @floatCast(p.y + (ey * s[6] + s[8] + ex * s[9]) * eye);
             if (flags & 2 != 0) p.y = @floatCast(p.y + s[10]);
             const nose_y = s[5] + (s[3] - s[5]) * 0.55;

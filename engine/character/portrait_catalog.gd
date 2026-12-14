@@ -2,7 +2,7 @@ extends RefCounted
 ## Pure portrait recipes. Component edits affect only the channels owned by
 ## that group. The flattened result remains compatible with existing DNA.
 const SHAPE_KEYS := ["face_width", "face_length", "jaw", "chin", "cheek_fullness"]
-const EYE_KEYS := ["eye_size", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss"]
+const EYE_KEYS := ["eye_size", "eye_width", "eye_space", "eye_tilt", "eye_height", "eyelid_open", "pupil_size", "iris_gloss"]
 const BROW_KEYS := ["brow", "brow_arch", "brow_density"]
 const NOSE_KEYS := ["nose_height", "nose_size", "nose_width"]
 const MOUTH_KEYS := ["mouth_width", "lip_fullness", "smile"]
@@ -18,12 +18,12 @@ const FEATURE_GROUPS := [
 	["眼型", EYE_KEYS, [
 		["自然", {}],
 		["清澈", {"eye_size":68.0, "eye_space":55.0, "eyelid_open":63.0, "pupil_size":58.0, "iris_gloss":76.0}],
-		["凤眼", {"eye_size":45.0, "eye_tilt":77.0, "eyelid_open":36.0}],
+		["凤眼", {"eye_width":65.0, "eye_size":45.0, "eye_tilt":77.0, "eyelid_open":36.0}],
 		["温柔", {"eye_tilt":30.0, "eye_space":56.0, "eyelid_open":44.0, "iris_gloss":65.0}],
-		["星圆", {"eye_size":89.0, "eye_tilt":52.0, "eyelid_open":76.0, "pupil_size":73.0, "iris_gloss":82.0}],
-		["月弧", {"eye_size":58.0, "eye_tilt":72.0, "eyelid_open":30.0, "pupil_size":52.0, "iris_gloss":73.0}],
-		["剑锋", {"eye_size":66.0, "eye_tilt":86.0, "eyelid_open":23.0, "pupil_size":38.0, "iris_gloss":75.0}],
-		["冰晶", {"eye_size":82.0, "eye_tilt":65.0, "eyelid_open":55.0, "pupil_size":58.0, "iris_gloss":88.0}],
+		["星圆", {"eye_width":49.0, "eye_size":89.0, "eye_tilt":52.0, "eyelid_open":76.0, "pupil_size":73.0, "iris_gloss":82.0}],
+		["月弧", {"eye_width":76.0, "eye_size":58.0, "eye_tilt":72.0, "eyelid_open":16.0, "pupil_size":52.0, "iris_gloss":73.0}],
+		["剑锋", {"eye_width":91.0, "eye_size":79.0, "eye_tilt":84.0, "eyelid_open":23.0, "pupil_size":38.0, "iris_gloss":75.0}],
+		["冰晶", {"eye_width":86.0, "eye_size":82.0, "eye_tilt":65.0, "eyelid_open":55.0, "pupil_size":58.0, "iris_gloss":88.0}],
 	]],
 	["鼻形", NOSE_KEYS, [
 		["自然", {}],
@@ -80,7 +80,7 @@ const MALE_FACE_STYLES := [
 	["沉静", {"face_width": 46.0, "face_length": 60.0, "jaw": 52.0, "chin": 55.0, "eye_tilt": 28.0,
 		"eye_height": 44.0, "eye_size": 46.0, "brow_density": 41.0, "iris_gloss": 33.0, "nose_height": 59.0, "smile": 53.0}],
 	["棱锋", {"face_width":57.0, "face_length":74.0, "jaw":72.0, "chin":65.0, "cheek_fullness":26.0, "smile":50.0}, 6, 2],
-	["初雪", {"face_width":46.0, "face_length":45.0, "jaw":35.0, "chin":42.0, "cheek_fullness":55.0, "smile":59.0}, 7, 0],
+	["初雪", {"face_width":62.0, "face_length":54.0, "jaw":50.0, "chin":49.0, "cheek_fullness":55.0, "smile":59.0}, 7, 0],
 	["长风", {"face_width":52.0, "face_length":65.0, "jaw":64.0, "chin":57.0, "cheek_fullness":36.0, "smile":54.0}, 5, 2],
 ]
 

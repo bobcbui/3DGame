@@ -10,7 +10,7 @@ const MAX_NAME_LENGTH := 24
 const GENDERS := ["female", "male"]
 const CHEST_CUPS := {"A": 0.0, "B": 25.0, "C": 50.0, "D": 75.0, "E": 100.0}
 const BODY_FEATURES := ["body_height", "chest_size", "hip_size", "body_build"]
-const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss", "iris_pattern"]
+const PORTRAIT_FEATURES := ["eyelid_open", "brow_arch", "pupil_size", "lip_tint", "hair_sheen", "freckles", "brow_density", "iris_gloss", "iris_pattern", "eye_width"]
 const FINE_FEATURES := ["cheek_fullness", "nose_width", "lip_fullness"]
 const Portrait := preload("res://engine/character/portrait_catalog.gd")
 const SHAPE_KEYS := Portrait.SHAPE_KEYS
@@ -85,7 +85,7 @@ static func defaults(gender := "female") -> Dictionary:
 	var data := {
 		"gender": "female",
 		"face_width": 50.0, "face_length": 50.0, "jaw": 42.0, "chin": 45.0,
-		"eye_size": 55.0, "eye_space": 50.0, "eye_tilt": 55.0, "eye_height": 50.0,
+		"eye_size": 55.0, "eye_width": 50.0, "eye_space": 50.0, "eye_tilt": 55.0, "eye_height": 50.0,
 		"nose_height": 45.0, "nose_size": 40.0, "mouth_width": 45.0, "smile": 60.0,
 		"blush": 45.0, "brow": 50.0,
 		"eyelid_open": 50.0, "brow_arch": 50.0, "pupil_size": 50.0, "brow_density": 50.0, "iris_gloss": 50.0, "iris_pattern": 0.0,
@@ -236,6 +236,7 @@ static func randomize_appearance(character: Dictionary, rng: RandomNumberGenerat
 	for key in BODY_FEATURES:
 		profile[key] = float(rng.randi_range(27, 73))
 	for key in PORTRAIT_FEATURES:
+		if key == "eye_width": continue
 		profile[key] = maxf(0.0, rng.randf_range(-90.0, 74.0)) if key == "freckles" else float(rng.randi_range(25, 76))
 	profile.preset = -1
 	return profile

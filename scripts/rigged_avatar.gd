@@ -685,7 +685,11 @@ func _morph_coefficients() -> PackedFloat64Array:
 		(settings.face_length - 50) * 0.0018,
 		CHEEK_PROJECTION + (settings.get("cheek_fullness", 50.0) - 50.0) * 0.00023,
 		(settings.get("nose_width", 50.0) - 50.0) * 0.009,
-		LIP_RELIEF + (settings.get("lip_fullness", 50.0) - 50.0) * 0.010, NOSE_PROJECTION])
+		LIP_RELIEF + (settings.get("lip_fullness", 50.0) - 50.0) * 0.010, NOSE_PROJECTION,
+		_eye_span()])
+
+func _eye_span() -> float:
+	return (float(settings.get("eye_width", 50.0)) - 50.0) * .0052
 
 func _deform(original: Vector3, role: String) -> Vector3:
 	var p := original
@@ -710,7 +714,8 @@ func _deform(original: Vector3, role: String) -> Vector3:
 	# Opposite eye offsets must meet smoothly on the bridge of the nose.
 	eye_weight *= smoothstep(.001, .013, absf(p.x))
 	var size_delta := (float(settings.eye_size) - 55) * 0.004
-	p.x += signf(p.x) * (ex * size_delta + (float(settings.eye_space) - 50) * 0.00015) * eye_weight
+	var width := _eye_span() * smoothstep(.014, .034, absf(p.x)) if facial_surface else 0.0
+	p.x += signf(p.x) * (ex * (size_delta + width) + (float(settings.eye_space) - 50) * 0.00015) * eye_weight
 	p.y += (ey * size_delta + (float(settings.eye_height) - 50) * 0.00014 + ex * (float(settings.eye_tilt) - 55) * 0.003) * eye_weight
 	if role.contains("FaceBrow"):
 		p.y += (float(settings.brow) - 50) * 0.00013

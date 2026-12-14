@@ -20,7 +20,8 @@ func _uses_crown(data: Dictionary) -> bool:
 func build(data: Dictionary) -> void:
 	# Several designs use the same scalp and dye. Refresh the underlayer
 	# even when only the procedural crown or hat has changed.
-	if _uses_crown(settings) != _uses_crown(data):
+	if _uses_crown(settings) != _uses_crown(data) or settings.get("eye_tilt") != data.get("eye_tilt") \
+			or settings.get("eyelid_open") != data.get("eyelid_open"):
 		last_palette.clear()
 	super.build(data)
 	if get_parent() is CharacterBody3D:
@@ -128,6 +129,13 @@ func _make_material(original: StandardMaterial3D, role: String, model_path: Stri
 
 func _update_color(material: ShaderMaterial, role: String) -> void:
 	super._update_color(material, role)
+	if "FaceEyeline" in role or "FaceEyelash" in role:
+		material.set_shader_parameter("lid_ink", "FaceEyeline" in role)
+		material.set_shader_parameter("lash_ink", "FaceEyelash" in role)
+		material.set_shader_parameter("sweep", smoothstep(40., 88., settings.eye_tilt))
+		material.set_shader_parameter("lid_weight", smoothstep(20., 80., settings.eyelid_open))
+		material.set_shader_parameter("tint", Color.WHITE)
+		material.set_shader_parameter("ink_opacity", 1.0)
 	if "HAIR" in role and material.shader == TOON:
 		material.set_shader_parameter("crown_underlay", _uses_crown(settings))
 	if role.ends_with("_SKIN"):

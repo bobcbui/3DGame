@@ -434,14 +434,22 @@ void fragment() {
             vec3 rim_ink = vec3(.011,.009,.023)+dye*vec3(.095,.095,.142);
             base = mix(base, mix(pupil_paint, mix(rim_ink,gem,edge),pupil), .951);
             if (iris_pattern > .25) {
-                vec2 q = abs(eye) * vec2(1.12, .85);
+                // A broad, coloured inner disc keeps the motif visible at
+                // gameplay scale. Only the fine gold filigree fades with distance.
                 bool star = iris_pattern < .75;
-                float d = q.x + q.y + (star ? 3.4 * min(q.x, q.y) : 0.);
-                float size = star ? .48 : .31;
+                vec2 q = abs(eye) * vec2(1.08,.81);
+                float disc = 1. - smoothstep(.48-aa, .65+aa, r);
+                base = mix(base, shade + dye * (.09+.22*lower), disc*.76);
+                float d = q.x + q.y + (star ? 2.25 * min(q.x, q.y) : 0.);
+                float size = star ? .56 : .38;
                 float mark = 1. - smoothstep(size-aa, size+aa, d);
-                float inner = 1. - smoothstep(.09, .17+aa, d);
-                vec3 foil = star ? vec3(1., .69, .18) : vec3(.82, .94, 1.);
-                base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * detail);
+                vec3 foil = star ? vec3(1., .79, .30) : vec3(.84, .96, 1.);
+                float ring = 1.-smoothstep(.009,.023+aa,abs(r-.57));
+                float flake = 1.-smoothstep(.16,.205+aa,abs(eye.x)+abs(eye.y-.695)*.84);
+                float petals = smoothstep(.24,.65,eye.y) * smoothstep(.32,.81,r+.105*cos(10.*angle));
+                base = mix(base, foil, detail*(star ? .65*ring+.82*flake : .42*petals));
+                float inner = 1. - smoothstep(.116, .215+aa, d);
+                base = mix(base, mix(foil, star ? vec3(1.) : dye, inner), mark * (.64+.36*detail));
             }
             float peak = max(base.r,max(base.g,base.b));
             float bright = max(peak-.56,0.);
