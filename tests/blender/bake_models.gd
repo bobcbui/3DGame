@@ -9,8 +9,6 @@ const Gear := preload("res://tests/blender/accessory_source.gd")
 const Beast := preload("res://tests/blender/beast_source.gd")
 const Gun := preload("res://tests/blender/carbine_source.gd")
 const Wardrobe := preload("res://scripts/character_wardrobe.gd")
-const Fitted := preload("res://tests/blender/fitted_source.gd")
-const Avatar := preload("res://scripts/rigged_avatar.gd")
 const Field := preload("res://games/cultivation/cultivation_field_models.gd")
 const Props := preload("res://games/cultivation/cultivation_prop_models.gd")
 const Blades := preload("res://games/cultivation/cultivation_weapon_view.gd")
@@ -53,25 +51,6 @@ func _run() -> void:
 		for row: Array in Wardrobe.ITEMS[slot]:
 			_item(gear, row[0], Gear.mesh(slot, row[0]))
 	_save(gear, CLOSET + "accessories.res")
-	for style in 2:
-		var avatar := Avatar.new()
-		var profile := Avatar.defaults()
-		profile.outfit_base = style
-		profile.bangs = style
-		root.add_child(avatar)
-		avatar.build(profile)
-		var body: Dictionary
-		for source: Dictionary in avatar.sources:
-			if String(source.node.name).begins_with("Body"):
-				body = source
-				break
-		var garments := MeshLibrary.new()
-		for slot in ["top", "pants", "shoes"]:
-			for row: Array in Wardrobe.ITEMS[slot]:
-				var mesh := Fitted._tailor(avatar.skeleton, body, slot, row[0], row[2], row[3], style == 1)
-				_item(garments, row[0], mesh, true)
-		_save(garments, CLOSET + ("shino.res" if style else "victoria.res"))
-		avatar.free()
 	var ornaments := MeshLibrary.new()
 	for cosmetic: String in IslandCostumes.ITEMS:
 		if cosmetic in IslandFit.Fabric:

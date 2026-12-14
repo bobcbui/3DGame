@@ -82,7 +82,7 @@ func show_asset(catalog: Catalog, id: String, profile: Dictionary) -> bool:
 	_mount.scale = Vector3.ONE * factor
 	_mount.position = -_bounds.get_center() * factor
 	_extent = _bounds.size * factor
-	var portrait := id == Catalog.CURRENT or (id.begins_with("res://assets/characters/") and id.ends_with(".glb"))
+	var portrait := id == Catalog.CURRENT or (id.begins_with("res://assets/characters/") and id.ends_with(".scn"))
 	_initial_yaw = 0.0 if portrait else (1.12 if _extent.z > _extent.x * 1.25 else 0.36)
 	_initial_pitch = 0.04 if portrait else 0.30
 	reset_view()
@@ -142,4 +142,3 @@ func _process(delta: float) -> void:
 	if spinning and is_instance_valid(model):
 		yaw = wrapf(yaw + delta * 0.65, -PI, PI)
 		_update_camera()
-

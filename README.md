@@ -24,7 +24,17 @@
 python tests/blender/rebuild.py --godot "C:\Code\godotengine\Godot_v4.7.2-stable_win64.exe"
 ```
 
-只重建湖畔庄园的建筑、家具和藏品时，在命令末尾加上 `--lakeside`。替换角色底模时，额外传入 `--characters-in "原始 GLB 所在目录"`。目录中需要同时包含 `Victoria_Rubin.glb` 和 `Sendagaya_Shino.glb`。
+只重建湖畔庄园的建筑、家具和藏品时，在命令末尾加上 `--lakeside`。
+
+共享人物的基模、表情、发束、衣服和走跑使用项目内 GDScript，实时顶点变形可通过 Zig 加速。保留 Godot 内置节点、着色器和 Blender 制作的原创配件。人物重建无需下载模型、动作包或安装 Python 库。关闭正在运行的游戏后，在项目根目录依次执行以下命令。
+
+```powershell
+Godot --headless --path . --script res://tools/bake_avatar.gd
+Godot --headless --path . --script res://tests/blender/bake_island_clothing.gd
+Godot --headless --path . --script res://tests/character_detail_checks.gd
+```
+
+衣库文件名与已保存的道具 ID 兼容。捏脸缩略图通过有图形界面的 Godot 运行 `tests/hairstyle_atlas.gd` 重新拍摄。
 
 ## 潮汐港
 

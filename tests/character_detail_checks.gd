@@ -1,7 +1,7 @@
 extends SceneTree
 ## Check the geometry actually bound to the playable character, including its LODs.
 
-const EXPECTED := {"Victoria_Rubin": [57856, 89934], "Sendagaya_Shino": [62423, 96786]}
+const TEMPLATES := ["Meadow","Academy","Voyager"]
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -25,25 +25,26 @@ func count_mesh(mesh: ArrayMesh) -> Vector2i:
 func run() -> void:
 	var wardrobe_total := Vector2i.ZERO
 	var items := 0
-	for style in 2:
-		var base: String = EXPECTED.keys()[style]
-		var expected: Array = EXPECTED[base]
-		var scene := (load("res://assets/characters/" + base + ".glb") as PackedScene).instantiate()
+	for style in 3:
+		var base: String = TEMPLATES[style]
+		var scene := (load("res://assets/characters/"+base+".scn") as PackedScene).instantiate()
+		var rig := scene.get_node("Skeleton3D") as Skeleton3D
+		assert(rig.get_bone_count() >= 80)
 		var imported := Vector2i.ZERO
 		for part: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
-			assert(part.mesh.get_meta("character_detail_version", 0) == 2)
+			check_skin(part.mesh,part.skin,rig)
 			var part_counts := count_mesh(part.mesh)
 			if part.name == &"Face":
-				assert(part_counts.y == 12600)
+				assert(part_counts.y >= 12000 and part.mesh.get_blend_shape_count()==4)
 			imported += part_counts
 		scene.free()
-		# Surfaces left intact by a pass can switch straight to an earlier LOD.
-		assert(imported.y == expected[1] and absi(imported.x - expected[0]) < expected[0] / 100, base + str(imported))
+		assert(imported.x > 0 and imported.x < imported.y and imported.y < 150000, base + str(imported))
 		var avatar := MorphAvatar.new()
 		root.add_child(avatar)
-		var look := MorphAvatar.defaults()
-		look.outfit_base = style
-		look.bangs = style
+		var look := MorphAvatar.Profile.defaults("male" if style==2 else "female")
+		if style<2:
+			look.outfit_base = style
+			look.bangs = style
 		look.wardrobe = {"top": "mint_jacket", "pants": "cargo", "shoes": "cream_shoes"}
 		avatar.build(look)
 		look.face_width = 70.0
@@ -53,20 +54,38 @@ func run() -> void:
 			fitted += count_mesh(source.node.mesh)
 		assert(fitted == imported, base + str(fitted))
 		assert(avatar.expression_face.mesh.get_blend_shape_count() == 4 and avatar.wardrobe_nodes.size() == 3)
-		avatar.free()
+		var body_skin: Skin = avatar.sources[0].node.skin
+		print(base, " LOD / near ", fitted)
+		if style==2:
+			avatar.free()
+			continue
 		var suffix := "shino" if style == 1 else "victoria"
 		for path: String in ["res://assets/characters/equipment/" + suffix + ".res", "res://games/cultivation/assets/models/wardrobe_" + suffix + ".res"]:
 			var library := load(path) as MeshLibrary
 			for id in library.get_item_list():
 				var mesh := library.get_item_mesh(id) as ArrayMesh
-				assert(mesh.get_meta("character_detail_version", 0) == 2)
+				check_skin(mesh,body_skin,avatar.skeleton)
 				var counts := count_mesh(mesh)
-				# The first fallback may already use an older LOD on unchanged fine panels.
-				assert(counts.x > 0 and counts.x < counts.y and counts.y + 2 >= counts.x * 1.5, library.get_item_name(id) + str(counts))
+				assert(counts.x > 0 and counts.x <= counts.y,library.get_item_name(id))
 				wardrobe_total += counts
 				items += 1
-		print(base, " LOD / near ", fitted)
-	assert(items == 58 and wardrobe_total.y == 1354835, str(wardrobe_total))
-	assert(wardrobe_total.x <= 903212 and wardrobe_total.x > 451600, str(wardrobe_total))
+		avatar.free()
+	assert(items == 58 and wardrobe_total.x < wardrobe_total.y)
 	print("CHARACTER_DETAIL_RUNTIME_OK garments=", items, " LOD / near ", wardrobe_total)
 	quit()
+
+func check_skin(mesh: ArrayMesh, skin: Skin, rig: Skeleton3D) -> void:
+	for i in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(i)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		assert(bones.size()==vertices.size()*4 and weights.size()==bones.size())
+		for j in vertices.size():
+			assert(vertices[j].is_finite())
+			var total := 0.
+			for k in range(j*4,j*4+4):
+				assert(bones[k]>=0 and bones[k]<skin.get_bind_count())
+				assert(rig.find_bone(skin.get_bind_name(bones[k]))>=0)
+				total += weights[k]
+			assert(absf(total-1.) < .0002)

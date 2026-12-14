@@ -745,6 +745,11 @@ func _pose_leg(limb: Limb, cycle: float, stride: float, stance: float, weight: f
 			target = target.lerp(parent * ankle, airborne)
 			target.y = maxf(target.y, limb.rest_ankle.y)
 			foot_pitch = lerpf(foot_pitch, pitch, airborne)
+	# Complete the heel strike at the phase boundary, including during
+	# directional blending. A flat foot must not slide into the next plant.
+	if grounded and cycle > .85 and weight > .7 and not limb.planted:
+		var contact := smoothstep(.85, .975, cycle) * weight
+		foot_pitch = lerpf(foot_pitch, .22, contact)
 	var toe_off := clampf(-foot_pitch / 0.92, 0.0, 1.0)
 	var toe_clearance := -limb.toe_length * sin(foot_pitch) - limb.rest_ankle.y * (1.0 - cos(foot_pitch))
 	target.y = maxf(target.y, limb.rest_ankle.y + toe_clearance)

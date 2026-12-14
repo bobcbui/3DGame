@@ -46,33 +46,6 @@ static func apply_fit(paint: ShaderMaterial, shape: Vector3, waistband: float) -
 		outline.set_shader_parameter("fit_shape", shape)
 		outline.set_shader_parameter("waistband_room", waistband)
 
-static func original_dress(rig: Skeleton3D, data: Dictionary, keep_skirt: bool, layer: int) -> MeshInstance3D:
-	var dress := ArrayMesh.new()
-	var waist := _rest(rig, "J_Bip_C_Hips") + (0.052 if keep_skirt else 0.016)
-	for i in data.roles.size():
-		if not String(data.roles[i]).contains("_Tops_"):
-			continue
-		var texture_mesh: Array = data.arrays[i].duplicate()
-		var vertices: PackedVector3Array = texture_mesh[Mesh.ARRAY_VERTEX]
-		var faces: PackedInt32Array = texture_mesh[Mesh.ARRAY_INDEX]
-		var kept := PackedInt32Array()
-		for offset in range(0, faces.size(), 3):
-			var mid := (vertices[faces[offset]].y + vertices[faces[offset + 1]].y + vertices[faces[offset + 2]].y) / 3.0
-			if (mid <= waist) == keep_skirt:
-				for j in 3:
-					kept.append(faces[offset + j])
-		if kept.is_empty():
-			continue
-		texture_mesh[Mesh.ARRAY_INDEX] = kept
-		dress.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, texture_mesh, [], {}, _skin_flags(texture_mesh) | REST_POSITION_FORMAT)
-		var paint: ShaderMaterial = data.materials[i].duplicate()
-		paint.set_shader_parameter("wardrobe_hidden", false)
-		if paint.next_pass:
-			paint.next_pass = paint.next_pass.duplicate()
-			(paint.next_pass as ShaderMaterial).set_shader_parameter("wardrobe_hidden", false)
-		dress.surface_set_material(dress.get_surface_count() - 1, paint)
-	return _mount(rig, data.node.skin, dress, "original", "", layer)
-
 static func _mount(rig: Skeleton3D, skin: Skin, mesh: ArrayMesh, slot: String, id: String, layer: int) -> MeshInstance3D:
 	if mesh.get_surface_count() == 0:
 		return null
@@ -89,8 +62,3 @@ static func _mount(rig: Skeleton3D, skin: Skin, mesh: ArrayMesh, slot: String, i
 
 static func _rest(rig: Skeleton3D, bone: String) -> float:
 	return rig.get_bone_global_rest(rig.find_bone(bone)).origin.y
-
-static func _skin_flags(arrays: Array) -> int:
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-	return Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if bones.size() == vertices.size() * 8 else 0

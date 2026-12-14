@@ -1,5 +1,5 @@
 extends SceneTree
-## Render the imported rig with the game's materials. Pass an output directory after --.
+## Render the procedural rig with the game's materials. Pass an output directory after --.
 
 const Preview := preload("res://scripts/avatar_preview.gd")
 const Profile := preload("res://scripts/character_profile.gd")
@@ -48,7 +48,7 @@ func _render() -> void:
 			var has_garment := false
 			for i in source.roles.size():
 				var role: String = source.roles[i]
-				var visible := role.begins_with("Rosewatch_Wear_") and role.contains(shot[1])
+				var visible := role.begins_with("Voyager_") and role.contains(shot[1])
 				has_garment = has_garment or visible
 				if source.materials[i].shader == Preview.Avatar.TOON:
 					source.materials[i].set_shader_parameter("wardrobe_hidden", not visible)

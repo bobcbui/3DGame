@@ -1,7 +1,7 @@
 extends SceneTree
 
 func _initialize() -> void:
-	var scene = load("res://assets/characters/Victoria_Rubin.glb").instantiate()
+	var scene = load("res://assets/characters/Meadow.scn").instantiate()
 	root.add_child(scene)
 	inspect(scene)
 	quit()

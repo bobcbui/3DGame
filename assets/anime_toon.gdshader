@@ -44,7 +44,7 @@ uniform float alpha_cut = 0.35;
 uniform bool wardrobe_hidden = false;
 
 uniform float fringe_eye_height = 1.48;
-uniform sampler2D fringe_profile : hint_default_white, filter_linear, repeat_disable;
+
 uniform vec2 fringe_scale = vec2(1.0);
 varying float gloss_mask;
 varying vec3 lock_axis;
@@ -62,13 +62,11 @@ void vertex() {
     }
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
-        if (crown_underlay) {
-            float mask = smoothstep(-.015,.035,CUSTOM0.y-fringe_eye_height)
-                       * (1.-smoothstep(.045,.092,abs(CUSTOM0.x)))
-                       * (1.-smoothstep(-.055,.008,CUSTOM0.z));
-            // Tuck the source bangs inside the scalp, keeping their roots.
-            float comb = smoothstep(.065,.135,CUSTOM0.y-fringe_eye_height);
-            VERTEX += vec3(0.,mix(.026,-.032,comb),.042) * mask;
+        if (crown_underlay && !hair_card) {
+            // Recess the front of the cap behind the authored fringe.
+            float front = 1. - smoothstep(-.095,-.04,CUSTOM0.z);
+            float edge = 1. - smoothstep(.062,.116,CUSTOM0.y-fringe_eye_height);
+            VERTEX.z += .018 * front * edge;
         }
         if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
@@ -215,6 +213,7 @@ vec3 original_outfit(vec3 cloth, vec3 p) {
 
 void fragment() {
     if (wardrobe_hidden || band_distance > 0.003) discard;
+    if (hair_card && crown_underlay && detail_bind.z < -.052 && abs(detail_bind.x) < .083) discard;
     vec2 sample_uv = UV;
     vec2 eye = vec2(0.0);
     float pupil_radius = mix(0.32, 0.60, pupil_size);
@@ -231,6 +230,7 @@ void fragment() {
         }
     }
     vec4 tex = texture(albedo_tex, sample_uv);
+    if (skin_material) tex.rgb = OUTPUT_IS_SRGB ? vec3(.975,.855,.796) : vec3(.948,.701,.597);
     if (tex.a < alpha_cut) discard;
     vec3 base = tex.rgb * tint.rgb;
     float value = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
@@ -369,7 +369,7 @@ void fragment() {
                 // hair morph around the same 7 cm anchor as the geometry.
                 float h = detail_bind.y - fringe_eye_height;
                 float u = 0.5 + (detail_bind.x + 0.002) / (0.20 * fringe_scale.x);
-                float edge = texture(fringe_profile, vec2(u, 0.5)).r * 0.15 - 0.03;
+                float edge = .042 - .024 * abs(cos(u * 15.)) - .035 * abs(u - .5);
                 edge += min(0.0, edge - 0.07) * (fringe_scale.y - 1.0);
                 // The cropped underlayer no longer casts its original pointed
                 // shadows. Use a soft, curved contact band under the new locks.
@@ -477,6 +477,12 @@ void fragment() {
             vec3 glints = vec3(.27,.39,.60)*glimmer + vec3(1.55,1.75,1.85)*spark;
             EMISSION = base*.19 + pool*(.42+iris_gloss*.32)
                      + (vec3(.075,.125,.24)*sky + glints*detail)*iris_gloss;
+            float sclera = smoothstep(.98-aa,1.+aa,r);
+            vec3 white = mix(vec3(.55,.45,.58),vec3(.98,.94,.93),smoothstep(-.84,.12,eye.y));
+            base = mix(base,white,sclera);
+            EMISSION = mix(EMISSION,white*.23,sclera);
+            float shine = oval(eye,vec2(-.32,-.42),vec2(.155,.17));
+            EMISSION += vec3(1.6)*shine*(.45+iris_gloss);
             SPECULAR = .09;
         } else if (hair_material && !hair_clip) {
             if (hair_card) {
@@ -500,6 +506,11 @@ void fragment() {
             EMISSION = base * contact * (coat_panel == 4 ? 0.205 : 0.087);
 
         }
+    }
+    if (cloth_material && original_cut >= 0) {
+        vec3 fabric = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb,vec3(2.2));
+        base = fabric * mix(vec3(1.),tint.rgb,.42);
+        EMISSION = base*.105;
     }
     ALBEDO = base * contact;
     ROUGHNESS = iris_material ? (illustrated ? .42 : .17) : (face_skin ? .64 : (hair_card ? .54 : .88));

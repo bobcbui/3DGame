@@ -47,7 +47,7 @@ func _run() -> void:
 		_print_times()
 		quit(1 if failed else 0)
 		return
-	var thumbnail: Texture2D = load("res://assets/characters/Victoria_Rubin-thumbnail.png")
+	var thumbnail: Texture2D = load("res://assets/characters/hairstyles/faces_female.png")
 	var image := thumbnail.get_image()
 	if image.is_compressed():
 		image.decompress()

@@ -2,8 +2,8 @@ extends SceneTree
 ## Standalone process so no creator or other avatar pins the donor textures.
 const Avatar := preload("res://scripts/rigged_avatar.gd")
 const Profile := preload("res://scripts/character_profile.gd")
-const BASE := "res://assets/characters/Victoria_Rubin.glb"
-const DONOR := "res://assets/characters/Sendagaya_Shino.glb"
+const BASE := "res://assets/characters/Meadow.scn"
+const DONOR := "res://assets/characters/Academy.scn"
 
 func _initialize() -> void:
 	create_timer(30., true, false, true).timeout.connect(quit.bind(1))
@@ -40,7 +40,7 @@ func _check() -> void:
 	assert(not probes.body.get_ref() and not probes.face.get_ref())
 	for texture: WeakRef in probes.unused.values():
 		assert(not texture.get_ref())
-	assert(not probes.unused.is_empty())
+	assert(probes.unused.is_empty(), "Procedural surfaces must not load source atlases")
 	var shape := _check_hair(alternate, template)
 
 	avatar.build(original)
