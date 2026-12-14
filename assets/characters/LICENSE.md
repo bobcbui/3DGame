@@ -1,6 +1,6 @@
 # Character asset provenance
 
-The walk and run use marker data from the CMU Graphics Lab Motion Capture Database. The database was created with funding from NSF EIA-0196217. The game uses retargeted, phase-aligned loops with mirrored footfalls and adjustments for the playable sprint speed. [Walking, subject 07 trial 01](https://mocap.cs.cmu.edu/search.php?subjectnumber=7) · [Running, subject 09 trial 01](https://mocap.cs.cmu.edu/search.php?subjectnumber=9) · [CMU usage terms](https://mocap.cs.cmu.edu/)
+Walking and running use the procedural gait in engine/character/stride.gd.
 
 The playable figures are project-modified versions of these pixiv VRoid Studio beta sample models. The shared character system uses their original skeletons and the project’s fitted wardrobe, shaders and facial controls.
 
