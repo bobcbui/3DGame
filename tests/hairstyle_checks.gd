@@ -33,6 +33,17 @@ func _run() -> void:
 				var vertices: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
 				var flex: PackedVector2Array = surface[Mesh.ARRAY_TEX_UV2]
 				assert(flex.size() == vertices.size() and flex[0].is_equal_approx(Vector2(0, 1)))
+				if cut in [20, 21, 22, 23]:
+					# Rigid pins and earrings follow the head. Only the clasps
+					# should sway with the braid. A hat replaces the ornaments.
+					var rigid := false
+					var clasp := false
+					for weight: Vector2 in flex:
+						if weight.y < 1.5: continue
+						if weight.x > .0: clasp = true
+						else: rigid = true
+					assert(rigid == (not gear.has("hat")))
+					assert(clasp == (not gear.has("hat") and cut in [20, 22]))
 				if cut in [3, 8, 17]:
 					var free_tip := false
 					for i in range(0, flex.size(), 8):

@@ -145,9 +145,16 @@ void fragment() {
             float arc = rest.y - .09 + .8 * rest.x * rest.x + .009 * abs(UV.x);
             float band = 1. - smoothstep(.003, .005, abs(arc));
             float light = smoothstep(.09,.17,dot(NORMAL, VIEW));
-            vec3 ink = dye * vec3(.65,.60,.69);
+            // Taper a second flat tone along the swept edge. Keep fine
+            // lines out of the distance LOD to avoid flickering.
+            float flow = abs(UV.x + .12 * sin(UV.y * 5.));
+            float aa = clamp(fwidth(flow), .02, .3);
+            float flank = smoothstep(.6-aa, .6+aa, flow);
+            float stroke = smoothstep(.85-aa, .85+aa, flow) * (1.-smoothstep(.1,.27,aa));
+            vec3 ink = dye * vec3(.54,.48,.62);
             vec3 paint = mix(ink, dye, light * (1. - .50 * edge));
-            paint += (dye * .22 + vec3(.08,.08,.12)) * band * (1.-edge) * sheen;
+            paint = mix(paint, ink, .29 * flank + .36 * stroke);
+            paint += (dye * .22 + vec3(.085,.085,.12)) * band * (1.-edge) * (.48 + .52*sheen);
             ALBEDO = mix(ALBEDO, paint, .84);
             EMISSION = paint * .18;
             if (UV2.y > 1.5) {

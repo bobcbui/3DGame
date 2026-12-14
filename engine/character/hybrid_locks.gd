@@ -42,10 +42,11 @@ func fit(rig: Rig, seed_value: int) -> void:
 	var eye := rig.eye_y - rest.origin.y
 	var hatted: bool = data.wardrobe.has("hat")
 	var glasses: bool = data.wardrobe.has("glasses")
-	var key := [data.gender, data.bangs, data.hair_length, data.hair_volume, bounds, eye, hatted, glasses, seed_value]
+	var authored: bool = rig._uses_crown(data)
+	var key := [authored, data.gender, data.bangs, data.hair_length, data.hair_volume, bounds, eye, hatted, glasses, seed_value]
 	if not _cache.has(key):
 		if _cache.size() >= CACHE_LIMIT: _cache.erase(_cache.keys()[0])
-		_cache[key] = _generate(data, bounds, eye, hatted, glasses, seed_value)
+		_cache[key] = _generate(data, bounds, eye, hatted, glasses, seed_value, authored)
 	strands.mesh = _cache[key]
 	_paint.set_shader_parameter("fringe_height", eye + 0.084)
 	_paint.set_shader_parameter("tint", Color(data.hair_color))
@@ -55,7 +56,7 @@ func fit(rig: Rig, seed_value: int) -> void:
 	_offset = Vector3.ZERO
 	_paint.set_shader_parameter("tip_displacement", _offset)
 
-static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, glasses: bool, seed_value: int) -> ArrayMesh:
+static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, glasses: bool, seed_value: int, authored := false) -> ArrayMesh:
 	var male: bool = data.gender == "male"
 	var short_cut: bool = data.bangs == (1 if male else 2)
 	var volume := lerpf(0.89, 1.10, data.hair_volume * 0.01)
@@ -105,7 +106,7 @@ static func _generate(data: Dictionary, bounds: AABB, eye: float, hatted: bool, 
 					var normal: Vector3 = ((p - center) / (cheek.radii * cheek.radii)).normalized()
 					lock.spine[i] = p + normal * correction
 			locks.append(lock)
-	if not hatted:
+	if not hatted and not authored:
 		_fringe(locks, data, center, eye, volume, rng)
 	return Mesher.build_mesh({"op":"strand_group", "children":locks, "indexed":true}, AABB(), 0.0027)
 

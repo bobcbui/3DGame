@@ -63,10 +63,12 @@ void vertex() {
     lock_axis = MODELVIEW_NORMAL_MATRIX * BINORMAL;
     if (hair_material) {
         if (crown_underlay) {
-            float mask = smoothstep(.04,.11,CUSTOM0.y-fringe_eye_height)
+            float mask = smoothstep(-.015,.035,CUSTOM0.y-fringe_eye_height)
                        * (1.-smoothstep(.045,.092,abs(CUSTOM0.x)))
                        * (1.-smoothstep(-.055,.008,CUSTOM0.z));
-            VERTEX += vec3(0.,-.032,.036) * mask;
+            // Tuck the source bangs inside the scalp, keeping their roots.
+            float comb = smoothstep(.065,.135,CUSTOM0.y-fringe_eye_height);
+            VERTEX += vec3(0.,mix(.026,-.032,comb),.042) * mask;
         }
         if (hair_card && !sculpted_hair) {
             // Keep the roots seated and allow longer, lower locks a little more travel.
@@ -369,6 +371,9 @@ void fragment() {
                 float u = 0.5 + (detail_bind.x + 0.002) / (0.20 * fringe_scale.x);
                 float edge = texture(fringe_profile, vec2(u, 0.5)).r * 0.15 - 0.03;
                 edge += min(0.0, edge - 0.07) * (fringe_scale.y - 1.0);
+                // The cropped underlayer no longer casts its original pointed
+                // shadows. Use a soft, curved contact band under the new locks.
+                if (crown_underlay) edge = .055 - .064 * abs(u - .5);
                 float blur = clamp(0.002 + fwidth(h) + fwidth(edge) * 0.38, 0.002, 0.009);
                 float projected = smoothstep(edge - 0.007 - blur, edge - 0.007 + blur, h);
                 projected *= smoothstep(0.022, 0.065, -detail_bind.z) * smoothstep(-0.008, 0.011, h);

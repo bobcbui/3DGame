@@ -15,7 +15,7 @@ var locks := Locks.new()
 var appearance_seed := DEFAULT_SEED
 
 func _uses_crown(data: Dictionary) -> bool:
-	return data.get("gender") == "male" and data.get("hair_style") in [20, 21, 22, 23] and not data.get("wardrobe", {}).has("hat")
+	return data.get("hair_style") in [20, 21, 22, 23] and not data.get("wardrobe", {}).has("hat")
 
 func build(data: Dictionary) -> void:
 	# Several designs use the same scalp and dye. Refresh the underlayer
@@ -136,7 +136,7 @@ func _update_color(material: ShaderMaterial, role: String) -> void:
 		material.set_shader_parameter("lid_weight", smoothstep(20., 80., settings.eyelid_open))
 		material.set_shader_parameter("tint", Color.WHITE)
 		material.set_shader_parameter("ink_opacity", 1.0)
-	if "HAIR" in role and material.shader == TOON:
+	if ("HAIR" in role or "Face" in role) and material.shader == TOON:
 		material.set_shader_parameter("crown_underlay", _uses_crown(settings))
 	if role.ends_with("_SKIN"):
 		material.set_shader_parameter("fringe_eye_height", eye_y)

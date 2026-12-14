@@ -28,8 +28,9 @@ static func generate(style: int, data: Dictionary, bounds: AABB, eye: float, rim
 	# Only the female half-up base includes a long loose underlayer.
 	if style == 14 and data.gender == "male": shape._mane(style)
 	shape._compose(style)
-	if data.gender == "male" or style in [20, 22, 23]:
-		shape._nape()
+	# The long wave already has a full curtain on both rigs.
+	if style != 21 and (data.gender == "male" or style in [20, 22, 23]):
+		shape._nape(3 if style == 22 else 2)
 	elif style < 19 and style != 14:
 		shape._side_layers()
 	return shape._sweep(style)
@@ -164,7 +165,7 @@ func _add(path: Array, width: float, depth: float, stride := 1, side_tie := fals
 	lock.stride = stride
 	_locks.append(lock)
 
-func _nape() -> void:
+func _nape(stride: int) -> void:
 	# The cropped male base leaves the back of the head open below the tie.
 	# Overlap it with fans that turn in at the neck and taper behind the ears.
 	for i in range(-7, 8):
@@ -185,8 +186,8 @@ func _nape() -> void:
 			Vector3(x * 98 + stagger * 4, -23 + 14 * edge, z * 101 + 11),
 			Vector3(x * 88 + stagger * 6, -52 + 25 * edge, z * 83 + 21),
 			Vector3(x * 84 + stagger * 9, -86 + 37 * edge + 13 * stagger, z * 64 + 31)])
-		# Twelve segments suffice for the short, nearly straight nape strands.
-		_add(path, 20, 11 + stagger * 2, 2)
+		# Sample the covered nape more sparsely under the layered crop.
+		_add(path, 20, 11 + stagger * 2, stride)
 
 	# Blend the cropped scalp into the fringe above each ear.
 	for side: float in SIDES:
@@ -379,7 +380,7 @@ func _sweep(style: int) -> ArrayMesh:
 	arrays[Mesh.ARRAY_TEX_UV2] = flex
 	arrays[Mesh.ARRAY_COLOR] = shades
 	arrays[Mesh.ARRAY_INDEX] = indices
-	if not _hat and style in [20, 21, 23]:
+	if not _hat and PortraitHair.CROWNS.has(style):
 		PortraitHair.enamel(style, _origin, _scale, arrays)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
