@@ -745,7 +745,7 @@ func _refresh_wardrobe() -> void:
 		var inset := 17.0 if exists else 84.0
 		art.offset_left = inset
 		art.offset_right = -inset
-		_sync_choice(choice, selected, "catalog")
+		_sync_choice(choice, selected, "catalog", false)
 		wardrobe_status[i].text = "待解锁" if locked else ("已选择" if i == 0 else "已穿戴")
 		wardrobe_badges[i].visible = selected or locked
 
@@ -1222,7 +1222,7 @@ func _refresh_angles() -> void:
 		var selected := not auto_rotate and absf(angle_difference(target_rotation, angle)) < 0.06
 		_sync_choice(angle_buttons[i], selected)
 
-func _sync_choice(control: Button, selected: bool, presentation := "") -> void:
+func _sync_choice(control: Button, selected: bool, presentation := "", sync_icon := true) -> void:
 	# Rebuilding the theme overrides also invalidates the control's layout.
 	if control.has_meta("active") and control.get_meta("active") == selected \
 			and control.get_meta("active_presentation", "") == presentation:
@@ -1231,7 +1231,7 @@ func _sync_choice(control: Button, selected: bool, presentation := "") -> void:
 	control.set_meta("active_presentation", presentation)
 	control.begin_bulk_theme_override()
 	_style_choice(control, selected, presentation)
-	if presentation in ["catalog", "preset"]:
+	if sync_icon and presentation in ["catalog", "preset"]:
 		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 			control.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
 	control.end_bulk_theme_override()
@@ -1250,6 +1250,9 @@ func _style_choice(control: Button, selected: bool, presentation := "") -> void:
 		var frame := workshop_box(Color("#fff1d0"), 13, Color("#c28d36"), 10)
 		frame.set_border_width_all(2)
 		control.add_theme_stylebox_override("normal", frame)
+	# Keep the cache honest when callers style a button directly.
+	control.set_meta("active", selected)
+	control.set_meta("active_presentation", presentation)
 
 func _refresh_history() -> void:
 	undo_button.disabled = undo_stack.is_empty()
