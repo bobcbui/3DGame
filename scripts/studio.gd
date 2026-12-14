@@ -638,7 +638,7 @@ func _end_look() -> void:
 func _highlight_look() -> void:
 	for key: String in look_buttons:
 		var selected: bool = data.wardrobe == data.wardrobe.merged(Wardrobe.LOOKS[key], true)
-		_style_choice(look_buttons[key], selected if _fitting_look.is_empty() else key == _fitting_look)
+		_sync_choice(look_buttons[key], selected if _fitting_look.is_empty() else key == _fitting_look)
 
 func _wear_look(key: String) -> void:
 	_end_look()
@@ -696,11 +696,11 @@ func _refresh_wardrobe() -> void:
 	wardrobe_reset.disabled = outfit.is_empty()
 	for i in base_buttons.size():
 		base_buttons[i].visible = data.gender == "female"
-		_style_choice(base_buttons[i], i == rig_style)
+		_sync_choice(base_buttons[i], i == rig_style)
 	for i in wardrobe_slots.size():
 		var chosen := i == wardrobe_slot
 		var tab := wardrobe_slots[i]
-		_style_choice(tab, chosen, "tab" if not chosen else "")
+		_sync_choice(tab, chosen, "tab" if not chosen else "")
 		(tab.get_node("SlotIcon") as TextureRect).modulate = CREAM if chosen else PAPER
 		(tab.get_node("SlotLabel") as Label).add_theme_color_override("font_color", CREAM if chosen else PAPER)
 	for i in wardrobe_items.size():
@@ -745,7 +745,7 @@ func _refresh_wardrobe() -> void:
 		var inset := 17.0 if exists else 84.0
 		art.offset_left = inset
 		art.offset_right = -inset
-		_style_choice(choice, selected, "catalog")
+		_sync_choice(choice, selected, "catalog")
 		wardrobe_status[i].text = "待解锁" if locked else ("已选择" if i == 0 else "已穿戴")
 		wardrobe_badges[i].visible = selected or locked
 
@@ -1224,9 +1224,11 @@ func _refresh_angles() -> void:
 
 func _sync_choice(control: Button, selected: bool, presentation := "") -> void:
 	# Rebuilding the theme overrides also invalidates the control's layout.
-	if control.has_meta("active") and control.get_meta("active") == selected:
+	if control.has_meta("active") and control.get_meta("active") == selected \
+			and control.get_meta("active_presentation", "") == presentation:
 		return
 	control.set_meta("active", selected)
+	control.set_meta("active_presentation", presentation)
 	control.begin_bulk_theme_override()
 	_style_choice(control, selected, presentation)
 	if presentation in ["catalog", "preset"]:
