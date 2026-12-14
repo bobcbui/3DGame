@@ -22,7 +22,7 @@ const PRESETS := Profile.PRESETS
 const CATEGORY_KEYS := [
 	Profile.SHAPE_KEYS,
 	Profile.HAIR_STYLE_KEYS + ["hair_color"],
-	["skin_color", "eye_color", "lip_color"],
+	["skin_color", "eye_color", "iris_gloss", "lip_color"],
 	Profile.BODY_FEATURES,
 	Profile.FEATURE_KEYS,
 ]
@@ -1006,7 +1006,10 @@ func _arrange_hair_cards() -> void:
 		return
 	# The standalone workshop has a narrower panel than the room editor.
 	var stack := parameter_scroll.size.x < 860
+	# Reserve two finish rows, their gaps and the scroll inset above the grid.
+	var height := clampf(floorf((parameter_scroll.size.y - 112.) * .5), 78. if stack else 66., 102.)
 	for card: Button in category_panels[Pane.HAIR].get_node("HairGrid").get_children():
+		card.custom_minimum_size.y = height
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if stack else HORIZONTAL_ALIGNMENT_LEFT
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if stack else VERTICAL_ALIGNMENT_CENTER
 
