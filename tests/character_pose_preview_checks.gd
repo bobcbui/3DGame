@@ -56,6 +56,7 @@ func _run() -> void:
 	editor = hub._room_editor
 	editor.set_process(false)
 	menu = editor.pose_menu.get_popup()
+	_check_finishes_and_outfit()
 	for rig in 3:
 		var state := Profile.defaults("male" if rig == 2 else "female")
 		state.outfit_base = mini(1, rig)
@@ -127,6 +128,34 @@ func _run() -> void:
 	DirAccess.remove_absolute(path)
 	print("CHARACTER_POSE_PREVIEW_OK trajectories=", runs)
 	quit()
+
+func _check_finishes_and_outfit() -> void:
+	var original := editor.data.duplicate(true)
+	for gender in Profile.GENDERS:
+		editor._set_gender(gender)
+		editor._select_category(Editor.Pane.COLORS)
+		editor.parameters.find_child("iris_gloss2", true, false).pressed.emit()
+		assert(editor.avatar.settings.iris_gloss == 86.)
+		editor._select_category(Editor.Pane.HAIR)
+		editor.parameters.find_child("hair_sheen0", true, false).pressed.emit()
+		editor._set_bangs(9)
+		assert(editor.avatar.settings.hair_sheen == 12.)
+		editor._undo()
+		editor._redo()
+		assert(editor.avatar.settings.hair_style == 9 and editor.data.hair_sheen == 12.)
+		editor._set_wardrobe_mode(true)
+		editor._apply_state(editor.data.merged({"wardrobe":{"top":"cream_knit"}}, true))
+		var outfit := editor.data.duplicate(true)
+		var history := editor.undo_stack.size()
+		assert(editor.compare_button.visible)
+		editor.compare_button.button_down.emit()
+		assert(editor.avatar.settings == outfit.merged({"wardrobe":{}}, true))
+		editor.compare_button.button_up.emit()
+		assert(editor.avatar.settings == outfit and editor.data == outfit)
+		assert(editor.undo_stack.size() == history)
+		editor._set_wardrobe_mode(false)
+		editor._apply_state(Profile.defaults(gender))
+	editor._apply_state(original)
 
 func _check_rest() -> void:
 	var actor := editor.avatar

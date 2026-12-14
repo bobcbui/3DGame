@@ -652,7 +652,7 @@ func _wear_look(key: String) -> void:
 
 func _set_wardrobe_mode(active: bool) -> void:
 	_end_compare()
-	compare_button.visible = not active
+	_compare_caption(active)
 	face_tools.visible = not active
 	wardrobe_tools.visible = active
 	workshop_heading.text = "角色衣橱" if active else "捏脸工坊"
@@ -1287,14 +1287,19 @@ func _update_avatar() -> void:
 		_focus_avatar()
 	_mark_dirty()
 
+func _compare_caption(wardrobe: bool) -> void:
+	compare_button.text = "按住看原装" if wardrobe else "按住看原貌"
+	compare_button.tooltip_text = "按住查看基础服装，保留当前脸型、发型和体型" if wardrobe else "按住查看当前性别的原貌，松开回到当前修改"
+
 func _start_compare() -> void:
-	if comparing or wardrobe_tools.visible:
+	if comparing or not _fitting_look.is_empty():
 		return
 	comparing = true
 	avatar.prepare_portrait()
-	avatar.build(reference_face)
+	var wardrobe := wardrobe_tools.visible
+	avatar.build(data.merged({"wardrobe":{}}, true) if wardrobe else reference_face)
 	_focus_avatar()
-	compare_button.text = "查看原貌中"
+	compare_button.text = "查看原装中" if wardrobe else "查看原貌中"
 	_style_choice(compare_button, true)
 
 func _end_compare() -> void:
@@ -1302,7 +1307,7 @@ func _end_compare() -> void:
 	if comparing:
 		comparing = false
 		avatar.build(data)
-		compare_button.text = "按住看原貌"
+		_compare_caption(wardrobe_tools.visible)
 		_style_choice(compare_button, false)
 		_focus_avatar()
 

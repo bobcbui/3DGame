@@ -52,7 +52,7 @@ func _resize_preview() -> void:
 
 func _set_wardrobe_mode(active: bool) -> void:
 	_end_compare()
-	compare_button.visible = not active
+	_compare_caption(active)
 	face_tools.visible = not active
 	wardrobe_tools.visible = active
 	if active:
