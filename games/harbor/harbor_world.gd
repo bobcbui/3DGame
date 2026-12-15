@@ -466,12 +466,13 @@ func _build_groves() -> void:
 func _grove_ground_clear(point: Vector2) -> bool:
 	if not Map.BOUNDS.grow(-5.0).has_point(point) or Map.on_bridge(point, 4.0) or Map.on_airfield_runway(point, 8.0):
 		return false
-	for edge: Array in Map.ROADS:
-		var a: Vector2 = Map.JUNCTIONS[edge[0]]
-		var b: Vector2 = Map.JUNCTIONS[edge[1]]
-		var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
-		if point.distance_to(closest) < float(edge[2]) * .5 + 3.6:
-			return false
+	if point.distance_squared_to(Map.CORE_CENTER) <= 500.0 * 500.0:
+		for edge: Array in Map.ROADS:
+			var a: Vector2 = Map.JUNCTIONS[edge[0]]
+			var b: Vector2 = Map.JUNCTIONS[edge[1]]
+			var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
+			if point.distance_to(closest) < float(edge[2]) * .5 + 3.6:
+				return false
 	for route: Array in Map.MACRO_ROUTES:
 		for index in route.size() - 1:
 			var closest := Geometry2D.get_closest_point_to_segment(point, route[index], route[index + 1])
