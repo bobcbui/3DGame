@@ -320,6 +320,20 @@ func _build_citizen_catalog() -> void:
 		"lines":PackedStringArray(["想试试从滨海湾一路跑到霓光站要多久吗？", "先到西侧海岸的起点，按 G 开始步行计时。"]),
 		"appearance":Profile.seeded_character(nico_id, {"name":"尼科·弗洛雷斯", "outfit_color":"#607b6a"}),
 		"anchor":dash_start})
+	_add_landmark_citizen("harbor_citizen_west_coast", "艾琳·马雷", Vector2(-185, -112), "#739188",
+		PackedStringArray(["西侧海岸的潮池里，常能找到带着彩色花纹的小鱼。", "这里离主城不远，但海风要清凉许多。"]))
+	_add_landmark_citizen("harbor_citizen_ridge_surveyor", "罗文·凯", Vector2(18, -194), "#8b755c",
+		PackedStringArray(["这条山道的坡度会慢慢变陡，沿着山脊走就不会迷路。", "天气晴朗时，东边还能看到飞行场的跑道。"]))
+	_add_landmark_citizen("harbor_citizen_east_coast", "米拉·桑托斯", Vector2(205, -113), "#9a7380",
+		PackedStringArray(["东海岸的礁石边有一条安静的小路，适合慢慢散步。", "芦汀湿地的木栈道从南边绕过去就能到。"]))
+	_add_landmark_citizen("harbor_citizen_island_grower", "乔安·罗萨", Vector2(132, 125), "#788b5e",
+		PackedStringArray(["海岛土壤很适合种耐风的香草。", "沿村道再往南走，就能回到跨海桥和码头。"]))
+
+func _add_landmark_citizen(id: String, display_name: String, point: Vector2, outfit_color: String,
+		lines: PackedStringArray) -> void:
+	var route := PackedVector3Array([Vector3(point.x, World.Map.ground(point) + .045, point.y)])
+	_citizen_catalog.append({"id":id, "name":display_name, "route":route, "lines":lines,
+		"appearance":Profile.seeded_character(id, {"name":display_name, "outfit_color":outfit_color}), "anchor":point})
 
 func _stream_citizens() -> void:
 	if _citizen_catalog.is_empty() or not is_instance_valid(harbor):
@@ -334,8 +348,8 @@ func _stream_citizens() -> void:
 			candidates.append({"id":id, "gap":gap, "record":record})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["gap"]) < float(b["gap"]))
-	if candidates.size() > 14:
-		candidates.resize(14)
+	if candidates.size() > 18:
+		candidates.resize(18)
 	var wanted := {}
 	for item: Dictionary in candidates:
 		var record: Dictionary = item["record"]
