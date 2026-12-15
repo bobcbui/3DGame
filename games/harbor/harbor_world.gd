@@ -2,6 +2,7 @@ extends Node3D
 
 const Landmark := preload("res://scripts/landmark.gd")
 const Map := preload("res://games/harbor/harbor_map.gd")
+const Grove := preload("res://games/princess/island/island_grove.gd")
 const FLOWER_RAIL := preload("res://games/harbor/assets/models/flower_balustrade.glb")
 const SAILBOAT := preload("res://games/harbor/assets/models/lateen_boat.glb")
 const GANTRY_CRANE := preload("res://games/shooter/assets/models/deck_lattice_crane.glb")
@@ -33,6 +34,14 @@ const LANTERN_EMISSION := .62
 const WINDOW_EMISSION := .65
 const PATH_LIGHT_COUNT := 5
 const PATH_LIGHT_REACH := 28.0
+const GROVE_PATCHES := [
+	{"center": Vector2(101, 128), "radius": Vector2(48, 43), "species": ["oak", "willow", "cherry"]},
+	{"center": Vector2(153, -31), "radius": Vector2(37, 39), "species": ["oak", "willow", "pine"]},
+	{"center": Vector2(-137, -24), "radius": Vector2(38, 31), "species": ["oak", "pine"]},
+	{"center": Vector2(-63, -180), "radius": Vector2(92, 29), "species": ["oak", "pine"]},
+	{"center": Vector2(119, -181), "radius": Vector2(83, 30), "species": ["oak", "pine"]},
+]
+const GROVE_SPACING := 9.2
 
 var _materials: Dictionary[Color, StandardMaterial3D] = {}
 var _boxes: Dictionary[Color, Array] = {}
@@ -269,7 +278,115 @@ func build_districts() -> void:
 	_port_azure()
 	_airfield()
 	_build_northern_range()
+	_build_groves()
 	_flush_boxes()
+
+func _build_groves() -> void:
+	# Reuse My Space's authored SDF silhouettes, layered leaves and NPR bark;
+	# scatter the trees against the harbor's own ground and road graph.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x71de4a21
+	var stands: Dictionary[String, Array] = {"oak": [], "willow": [], "cherry": [], "pine": []}
+	var trunks: Array[Dictionary] = []
+	for patch: Dictionary in GROVE_PATCHES:
+		var center: Vector2 = patch.center
+		var radius: Vector2 = patch.radius
+		var first := center - radius
+		var columns := ceili(radius.x * 2.0 / GROVE_SPACING)
+		var rows := ceili(radius.y * 2.0 / GROVE_SPACING)
+		var kinds: Array = patch.species
+		for row in rows:
+			for column in columns:
+				var point := first + Vector2((column + .5) * GROVE_SPACING, (row + .5) * GROVE_SPACING)
+				point += Vector2(rng.randf_range(-1.45, 1.45), rng.randf_range(-1.45, 1.45))
+				if ((point - center) / radius).length_squared() > .94:
+					continue
+				var height := Map.ground(point)
+				if height < WATER_LEVEL + .95 or not _grove_ground_clear(point):
+					continue
+				var slope := Vector3(
+					Map.sample(point - Vector2.RIGHT) - Map.sample(point + Vector2.RIGHT),
+					2.0,
+					Map.sample(point - Vector2.DOWN) - Map.sample(point + Vector2.DOWN)
+				).normalized()
+				if slope.y < .77:
+					continue
+				var kind := String(kinds[rng.randi_range(0, kinds.size() - 1)])
+				var scale := rng.randf_range(1.05, 1.68)
+				var yaw := rng.randf_range(0.0, TAU)
+				var frame := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
+					Vector3(point.x, height - .045, point.y))
+				stands[kind].append(frame)
+				trunks.append({"position": frame * Vector3(0.07, 1.17, 0), "scale": scale})
+	var root := Node3D.new()
+	root.name = "HarborIslandGroves"
+	add_child(root)
+	for kind: String in stands:
+		if stands[kind].is_empty():
+			continue
+		var species: Dictionary = Grove.species(kind)
+		_add_grove_batches(root, kind, "NearTrunk", stands[kind], species.trunk, species.bark, 0.0, 43.0, true)
+		_add_grove_batches(root, kind, "NearCanopy", stands[kind], species.crown, species.leaves, 0.0, 43.0, true)
+		_add_grove_batches(root, kind, "LeafSprigs", stands[kind], species.sprigs, species.tips, 0.0, 35.0, false)
+		_add_grove_batches(root, kind, "FarTrunk", stands[kind], species.trunk_far, species.bark, 37.0, 165.0, false)
+		_add_grove_batches(root, kind, "FarCanopy", stands[kind], species.crown_far, species.leaves, 37.0, 165.0, false)
+	var collision_root := StaticBody3D.new()
+	collision_root.name = "HarborGroveTrunkCollisions"
+	root.add_child(collision_root)
+	for tree: Dictionary in trunks:
+		var scale: float = tree.scale
+		var shape := CapsuleShape3D.new()
+		shape.radius = .225 * scale
+		shape.height = 2.6 * scale
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		collision.position = tree.position
+		collision_root.add_child(collision)
+
+func _grove_ground_clear(point: Vector2) -> bool:
+	if not Map.BOUNDS.grow(-5.0).has_point(point) or Map.on_bridge(point, 4.0) or Map.on_airfield_runway(point, 8.0):
+		return false
+	for edge: Array in Map.ROADS:
+		var a: Vector2 = Map.JUNCTIONS[edge[0]]
+		var b: Vector2 = Map.JUNCTIONS[edge[1]]
+		var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
+		if point.distance_to(closest) < float(edge[2]) * .5 + 3.6:
+			return false
+	for footprint: Rect2 in buildings:
+		if footprint.grow(3.0).has_point(point):
+			return false
+	return true
+
+func _add_grove_batches(parent: Node3D, kind: String, tier: String, frames: Array,
+		mesh: Mesh, paint: Material, visible_from: float, visible_to: float, casts_shadows: bool) -> void:
+	if mesh == null:
+		return
+	var chunks: Dictionary[Vector2i, Array] = {}
+	for frame: Transform3D in frames:
+		var cell := Vector2i(floori(frame.origin.x / 28.0), floori(frame.origin.z / 28.0))
+		if not chunks.has(cell):
+			chunks[cell] = []
+		chunks[cell].append(frame)
+	for cell: Vector2i in chunks:
+		var transforms: Array = chunks[cell]
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = mesh
+		multimesh.instance_count = transforms.size()
+		for index in transforms.size():
+			multimesh.set_instance_transform(index, transforms[index])
+		var batch := MultiMeshInstance3D.new()
+		batch.name = "%s_%s_%d_%d" % [kind, tier, cell.x, cell.y]
+		batch.multimesh = multimesh
+		batch.material_override = paint
+		batch.extra_cull_margin = 2.0
+		batch.visibility_range_begin = visible_from
+		batch.visibility_range_begin_margin = 3.0 if visible_from > 0.0 else 0.0
+		batch.visibility_range_end = visible_to
+		batch.visibility_range_end_margin = 4.0
+		if not casts_shadows:
+			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(batch)
 
 func _streetcar_stop() -> void:
 	var point := Vector2(-9.5, -59.0)
