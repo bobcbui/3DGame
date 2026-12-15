@@ -338,7 +338,7 @@ func _spawn_position() -> Vector3:
 	return World.Map.safe_position(progress.safe) if progress and progress.safe != "port" else World.SPAWN
 
 func _movement_limit() -> float:
-	return 240.0
+	return 440.0
 
 func _movement_speed(running: bool) -> float:
 	return 6.4 if running else 3.35

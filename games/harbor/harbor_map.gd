@@ -1,13 +1,15 @@
 extends RefCounted
 ## Roads, terrain, survey and travel destinations use the same world coordinates.
 
-const BOUNDS := Rect2(-208, -300, 432, 516)
+const BOUNDS := Rect2(-285, -430, 570, 650)
 const GRID := 2.0
 const WATER_LEVEL := -1.10
 const PROFILE := [Vector2(-144, 0), Vector2(19, 0), Vector2(24, -.46),
 	Vector2(28, -1.40), Vector2(34, -3.38), Vector2(43, -5.25), Vector2(216, -5.25)]
 const ISLAND_CENTER := Vector2(96, 124)
 const ISLAND_RADIUS := Vector2(57, 52)
+const MAINLAND_CENTER := Vector2(0, -166)
+const MAINLAND_RADII := Vector2(258, 220)
 const BRIDGE_X := 67.0
 const BRIDGE_START := Vector2(BRIDGE_X, 11.0)
 const BRIDGE_END := Vector2(BRIDGE_X, 105.0)
@@ -123,7 +125,14 @@ static func sample(point: Vector2) -> float:
 		var distance := point.distance_to(Vector2(pool.x, pool.y))
 		var cut := (1.0 - smoothstep(pool.z * .38, pool.z, distance)) * 2.65
 		mainland -= cut
-	return maxf(maxf(mainland, island), _north_range(point))
+	mainland = maxf(mainland, _north_range(point))
+	# The former rectangular terrain boundary cut the mainland off at the edge
+	# of the playable grid. Shape a continuous, irregular shoreline instead.
+	var island_distance := ((point - MAINLAND_CENTER) / MAINLAND_RADII).length()
+	var coast_warp := sin(point.x * .026) * .014 + cos(point.y * .022) * .018
+	var shore := smoothstep(.875 + coast_warp, 1.075 + coast_warp, island_distance)
+	mainland = lerpf(mainland, -5.25, shore)
+	return maxf(mainland, island)
 
 static func _north_range(point: Vector2) -> float:
 	var rise := clampf((-point.y - 149.0) / 25.0, 0.0, 1.0)
