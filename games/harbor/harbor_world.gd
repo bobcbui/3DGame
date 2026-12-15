@@ -15,7 +15,12 @@ const SOUTH := Map.BOUNDS.end.y
 const WATER_LEVEL := Map.WATER_LEVEL
 const DRIVING_LIMIT := 1 << 4
 const SPAWN := Vector3(-11.0, 0.06, 3.2)
-const CAR_SPOTS := [Vector3(-3.6, 0.04, 4.8), Vector3(4.0, 0.04, -35.0)]
+const CAR_SPOTS := [
+	Vector3(-3.6, 0.04, 4.8),
+	Vector3(4.0, 0.04, -35.0),
+	Vector3(-48.0, 0.04, -45.0),
+	Vector3(95.0, 0.04, 111.0),
+]
 const RIVAL_SPOTS := [Vector3(-20.0, 0.05, 1.0), Vector3(-25.0, 0.05, -4.8)]
 
 const ASPHALT := Color("#414a50")

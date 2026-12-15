@@ -161,11 +161,12 @@ func _attach_initial_world(world: Node3D) -> void:
 	await _initial_load_step(53, "正在布置海滨街区")
 	harbor.build_districts()
 	await _initial_load_step(68, "正在准备车辆与港口居民")
-	var paint := [Color("#ed8844"), Color("#468e94")]
+	var paint := [Color("#ed8844"), Color("#468e94"), Color("#c6a45f"), Color("#658c78")]
 	for i in World.CAR_SPOTS.size():
 		var car := Car.new()
 		car.name = "HarborCar%d" % (i + 1)
-		car.position = World.CAR_SPOTS[i]
+		var spot: Vector3 = World.CAR_SPOTS[i]
+		car.position = Vector3(spot.x, World.Map.road_height(Vector2(spot.x, spot.z)) + 0.025, spot.z)
 		harbor.add_child(car)
 		car.build(paint[i])
 		car.set_class(progress.vehicle_class_for(String(car.name)))

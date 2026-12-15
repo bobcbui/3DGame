@@ -179,7 +179,11 @@ func condition_for(id: String) -> float:
 	return float(vehicle_conditions.get(id, 100.0))
 
 func vehicle_class_for(id: String) -> String:
-	var default_class := "sports" if id == "HarborCar2" else "sedan"
+	var default_class := String({
+		"HarborCar2":"sports",
+		"HarborCar3":"pickup",
+		"HarborCar4":"compact",
+	}.get(id, "sedan"))
 	var saved_class := String(vehicle_classes.get(id, default_class))
 	return String(LEGACY_CAR_CLASS_IDS.get(saved_class, saved_class))
 
@@ -271,7 +275,7 @@ func _valid_vehicle_id(id: String) -> bool:
 		or _valid_car_id(id)
 
 func _valid_car_id(id: String) -> bool:
-	return id in ["HarborCar1", "HarborCar2"] or _valid_traffic_vehicle_id(id)
+	return id in ["HarborCar1", "HarborCar2", "HarborCar3", "HarborCar4"] or _valid_traffic_vehicle_id(id)
 
 func _valid_traffic_vehicle_id(id: String) -> bool:
 	if not id.begins_with("HarborTraffic"):
