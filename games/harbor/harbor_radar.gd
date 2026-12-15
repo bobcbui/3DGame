@@ -30,6 +30,7 @@ var air_route := false
 var _background := StyleBoxFlat.new()
 
 func _ready() -> void:
+	clip_contents = true
 	if not expanded:
 		custom_minimum_size = Vector2(173, 174)
 	mouse_filter = Control.MOUSE_FILTER_STOP if expanded else Control.MOUSE_FILTER_IGNORE
@@ -38,7 +39,8 @@ func _ready() -> void:
 	_background.set_corner_radius_all(8)
 
 func _draw() -> void:
-	var world_size := Map.BOUNDS.size
+	var world_bounds := _view_bounds()
+	var world_size := world_bounds.size
 	var inset := map_rect()
 	if not inset.has_area(): return
 	var metres_to_pixels := inset.size.x / world_size.x
@@ -46,7 +48,15 @@ func _draw() -> void:
 	draw_style_box(_background, Rect2(Vector2.ZERO, size))
 	draw_string(font, Vector2(7,17), "潮汐港", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#e5ebe0"))
 	draw_string(font, Vector2(size.x-27,17), "北", HORIZONTAL_ALIGNMENT_CENTER, 20, 13, PLAYER)
-	draw_texture_rect(Map.chart_texture(), inset, false)
+	if expanded:
+		var chart_uv := Rect2((world_bounds.position - Map.BOUNDS.position) / Map.BOUNDS.size,
+			world_bounds.size / Map.BOUNDS.size)
+		draw_texture_rect_region(Map.chart_texture(), inset, chart_uv)
+	else:
+		var chart_bounds := Map.mini_chart_bounds(point)
+		var chart_uv := Rect2((world_bounds.position - chart_bounds.position) / chart_bounds.size,
+			world_bounds.size / chart_bounds.size)
+		draw_texture_rect_region(Map.mini_chart_texture(point), inset, chart_uv)
 	for footprint in buildings:
 		var corner := _project(footprint.position, inset)
 		draw_rect(Rect2(corner,_project(footprint.end, inset)-corner), Color("#566765"))
@@ -54,6 +64,13 @@ func _draw() -> void:
 		var tint := Color("ecd0a0") if edge[0] == "bridge" and edge[1] == "island_entry" else LINE
 		draw_line(_project(Map.JUNCTIONS[edge[0]], inset), _project(Map.JUNCTIONS[edge[1]], inset),
 			tint, maxf(1.05, edge[2] * metres_to_pixels * .69), true)
+	for road: Array in Map.MACRO_ROUTES:
+		for index in road.size() - 1:
+			var start: Vector2 = road[index]
+			var finish: Vector2 = road[index + 1]
+			var closest := Geometry2D.get_closest_point_to_segment(world_bounds.get_center(), start, finish)
+			if expanded or world_bounds.get_center().distance_to(closest) < world_bounds.size.length() * .53:
+				draw_line(_project(start, inset), _project(finish, inset), Color("b9a483"), maxf(1.4, 9.0 * metres_to_pixels), true)
 	var runway_start := _project(Map.AIRFIELD_RUNWAY.position, inset)
 	var runway_end := _project(Map.AIRFIELD_RUNWAY.end, inset)
 	var runway_rect := Rect2(runway_start, runway_end - runway_start)
@@ -66,6 +83,12 @@ func _draw() -> void:
 		if expanded:
 			draw_string_outline(font, area + Vector2(9, -7), region.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 5, INK)
 			draw_string(font, area + Vector2(9, -7), region.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("f5e5bc"))
+	if expanded:
+		for region: Dictionary in Map.MACRO_REGIONS.values():
+			var area := _project(region.point, inset)
+			draw_circle(area, 2.0, Color("fcdeaa"), true, -1, true)
+			draw_string_outline(font, area + Vector2(8, -7), region.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 4, INK)
+			draw_string(font, area + Vector2(8, -7), region.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("f5e5bc"))
 	if route.size() > 1:
 		var line := PackedVector2Array()
 		for stop: Vector2 in route:
@@ -91,6 +114,8 @@ func _draw() -> void:
 			draw_string_outline(font, pin + Vector2(8, 16), course.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, INK)
 			draw_string(font, pin + Vector2(8, 16), course.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
 		for id: String in Map.LANDMARKS:
+			if not expanded and not world_bounds.grow(40.0).has_point(Map.LANDMARKS[id].point):
+				continue
 			var pin := _project(Map.LANDMARKS[id].point, inset)
 			draw_circle(pin, 6.0, INK, true, -1, true)
 			draw_circle(pin, 4.0, Color("a7e0b8") if discovered.has(id) else Color("f5d7a4"), true, -1, true)
@@ -146,18 +171,31 @@ func _rival_marker(at: Vector2) -> void:
 		at+Vector2.DOWN*4.1, at+Vector2.LEFT*3.5]), RIVALS)
 
 func _project(at: Vector2, rect: Rect2) -> Vector2:
-	return rect.position + rect.size * ((at - Map.BOUNDS.position) / Map.BOUNDS.size).clamp(Vector2.ZERO, Vector2.ONE)
+	var bounds := _view_bounds()
+	var uv := (at - bounds.position) / bounds.size
+	if expanded:
+		uv = uv.clamp(Vector2.ZERO, Vector2.ONE)
+	return rect.position + rect.size * uv
 
 func map_rect() -> Rect2:
 	var available := size - Vector2(14, 50)
-	var scale_to_fit := minf(available.x / Map.BOUNDS.size.x, available.y / Map.BOUNDS.size.y)
-	var extent := Map.BOUNDS.size * maxf(0.0, scale_to_fit)
+	var bounds := _view_bounds()
+	var scale_to_fit := minf(available.x / bounds.size.x, available.y / bounds.size.y)
+	var extent := bounds.size * maxf(0.0, scale_to_fit)
 	return Rect2(Vector2((size.x - extent.x) * .5, 25), extent)
+
+func _view_bounds() -> Rect2:
+	if expanded:
+		return Map.BOUNDS
+	var extent := Vector2(680.0, 680.0)
+	var origin := (point - extent * .5).clamp(Map.BOUNDS.position, Map.BOUNDS.end - extent)
+	return Rect2(origin, extent)
 
 func _gui_input(event: InputEvent) -> void:
 	if not expanded or not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
 		return
 	var rect := map_rect()
 	if rect.has_point(event.position):
-		location_chosen.emit(Map.BOUNDS.position + (event.position - rect.position) / rect.size * Map.BOUNDS.size)
+		var bounds := _view_bounds()
+		location_chosen.emit(bounds.position + (event.position - rect.position) / rect.size * bounds.size)
 		accept_event()

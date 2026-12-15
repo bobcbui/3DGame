@@ -155,13 +155,17 @@ func _save_claimed_vehicle_states() -> void:
 	progress.remember_claimed_vehicle_states(states)
 
 func _attach_initial_world(world: Node3D) -> void:
-	await _initial_load_step(34, "正在铺设街道和海岸")
+	await _initial_load_step(34, "正在生成潮汐港整座岛屿")
 	viewport.add_child(world)
-	harbor.prepare_ground()
-	await _initial_load_step(53, "正在布置海滨街区")
+	harbor.terrain_progress.connect(func(value: float):
+		if is_loading():
+			loading_screen.update_progress(34.0 + value * 19.0, "正在生成地形区块 · %d%%" % roundi(value * 100.0)))
+	await harbor.prepare_ground()
+	await _initial_load_step(53, "正在铺设环岛道路与聚落")
 	harbor.build_districts()
-	await _initial_load_step(68, "正在准备车辆与港口居民")
-	var paint := [Color("#ed8844"), Color("#468e94"), Color("#c6a45f"), Color("#658c78")]
+	await _initial_load_step(68, "正在准备车辆与岛上居民")
+	var paint := [Color("#ed8844"), Color("#468e94"), Color("#c6a45f"), Color("#658c78"),
+		Color("#9a6a78"), Color("#828d79"), Color("#c99c70"), Color("#70899a"), Color("#c7c3b4")]
 	for i in World.CAR_SPOTS.size():
 		var car := Car.new()
 		car.name = "HarborCar%d" % (i + 1)
@@ -180,6 +184,18 @@ func _attach_initial_world(world: Node3D) -> void:
 		boat.name = "Tidefin_" + dock
 		boat.position = Vector3(row.parking.x, World.WATER_LEVEL + Boat.WATERLINE, row.parking.y)
 		boat.rotation.y = row.heading
+		harbor.add_child(boat)
+		boat.build()
+		boat.condition = progress.condition_for(String(boat.name))
+		boat.integrity_changed.connect(_save_vehicle_condition.bind(String(boat.name)))
+		boats.append(boat)
+		_fleet[String(boat.name)] = boat
+	for spot: Dictionary in World.Map.MACRO_BOAT_SPOTS:
+		var boat := Boat.new()
+		boat.name = String(spot.name)
+		var point: Vector2 = spot.point
+		boat.position = Vector3(point.x, World.WATER_LEVEL + Boat.WATERLINE, point.y)
+		boat.rotation.y = float(spot.heading)
 		harbor.add_child(boat)
 		boat.build()
 		boat.condition = progress.condition_for(String(boat.name))
@@ -328,6 +344,36 @@ func _build_citizen_catalog() -> void:
 		PackedStringArray(["东海岸的礁石边有一条安静的小路，适合慢慢散步。", "芦汀湿地的木栈道从南边绕过去就能到。"]))
 	_add_landmark_citizen("harbor_citizen_island_grower", "乔安·罗萨", Vector2(132, 125), "#788b5e",
 		PackedStringArray(["海岛土壤很适合种耐风的香草。", "沿村道再往南走，就能回到跨海桥和码头。"]))
+	_add_landmark_citizen("harbor_citizen_west_cape_fisher", "诺拉·维加", Vector2(-35512, -2478), "#558792",
+		PackedStringArray(["西岬的海水很清，清晨渔船会从湾口出发。", "渔村屋后有条小路，可以一直走到西海岸。"]))
+	_add_landmark_citizen("harbor_citizen_west_cape_cook", "埃利奥·马丁", Vector2(-35478, -2491), "#c18463",
+		PackedStringArray(["今天刚送来一筐海胆，晚上可以做海鲜汤。", "穿过村口沿海岸向东，能接上环岛公路。"]))
+	_add_landmark_citizen("harbor_citizen_west_cape_sailor", "卢卡·费雷尔", Vector2(-35518, -2540), "#73836e",
+		PackedStringArray(["西岬海面风大，出航前记得检查船舵。", "岸边停着一艘能开的快艇。 "]))
+	_add_landmark_citizen("harbor_citizen_west_woods_guide", "艾达·诺瓦克", Vector2(-24512, -9977), "#788b5e",
+		PackedStringArray(["风杉林里有几条旧猎径，跟着黄色路标就能回到林地镇。", "林子深处的树群和港湾南边的林子是同一种树。 "]))
+	_add_landmark_citizen("harbor_citizen_west_woods_lumber", "伊万·彼得罗夫", Vector2(-24486, -10008), "#8b755c",
+		PackedStringArray(["这片杉木林的树龄都不小，风过的时候会有松脂香。", "林缘那条路能通往西岬渔村。 "]))
+	_add_landmark_citizen("harbor_citizen_west_woods_herbalist", "梅芙·奥康纳", Vector2(-24528, -10027), "#8f7790",
+		PackedStringArray(["林地背阴处能找到薄荷和野莓。", "镇上的屋子都能推门进去看看。 "]))
+	_add_landmark_citizen("harbor_citizen_north_guide", "萨米尔·哈达德", Vector2(-9515, -17575), "#8b755c",
+		PackedStringArray(["北面的山脊会有大雾，沿着山麓公路走更安全。", "晴天从村口可以看到很远的海岸。 "]))
+	_add_landmark_citizen("harbor_citizen_north_surveyor", "艾薇·科恩", Vector2(-9485, -17593), "#718b91",
+		PackedStringArray(["我在记录北境的地形变化，越过林子就是连绵山坡。", "从村口向南能一直开回潮汐港城区。 "]))
+	_add_landmark_citizen("harbor_citizen_north_blacksmith", "里卡多·罗西", Vector2(-9524, -17629), "#a56052",
+		PackedStringArray(["山里找到的铁矿石要先筛掉碎石。", "镇上的铁匠铺就在旅社旁边。 "]))
+	_add_landmark_citizen("harbor_citizen_east_farmer", "泰奥·桑托斯", Vector2(14485, -5478), "#788b5e",
+		PackedStringArray(["东部的坡地适合种葡萄，秋天能看到整片金色藤架。", "海湾另一侧停着一艘可以驾驶的快艇。 "]))
+	_add_landmark_citizen("harbor_citizen_east_mechanic", "玛蒂娜·席尔瓦", Vector2(14515, -5491), "#82908e",
+		PackedStringArray(["镇口留了停车位，长途旅行前可以在这儿检修车辆。", "沿环岛公路向西，经过高地后就会看到北境山。 "]))
+	_add_landmark_citizen("harbor_citizen_east_musician", "丹尼尔·里德", Vector2(14478, -5528), "#9a7380",
+		PackedStringArray(["晚上我会在广场弹手风琴，海风会把声音带到坡顶。", "海岸边的快艇可以带你绕到岛的另一面。 "]))
+	_add_landmark_citizen("harbor_citizen_south_farmer", "塞西莉娅·罗梅罗", Vector2(-9515, 14022), "#8f7790",
+		PackedStringArray(["南湾草原的土质很松，适合种向日葵和香草。", "每年夏天镇上都会办一场海边集市。 "]))
+	_add_landmark_citizen("harbor_citizen_south_fisher", "何塞·加西亚", Vector2(-9485, 14009), "#558792",
+		PackedStringArray(["从南湾出海能沿着岛岸一路向北航行。", "有艘快艇停在南边的海湾出口。 "]))
+	_add_landmark_citizen("harbor_citizen_south_post", "艾玛·威尔逊", Vector2(-9522, 13972), "#c18463",
+		PackedStringArray(["南湾邮站每天都会收到从主城送来的信。", "村道两旁的树都是港湾同款的层叠树冠。 "]))
 
 func _add_landmark_citizen(id: String, display_name: String, point: Vector2, outfit_color: String,
 		lines: PackedStringArray) -> void:
@@ -375,13 +421,13 @@ func _spawn_position() -> Vector3:
 	return World.Map.safe_position(progress.safe) if progress and progress.safe != "port" else World.SPAWN
 
 func _movement_limit() -> float:
-	return 440.0
+	return 45000.0
 
 func _movement_speed(running: bool) -> float:
 	return 6.4 if running else 3.35
 
 func _finish_session_setup() -> void:
-	camera.far = 495.0
+	camera.far = 10000.0
 	player.collision_mask |= Car.BODY_LAYER | Boat.BODY_LAYER | Aircraft.BODY_LAYER
 	_build_feedback()
 	_equip_firearm()
@@ -2344,7 +2390,8 @@ func _update_route(point: Vector2) -> void:
 		var length := 0.0
 		for i in range(1, line.size()):
 			length += line[i - 1].distance_to(line[i])
-		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, "航" if air else ("快艇" if water else "公路"), roundi(length)]
+		var route_kind := "航" if air else ("快艇" if water else ("岛上直达" if site.get("open_world", false) else "公路"))
+		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, route_kind, roundi(length)]
 		if progress.best.has(navigation.target):
 			_route_label.text += " · 最佳 %.2f 秒" % (float(progress.best[navigation.target]) / 1000.0)
 

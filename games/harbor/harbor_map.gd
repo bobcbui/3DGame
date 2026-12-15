@@ -1,8 +1,16 @@
 extends RefCounted
 ## Roads, terrain, survey and travel destinations use the same world coordinates.
 
-const BOUNDS := Rect2(-285, -430, 570, 650)
+const BOUNDS := Rect2(-38303, -21031, 57600, 38400)
 const GRID := 2.0
+const MACRO_GRID := 75.0
+const SURVEY_GRID := 75.0
+const DETAIL_CELLS := Vector2i(8, 10)
+const MACRO_MAINLAND_CENTER := Vector2(-9500, -2500)
+const MACRO_MAINLAND_RADII := Vector2(28500, 18500)
+const CORE_CENTER := Vector2(0, -100)
+const CORE_BLEND_START := 250.0
+const CORE_BLEND_END := 850.0
 const WATER_LEVEL := -1.10
 const PROFILE := [Vector2(-144, 0), Vector2(19, 0), Vector2(24, -.46),
 	Vector2(28, -1.40), Vector2(34, -3.38), Vector2(43, -5.25), Vector2(216, -5.25)]
@@ -98,8 +106,39 @@ const SAFE_POINTS := {
 	"island": Vector2(93,117), "island_dock": Vector2(62,108), "port_dock": Vector2(36,15.5),
 	"airfield": Vector2(146,-68),
 }
+const MACRO_REGIONS := {
+	"west_coast": {"title":"西岬渔村", "point":Vector2(-35500,-2500), "height":72.0, "open_world":true},
+	"west_woods": {"title":"风杉林地", "point":Vector2(-24500,-10000), "height":350.0, "open_world":true},
+	"north_range": {"title":"北境山麓", "point":Vector2(-9500,-17600), "height":420.0, "open_world":true},
+	"east_highland": {"title":"东部高地镇", "point":Vector2(14500,-5500), "height":92.0, "open_world":true},
+	"south_shore": {"title":"南湾草原镇", "point":Vector2(-9500,14000), "height":105.0, "open_world":true},
+}
+const MACRO_GROVES := [
+	{"center":Vector2(-32200,-7000), "radius":Vector2(1650,1100), "species":["oak","willow","cherry"], "spacing":95.0, "scale":1.9, "clusters":3},
+	{"center":Vector2(-25400,-11800), "radius":Vector2(2850,1900), "species":["oak","pine","cedar"], "spacing":105.0, "scale":2.3, "clusters":4},
+	{"center":Vector2(-9500,-14500), "radius":Vector2(1900,1400), "species":["pine","cedar","oak"], "spacing":115.0, "scale":2.2, "clusters":3},
+	{"center":Vector2(10200,-11200), "radius":Vector2(2350,1550), "species":["oak","willow","pine"], "spacing":105.0, "scale":2.0, "clusters":3},
+	{"center":Vector2(-13000,10200), "radius":Vector2(2100,1450), "species":["oak","cherry","willow"], "spacing":100.0, "scale":1.9, "clusters":3},
+]
+const MACRO_ROUTES := [
+	[Vector2(0,-30),Vector2(-3900,-1900),Vector2(-9400,-3100),Vector2(-15300,-3400),Vector2(-21600,-3000),Vector2(-28500,-1800),Vector2(-35500,-2500)],
+	[Vector2(-35500,-2500),Vector2(-33000,-5300),Vector2(-30200,-8200),Vector2(-27400,-10100),Vector2(-24500,-10000)],
+	[Vector2(-24500,-10000),Vector2(-20600,-11700),Vector2(-16500,-12900),Vector2(-12500,-14500),Vector2(-9500,-17600)],
+	[Vector2(-9500,-17600),Vector2(-5400,-15000),Vector2(-800,-11700),Vector2(5500,-8500),Vector2(10300,-7900),Vector2(14500,-5500)],
+	[Vector2(14500,-5500),Vector2(11700,-500),Vector2(6500,5300),Vector2(1400,10400),Vector2(-4200,13100),Vector2(-9500,14000)],
+	[Vector2(-9500,14000),Vector2(-8100,9300),Vector2(-5800,4300),Vector2(-2900,900),Vector2(0,-30)],
+]
+const MACRO_BOAT_SPOTS := [
+	{"name":"Tidefin_WestCape", "point":Vector2(-38200,-2500), "heading":PI * .5},
+	{"name":"Tidefin_EastCape", "point":Vector2(19150,-2500), "heading":-PI * .5},
+	{"name":"Tidefin_NorthCape", "point":Vector2(-9500,-21000), "heading":0.0},
+	{"name":"Tidefin_SouthCape", "point":Vector2(-9500,17150), "heading":PI},
+]
 static var _chart: ImageTexture
 static var _depth_texture: ImageTexture
+static var _mini_chart: ImageTexture
+static var _mini_chart_cell := Vector2i(0x7fffffff, 0x7fffffff)
+static var _detail_regions: Array[Rect2] = []
 
 static func xz(point: Vector3) -> Vector2:
 	return Vector2(point.x, point.z)
@@ -112,7 +151,41 @@ static func _shore_profile(z: float) -> float:
 			return lerpf(a.y, b.y, clampf(inverse_lerp(a.x, b.x, z), 0.0, 1.0))
 	return PROFILE.back().y
 
+static func detail_bounds() -> Rect2:
+	return _detail_bounds_at(CORE_CENTER)
+
+static func detail_regions() -> Array[Rect2]:
+	if _detail_regions.is_empty():
+		_detail_regions.append(detail_bounds())
+		for settlement: Dictionary in MACRO_REGIONS.values():
+			_detail_regions.append(_detail_bounds_at(settlement.point))
+	return _detail_regions
+
+static func _detail_bounds_at(center: Vector2) -> Rect2:
+	var cell := ((center - BOUNDS.position) / MACRO_GRID).floor()
+	var start := cell - Vector2(DETAIL_CELLS) * 0.5
+	var origin := BOUNDS.position + start * MACRO_GRID
+	return Rect2(origin, Vector2(DETAIL_CELLS) * MACRO_GRID)
+
+static func is_detail(point: Vector2) -> bool:
+	for bounds: Rect2 in detail_regions():
+		if bounds.has_point(point):
+			return true
+	return false
+
 static func sample(point: Vector2) -> float:
+	var wide := _macro_sample(point)
+	var distance := point.distance_to(CORE_CENTER)
+	if distance >= CORE_BLEND_END:
+		return wide
+	var core := _core_sample(point)
+	# The legacy harbour chart marks open water outside its authored districts.
+	# Do not blend that water through the centre of the new continuous island.
+	var weight := (1.0 - smoothstep(CORE_BLEND_START, CORE_BLEND_END, distance)) \
+		* smoothstep(WATER_LEVEL - .04, WATER_LEVEL + .42, core)
+	return lerpf(wide, core, weight)
+
+static func _core_sample(point: Vector2) -> float:
 	var west := smoothstep(74.0, 172.0, -point.x)
 	var east := smoothstep(78.0, 182.0, point.x)
 	var shift := west * (11.0 + sin(point.x * .052) * 4.1) + east * (8.5 + sin(point.x * .051) * 5.4)
@@ -133,6 +206,32 @@ static func sample(point: Vector2) -> float:
 	var shore := smoothstep(.875 + coast_warp, 1.075 + coast_warp, island_distance)
 	mainland = lerpf(mainland, -5.25, shore)
 	return maxf(mainland, island)
+
+static func _macro_sample(point: Vector2) -> float:
+	var normalized := ((point - MACRO_MAINLAND_CENTER) / MACRO_MAINLAND_RADII).length()
+	var radius := minf(MACRO_MAINLAND_RADII.x, MACRO_MAINLAND_RADII.y)
+	var inland := (1.0 - normalized) * radius
+	var coast_warp := sin(point.x * .00037 + point.y * .00015) * 165.0 \
+		+ cos(point.y * .00031 - point.x * .00011) * 105.0
+	var signed_shore := inland + coast_warp
+	var dry := smoothstep(-760.0, 360.0, signed_shore)
+	var basin := 1.0 - smoothstep(1100.0, 3600.0, point.distance_to(CORE_CENTER))
+	var lowland := clampf(maxf(0.0, signed_shore) * .055, 0.0, 1050.0) * (1.0 - basin)
+	var ridge_axis := -14300.0 + sin(point.x * .00022) * 1350.0 + sin(point.x * .00051) * 420.0
+	var ridge_gap := absf(point.y - ridge_axis)
+	var north_ridge := 1.0 - smoothstep(1700.0, 5200.0, ridge_gap)
+	var ridge_peaks := 620.0 + 440.0 * (0.5 + 0.5 * sin(point.x * .00079 + 1.1))
+	var southern_gap := absf(point.y - (5900.0 + sin(point.x * .00028) * 1050.0))
+	var south_ridge := 1.0 - smoothstep(900.0, 3300.0, southern_gap)
+	var broad_relief := (sin(point.x * .00031 + point.y * .00017) * cos(point.y * .00026) * 84.0)
+	var elevation := lowland + north_ridge * ridge_peaks + south_ridge * 250.0 + broad_relief * (1.0 - basin)
+	for settlement: Dictionary in MACRO_REGIONS.values():
+		var delta: Vector2 = point - settlement.point
+		if delta.length_squared() < 980.0 * 980.0:
+			var blend := 1.0 - smoothstep(420.0, 980.0, delta.length())
+			elevation = lerpf(elevation, float(settlement.height), blend)
+	var ocean_floor := -5.25 - clampf((normalized - 1.0) * 34.0, 0.0, 64.0)
+	return lerpf(ocean_floor, maxf(WATER_LEVEL + .08, elevation), dry)
 
 static func _north_range(point: Vector2) -> float:
 	var rise := clampf((-point.y - 149.0) / 25.0, 0.0, 1.0)
@@ -164,16 +263,23 @@ static func trail_distance(point: Vector2) -> float:
 	return nearest
 
 static func ground(point: Vector2) -> float:
-	var local := (point - BOUNDS.position) / GRID
+	var detail := Rect2()
+	for bounds: Rect2 in detail_regions():
+		if bounds.has_point(point):
+			detail = bounds
+			break
+	var step := GRID if detail.has_area() else MACRO_GRID
+	var origin := detail.position if detail.has_area() else BOUNDS.position
+	var local := (point - origin) / step
 	var cell := local.floor()
-	var corner := BOUNDS.position + cell * GRID
+	var corner := origin + cell * step
 	var uv := local - cell
-	var east := sample(corner + Vector2.RIGHT * GRID)
-	var south := sample(corner + Vector2.DOWN * GRID)
+	var east := sample(corner + Vector2.RIGHT * step)
+	var south := sample(corner + Vector2.DOWN * step)
 	if uv.x + uv.y <= 1.0:
 		var a := sample(corner)
 		return a + uv.x * (east - a) + uv.y * (south - a)
-	var b := sample(corner + Vector2.ONE * GRID)
+	var b := sample(corner + Vector2.ONE * step)
 	return b + (1.0 - uv.x) * (south - b) + (1.0 - uv.y) * (east - b)
 
 static func on_bridge(point: Vector2, margin := 0.0) -> bool:
@@ -208,6 +314,15 @@ static func navigable_water(point: Vector2) -> bool:
 	return true
 
 static func region(point: Vector2) -> String:
+	if point.distance_to(CORE_CENTER) > CORE_BLEND_END:
+		var nearest := "west_coast"
+		var distance := INF
+		for id: String in MACRO_REGIONS:
+			var gap: float = point.distance_squared_to(MACRO_REGIONS[id].point)
+			if gap < distance:
+				nearest = id
+				distance = gap
+		return MACRO_REGIONS[nearest].title
 	if point.y < -151.0:
 		return REGIONS.mountains.title
 	if AIRFIELD_RUNWAY.grow(42.0).has_point(point):
@@ -234,13 +349,35 @@ static func depth_texture() -> ImageTexture:
 		_bake_survey()
 	return _depth_texture
 
+static func mini_chart_texture(center: Vector2) -> ImageTexture:
+	var cell := Vector2i(floori(center.x / 360.0), floori(center.y / 360.0))
+	if _mini_chart and cell == _mini_chart_cell:
+		return _mini_chart
+	_mini_chart_cell = cell
+	var size := Vector2i(60, 60)
+	var chart := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
+	var origin := Vector2(cell) * 360.0 - Vector2(540.0, 540.0)
+	for y in size.y:
+		for x in size.x:
+			var height := sample(origin + Vector2(x, y) * 24.0)
+			var tint := Color("537769").lerp(Color("bcc3a0"), clampf((height + .3) * .6, 0.0, 1.0))
+			if height < WATER_LEVEL:
+				tint = Color("4d8c91").lerp(Color("255663"), clampf((WATER_LEVEL - height) / 48.0, 0.0, .78))
+			chart.set_pixel(x, y, tint)
+	_mini_chart = ImageTexture.create_from_image(chart)
+	return _mini_chart
+
+static func mini_chart_bounds(center: Vector2) -> Rect2:
+	var cell := Vector2i(floori(center.x / 360.0), floori(center.y / 360.0))
+	return Rect2(Vector2(cell) * 360.0 - Vector2(540.0, 540.0), Vector2(1440.0, 1440.0))
+
 static func _bake_survey() -> void:
-	var size := Vector2i(BOUNDS.size / GRID) + Vector2i.ONE
+	var size := Vector2i(BOUNDS.size / SURVEY_GRID) + Vector2i.ONE
 	var chart := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
 	var water := Image.create_empty(size.x, size.y, false, Image.FORMAT_RF)
 	for y in size.y:
 		for x in size.x:
-			var at := BOUNDS.position + Vector2(x, y) * GRID
+			var at := BOUNDS.position + Vector2(x, y) * SURVEY_GRID
 			var h := sample(at)
 			var tint := Color("537769").lerp(Color("bcc3a0"), clampf((h + .3) * .6, 0.0, 1.0))
 			if h < WATER_LEVEL:

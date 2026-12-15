@@ -42,11 +42,25 @@ func choose(point: Vector2) -> String:
 		if distance < gap:
 			selected = id
 			gap = distance
+	var region_gap := INF
+	var region_id := ""
+	for id: String in Map.MACRO_REGIONS:
+		var distance: float = point.distance_squared_to(Map.MACRO_REGIONS[id].point)
+		if distance < region_gap:
+			region_id = id
+			region_gap = distance
+	if region_gap < 1800.0 * 1800.0 and region_gap < gap:
+		selected = "macro_" + region_id
+		gap = region_gap
 	if gap < 25.0 * 25.0:
+		target = selected
+	elif selected.begins_with("macro_") and region_gap < 1800.0 * 1800.0:
 		target = selected
 	return target
 
 func destination() -> Dictionary:
+	if target.begins_with("macro_"):
+		return Map.MACRO_REGIONS.get(target.trim_prefix("macro_"), {})
 	if Progress.CHALLENGES.has(target):
 		var course: Dictionary = Progress.CHALLENGES[target]
 		return {"title": course.title, "point": course.gates[0], "road": course.road, "dock": course.dock}
@@ -57,6 +71,17 @@ func path(from: Vector2, afloat: bool, airborne := false) -> PackedVector2Array:
 	if site.is_empty():
 		return PackedVector2Array()
 	if airborne:
+		return PackedVector2Array([from, site.point])
+	if site.get("open_world", false):
+		if afloat:
+			var nearest := Map.MACRO_BOAT_SPOTS[0]
+			var gap := INF
+			for shore: Dictionary in Map.MACRO_BOAT_SPOTS:
+				var distance: float = site.point.distance_squared_to(shore.point)
+				if distance < gap:
+					nearest = shore
+					gap = distance
+			return PackedVector2Array([from, nearest.point, site.point])
 		return PackedVector2Array([from, site.point])
 	if not afloat and site.get("footpath", false):
 		return _footpath(from, site.point)

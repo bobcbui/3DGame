@@ -20,6 +20,11 @@ const CAR_SPOTS := [
 	Vector3(4.0, 0.04, -35.0),
 	Vector3(-48.0, 0.04, -45.0),
 	Vector3(95.0, 0.04, 111.0),
+	Vector3(-35535.0, 0.0, -2525.0),
+	Vector3(-24535.0, 0.0, -10025.0),
+	Vector3(-9535.0, 0.0, -17625.0),
+	Vector3(14465.0, 0.0, -5525.0),
+	Vector3(-9535.0, 0.0, 13975.0),
 ]
 const RIVAL_SPOTS := [Vector3(-20.0, 0.05, 1.0), Vector3(-25.0, 0.05, -4.8)]
 
@@ -72,14 +77,36 @@ var _lighthouse_phase := 0.0
 var buildings: Array[Rect2] = []
 var room_entries: Array[Dictionary] = []
 
+signal terrain_progress(progress: float)
+
 func prepare_ground() -> void:
 	name = "HarborWaterfront"
 	_sky()
-	var cells := Vector2i(Map.BOUNDS.size / Map.GRID)
-	for z in range(0, cells.y, 24):
-		for x in range(0, cells.x, 24):
-			var corner := Map.BOUNDS.position + Vector2(x, z) * Map.GRID
-			_terrain_tile(corner, Vector2i(mini(24, cells.x - x), mini(24, cells.y - z)))
+	var details := Map.detail_regions()
+	var macro_cells := Vector2i(Map.BOUNDS.size / Map.MACRO_GRID)
+	var total_tiles := ceili(float(macro_cells.x) / 32.0) * ceili(float(macro_cells.y) / 32.0)
+	for detailed: Rect2 in details:
+		var detail_cells := Vector2i(detailed.size / Map.GRID)
+		total_tiles += ceili(float(detail_cells.x) / 96.0) * ceili(float(detail_cells.y) / 96.0)
+	var built_tiles := 0
+	for z in range(0, macro_cells.y, 32):
+		for x in range(0, macro_cells.x, 32):
+			var corner := Map.BOUNDS.position + Vector2(x, z) * Map.MACRO_GRID
+			_terrain_tile(corner, Vector2i(mini(32, macro_cells.x - x), mini(32, macro_cells.y - z)), Map.MACRO_GRID, true)
+			built_tiles += 1
+			if built_tiles % 8 == 0:
+				terrain_progress.emit(float(built_tiles) / total_tiles)
+				await get_tree().process_frame
+	for detailed: Rect2 in details:
+		var detail_cells := Vector2i(detailed.size / Map.GRID)
+		for z in range(0, detail_cells.y, 96):
+			for x in range(0, detail_cells.x, 96):
+				var corner := detailed.position + Vector2(x, z) * Map.GRID
+				_terrain_tile(corner, Vector2i(mini(96, detail_cells.x - x), mini(96, detail_cells.y - z)), Map.GRID)
+				built_tiles += 1
+				if built_tiles % 8 == 0:
+					terrain_progress.emit(float(built_tiles) / total_tiles)
+					await get_tree().process_frame
 	var ocean := PlaneMesh.new()
 	ocean.size = Map.BOUNDS.size + Vector2(700, 850)
 	var water := MeshInstance3D.new()
@@ -96,13 +123,14 @@ func prepare_ground() -> void:
 	water.material_override = sheen
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
-	_barrier(Vector3(WEST - .5, 5, center.y), Vector3(1, 40, Map.BOUNDS.size.y + 2))
-	_barrier(Vector3(EAST + .5, 5, center.y), Vector3(1, 40, Map.BOUNDS.size.y + 2))
-	_barrier(Vector3(center.x, 5, NORTH - .5), Vector3(Map.BOUNDS.size.x + 2, 40, 1))
-	_barrier(Vector3(center.x, 5, SOUTH + .5), Vector3(Map.BOUNDS.size.x + 2, 40, 1))
+	_barrier(Vector3(WEST - .5, 2400, center.y), Vector3(1, 5000, Map.BOUNDS.size.y + 2))
+	_barrier(Vector3(EAST + .5, 2400, center.y), Vector3(1, 5000, Map.BOUNDS.size.y + 2))
+	_barrier(Vector3(center.x, 2400, NORTH - .5), Vector3(Map.BOUNDS.size.x + 2, 5000, 1))
+	_barrier(Vector3(center.x, 2400, SOUTH + .5), Vector3(Map.BOUNDS.size.x + 2, 5000, 1))
 	_barrier(Vector3(-2, -.25, 24), Vector3(123, 2, .6), DRIVING_LIMIT)
 	_build_bridge()
 	_update_daylight()
+	terrain_progress.emit(1.0)
 
 func advance_environment(delta: float, focus: Vector3) -> void:
 	_clock_minutes = fposmod(_clock_minutes + delta * 1.5, 1440.0)
@@ -141,7 +169,7 @@ func _update_daylight() -> void:
 	_environment.ambient_light_energy = lerpf(.38, .62, sunlight)
 	_environment.background_energy_multiplier = lerpf(.22, 1.0, sunlight)
 	_environment.fog_light_color = Color("556c8c").lerp(Color("a3bbb7"), sunlight)
-	_environment.fog_density = lerpf(.0010, .00125, sunlight) + (.00030 if _is_raining else 0.0)
+	_environment.fog_density = lerpf(.00013, .00022, sunlight) + (.00006 if _is_raining else 0.0)
 	# Keep a single shadow-casting directional light through the day/night cycle.
 	_sun.rotation_degrees = Vector3(-55.0 * sunlight - 32.0 * moonlight, _clock_minutes * .25 - 90.0, 0.0)
 	_sun.light_color = Color("abc4ea").lerp(Color("ffdfad"), smoothstep(-.12, .30, solar_altitude))
@@ -193,22 +221,24 @@ func _update_weather() -> void:
 	if is_instance_valid(_rain):
 		_rain.emitting = _is_raining
 
-func _terrain_tile(origin: Vector2, cells: Vector2i) -> void:
+func _terrain_tile(origin: Vector2, cells: Vector2i, step: float, skip_detail := false) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var triangles := PackedInt32Array()
 	for z in cells.y + 1:
 		for x in cells.x + 1:
-			var point := origin + Vector2(x, z) * Map.GRID
+			var point := origin + Vector2(x, z) * step
 			var h := Map.sample(point)
 			vertices.append(Vector3(point.x, h, point.y))
-			normals.append(Vector3(Map.sample(point - Vector2.RIGHT) - Map.sample(point + Vector2.RIGHT), 2,
-				Map.sample(point - Vector2.DOWN) - Map.sample(point + Vector2.DOWN)).normalized())
+			normals.append(Vector3(Map.sample(point - Vector2.RIGHT * step) - Map.sample(point + Vector2.RIGHT * step), step * 2.0,
+				Map.sample(point - Vector2.DOWN * step) - Map.sample(point + Vector2.DOWN * step)).normalized())
 			colors.append(_land_tint(point, h))
 	var stride := cells.x + 1
 	for z in cells.y:
 		for x in cells.x:
+			if skip_detail and Map.is_detail(origin + Vector2(x + .5, z + .5) * step):
+				continue
 			var i := z * stride + x
 			triangles.append_array(PackedInt32Array([i, i + 1, i + stride, i + 1, i + stride + 1, i + stride]))
 	var arrays := []
@@ -227,6 +257,12 @@ func _terrain_tile(origin: Vector2, cells: Vector2i) -> void:
 	tile.create_trimesh_collision()
 
 func _land_tint(point: Vector2, height: float) -> Color:
+	if not Map.is_detail(point):
+		var broad := sin(point.x * .00039 + point.y * .00016) * cos(point.y * .00028) * .045
+		if height < -.33:
+			return Color("4f7777").lerp(Color("274d5c"), clampf((Map.WATER_LEVEL - height) / 40.0, 0.0, .78))
+		var highland := smoothstep(650.0, 1500.0, height)
+		return GRASS.lerp(Color("829180"), highland * .72).lerp(Color("9aa981"), .24 + broad * 2.0)
 	var shade := sin(point.x * .25 + point.y * .17) * cos(point.y * .41) * .05
 	if height < -.33:
 		return SAND.lerp(Color("8baca1"), smoothstep(-.33, -5.2, height)).darkened(maxf(0, shade))
@@ -286,46 +322,117 @@ func build_districts() -> void:
 	_port_azure()
 	_airfield()
 	_build_northern_range()
+	_build_macro_settlements()
+	_build_macro_roads()
 	_build_groves()
 	_flush_boxes()
+
+func _build_macro_settlements() -> void:
+	var houses := [
+		[Vector2(-41, 23), Vector3(12, 7.5, 10), Color("c5a789"), 2],
+		[Vector2(-19, 31), Vector3(10, 8.5, 9), Color("a8a995"), 2],
+		[Vector2(18, 29), Vector3(13, 9, 11), Color("c8b28f"), 2],
+		[Vector2(43, 17), Vector3(11, 7, 9), Color("ad9b86"), 2],
+		[Vector2(26, -23), Vector3(15, 10, 13), Color("9eafa6"), 3],
+		[Vector2(-24, -31), Vector3(14, 8.2, 11), Color("b9987c"), 2],
+	]
+	for id: String in Map.MACRO_REGIONS:
+		var town: Dictionary = Map.MACRO_REGIONS[id]
+		var center: Vector2 = town.point
+		var ground := Map.ground(center)
+		_sign(String(town.title), Vector3(center.x, ground + 4.2, center.y - 15.0), 36, Color("f0d8a3"))
+		for i in houses.size():
+			var detail: Array = houses[i]
+			var point: Vector2 = center + detail[0]
+			var tint: Color = detail[2]
+			var names := ["临海客舍", "渔获铺", "林地小屋", "旧邮局", "山麓旅社", "岛民住家"]
+			_building(point, detail[1], tint, int(detail[3]), "%s·%s" % [town.title, names[i]])
+		_box(Vector3(center.x, ground + .08, center.y), Vector3(36, .08, 25), Color("a99779"))
+
+func _build_macro_roads() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for route: Array in Map.MACRO_ROUTES:
+		for segment in route.size() - 1:
+			var start: Vector2 = route[segment]
+			var finish: Vector2 = route[segment + 1]
+			var steps := maxi(1, ceili(start.distance_to(finish) / 45.0))
+			for step in steps:
+				var a := start.lerp(finish, float(step) / steps)
+				var b := start.lerp(finish, float(step + 1) / steps)
+				var side := (b - a).normalized().orthogonal() * 5.2
+				for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1),
+					Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+					var base := a if corner.x == 0 else b
+					var point := base + side * (-1.0 if corner.y == 0 else 1.0)
+					surface.set_color(Color("998b73"))
+					surface.add_vertex(Vector3(point.x, Map.ground(point) + .09, point.y))
+	surface.generate_normals()
+	var roads := MeshInstance3D.new()
+	roads.name = "IslandScenicRoads"
+	roads.mesh = surface.commit()
+	roads.material_override = _vertex_surface()
+	roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(roads)
 
 func _build_groves() -> void:
 	# Reuse My Space's authored SDF silhouettes, layered leaves and NPR bark;
 	# scatter the trees against the harbor's own ground and road graph.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x71de4a21
-	var stands: Dictionary[String, Array] = {"oak": [], "willow": [], "cherry": [], "pine": []}
+	var stands: Dictionary[String, Array] = {"oak": [], "willow": [], "cherry": [], "pine": [], "cedar": []}
+	var macro_stands: Dictionary[String, Array] = {"oak": [], "willow": [], "cherry": [], "pine": [], "cedar": []}
 	var trunks: Array[Dictionary] = []
-	for patch: Dictionary in GROVE_PATCHES:
+	var patches: Array[Dictionary] = []
+	patches.append_array(GROVE_PATCHES)
+	patches.append_array(Map.MACRO_GROVES)
+	for patch: Dictionary in patches:
 		var center: Vector2 = patch.center
 		var radius: Vector2 = patch.radius
+		var spacing := float(patch.get("spacing", GROVE_SPACING))
+		var scale_base := float(patch.get("scale", 1.0))
+		var macro_patch := patch.has("spacing")
 		var first := center - radius
-		var columns := ceili(radius.x * 2.0 / GROVE_SPACING)
-		var rows := ceili(radius.y * 2.0 / GROVE_SPACING)
+		var columns := ceili(radius.x * 2.0 / spacing)
+		var rows := ceili(radius.y * 2.0 / spacing)
 		var kinds: Array = patch.species
 		for row in rows:
 			for column in columns:
-				var point := first + Vector2((column + .5) * GROVE_SPACING, (row + .5) * GROVE_SPACING)
-				point += Vector2(rng.randf_range(-1.45, 1.45), rng.randf_range(-1.45, 1.45))
-				if ((point - center) / radius).length_squared() > .94:
-					continue
-				var height := Map.ground(point)
-				if height < WATER_LEVEL + .95 or not _grove_ground_clear(point):
-					continue
-				var slope := Vector3(
-					Map.sample(point - Vector2.RIGHT) - Map.sample(point + Vector2.RIGHT),
-					2.0,
-					Map.sample(point - Vector2.DOWN) - Map.sample(point + Vector2.DOWN)
-				).normalized()
-				if slope.y < .77:
-					continue
-				var kind := String(kinds[rng.randi_range(0, kinds.size() - 1)])
-				var scale := rng.randf_range(1.05, 1.68)
-				var yaw := rng.randf_range(0.0, TAU)
-				var frame := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
-					Vector3(point.x, height - .045, point.y))
-				stands[kind].append(frame)
-				trunks.append({"position": frame * Vector3(0.07, 1.17, 0), "scale": scale})
+				var anchor := first + Vector2((column + .5) * spacing, (row + .5) * spacing)
+				var candidates: Array[Vector2] = []
+				if macro_patch:
+					var cluster_count := int(patch.get("clusters", 1))
+					for _tree in cluster_count:
+						var spread := spacing * .42
+						candidates.append(anchor + Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread)))
+				else:
+					var jitter := minf(1.45, spacing * .16)
+					candidates.append(anchor + Vector2(rng.randf_range(-jitter, jitter), rng.randf_range(-jitter, jitter)))
+				for point: Vector2 in candidates:
+					if ((point - center) / radius).length_squared() > .94:
+						continue
+					var height := Map.ground(point)
+					if height < WATER_LEVEL + .95 or not _grove_ground_clear(point):
+						continue
+					var slope := Vector3(
+						Map.sample(point - Vector2.RIGHT) - Map.sample(point + Vector2.RIGHT),
+						2.0,
+						Map.sample(point - Vector2.DOWN) - Map.sample(point + Vector2.DOWN)
+					).normalized()
+					if slope.y < .77:
+						continue
+					var kind := String(kinds[rng.randi_range(0, kinds.size() - 1)])
+					var scale := scale_base * rng.randf_range(1.05, 1.68)
+					var yaw := rng.randf_range(0.0, TAU)
+					var frame := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
+						Vector3(point.x, height - .045, point.y))
+					if macro_patch:
+						macro_stands[kind].append(frame)
+						if rng.randi_range(0, 11) == 0:
+							trunks.append({"position": frame * Vector3(0.07, 1.17, 0), "scale": scale})
+					else:
+						stands[kind].append(frame)
+						trunks.append({"position": frame * Vector3(0.07, 1.17, 0), "scale": scale})
 	var root := Node3D.new()
 	root.name = "HarborIslandGroves"
 	add_child(root)
@@ -338,6 +445,11 @@ func _build_groves() -> void:
 		_add_grove_batches(root, kind, "LeafSprigs", stands[kind], species.sprigs, species.tips, 0.0, 35.0, false)
 		_add_grove_batches(root, kind, "FarTrunk", stands[kind], species.trunk_far, species.bark, 37.0, 165.0, false)
 		_add_grove_batches(root, kind, "FarCanopy", stands[kind], species.crown_far, species.leaves, 37.0, 165.0, false)
+		if not macro_stands[kind].is_empty():
+			_add_grove_batches(root, kind, "MacroTrunk", macro_stands[kind], species.trunk, species.bark, 0.0, 240.0, true, 880.0)
+			_add_grove_batches(root, kind, "MacroCanopy", macro_stands[kind], species.crown, species.leaves, 0.0, 240.0, true, 880.0)
+			_add_grove_batches(root, kind, "MacroFarTrunk", macro_stands[kind], species.trunk_far, species.bark, 210.0, 5000.0, false, 880.0)
+			_add_grove_batches(root, kind, "MacroFarCanopy", macro_stands[kind], species.crown_far, species.leaves, 210.0, 5000.0, false, 880.0)
 	var collision_root := StaticBody3D.new()
 	collision_root.name = "HarborGroveTrunkCollisions"
 	root.add_child(collision_root)
@@ -360,18 +472,24 @@ func _grove_ground_clear(point: Vector2) -> bool:
 		var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
 		if point.distance_to(closest) < float(edge[2]) * .5 + 3.6:
 			return false
+	for route: Array in Map.MACRO_ROUTES:
+		for index in route.size() - 1:
+			var closest := Geometry2D.get_closest_point_to_segment(point, route[index], route[index + 1])
+			if point.distance_to(closest) < 8.0:
+				return false
 	for footprint: Rect2 in buildings:
 		if footprint.grow(3.0).has_point(point):
 			return false
 	return true
 
 func _add_grove_batches(parent: Node3D, kind: String, tier: String, frames: Array,
-		mesh: Mesh, paint: Material, visible_from: float, visible_to: float, casts_shadows: bool) -> void:
+		mesh: Mesh, paint: Material, visible_from: float, visible_to: float, casts_shadows: bool,
+		chunk_size := 28.0) -> void:
 	if mesh == null:
 		return
 	var chunks: Dictionary[Vector2i, Array] = {}
 	for frame: Transform3D in frames:
-		var cell := Vector2i(floori(frame.origin.x / 28.0), floori(frame.origin.z / 28.0))
+		var cell := Vector2i(floori(frame.origin.x / chunk_size), floori(frame.origin.z / chunk_size))
 		if not chunks.has(cell):
 			chunks[cell] = []
 		chunks[cell].append(frame)
@@ -1264,7 +1382,7 @@ func _sky() -> void:
 	_environment.ambient_light_energy = 0.56
 	_environment.fog_enabled = true
 	_environment.fog_light_color = Color("#a3bbb7")
-	_environment.fog_density = 0.0015
+	_environment.fog_density = 0.00022
 	_environment.fog_sky_affect = 0.12
 	daylight.environment = _environment
 	add_child(daylight)
@@ -1273,7 +1391,7 @@ func _sky() -> void:
 	_sun.light_color = Color("#ffdfad")
 	_sun.light_energy = 0.86
 	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 120.0
+	_sun.directional_shadow_max_distance = 160.0
 	add_child(_sun)
 	for i in PATH_LIGHT_COUNT:
 		var light := OmniLight3D.new()
