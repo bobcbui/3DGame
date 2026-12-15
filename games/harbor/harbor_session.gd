@@ -15,6 +15,9 @@ const RoomPanel := preload("res://games/harbor/harbor_room_panel.gd")
 const Progress := preload("res://games/harbor/harbor_progress.gd")
 const Activities := preload("res://games/harbor/harbor_activities.gd")
 const SpaceInventory := preload("res://scripts/space_inventory.gd")
+const Motion := preload("res://scripts/character_motion.gd")
+const FirstPersonArms := preload("res://engine/character/first_person_arms.gd")
+const WeaponModel := preload("res://games/shooter/shooter_weapon_model.gd")
 
 const CARD_COLOR := Color("#14252de9")
 const MINT := Color("#92e4d7")
@@ -22,11 +25,19 @@ const IVORY := Color("#f8eddb")
 const FADED := Color("#b6c9c7")
 const GOLD := Color("#f1cc8d")
 const SWIM_WALK_DEPTH := 0.82
-const PUNCH_REACH := 2.02
 const PULSE_SPEED := 62.0
 const CAR_SERVICE_POINT := Vector2(-42.0, 6.0)
 const HEALTH_KIT_PRICE := 60
 const PULSE_CHARGE_MAX := 8
+const GUN_MAGAZINE_SIZE := 30
+const GUN_START_RESERVE := 120
+const GUN_RELOAD_SECONDS := 1.18
+const GUN_DAMAGE := 24
+const GUN_RANGE := 150.0
+const GUN_HIP_POSITION := Vector3(0.27, -0.196, -0.73)
+const GUN_AIM_POSITION := Vector3(0.0, -WeaponModel.SIGHT_HEIGHT, -0.74)
+const GUN_HIP_ROTATION := Vector3(0.016, 0.225, -0.076)
+static var _tracer_material: StandardMaterial3D
 
 var harbor: World
 var cars: Array[Car] = []
@@ -64,6 +75,7 @@ var _time_weather: Label
 var _credits_label: Label
 var _mission_label: Label
 var _activity_label: Label
+var _weapon_readout: Label
 var _action_key: Label
 var _hint: Label
 var _notice: Label
@@ -94,12 +106,21 @@ var _impact_time := 0.0
 var _wake_phase := 0.0
 var _notice_time := 0.0
 var _camera_hold := 0.0
-var _punch_left := 0.0
-var _punch_cooldown := 0.0
 var _safe_time := 0.0
 var _pulse_charge := PULSE_CHARGE_MAX
 var _pulse_cooldown := 0.0
 var _pulse_recharge_left := 0.0
+var _firearm_grip: BoneAttachment3D
+var _hand_firearm: WeaponModel
+var _view_firearm: WeaponModel
+var _view_firearm_rig: Node3D
+var _view_arms: Node3D
+var _firearm_rounds := GUN_MAGAZINE_SIZE
+var _firearm_reserve := GUN_START_RESERVE
+var _firearm_reload_left := 0.0
+var _firearm_cooldown := 0.0
+var _firearm_flash_left := 0.0
+var _aiming := false
 var _interact_requested := false
 var _talk_requested := false
 var _captured := false
@@ -347,6 +368,7 @@ func _finish_session_setup() -> void:
 	camera.far = 495.0
 	player.collision_mask |= Car.BODY_LAYER | Boat.BODY_LAYER | Aircraft.BODY_LAYER
 	_build_feedback()
+	_equip_firearm()
 	_setup_room()
 	if room.mode == Room.Mode.SOLO:
 		_restore_claimed_vehicles()
@@ -357,6 +379,61 @@ func _finish_session_setup() -> void:
 	_refresh_readout()
 	if not is_loading():
 		_loading_visibility_changed()
+
+func _equip_firearm() -> void:
+	if not is_instance_valid(character.skeleton) or character.skeleton.find_bone("J_Bip_R_Hand") < 0:
+		return
+	_firearm_grip = BoneAttachment3D.new()
+	_firearm_grip.name = "HarborFirearmGrip"
+	_firearm_grip.bone_name = "J_Bip_R_Hand"
+	character.skeleton.add_child(_firearm_grip)
+	_hand_firearm = WeaponModel.make("carbine") as WeaponModel
+	_hand_firearm.transform = Motion.RIGHT_WEAPON_GRIP
+	_firearm_grip.add_child(_hand_firearm)
+	character.motion.set_right_weapon(_firearm_grip)
+	_set_weapon_layers(_hand_firearm, character.render_layer)
+
+	_view_firearm_rig = Node3D.new()
+	_view_firearm_rig.name = "HarborFirstPersonFirearmRig"
+	camera.add_child(_view_firearm_rig)
+	_view_firearm = WeaponModel.make("carbine") as WeaponModel
+	_view_firearm.position = GUN_HIP_POSITION
+	_view_firearm.rotation = GUN_HIP_ROTATION
+	_view_firearm_rig.add_child(_view_firearm)
+	_set_weapon_layers(_view_firearm, 1)
+	_view_arms = FirstPersonArms.build(character, Vector3.ZERO, _view_firearm.support)
+	_view_firearm_rig.add_child(_view_arms)
+	_view_firearm_rig.visible = false
+	_update_weapon_readout()
+
+func _set_weapon_layers(weapon: Node3D, layer_mask: int) -> void:
+	for part: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
+		part.layers = layer_mask
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if weapon == _view_firearm else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func _animate_player(delta: float, ground_speed: float, turn_rate: float) -> void:
+	super._animate_player(delta, ground_speed, turn_rate)
+	if not is_instance_valid(_hand_firearm) or swimming or _ridden_vehicle():
+		if is_instance_valid(_firearm_grip):
+			_firearm_grip.visible = false
+		if is_instance_valid(_view_firearm_rig):
+			_view_firearm_rig.visible = false
+		_aiming = false
+		return
+	_firearm_grip.visible = true
+	if _aiming:
+		character.rotation.y = yaw + PI
+	var view_forward := Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+	var running := _sprint_held() and not _movement_axis().is_zero_approx()
+	character.motion.carry_firearm(_hand_firearm, view_forward, running)
+	if is_instance_valid(_view_firearm_rig):
+		_view_firearm_rig.visible = _first_person_view
+		_view_firearm.position = _view_firearm.position.lerp(
+			GUN_AIM_POSITION if _aiming else GUN_HIP_POSITION, 1.0 - exp(-delta * 15.0))
+		_view_firearm.rotation = _view_firearm.rotation.lerp(
+			Vector3.ZERO if _aiming else GUN_HIP_ROTATION, 1.0 - exp(-delta * 15.0))
+		FirstPersonArms.set_trigger_pressure(_view_arms, 0.48 if _firearm_flash_left > 0.0 else 0.24)
+		FirstPersonArms.set_support_pose(_view_arms, _view_firearm.support, 0.0)
 
 func _loading_visibility_changed() -> void:
 	_alt_pressed = Input.is_physical_key_pressed(KEY_ALT)
@@ -450,7 +527,7 @@ func _input(event: InputEvent) -> void:
 				return
 			KEY_R:
 				if event.pressed and _captured:
-					_recharge_pulse()
+					_reload_firearm()
 					get_viewport().set_input_as_handled()
 				return
 			KEY_H:
@@ -473,17 +550,21 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_apply_mouse_look(_mouse_look.motion_from_event(event))
 		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.pressed:
-		match event.button_index:
-			MOUSE_BUTTON_LEFT:
-				_start_punch()
-				get_viewport().set_input_as_handled()
-			MOUSE_BUTTON_WHEEL_UP:
-				if not _first_person_view:
-					distance = maxf(3.4, distance - 0.42)
-			MOUSE_BUTTON_WHEEL_DOWN:
-				if not _first_person_view:
-					distance = minf(9.2, distance + 0.42)
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_aiming = event.pressed and not _ridden_vehicle() and not swimming
+			get_viewport().set_input_as_handled()
+		elif event.pressed:
+			match event.button_index:
+				MOUSE_BUTTON_LEFT:
+					_fire_weapon()
+					get_viewport().set_input_as_handled()
+				MOUSE_BUTTON_WHEEL_UP:
+					if not _first_person_view:
+						distance = maxf(3.4, distance - 0.42)
+				MOUSE_BUTTON_WHEEL_DOWN:
+					if not _first_person_view:
+						distance = minf(9.2, distance + 0.42)
 	elif not _ridden_vehicle() and not swimming:
 		super._input(event)
 
@@ -499,7 +580,10 @@ func _apply_mouse_look(motion: Vector2) -> void:
 func _set_view_mode(first_person_mode: bool) -> void:
 	_first_person_view = first_person_mode
 	first_person = first_person_mode
+	_aiming = false
 	camera.fov = 72.0 if first_person_mode else 55.0
+	if is_instance_valid(_view_firearm_rig):
+		_view_firearm_rig.visible = first_person_mode
 	if first_person_mode:
 		pitch = clampf(pitch, -1.10, 1.15)
 		character.hide()
@@ -528,6 +612,7 @@ func _sync_pointer() -> void:
 		jump_buffer = 0.0
 		windup_left = 0.0
 		jump_held = false
+		_aiming = false
 
 func _set_menu(open: bool) -> void:
 	_menu.visible = open
@@ -545,14 +630,16 @@ func _physics_process(delta: float) -> void:
 	if _menu.visible and room.mode == Room.Mode.SOLO:
 		return
 	_notice_time = maxf(0.0, _notice_time - delta)
-	_punch_cooldown = maxf(0.0, _punch_cooldown - delta)
 	_safe_time = maxf(0.0, _safe_time - delta)
 	_pulse_cooldown = maxf(0.0, _pulse_cooldown - delta)
+	_tick_firearm(delta)
 	if _pulse_recharge_left > 0.0:
 		_pulse_recharge_left = maxf(0.0, _pulse_recharge_left - delta)
 		if _pulse_recharge_left <= 0.0:
-			_pulse_charge = PULSE_CHARGE_MAX
-			_message("脉冲器已充满")
+			_pulse_charge = mini(_pulse_charge + 1, PULSE_CHARGE_MAX)
+			_pulse_recharge_left = 2.6 if _pulse_charge < PULSE_CHARGE_MAX else 0.0
+			if _pulse_charge == PULSE_CHARGE_MAX:
+				_message("脉冲器已充满")
 	if _interact_requested:
 		_interact_requested = false
 		_interact()
@@ -742,7 +829,6 @@ func _enter_boat(boat: Boat) -> void:
 	character.clear_combat_pose()
 	for mark in contact_marks:
 		mark.hide()
-	_punch_left = 0.0
 	yaw = boat.rotation.y
 	pitch = .29
 	_camera_hold = 0.0
@@ -758,7 +844,6 @@ func _enter_plane(aircraft: Aircraft) -> void:
 	character.hide()
 	for mark in contact_marks:
 		mark.hide()
-	_punch_left = 0.0
 	yaw = aircraft.rotation.y
 	pitch = .12
 	_camera_hold = 0.0
@@ -943,7 +1028,6 @@ func _talk_to_citizen(person: Citizen) -> void:
 func _open_dialogue(person: Citizen) -> void:
 	_dialogue_person = person
 	_dialogue_line_index = 0
-	_punch_left = 0.0
 	character.clear_combat_pose()
 	_dialogue_title.text = person.display_name
 	_dialogue_text.text = person.dialogue[0] if not person.dialogue.is_empty() else "欢迎来到潮汐港。"
@@ -1188,7 +1272,6 @@ func _interact() -> void:
 		character.hide()
 		for mark in contact_marks:
 			mark.hide()
-		_punch_left = 0.0
 		yaw = driving.rotation.y
 		pitch = 0.30
 		_camera_hold = 0.0
@@ -1269,7 +1352,6 @@ func _update_water_state() -> void:
 		cosmetic_earned.emit("oval_teal")
 	player.floor_snap_length = 0.0 if swimming else 0.20
 	if swimming:
-		_punch_left = 0.0
 		jump_buffer = 0.0
 		edge_grace = 0.0
 		windup_left = 0.0
@@ -1291,61 +1373,133 @@ func _swim(delta: float) -> void:
 	stamina_bar.value = stamina
 	_update_camera(delta)
 
-func _start_punch() -> void:
-	if _ridden_vehicle() or swimming or _punch_cooldown > 0.0:
+func _fire_weapon() -> void:
+	if _ridden_vehicle() or swimming or _dialogue_panel.visible or _firearm_reload_left > 0.0:
 		return
-	_punch_cooldown = 0.53
-	_punch_left = 0.17
-	character.rotation.y = yaw + PI
-	character.play_combat_pose("punch")
+	if _firearm_cooldown > 0.0:
+		return
+	if _firearm_rounds <= 0:
+		_message("弹匣已空 · 按 R 换弹")
+		return
+	_firearm_rounds -= 1
+	_firearm_cooldown = 0.13
+	_firearm_flash_left = 0.075
+	if is_instance_valid(_hand_firearm):
+		_hand_firearm.set_flash(true)
+		_hand_firearm.set_cycle(1.0)
+	if is_instance_valid(_view_firearm):
+		_view_firearm.set_flash(true)
+		_view_firearm.set_cycle(1.0)
+	FirstPersonArms.set_trigger_pressure(_view_arms, 1.0)
+	_update_weapon_readout()
+	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	var origin := camera.project_ray_origin(screen_center)
+	var direction := camera.project_ray_normal(screen_center).normalized()
+	var destination := origin + direction * GUN_RANGE
+	var excluded: Array[RID] = [player.get_rid()]
+	var mask := 1 | Car.BODY_LAYER | Boat.BODY_LAYER | Aircraft.BODY_LAYER
+	var query := PhysicsRayQueryParameters3D.create(origin, destination, mask, excluded)
+	var hit := harbor.get_world_3d().direct_space_state.intersect_ray(query)
+	var point: Vector3 = hit.position if not hit.is_empty() else destination
+	_spawn_bullet_tracer(_muzzle_position(), point)
+	var target: Rival = hit.get("collider") as Rival if not hit.is_empty() else null
+	if target and target.take_hit(GUN_DAMAGE, direction):
+		_safe_time = 4.0
+		_show_impact(point, "−%d" % GUN_DAMAGE, GOLD)
+		_message("命中 %s · %d / %d" % [target.display_name, target.health, Rival.MAX_HEALTH])
+
+func _muzzle_position() -> Vector3:
+	var weapon := _view_firearm if _first_person_view and is_instance_valid(_view_firearm) else _hand_firearm
+	if not is_instance_valid(weapon):
+		return camera.global_position
+	var muzzle := weapon.get_node_or_null("Muzzle") as Node3D
+	return muzzle.global_position if muzzle else weapon.global_position
+
+func _spawn_bullet_tracer(from: Vector3, to: Vector3) -> void:
+	var length := from.distance_to(to)
+	if length < 0.08:
+		return
+	if _tracer_material == null:
+		_tracer_material = StandardMaterial3D.new()
+		_tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_tracer_material.albedo_color = Color("ffd596")
+		_tracer_material.emission_enabled = true
+		_tracer_material.emission = Color("ffad48")
+		_tracer_material.emission_energy_multiplier = 2.2
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.003
+	beam.bottom_radius = 0.012
+	beam.height = 1.0
+	beam.radial_segments = 6
+	var tracer := MeshInstance3D.new()
+	tracer.name = "HarborBulletTracer"
+	tracer.mesh = beam
+	tracer.material_override = _tracer_material
+	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	harbor.add_child(tracer)
+	var direction := (to - from).normalized()
+	tracer.global_transform = Transform3D(Basis(Vector3.UP, direction), from.lerp(to, 0.5)).scaled_local(Vector3(1.0, length, 1.0))
+	get_tree().create_timer(0.055).timeout.connect(tracer.queue_free)
+
+func _reload_firearm() -> void:
+	if _ridden_vehicle() or swimming or _firearm_reload_left > 0.0:
+		return
+	if _firearm_rounds >= GUN_MAGAZINE_SIZE or _firearm_reserve <= 0:
+		_message("弹药充足" if _firearm_rounds >= GUN_MAGAZINE_SIZE else "备用弹药已用完")
+		return
+	_firearm_reload_left = GUN_RELOAD_SECONDS
+	_aiming = false
+	_update_weapon_readout()
+	_message("正在更换弹匣")
+
+func _tick_firearm(delta: float) -> void:
+	_firearm_cooldown = maxf(0.0, _firearm_cooldown - delta)
+	if _firearm_flash_left > 0.0:
+		_firearm_flash_left = maxf(0.0, _firearm_flash_left - delta)
+	for weapon: WeaponModel in [_hand_firearm, _view_firearm]:
+		if is_instance_valid(weapon):
+			weapon.set_flash(_firearm_flash_left > 0.0)
+			weapon.set_cycle(_firearm_flash_left / 0.075)
+	if _firearm_reload_left <= 0.0:
+		return
+	_firearm_reload_left = maxf(0.0, _firearm_reload_left - delta)
+	if _firearm_reload_left == 0.0:
+		var needed := GUN_MAGAZINE_SIZE - _firearm_rounds
+		var loaded := mini(needed, _firearm_reserve)
+		_firearm_rounds += loaded
+		_firearm_reserve -= loaded
+		_update_weapon_readout()
+		_message("换弹完成 · %d / %d" % [_firearm_rounds, _firearm_reserve])
+
+func _update_weapon_readout() -> void:
+	if not is_instance_valid(_weapon_readout):
+		return
+	var state := " · 换弹中" if _firearm_reload_left > 0.0 else ""
+	_weapon_readout.text = "卡宾枪  %02d / %03d%s" % [_firearm_rounds, _firearm_reserve, state]
+	_weapon_readout.visible = not _ridden_vehicle() and not swimming
 
 func _process_fight(delta: float) -> void:
 	if _dialogue_panel.visible:
 		return
-	if _punch_left > 0.0:
-		_punch_left -= delta
-		if _punch_left <= 0.0:
-			_land_punch()
 	for rival in rivals:
 		if rival.tick(delta, player, not _ridden_vehicle() and not swimming):
 			_apply_player_injury(15.0, 4.0)
 			if health <= 0.0:
 				break
 
-func _land_punch() -> void:
-	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
-	var target: Rival
-	var reach := PUNCH_REACH
-	for rival in rivals:
-		var difference := rival.position - player.position
-		var flat := Vector3(difference.x, 0, difference.z)
-		if rival.health <= 0 or absf(difference.y) > 0.92 or flat.length() > reach or flat.normalized().dot(forward) < 0.63:
-			continue
-		if _route_clear(player.position + Vector3.UP * 1.1, rival.position + Vector3.UP * 1.1, [player.get_rid(), rival.get_rid()]):
-			target = rival
-			reach = flat.length()
-	if target and target.take_hit(20, (target.position - player.position).normalized()):
-		_safe_time = 4.0
-		_show_impact(target.position, "−20", GOLD)
-		if target.health == 0:
-			_message("切磋获胜 · %s稍后重新上场" % target.display_name)
-		else:
-			_message("%s  ·  %d / %d" % [target.display_name, target.health, Rival.MAX_HEALTH])
-
 func _fire_pulse() -> void:
 	if _ridden_vehicle() or swimming:
 		_message("请先下车并站在岸上使用脉冲器")
 		return
-	if _pulse_recharge_left > 0.0:
-		_message("脉冲器正在充能")
-		return
 	if _pulse_cooldown > 0.0:
 		return
 	if _pulse_charge <= 0:
-		_message("脉冲能量耗尽 · 按 R 充能")
+		_message("脉冲能量耗尽 · 正在自动恢复")
 		return
 	_pulse_charge -= 1
 	_pulse_cooldown = 0.24
+	if _pulse_recharge_left <= 0.0:
+		_pulse_recharge_left = 2.6
 	var screen_center := get_viewport().get_visible_rect().size * 0.5
 	var origin := camera.project_ray_origin(screen_center)
 	var direction := camera.project_ray_normal(screen_center).normalized()
@@ -1384,18 +1538,6 @@ func _pulse_assist_target(origin: Vector3, direction: Vector3) -> Rival:
 func _on_pulse_rival_hit(target: Rival, point: Vector3) -> void:
 	if is_instance_valid(target):
 		_show_impact(point, "脉冲命中", MINT)
-
-func _recharge_pulse() -> void:
-	if _ridden_vehicle() or swimming:
-		_message("请先下车并站在岸上充能")
-		return
-	if _pulse_recharge_left > 0.0:
-		return
-	if _pulse_charge >= PULSE_CHARGE_MAX:
-		_message("脉冲器能量充足")
-		return
-	_pulse_recharge_left = 1.45
-	_message("脉冲器充能中")
 
 func _honk() -> void:
 	if not driving:
@@ -1492,7 +1634,6 @@ func _update_room() -> void:
 	player.collision_mask = 0
 	swimming = false
 	character.clear_combat_pose()
-	_punch_left = 0.0
 	for mark in contact_marks:
 		mark.hide()
 	yaw = vehicle.rotation.y
@@ -1568,7 +1709,6 @@ func _recover_player() -> void:
 	player.position = World.SPAWN + Vector3.UP * 0.2
 	player.velocity = Vector3.ZERO
 	character.clear_combat_pose()
-	_punch_left = 0.0
 	_message("你已在海滨街道休整")
 
 func _recover_from_stuck() -> void:
@@ -1718,6 +1858,8 @@ func _leave_hotel() -> void:
 
 func _update_camera(delta: float) -> void:
 	var vehicle := _ridden_vehicle()
+	var wanted_fov := (52.0 if _aiming else 72.0) if _first_person_view else (40.0 if _aiming else 55.0)
+	camera.fov = lerpf(camera.fov, wanted_fov, 1.0 - exp(-delta * 12.0))
 	if _first_person_view:
 		if vehicle:
 			var forward := -vehicle.global_basis.z
@@ -1916,6 +2058,7 @@ func _refresh_readout() -> void:
 	_credits_label.text = "港币 %s" % str(progress.credits)
 	_activity_label.text = activities.status(self)
 	_activity_label.visible = not _activity_label.text.is_empty()
+	_update_weapon_readout()
 	if _passenger:
 		var condition_label := "船体" if _passenger is Boat else ("机体" if _passenger is Aircraft else "车况")
 		_status.text = "同乘 · 副座 · %s %d%%" % [condition_label, roundi(_vehicle_condition(_passenger))]
@@ -1948,7 +2091,7 @@ func _refresh_readout() -> void:
 	elif swimming:
 		control_help = "WASD 游泳  ·  鼠标 转视角  ·  T 返回安全点\n朝浅水区游即可上岸"
 	elif not _passenger:
-		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\nE 上下载具  ·  F 与居民交谈  ·  T 脱困\nQ 脉冲 %d/%d  ·  R 充能  ·  Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
+		control_help = "WASD 移动  ·  Shift 奔跑  ·  空格 跳跃\n左键射击  ·  按住右键瞄准  ·  R 换弹\nE 上下载具  ·  F 与居民交谈  ·  T 脱困\nQ 脉冲 %d/%d（自动恢复）· Alt 显示鼠标" % [_pulse_charge, PULSE_CHARGE_MAX]
 		if _available_damaged_vehicle():
 			var damaged := _available_damaged_vehicle()
 			var service_price := ceili((100.0 - clampf(_vehicle_condition(damaged), 0.0, 100.0)) * 1.25)
@@ -2168,8 +2311,9 @@ func _hud() -> void:
 	_controls = label("", 14, IVORY)
 	_controls.add_theme_constant_override("line_spacing", 6)
 	keys.add_child(_controls)
-	keys.add_child(label("M 地图   E 载具   F 对话   Q/R 脉冲", 12, FADED))
-	keys.add_child(label("G 活动/维修   H 鸣笛   V 视角   F6 同游   Esc 菜单", 12, FADED))
+	keys.add_child(label("左键射击   右键瞄准   R 换弹   Q 脉冲", 12, FADED))
+	keys.add_child(label("M 地图   E 载具   F 对话   G 活动   H 鸣笛", 12, FADED))
+	keys.add_child(label("V 视角   F6 同游   Esc 菜单", 12, FADED))
 	_place(_card(keys), Control.PRESET_BOTTOM_LEFT, Vector2(24, -120), Vector2(338, 0))
 
 	var player_panel := VBoxContainer.new()
@@ -2177,6 +2321,9 @@ func _hud() -> void:
 	var nickname := label(str(character_data.get("name", "旅人")), 14, FADED)
 	nickname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	player_panel.add_child(nickname)
+	_weapon_readout = label("", 13, GOLD)
+	_weapon_readout.name = "HarborWeaponAmmunition"
+	player_panel.add_child(_weapon_readout)
 	_status = label("", 25, IVORY)
 	player_panel.add_child(_status)
 	_meters = VBoxContainer.new()

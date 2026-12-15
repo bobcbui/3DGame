@@ -1453,6 +1453,7 @@ func carry_firearm(model: Node3D, view_forward: Vector3, sprint: bool) -> void:
 	model.transform = hand_pose.affine_inverse() * firearm_pose
 	left.grip = 0.85
 	_pose_relaxed_fingers(left)
+	_pose_weapon_fingers(right)
 
 func _firearm_hand_basis(x_axis: Vector3, back_of_hand: Vector3) -> Basis:
 	var x := x_axis.normalized()
