@@ -880,6 +880,16 @@ func _dock_for(boat: Boat, walker := Vector3.INF, walking_reach := 0.0) -> Vecto
 		if distance < nearest and (not walker.is_finite() or walker.distance_to(row.landing) < walking_reach):
 			nearest = distance
 			landing = row.landing
+	for row: Dictionary in World.Map.MACRO_BOAT_SPOTS:
+		var distance: float = World.Map.xz(boat.position).distance_to(row.point)
+		if distance >= nearest:
+			continue
+		var shore: Vector2 = row.landing
+		var shore_position := Vector3(shore.x, World.Map.ground(shore) + .06, shore.y)
+		if walker.is_finite() and walker.distance_to(shore_position) >= walking_reach:
+			continue
+		nearest = distance
+		landing = shore_position
 	return landing
 
 func _enter_boat(boat: Boat) -> void:

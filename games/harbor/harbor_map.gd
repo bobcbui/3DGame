@@ -129,10 +129,19 @@ const MACRO_ROUTES := [
 	[Vector2(-9500,14000),Vector2(-8100,9300),Vector2(-5800,4300),Vector2(-2900,900),Vector2(0,-30)],
 ]
 const MACRO_BOAT_SPOTS := [
-	{"name":"Tidefin_WestCape", "point":Vector2(-38200,-2500), "heading":PI * .5},
-	{"name":"Tidefin_EastCape", "point":Vector2(19150,-2500), "heading":-PI * .5},
-	{"name":"Tidefin_NorthCape", "point":Vector2(-9500,-21000), "heading":0.0},
-	{"name":"Tidefin_SouthCape", "point":Vector2(-9500,17150), "heading":PI},
+	{"name":"Tidefin_WestCape", "point":Vector2(-38290,-3000), "heading":-PI * .5, "landing":Vector2(-38165,-3000)},
+	{"name":"Tidefin_EastCape", "point":Vector2(19150,-2500), "heading":PI * .5, "landing":Vector2(17150,-3175)},
+	{"name":"Tidefin_NorthCape", "point":Vector2(-9500,-21000), "heading":PI, "landing":Vector2(-9500,-20825)},
+	{"name":"Tidefin_SouthCape", "point":Vector2(-9500,17150), "heading":0.0, "landing":Vector2(-9650,16225)},
+]
+const CORE_WATERWAYS := [
+	[Vector2(29.5,42.5), Vector2(29.5,53.0)], [Vector2(29.5,53.0), Vector2(34,61)],
+	[Vector2(34,61), Vector2(42,81)], [Vector2(42,81), Vector2(43,93)], [Vector2(43,93), Vector2(44,101)],
+	[Vector2(34,61), Vector2(56,57)], [Vector2(56,57), Vector2(81,58)], [Vector2(81,58), Vector2(112,55)],
+	[Vector2(56,57), Vector2(42,81)], [Vector2(34,61), Vector2(-82,78)], [Vector2(-82,78), Vector2(-143,66)],
+	[Vector2(-143,66), Vector2(-174,55)], [Vector2(-174,55), Vector2(-187,45)],
+	[Vector2(44,101), Vector2(34,112)], [Vector2(34,112), Vector2(35,148)], [Vector2(35,148), Vector2(96,184)],
+	[Vector2(96,184), Vector2(157,168)], [Vector2(157,168), Vector2(178,145)], [Vector2(178,145), Vector2(192,130)],
 ]
 static var _chart: ImageTexture
 static var _depth_texture: ImageTexture
@@ -181,9 +190,19 @@ static func sample(point: Vector2) -> float:
 	var core := _core_sample(point)
 	# The legacy harbour chart marks open water outside its authored districts.
 	# Do not blend that water through the centre of the new continuous island.
-	var weight := (1.0 - smoothstep(CORE_BLEND_START, CORE_BLEND_END, distance)) \
-		* smoothstep(WATER_LEVEL - .04, WATER_LEVEL + .42, core)
+	var core_falloff := 1.0 - smoothstep(CORE_BLEND_START, CORE_BLEND_END, distance)
+	var weight := core_falloff * smoothstep(WATER_LEVEL - .04, WATER_LEVEL + .42, core)
+	var channel_weight := _core_waterway_weight(point) * core_falloff \
+		* (1.0 - smoothstep(WATER_LEVEL - .3, WATER_LEVEL + 1.0, core))
+	weight = maxf(weight, channel_weight)
 	return lerpf(wide, core, weight)
+
+static func _core_waterway_weight(point: Vector2) -> float:
+	var nearest := INF
+	for channel: Array in CORE_WATERWAYS:
+		var closest := Geometry2D.get_closest_point_to_segment(point, channel[0], channel[1])
+		nearest = minf(nearest, point.distance_to(closest))
+	return 1.0 - smoothstep(14.0, 38.0, nearest)
 
 static func _core_sample(point: Vector2) -> float:
 	var west := smoothstep(74.0, 172.0, -point.x)
