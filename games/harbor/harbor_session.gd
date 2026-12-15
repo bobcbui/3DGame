@@ -129,6 +129,7 @@ var _window_focused := true
 var _first_person_view := false
 var _inside_hotel := false
 var _hotel_transition := false
+var _inside_room_id := ""
 
 func _prepare_session() -> void:
 	progress = Progress.new(profile_path)
@@ -1204,6 +1205,16 @@ func _interact() -> void:
 		if candidate:
 			room.interact(String(candidate.name))
 		return
+	if not _inside_room_id.is_empty():
+		if _near_room_door():
+			_leave_building_room()
+		else:
+			_message("走到入口按 E 离开室内")
+		return
+	var room_entry := _available_room_entry()
+	if not room_entry.is_empty():
+		_enter_building_room(room_entry)
+		return
 	if _inside_hotel:
 		if _near_hotel_door():
 			_leave_hotel()
@@ -1818,6 +1829,75 @@ func _near_hotel_door() -> bool:
 		return false
 	return Vector2(player.position.x - 27.0, player.position.z + 105.0).length() <= 4.0
 
+func _available_room_entry() -> Dictionary:
+	if room.mode != Room.Mode.SOLO or not _inside_room_id.is_empty() or _ridden_vehicle() or swimming:
+		return {}
+	var best: Dictionary = {}
+	var distance := 4.6
+	for entry: Dictionary in harbor.room_entries:
+		var outside: Vector3 = entry.outside
+		var gap := Vector2(player.position.x - outside.x, player.position.z - outside.z).length()
+		if gap < distance and absf(player.position.y - outside.y) < 2.3:
+			distance = gap
+			best = entry
+	return best
+
+func _room_entry_by_id(id: String) -> Dictionary:
+	for entry: Dictionary in harbor.room_entries:
+		if entry.id == id:
+			return entry
+	return {}
+
+func _near_room_door() -> bool:
+	var entry := _room_entry_by_id(_inside_room_id) if not _inside_room_id.is_empty() else _available_room_entry()
+	if entry.is_empty():
+		return false
+	var point: Vector3 = entry.inside if not _inside_room_id.is_empty() else entry.outside
+	return Vector2(player.position.x - point.x, player.position.z - point.z).length() <= 4.6
+
+func _enter_building_room(entry: Dictionary) -> void:
+	if _hotel_transition or entry.is_empty():
+		return
+	_hotel_transition = true
+	var id := String(entry.id)
+	harbor.set_room_door_open(id, true)
+	await get_tree().create_timer(.34).timeout
+	if not is_inside_tree():
+		return
+	_inside_room_id = id
+	_room_landing(entry.inside)
+	yaw = PI
+	character.rotation.y = yaw
+	_message("已进入%s · E 返回街区" % String(entry.title))
+	await get_tree().create_timer(.48).timeout
+	if is_instance_valid(harbor):
+		harbor.set_room_door_open(id, false)
+	_hotel_transition = false
+
+func _leave_building_room() -> void:
+	if _hotel_transition:
+		return
+	var entry := _room_entry_by_id(_inside_room_id)
+	if entry.is_empty():
+		_inside_room_id = ""
+		_room_landing(World.Map.safe_position(World.Map.nearest_safe(player.position)))
+		return
+	_hotel_transition = true
+	var id := _inside_room_id
+	harbor.set_room_door_open(id, true)
+	await get_tree().create_timer(.34).timeout
+	if not is_inside_tree():
+		return
+	_inside_room_id = ""
+	_room_landing(entry.exit)
+	yaw = 0.0
+	character.rotation.y = yaw
+	_message("已离开%s" % String(entry.title))
+	await get_tree().create_timer(.48).timeout
+	if is_instance_valid(harbor):
+		harbor.set_room_door_open(id, false)
+	_hotel_transition = false
+
 func _enter_hotel() -> void:
 	if _hotel_transition or _ridden_vehicle() or swimming:
 		return
@@ -2164,6 +2244,15 @@ func _refresh_readout() -> void:
 	elif _near_hotel_door():
 		key = "E"
 		prompt = "进入潮汐大酒店"
+	elif room.mode == Room.Mode.SOLO and not _inside_room_id.is_empty():
+		key = "E" if _near_room_door() else ""
+		var entry := _room_entry_by_id(_inside_room_id)
+		prompt = "离开%s" % String(entry.get("title", "室内")) if not key.is_empty() else ""
+	elif room.mode == Room.Mode.SOLO:
+		var entry := _available_room_entry()
+		if not entry.is_empty():
+			key = "E"
+			prompt = "进入%s" % String(entry.title)
 	_action_key.text = key
 	_hint.text = prompt
 	_prompt_panel.visible = not prompt.is_empty() and not _dialogue_panel.visible

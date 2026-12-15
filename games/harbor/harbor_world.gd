@@ -57,12 +57,15 @@ var _lighthouse_beam: SpotLight3D
 var _lighthouse_glow: OmniLight3D
 var _lighthouse_lens_material: StandardMaterial3D
 var _hotel_door_pivots: Array[Node3D] = []
+var _room_door_pivots: Dictionary[String, Array] = {}
+var _room_lights: Dictionary[String, OmniLight3D] = {}
 var _clock_minutes := 15.0 * 60.0 + 35.0
 var _night_factor := 0.0
 var _is_raining := false
 var _lighthouse_phase := 0.0
 
 var buildings: Array[Rect2] = []
+var room_entries: Array[Dictionary] = []
 
 func prepare_ground() -> void:
 	name = "HarborWaterfront"
@@ -256,8 +259,8 @@ func build_districts() -> void:
 	_building(Vector2(36, -44), Vector3(12, 25, 13), Color("#a9968d"), 8)
 	_building(Vector2(63, -43), Vector3(15, 16, 18), Color("#8b9e9a"), 5)
 	_building(Vector2(56.4, -9), Vector3(8.2, 10, 11), Color("#d3ae7f"), 3)
-	_building(Vector2(25, -3), Vector3(20, 8, 12), Color("#d2b09b"), 2)
-	_building(Vector2(-42, -3), Vector3(12, 8, 13), Color("#e1bb93"), 2)
+	_building(Vector2(25, -3), Vector3(20, 8, 12), Color("#d2b09b"), 2, "夜航咖啡")
+	_building(Vector2(-42, -3), Vector3(12, 8, 13), Color("#e1bb93"), 2, "港湾车库")
 	_sign("夜航咖啡", Vector3(24, 3.3, 3.09), 43, Color("#f5d6a1"))
 	_sign("港湾车库", Vector3(-42, 3.3, 3.59), 44, Color("#d5efe0"))
 	_sign("潮汐港", Vector3(14.4, 3.3, 19.05), 49, Color("#fbdf9d"))
@@ -647,17 +650,17 @@ func _build_bridge() -> void:
 
 func _outer_districts() -> void:
 	for detail: Array in [
-		[Vector2(-26,-81),Vector3(16,21,20),Color("c7ac8a"),6],
-		[Vector2(23,-78),Vector3(16,26,19),Color("91a9aa"),8],
-		[Vector2(-20,-118),Vector3(17,17,20),Color("c38978"),5],
-		[Vector2(-98,-44),Vector3(18,9,12),Color("e0bc9a"),3],
-		[Vector2(-151,-39),Vector3(20,11,13),Color("9ab4ab"),3],
-		[Vector2(-170,-3),Vector3(13,8,12),Color("d9a890"),2],
-		[Vector2(107,132),Vector3(12,8,11),Color("ccaa93"),2],
-		[Vector2(91,125),Vector3(10,7,9),Color("94b3a8"),2],
-		[Vector2(88,137),Vector3(9,6,10),Color("d9b994"),2],
+		[Vector2(-26,-81),Vector3(16,21,20),Color("c7ac8a"),6,"海滨急救站"],
+		[Vector2(23,-78),Vector3(16,26,19),Color("91a9aa"),8,"潮汐公寓"],
+		[Vector2(-20,-118),Vector3(17,17,20),Color("c38978"),5,"滨海旅店"],
+		[Vector2(-98,-44),Vector3(18,9,12),Color("e0bc9a"),3,"金沙湾商铺"],
+		[Vector2(-151,-39),Vector3(20,11,13),Color("9ab4ab"),3,"海岸茶屋"],
+		[Vector2(-170,-3),Vector3(13,8,12),Color("d9a890"),2,"货港补给店"],
+		[Vector2(107,132),Vector3(12,8,11),Color("ccaa93"),2,"渔村食堂"],
+		[Vector2(91,125),Vector3(10,7,9),Color("94b3a8"),2,"渔具铺"],
+		[Vector2(88,137),Vector3(9,6,10),Color("d9b994"),2,"海岛民居"],
 	]:
-		_building(detail[0],detail[1],detail[2],detail[3])
+		_building(detail[0],detail[1],detail[2],detail[3],String(detail[4]))
 	_sign("海滨急救站", Vector3(-26, Map.ground(Vector2(-26,-69)) + 3.4, -69.0), 34, Color("#e8d7b3"))
 	_art_deco_hotel()
 	for point: Vector2 in [Vector2(-158,13),Vector2(-143,11),Vector2(-117,13),Vector2(-102,16),
@@ -817,7 +820,7 @@ func set_hotel_door_open(open: bool) -> void:
 func _port_azure() -> void:
 	# A compact working harbor district: freight yard, warehouse, crane and a walkable sea pier.
 	var warehouse_ground := Map.ground(Vector2(-199, -16))
-	_building(Vector2(-199, -16), Vector3(13, 10, 18), Color("9ba7a1"), 1)
+	_building(Vector2(-199, -16), Vector3(13, 10, 18), Color("9ba7a1"), 1, "碧湾货运仓库")
 	for warehouse_door_z in [-21.0, -12.0]:
 		_box(Vector3(-192.37, warehouse_ground + 2.45, warehouse_door_z), Vector3(.12, 4.1, 3.35), Color("5c6866"))
 		_box(Vector3(-192.26, warehouse_ground + 2.50, warehouse_door_z), Vector3(.08, 3.72, 2.94), Color("bdc2b5"))
@@ -1001,12 +1004,28 @@ func _plaza() -> void:
 		_box(Vector3(x, 1.1, -6.5), Vector3(0.09, 2.2, 0.09), DARK)
 		_night_fixture(Vector3(x, 1.79, -6.38), Vector3(.18, .23, .14))
 
-func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> void:
+func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int, title := "临海住家") -> void:
 	var footprint := Vector2(dimension.x, dimension.z)
 	buildings.append(Rect2(point - footprint * 0.5, footprint))
 	var height := dimension.y
+	var width := dimension.x
+	var depth := dimension.z
+	var wall := 0.48
+	var doorway := 2.4
 	var origin := Vector3(point.x, Map.ground(point), point.y)
-	_box(origin + Vector3.UP * height * 0.5, dimension, tint, 0.0, true)
+	# Keep an actual walkable room behind every street entrance. Build the
+	# exterior as collidable wall sections around a door-sized opening.
+	_box(origin + Vector3(0, .12, 0), Vector3(width - wall, .24, depth - wall), tint.lightened(.22), 0.0, true)
+	_box(origin + Vector3(0, height * .5, -depth * .5 + wall * .5), Vector3(width, height, wall), tint, 0.0, true)
+	for side: float in [-1.0, 1.0]:
+		_box(origin + Vector3(side * (width * .5 - wall * .5), height * .5, 0), Vector3(wall, height, depth), tint, 0.0, true)
+	var front_z := depth * .5 - wall * .5
+	var side_width := (width - doorway) * .5
+	for side: float in [-1.0, 1.0]:
+		_box(origin + Vector3(side * (doorway * .5 + side_width * .5), height * .5, front_z),
+			Vector3(side_width, height, wall), tint, 0.0, true)
+	if height > 2.42:
+		_box(origin + Vector3(0, (height + 2.42) * .5, front_z), Vector3(doorway, height - 2.42, wall), tint, 0.0, true)
 	_box(origin + Vector3.UP * (height + 0.05), Vector3(dimension.x + 0.46, 0.25, dimension.z + 0.46), tint.lightened(0.18))
 	_box(origin + Vector3.UP * (height + 0.34), Vector3(dimension.x * 0.86, 0.25, dimension.z * 0.86), DARK)
 	_box(origin + Vector3(dimension.x * 0.19, height + 0.70, -dimension.z * 0.18), Vector3(2.95, 1.1, 2.04), tint.darkened(0.16))
@@ -1015,12 +1034,113 @@ func _building(point: Vector2, dimension: Vector3, tint: Color, floors: int) -> 
 		var level := (floor_number + 0.66) * (height / floors)
 		_facade(origin, dimension.x, dimension.z, level, 0.0, floor_number)
 		_facade(origin, dimension.z, dimension.x, level, PI * 0.5, floor_number)
-	_box(origin + Vector3(0, 1.12, dimension.z * 0.5 + 0.034), Vector3(2.4, 2.23, 0.09), DARK)
+	_add_room_door(origin, width, depth, doorway, 2.42)
 	_box(origin + Vector3(0, 2.49, dimension.z * 0.5 + 0.71), Vector3(3.65, 0.17, 1.48), TEAL)
 	_night_fixture(origin + Vector3(0, 2.35, dimension.z * .5 + 1.11), Vector3(.94, .11, .18))
+	_sign(title, origin + Vector3(0, 3.18, depth * .5 + .10), 14, Color("#f5e4c7"))
 	for side in [-1.0, 1.0]:
 		_box(origin + Vector3(side * (dimension.x * 0.5 - 0.35), 0.20, dimension.z * 0.5 + 0.46),
 			Vector3(0.64, 0.40, 0.85), DARK)
+	_room_furnishings(origin, width, height, depth, tint, title)
+	var id := "harbor_room_%02d" % room_entries.size()
+	var outside := Vector3(point.x, Map.road_height(Vector2(point.x, point.y + depth * .5 + 2.25)) + .06, point.y + depth * .5 + 2.25)
+	var inside := Vector3(point.x, origin.y + .25, point.y + depth * .5 - 3.0)
+	room_entries.append({"id":id, "title":title, "outside":outside, "inside":inside,
+		"exit":outside, "center":Vector3(point.x, origin.y, point.y), "ground":origin.y})
+	_build_room_door_leaves(id, origin, doorway, 2.42, depth * .5 + .035)
+
+func _room_furnishings(origin: Vector3, width: float, height: float, depth: float, tint: Color, title: String) -> void:
+	var room_light := OmniLight3D.new()
+	room_light.name = "RoomLight_" + title
+	room_light.light_color = Color("ffe3ba")
+	room_light.light_energy = 0.85
+	room_light.omni_range = 8.2
+	room_light.shadow_enabled = false
+	room_light.position = origin + Vector3(0, minf(height - .45, 3.2), 0)
+	room_light.hide()
+	add_child(room_light)
+	var counter_width := minf(4.6, width * .52)
+	var counter_z := -depth * .20
+	_box(origin + Vector3(0, .78, counter_z), Vector3(counter_width, 1.32, .78), tint.darkened(.32), 0.0, true)
+	_box(origin + Vector3(0, 1.48, counter_z), Vector3(counter_width + .12, .12, .88), Color("#d7c4a4"))
+	for side in [-1.0, 1.0]:
+		var shelf_x := side * (width * .5 - .75)
+		_box(origin + Vector3(shelf_x, 1.3, -depth * .12), Vector3(.22, 2.3, depth * .50), tint.darkened(.26), 0.0, true)
+		for level in [0.58, 1.2, 1.82]:
+			_box(origin + Vector3(shelf_x - side * .16, level, -depth * .12), Vector3(.34, .075, depth * .45), Color("#c2a47d"))
+	for x in [-.8, 0.0, .8]:
+		_box(origin + Vector3(x, 1.68, 1.05), Vector3(.24, .24, .24), Color("#dcb979"))
+	var light_fixture := OmniLight3D.new()
+	light_fixture.name = "ShopCounterGlow_" + title
+	light_fixture.light_color = Color("ffd6a2")
+	light_fixture.light_energy = .42
+	light_fixture.omni_range = 4.5
+	light_fixture.shadow_enabled = false
+	light_fixture.position = origin + Vector3(0, 2.25, .2)
+	light_fixture.hide()
+	add_child(light_fixture)
+	_room_lights["harbor_room_%02d" % room_entries.size()] = room_light
+	_room_lights["harbor_room_%02d_counter" % room_entries.size()] = light_fixture
+
+func _add_room_door(origin: Vector3, width: float, depth: float, doorway: float, door_height: float) -> void:
+	for side: float in [-1.0, 1.0]:
+		_box(origin + Vector3(side * (doorway * .5 + .20), door_height * .5, depth * .5 + .08),
+			Vector3(.28, door_height + .28, .32), Color("#d5c2a2"), 0.0, true)
+	_box(origin + Vector3(0, door_height + .12, depth * .5 + .08), Vector3(doorway + .68, .28, .32), Color("#d5c2a2"), 0.0, true)
+
+func _build_room_door_leaves(id: String, origin: Vector3, width: float, height: float, front_z: float) -> void:
+	var pivots: Array[Node3D] = []
+	for side: float in [-1.0, 1.0]:
+		var pivot := Node3D.new()
+		pivot.name = "DoorPivot_" + id
+		pivot.position = origin + Vector3(side * width * .5, height * .5, front_z)
+		add_child(pivot)
+		var leaf := MeshInstance3D.new()
+		var panel := BoxMesh.new()
+		panel.size = Vector3(width * .5, height, .14)
+		leaf.mesh = panel
+		leaf.position.x = -side * width * .25
+		leaf.material_override = _material(Color("#775543"))
+		pivot.add_child(leaf)
+		var inset := MeshInstance3D.new()
+		var inset_mesh := BoxMesh.new()
+		inset_mesh.size = Vector3(width * .30, height * .66, .035)
+		inset.mesh = inset_mesh
+		inset.position = leaf.position + Vector3(0, 0, -.082)
+		inset.material_override = _material(Color("#aa8060"))
+		pivot.add_child(inset)
+		var handle := MeshInstance3D.new()
+		var knob := SphereMesh.new()
+		knob.radius = .055
+		knob.height = .11
+		handle.mesh = knob
+		handle.position = Vector3(-side * .11, 0, -.11)
+		handle.material_override = _material(Color("#e0bd72"))
+		pivot.add_child(handle)
+		var body := StaticBody3D.new()
+		body.position = leaf.position
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = panel.size
+		collision.shape = shape
+		body.add_child(collision)
+		pivot.add_child(body)
+		pivots.append(pivot)
+	_room_door_pivots[id] = pivots
+
+func set_room_door_open(id: String, open: bool) -> void:
+	var pivots: Array = _room_door_pivots.get(id, [])
+	for index in pivots.size():
+		var pivot := pivots[index] as Node3D
+		if not is_instance_valid(pivot):
+			continue
+		var side := -1.0 if index == 0 else 1.0
+		var target := -side * 1.28 if open else 0.0
+		var tween := create_tween()
+		tween.tween_property(pivot, "rotation:y", target, .34).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for key: String in [id, id + "_counter"]:
+		if _room_lights.has(key):
+			_room_lights[key].visible = open
 
 func _facade(origin: Vector3, width: float, depth: float, level: float, angle: float, floor_number: int) -> void:
 	var count := maxi(3, floori(width / 2.15))
