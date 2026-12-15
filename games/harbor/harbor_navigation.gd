@@ -17,16 +17,22 @@ const SEA_LINKS := [["harbor","harbor_exit"], ["harbor_exit","bay_marker"], ["ba
 	["island","island_west"], ["island_west","island_southwest"], ["island_southwest","south_channel"],
 	["south_channel","island_southeast"], ["island_southeast","east_channel"], ["east_channel","east_channel_buoy"]]
 const SNAP_ID := 1000
+const MACRO_START_ID := 1000
+const MACRO_FINISH_ID := 1001
 
 var target := ""
 var _road_graph := AStar2D.new()
 var _sea_graph := AStar2D.new()
+var _macro_graph := AStar2D.new()
 var _road_ids := {}
 var _sea_ids := {}
+var _macro_ids := {}
+var _macro_edges: Array[Dictionary] = []
 
 func _init() -> void:
 	_build(_road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS)
 	_build(_sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS)
+	_build_macro_roads()
 
 func choose(point: Vector2) -> String:
 	var gap := INF
@@ -82,12 +88,75 @@ func path(from: Vector2, afloat: bool, airborne := false) -> PackedVector2Array:
 					nearest = shore
 					gap = distance
 			return PackedVector2Array([from, nearest.point, site.point])
-		return PackedVector2Array([from, site.point])
+		return _macro_route(from, site.point)
 	if not afloat and site.get("footpath", false):
 		return _footpath(from, site.point)
 	if afloat:
 		return _route(from, _sea_graph, _sea_ids, SEA_POINTS, SEA_LINKS, site.dock, true)
 	return _route(from, _road_graph, _road_ids, Map.JUNCTIONS, Map.ROADS, site.road, false)
+
+func _build_macro_roads() -> void:
+	for route: Array in Map.MACRO_ROUTES:
+		for i in route.size() - 1:
+			var a: Vector2 = route[i]
+			var b: Vector2 = route[i + 1]
+			var a_id := _macro_node(a)
+			var b_id := _macro_node(b)
+			if not _macro_graph.are_points_connected(a_id, b_id):
+				_macro_graph.connect_points(a_id, b_id)
+			_macro_edges.append({"a": a, "b": b, "a_id": a_id, "b_id": b_id})
+
+func _macro_node(point: Vector2) -> int:
+	if _macro_ids.has(point):
+		return int(_macro_ids[point])
+	var id := _macro_graph.get_available_point_id()
+	_macro_ids[point] = id
+	_macro_graph.add_point(id, point)
+	return id
+
+func _macro_route(from: Vector2, destination: Vector2) -> PackedVector2Array:
+	var start := _nearest_macro_edge(from)
+	var finish := _nearest_macro_edge(destination)
+	if start.is_empty() or finish.is_empty():
+		return PackedVector2Array([from, destination])
+	var route := PackedVector2Array([from])
+	var start_point: Vector2 = start.point
+	var finish_point: Vector2 = finish.point
+	if from.distance_squared_to(start_point) > .01:
+		route.append(start_point)
+	if start.a_id == finish.a_id and start.b_id == finish.b_id:
+		if finish_point.distance_squared_to(start_point) > .01:
+			route.append(finish_point)
+	else:
+		_macro_graph.add_point(MACRO_START_ID, start_point)
+		_macro_graph.add_point(MACRO_FINISH_ID, finish_point)
+		_macro_graph.connect_points(MACRO_START_ID, start.a_id)
+		_macro_graph.connect_points(MACRO_START_ID, start.b_id)
+		_macro_graph.connect_points(MACRO_FINISH_ID, finish.a_id)
+		_macro_graph.connect_points(MACRO_FINISH_ID, finish.b_id)
+		var graph_path := _macro_graph.get_point_path(MACRO_START_ID, MACRO_FINISH_ID)
+		_macro_graph.remove_point(MACRO_FINISH_ID)
+		_macro_graph.remove_point(MACRO_START_ID)
+		for i in range(1, graph_path.size() - 1):
+			var point: Vector2 = graph_path[i]
+			if route[-1].distance_squared_to(point) > .01:
+				route.append(point)
+		if route[-1].distance_squared_to(finish_point) > .01:
+			route.append(finish_point)
+	if route[-1].distance_squared_to(destination) > .01:
+		route.append(destination)
+	return route
+
+func _nearest_macro_edge(point: Vector2) -> Dictionary:
+	var best := {}
+	var gap := INF
+	for edge: Dictionary in _macro_edges:
+		var closest := Geometry2D.get_closest_point_to_segment(point, edge.a, edge.b)
+		var distance := point.distance_squared_to(closest)
+		if distance < gap:
+			gap = distance
+			best = {"point": closest, "a_id": edge.a_id, "b_id": edge.b_id}
+	return best
 
 func _footpath(from: Vector2, destination: Vector2) -> PackedVector2Array:
 	var closest_index := 0

@@ -2390,7 +2390,7 @@ func _update_route(point: Vector2) -> void:
 		var length := 0.0
 		for i in range(1, line.size()):
 			length += line[i - 1].distance_to(line[i])
-		var route_kind := "航" if air else ("快艇" if water else ("岛上直达" if site.get("open_world", false) else "公路"))
+		var route_kind := "航" if air else ("快艇" if water else ("岛上公路" if site.get("open_world", false) else "公路"))
 		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, route_kind, roundi(length)]
 		if progress.best.has(navigation.target):
 			_route_label.text += " · 最佳 %.2f 秒" % (float(progress.best[navigation.target]) / 1000.0)
