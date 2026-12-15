@@ -78,6 +78,7 @@ var buildings: Array[Rect2] = []
 var room_entries: Array[Dictionary] = []
 
 signal terrain_progress(progress: float)
+signal district_progress(progress: float)
 
 func prepare_ground() -> void:
 	name = "HarborWaterfront"
@@ -289,9 +290,13 @@ static func ground_height(z: float, x := 0.0) -> float:
 	return Map.ground(Vector2(x, z))
 
 func build_districts() -> void:
+	district_progress.emit(0.0)
+	await get_tree().process_frame
 	_streets()
 	_plaza()
 	_streetcar_stop()
+	district_progress.emit(0.06)
+	await get_tree().process_frame
 	_building(Vector2(-19, -38), Vector3(16, 16, 19), Color("#b38368"), 5)
 	_building(Vector2(-37, -47), Vector3(15, 11, 12), Color("#e5ba88"), 3)
 	_building(Vector2(-67, -9), Vector3(17, 13, 18), Color("#ad8f89"), 4)
@@ -315,17 +320,30 @@ func build_districts() -> void:
 	_bench(Vector3(-27, 0, 5.5))
 	_bench(Vector3(12, 0, 17.8))
 	_bench(Vector3(21, 0, 17.8))
+	district_progress.emit(0.14)
+	await get_tree().process_frame
 	for center: Vector2 in Map.MAIN_PIERS:
 		_pier(center)
 	_waterfront_details()
+	district_progress.emit(0.20)
+	await get_tree().process_frame
 	_outer_districts()
+	district_progress.emit(0.24)
+	await get_tree().process_frame
 	_port_azure()
 	_airfield()
 	_build_northern_range()
+	district_progress.emit(0.30)
+	await get_tree().process_frame
 	_build_macro_settlements()
+	district_progress.emit(0.34)
+	await get_tree().process_frame
 	_build_macro_roads()
-	_build_groves()
+	district_progress.emit(0.38)
+	await get_tree().process_frame
+	await _build_groves()
 	_flush_boxes()
+	district_progress.emit(1.0)
 
 func _build_macro_settlements() -> void:
 	var houses := [
@@ -386,7 +404,8 @@ func _build_groves() -> void:
 	var patches: Array[Dictionary] = []
 	patches.append_array(GROVE_PATCHES)
 	patches.append_array(Map.MACRO_GROVES)
-	for patch: Dictionary in patches:
+	for patch_index in patches.size():
+		var patch: Dictionary = patches[patch_index]
 		var center: Vector2 = patch.center
 		var radius: Vector2 = patch.radius
 		var spacing := float(patch.get("spacing", GROVE_SPACING))
@@ -433,27 +452,47 @@ func _build_groves() -> void:
 					else:
 						stands[kind].append(frame)
 						trunks.append({"position": frame * Vector3(0.07, 1.17, 0), "scale": scale})
+			var patch_progress := 0.38 + 0.34 * (float(patch_index) + float(row + 1) / rows) / patches.size()
+			district_progress.emit(patch_progress)
+			await get_tree().process_frame
 	var root := Node3D.new()
 	root.name = "HarborIslandGroves"
 	add_child(root)
+	var batch_specs: Array[Dictionary] = []
 	for kind: String in stands:
 		if stands[kind].is_empty():
 			continue
 		var species: Dictionary = Grove.species(kind)
-		_add_grove_batches(root, kind, "NearTrunk", stands[kind], species.trunk, species.bark, 0.0, 43.0, true)
-		_add_grove_batches(root, kind, "NearCanopy", stands[kind], species.crown, species.leaves, 0.0, 43.0, true)
-		_add_grove_batches(root, kind, "LeafSprigs", stands[kind], species.sprigs, species.tips, 0.0, 35.0, false)
-		_add_grove_batches(root, kind, "FarTrunk", stands[kind], species.trunk_far, species.bark, 37.0, 165.0, false)
-		_add_grove_batches(root, kind, "FarCanopy", stands[kind], species.crown_far, species.leaves, 37.0, 165.0, false)
+		batch_specs.append({"kind":kind, "tier":"NearTrunk", "frames":stands[kind], "mesh":species.trunk,
+			"paint":species.bark, "visible_from":0.0, "visible_to":43.0, "shadows":true, "chunk_size":28.0})
+		batch_specs.append({"kind":kind, "tier":"NearCanopy", "frames":stands[kind], "mesh":species.crown,
+			"paint":species.leaves, "visible_from":0.0, "visible_to":43.0, "shadows":true, "chunk_size":28.0})
+		batch_specs.append({"kind":kind, "tier":"LeafSprigs", "frames":stands[kind], "mesh":species.sprigs,
+			"paint":species.tips, "visible_from":0.0, "visible_to":35.0, "shadows":false, "chunk_size":28.0})
+		batch_specs.append({"kind":kind, "tier":"FarTrunk", "frames":stands[kind], "mesh":species.trunk_far,
+			"paint":species.bark, "visible_from":37.0, "visible_to":165.0, "shadows":false, "chunk_size":28.0})
+		batch_specs.append({"kind":kind, "tier":"FarCanopy", "frames":stands[kind], "mesh":species.crown_far,
+			"paint":species.leaves, "visible_from":37.0, "visible_to":165.0, "shadows":false, "chunk_size":28.0})
 		if not macro_stands[kind].is_empty():
-			_add_grove_batches(root, kind, "MacroTrunk", macro_stands[kind], species.trunk, species.bark, 0.0, 240.0, true, 880.0)
-			_add_grove_batches(root, kind, "MacroCanopy", macro_stands[kind], species.crown, species.leaves, 0.0, 240.0, true, 880.0)
-			_add_grove_batches(root, kind, "MacroFarTrunk", macro_stands[kind], species.trunk_far, species.bark, 210.0, 5000.0, false, 880.0)
-			_add_grove_batches(root, kind, "MacroFarCanopy", macro_stands[kind], species.crown_far, species.leaves, 210.0, 5000.0, false, 880.0)
+			batch_specs.append({"kind":kind, "tier":"MacroTrunk", "frames":macro_stands[kind], "mesh":species.trunk,
+				"paint":species.bark, "visible_from":0.0, "visible_to":240.0, "shadows":true, "chunk_size":880.0})
+			batch_specs.append({"kind":kind, "tier":"MacroCanopy", "frames":macro_stands[kind], "mesh":species.crown,
+				"paint":species.leaves, "visible_from":0.0, "visible_to":240.0, "shadows":true, "chunk_size":880.0})
+			batch_specs.append({"kind":kind, "tier":"MacroFarTrunk", "frames":macro_stands[kind], "mesh":species.trunk_far,
+				"paint":species.bark, "visible_from":210.0, "visible_to":5000.0, "shadows":false, "chunk_size":880.0})
+			batch_specs.append({"kind":kind, "tier":"MacroFarCanopy", "frames":macro_stands[kind], "mesh":species.crown_far,
+				"paint":species.leaves, "visible_from":210.0, "visible_to":5000.0, "shadows":false, "chunk_size":880.0})
+	for batch_index in batch_specs.size():
+		var spec: Dictionary = batch_specs[batch_index]
+		var span := .22 / maxf(1.0, float(batch_specs.size()))
+		var start := .72 + span * batch_index
+		await _add_grove_batches(root, spec.kind, spec.tier, spec.frames, spec.mesh, spec.paint,
+			float(spec.visible_from), float(spec.visible_to), bool(spec.shadows), float(spec.chunk_size), start, span)
 	var collision_root := StaticBody3D.new()
 	collision_root.name = "HarborGroveTrunkCollisions"
 	root.add_child(collision_root)
-	for tree: Dictionary in trunks:
+	for tree_index in trunks.size():
+		var tree: Dictionary = trunks[tree_index]
 		var scale: float = tree.scale
 		var shape := CapsuleShape3D.new()
 		shape.radius = .225 * scale
@@ -462,6 +501,9 @@ func _build_groves() -> void:
 		collision.shape = shape
 		collision.position = tree.position
 		collision_root.add_child(collision)
+		if (tree_index + 1) % 256 == 0:
+			district_progress.emit(.94 + .06 * float(tree_index + 1) / trunks.size())
+			await get_tree().process_frame
 
 func _grove_ground_clear(point: Vector2) -> bool:
 	if not Map.BOUNDS.grow(-5.0).has_point(point) or Map.on_bridge(point, 4.0) or Map.on_airfield_runway(point, 8.0):
@@ -485,15 +527,21 @@ func _grove_ground_clear(point: Vector2) -> bool:
 
 func _add_grove_batches(parent: Node3D, kind: String, tier: String, frames: Array,
 		mesh: Mesh, paint: Material, visible_from: float, visible_to: float, casts_shadows: bool,
-		chunk_size := 28.0) -> void:
+		chunk_size := 28.0, progress_start := 0.0, progress_span := 0.0) -> void:
 	if mesh == null:
 		return
 	var chunks: Dictionary[Vector2i, Array] = {}
-	for frame: Transform3D in frames:
+	var frame_count := maxi(1, frames.size())
+	for frame_index in frames.size():
+		var frame: Transform3D = frames[frame_index]
 		var cell := Vector2i(floori(frame.origin.x / chunk_size), floori(frame.origin.z / chunk_size))
 		if not chunks.has(cell):
 			chunks[cell] = []
 		chunks[cell].append(frame)
+		if (frame_index + 1) % 2048 == 0:
+			district_progress.emit(progress_start + progress_span * .45 * float(frame_index + 1) / frame_count)
+			await get_tree().process_frame
+	var batch_index := 0
 	for cell: Vector2i in chunks:
 		var transforms: Array = chunks[cell]
 		var multimesh := MultiMesh.new()
@@ -514,6 +562,11 @@ func _add_grove_batches(parent: Node3D, kind: String, tier: String, frames: Arra
 		if not casts_shadows:
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(batch)
+		batch_index += 1
+		if batch_index % 8 == 0 or batch_index == chunks.size():
+			district_progress.emit(progress_start + progress_span * (.45 + .55 * float(batch_index) / chunks.size()))
+			if batch_index % 8 == 0:
+				await get_tree().process_frame
 
 func _streetcar_stop() -> void:
 	var point := Vector2(-9.5, -59.0)

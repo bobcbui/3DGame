@@ -160,9 +160,12 @@ func _attach_initial_world(world: Node3D) -> void:
 	harbor.terrain_progress.connect(func(value: float):
 		if is_loading():
 			loading_screen.update_progress(34.0 + value * 19.0, "正在生成地形区块 · %d%%" % roundi(value * 100.0)))
+	harbor.district_progress.connect(func(value: float):
+		if is_loading():
+			loading_screen.update_progress(53.0 + value * 15.0, "正在铺设道路、聚落与植被 · %d%%" % roundi(value * 100.0)))
 	await harbor.prepare_ground()
 	await _initial_load_step(53, "正在铺设环岛道路与聚落")
-	harbor.build_districts()
+	await harbor.build_districts()
 	await _initial_load_step(68, "正在准备车辆与岛上居民")
 	var paint := [Color("#ed8844"), Color("#468e94"), Color("#c6a45f"), Color("#658c78"),
 		Color("#9a6a78"), Color("#828d79"), Color("#c99c70"), Color("#70899a"), Color("#c7c3b4")]
