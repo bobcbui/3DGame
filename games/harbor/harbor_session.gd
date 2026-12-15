@@ -2395,13 +2395,24 @@ func _update_route(point: Vector2) -> void:
 	if site.is_empty():
 		_route_label.text = "点击地标或计时起点设置路线"
 	elif line.is_empty():
-		_route_label.text = "%s · 请先前往附近可通行的%s" % [site.title, "水域" if water else "道路"]
+		if water and site.get("open_world", false):
+			_route_label.text = "%s · 当前水域与目标岸点不连通 · 上岸后沿岛上公路前往" % site.title
+		else:
+			_route_label.text = "%s · 请先前往附近可通行的%s" % [site.title, "水域" if water else "道路"]
 	else:
 		var length := 0.0
 		for i in range(1, line.size()):
 			length += line[i - 1].distance_to(line[i])
-		var route_kind := "航" if air else ("快艇" if water else ("岛上公路" if site.get("open_world", false) else "公路"))
+		var route_kind := "航"
+		if water:
+			route_kind = "快艇靠岸" if site.get("open_world", false) else "快艇"
+		elif site.get("open_world", false):
+			route_kind = "岛上公路"
+		else:
+			route_kind = "公路"
 		_route_label.text = "%s · %s路线 · 约 %d 米" % [site.title, route_kind, roundi(length)]
+		if water and site.get("open_world", false):
+			_route_label.text += " · 抵达岸边快艇点后下船"
 		if progress.best.has(navigation.target):
 			_route_label.text += " · 最佳 %.2f 秒" % (float(progress.best[navigation.target]) / 1000.0)
 

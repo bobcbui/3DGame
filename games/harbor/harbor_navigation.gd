@@ -87,7 +87,9 @@ func path(from: Vector2, afloat: bool, airborne := false) -> PackedVector2Array:
 				if distance < gap:
 					nearest = shore
 					gap = distance
-			return PackedVector2Array([from, nearest.point, site.point])
+			if not _open_water(from, nearest.point):
+				return PackedVector2Array()
+			return PackedVector2Array([from, nearest.point])
 		return _macro_route(from, site.point)
 	if not afloat and site.get("footpath", false):
 		return _footpath(from, site.point)
@@ -204,7 +206,10 @@ func _route(from: Vector2, graph: AStar2D, ids: Dictionary, points: Dictionary, 
 	return result
 
 func _open_water(from: Vector2, to: Vector2) -> bool:
-	var steps := maxi(1, ceili(from.distance_to(to)))
+	var distance := from.distance_to(to)
+	# Keep metre-scale clearance checks near piers; broad offshore legs need fewer samples.
+	var sample_stride := 1.0 if distance <= 1200.0 else 12.0
+	var steps := maxi(1, ceili(distance / sample_stride))
 	for i in steps + 1:
 		var at := from.lerp(to, float(i) / steps)
 		if not Map.navigable_water(at):
