@@ -113,22 +113,22 @@ test('Rapier streams real terrain, castle entrance, camps and resources without 
   const p = w.player.position
   const cam = new PerspectiveCamera()
   const tick = () => w.update(1 / 60, cam)
-  w.keys.add('KeyW')
-  for (let i = 0; i < 510; i++) tick()
-  assert.ok(p.z > 189 && p.y > 16.5 && p.y < 16.8, JSON.stringify(p))
-  function walk(key, frames) {
+  function walk(key, metres) {
+    const frames = Math.round((metres / 2.1) * 60)
     w.keys.clear()
     w.keys.add(key)
     for (let i = 0; i < frames; i++) tick()
   }
+  walk('KeyW', 28.5)
+  assert.ok(p.z > 189 && p.y > 16.5 && p.y < 16.8, JSON.stringify(p))
   w.spawn(-128, 187.6)
   w.yaw = Math.PI
-  walk('KeyW', 33)
-  walk('KeyD', 86)
-  walk('KeyW', 215)
+  walk('KeyW', 1.84)
+  walk('KeyD', 4.8)
+  walk('KeyW', 12)
   assert.ok(p.y > 20.6 && p.y < 20.8 && p.z > 198, 'second-floor gallery')
   w.spawn(-95, 90)
-  walk('KeyW', 65)
+  walk('KeyW', 3.63)
   assert.ok(w.swim && Math.abs(p.y - w.water + 0.42) < 0.04, 'lake swimming')
   w.keys.clear()
   await field(
@@ -378,7 +378,7 @@ test('Rapier streams real terrain, castle entrance, camps and resources without 
     assert.ok(!w.scene.getObjectByName('AdventureVault'))
   }
   await enter(0)
-  walk('KeyS', 140)
+  walk('KeyS', 7.82)
   assert.ok(p.z > 13.8 && p.z < 14.3, JSON.stringify(p))
   w.press('KeyF')
   exited()
@@ -559,9 +559,9 @@ test('Rapier streams real terrain, castle entrance, camps and resources without 
   assert.equal(w.bag.木板, 1)
   const floor = w.progress.home.find((r) => r.id === 'floor')
   p.x = floor.x
-  walk('KeyW', 65)
+  walk('KeyW', 3.63)
   assert.ok(Math.abs(p.z - floor.z) < 1 && Math.abs(p.y - floor.y) < 0.05, 'passes through the entrance')
-  walk('KeyW', 60)
+  walk('KeyW', 3.35)
   assert.ok(p.z > floor.z - 1.25 && p.z < floor.z - 1, 'stops at the wall')
   w.keys.clear()
   w.press('End')
@@ -1126,7 +1126,7 @@ test('commissions run inside furnished rooms, open the partition, return and rec
     w.keys.clear()
     assert.ok(p.z < -2.5)
     w.keys.add('KeyS')
-    tick(100)
+    for (let frame = 0; frame < 160 && p.z < 5.8; frame++) tick(1)
     w.keys.clear()
     assert.match(w.prompt(), /回到街上/, JSON.stringify(p))
     w.press('KeyF')

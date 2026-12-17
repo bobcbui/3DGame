@@ -16,6 +16,7 @@ for (const [app, files] of Object.entries(entries)) {
     } = await build({
       entryPoints: files.map((f) => 'apps/' + app + '/src/' + f),
       bundle: true,
+      loader: { '.svg': 'dataurl' },
       write: false,
       metafile: true,
       outdir: 'build/test',
