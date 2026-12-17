@@ -23,7 +23,7 @@
 | [scenes](../content/scenes/)、[terrain](../content/terrain/)、[maps](../content/maps/) | 场景、地形区块和地图图片 |
 | [textures](../content/textures/)、[icons](../content/icons/)、[covers](../content/covers/)、[fonts](../content/fonts/) | 贴图、图标、游戏封面和字体 |
 | [tables](../content/tables/)、[rules](../content/rules/) | 运行时数据表和打包时导入的规则配置 |
-| [references](../content/references/)、[licenses](../content/licenses/) | 设计参考、对照图集和授权说明 |
+| [references](../content/references/)、[licenses](../content/licenses/) | 美术参考、[场景机位](../content/references/landscapes/views.json)、[生成提示词](../content/references/landscapes/生成提示词.md)和授权说明 |
 
 原始素材和离线建模数据放入对应类型的 `source/` 子目录。个人 VRM 等本机原件保存在 `content/models/source/local/`，由 Git 忽略。[构建脚本](../tools/content.mjs) 只复制运行需要的类型到 `build/web/data/`，跳过所有 `source/`、参考图和备用字体。规则配置随代码打包。修改资源请编辑 `content/` 下的文件，再重新构建。
 
