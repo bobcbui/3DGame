@@ -1,0 +1,347 @@
+#overlay #loadout {
+  width: min(860px, 94vw);
+  max-height: 92vh;
+  color: #effcff;
+  background: linear-gradient(130deg, #152942, #0b1327 66%);
+  border: 1px solid #618cae;
+  padding: 20px 26px;
+}
+#loadout button {
+  padding: 8px 11px;
+  line-height: 1.35;
+  margin: 0;
+  background: #182d48;
+  color: white;
+  border: 1px solid #30506b;
+  font-size: 14px;
+}
+#loadout button:enabled:hover {
+  background: #235372;
+  border-color: var(--cyan);
+}
+#loadout button[aria-pressed='true'] {
+  background: linear-gradient(120deg, #165263, #15344b);
+  border-color: #7cf5e3;
+  box-shadow: inset 0 -2px #7cf5e3;
+}
+#loadout button:disabled {
+  opacity: 0.6;
+}
+#loadout p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 14px 0;
+  color: #adcae2;
+}
+#loadout h2 {
+  font-size: 24px;
+  margin: 3px 0;
+}
+#loadout nav {
+  gap: 6px;
+  margin: 12px 0;
+}
+#loadout img {
+  width: 38px;
+  height: 38px;
+}
+.kit-head,
+.kit-foot,
+#loadout .line,
+.kit-piece {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.kit-head > div:last-child {
+  display: grid;
+  text-align: right;
+  font-size: 14px;
+  gap: 5px;
+  color: #bdcfe9;
+}
+.kit-head b {
+  color: #ffdb8d;
+  font-size: 19px;
+}
+.kit-arms,
+.kit-stats,
+.kit-dyes,
+.kit-keys,
+.kit-skills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.kit-stats {
+  grid-template-columns: repeat(4, 1fr);
+}
+.kit-stats span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px;
+  background: #071526aa;
+  font-size: 13px;
+  color: #a9c8e1;
+}
+.kit-stats b,
+.kit-skills b {
+  color: #9dffee;
+}
+.kit-piece {
+  margin-bottom: 6px;
+  background: #0a192f;
+  padding: 4px 10px;
+  font-size: 14px;
+}
+.kit-piece select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid #345471;
+  color: white;
+  background: #162942;
+  font: inherit;
+}
+.kit-arms button,
+.kit-skills button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+#loadout button small {
+  display: block;
+  letter-spacing: 0;
+  color: #a5c8e1;
+  margin-top: 3px;
+}
+.kit-pets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#loadout .kit-pets button {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 8px;
+}
+.kit-pets i {
+  display: block;
+  width: min(19vh, 156px);
+  aspect-ratio: 1;
+  background-size: 600% 1400%;
+}
+.kit-pets b {
+  color: #a2ffef;
+  margin: 8px;
+}
+.kit-dyes {
+  grid-template-columns: repeat(5, 1fr);
+}
+.kit-dyes i {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 3px 0 8px;
+}
+.kit-keys {
+  grid-template-columns: repeat(8, 1fr);
+}
+#loadout .kit-keys button {
+  padding: 7px 1px;
+  font-size: 13px;
+}
+#loadout .kit-skills {
+  grid-template-columns: repeat(2, 1fr);
+}
+#loadout .kit-skills button {
+  font-size: 12px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+#loadout .kit-skills b {
+  font-size: 14px;
+}
+#loadout .kit-skills small {
+  display: inline;
+  margin-left: 9px;
+}
+#loadout .kit-skills span {
+  max-width: 270px;
+}
+#loadout .kit-skills small:after {
+  content: '';
+  display: block;
+}
+.kit-foot {
+  margin-top: 15px;
+}
+#combat {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 3%;
+  width: min(58vw, 604px);
+  pointer-events: none;
+}
+#hud:has(#combat:not([hidden])) #hint {
+  bottom: calc(4% + 134px);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+#hud:has(#combat:not([hidden])) .controls {
+  display: none;
+}
+.skill-tip {
+  text-align: center;
+  color: #ccfff7;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 3px #001724;
+  font-size: 14px;
+  font-weight: 600;
+}
+.skill-info {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  gap: 12px;
+  padding: 6px 12px;
+  background: #07152de8;
+  border: 1px solid var(--line);
+  margin: 5px 0;
+}
+.skill-info b {
+  color: #ffe09e;
+  font-weight: 500;
+}
+.skill-health {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.skill-health svg {
+  color: #ff7989;
+}
+.skill-health small {
+  color: #afc5d9;
+}
+.skill-health progress {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 7px;
+  border: 0;
+  background: #3c3447;
+  accent-color: #ff7989;
+}
+.skill-health progress::-webkit-progress-bar {
+  background: #3c3447;
+}
+.skill-health progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #ff586f, #ff9a9d);
+}
+.skill-health progress::-moz-progress-bar {
+  background: #ff7989;
+}
+.skill-info i {
+  display: block;
+  height: 5px;
+  background: #37485a;
+  flex: 1;
+}
+.skill-info u {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #56d7b7, #c2ffe7);
+}
+.skill-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+#combat .skill-row > button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  background: linear-gradient(155deg, #152a46ee, #08182bf5);
+  border: 1px solid #baddff70;
+  font-size: 12px;
+  padding: 5px 0 4px;
+  touch-action: none;
+  min-width: 0;
+  color: #f5fbff;
+  line-height: 1.3;
+}
+#combat .skill-row > button:hover {
+  border-color: var(--cyan);
+  background: #19466b;
+}
+#combat .skill-row > button[data-active='true'] {
+  border-color: var(--cyan);
+  box-shadow: inset 0 -2px var(--cyan);
+}
+.skill-row img {
+  width: min(4vw, 42px);
+  aspect-ratio: 1;
+}
+#combat .skill-row > button[data-ready='false'] img {
+  opacity: 0.32;
+}
+.skill-row kbd {
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  font-weight: bold;
+  text-shadow: 0 1px 3px #000;
+}
+.skill-row b {
+  position: absolute;
+  top: 21%;
+  font-size: 18px;
+  text-shadow: 0 1px 2px black;
+}
+.skill-number {
+  position: absolute;
+  text-shadow: 0 2px 4px #001223;
+  font: bold 21px sans-serif;
+  pointer-events: none;
+}
+@media (max-width: 1140px) {
+  #hud:has(#combat:not([hidden])) .stats {
+    bottom: 150px;
+  }
+}
+@media (max-width: 760px) {
+  #combat {
+    width: 92vw;
+  }
+  .skill-row img {
+    width: 7vw;
+  }
+  .skill-info {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .skill-health small {
+    display: none;
+  }
+  #loadout .kit-skills {
+    grid-template-columns: 1fr;
+  }
+  .kit-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .kit-keys {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

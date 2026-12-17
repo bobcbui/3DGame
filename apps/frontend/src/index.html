@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; worker-src 'self' blob:"
+    />
+    <link rel="icon" href="data:," />
+    <title>牛马宇宙</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="lobby"></div>
+    <div id="hud" hidden>
+      <canvas id="radar" width="380" height="380"></canvas>
+      <div id="rain" hidden></div>
+      <div class="panel title">
+        <b id="zone"></b>
+        <div id="info"></div>
+        <small id="coords"></small>
+      </div>
+      <div class="panel stats">
+        <small id="status"><span id="health-summary"></span>经验 <span id="experience"></span></small>
+        <progress id="health-bar" aria-label="生命" max="100" value="100"></progress>
+      </div>
+      <div id="unlock" role="status" hidden></div>
+      <div id="reticle">＋</div>
+      <div class="panel controls">
+        WASD / 方向键　移动　　Shift　加速　　空格　跳跃<br />V　视角　　M　地图　　T　回到起点　　Esc　暂停
+      </div>
+      <button id="pause">暂停　Ⅱ</button>
+      <div id="hint">点击画面控制方向</div>
+    </div>
+    <div id="overlay"></div>
+    <div id="modal">
+      <article>
+        <h2>正在连接星图</h2>
+        <p>渲染引擎初始化中…</p>
+      </article>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

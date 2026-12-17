@@ -7,9 +7,9 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-SHOOTER = Path(__file__).resolve().parents[2] / "games/shooter"
-LAYOUT = json.loads((SHOOTER / "ruin_layout.json").read_text(encoding="utf-8"))
-OUT = SHOOTER / "assets/models/ruin_district.glb"
+CONTENT = Path(__file__).resolve().parents[2] / "content"
+LAYOUT = json.loads((CONTENT / "tables/source/ruin_layout.json").read_text(encoding="utf-8"))
+OUT = CONTENT / "models/ruin_district.glb"
 rng = random.Random(4471)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete()

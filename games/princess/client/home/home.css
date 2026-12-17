@@ -1,0 +1,103 @@
+#overlay :is(#home, #market) {
+  padding: 0;
+  width: min(820px, 92vw);
+  background: #0a1a31;
+  border: 1px solid #80e4ff61;
+}
+:is(#home, #market) header {
+  padding: 0 24px;
+}
+:is(#home, #market) header button {
+  margin-left: auto;
+}
+:is(#home, #market) nav {
+  display: flex;
+}
+:is(#home, #market) nav button {
+  flex: 1;
+}
+:is(#home, #market) p {
+  padding: 2px 24px;
+  color: #a7c7dc;
+  font-size: 14px;
+}
+#overlay #home {
+  display: flex;
+  flex-direction: column;
+}
+#home .blueprints,
+#home .locals {
+  min-height: 0;
+  overflow-y: auto;
+}
+#home p {
+  margin: 8px 0;
+}
+#home footer {
+  flex-wrap: wrap;
+}
+#home footer span {
+  flex: 1;
+}
+#home [role='status'] {
+  color: var(--cyan);
+}
+.blueprints {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 24px 16px;
+  gap: 10px;
+}
+.blueprints button {
+  background: linear-gradient(110deg, #173f59, #11263e);
+  text-align: left;
+  padding: 13px 15px;
+  min-height: 72px;
+}
+.blueprints button:enabled:hover,
+.blueprints button:focus-visible {
+  background: #205772;
+  border-color: var(--cyan);
+}
+.blueprints button:disabled {
+  opacity: 0.46;
+}
+.blueprints small,
+.local-row small {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: #99d2ee;
+  margin-top: 6px;
+}
+.locals {
+  margin: 0 24px 16px;
+}
+.local-row,
+:is(#home, #market) footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.local-row div {
+  margin-right: auto;
+}
+.local-row input {
+  width: 180px;
+}
+:is(#home, #market) footer {
+  justify-content: space-between;
+  color: var(--cyan);
+  padding: 14px 24px;
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .blueprints {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .local-row {
+    flex-wrap: wrap;
+  }
+}

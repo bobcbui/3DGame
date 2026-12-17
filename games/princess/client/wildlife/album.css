@@ -1,0 +1,213 @@
+#album {
+  width: min(1060px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  background: linear-gradient(130deg, #0c2336, #071728);
+  border: 1px solid #72afbc67;
+  box-shadow: 0 25px 95px #02081599;
+}
+#album header {
+  height: auto;
+  min-height: 65px;
+  flex-wrap: wrap;
+  padding: 12px 3%;
+}
+#album header button {
+  margin-left: auto;
+}
+#album small {
+  color: #9cbecf;
+}
+#album .folios {
+  display: grid;
+  grid-template-columns: 29% 1fr;
+  gap: 3%;
+  padding: 3%;
+}
+#album aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#album aside button {
+  text-align: left;
+  display: grid;
+  gap: 7px;
+  padding: 12px 15px;
+}
+#album .selected {
+  border-color: var(--cyan);
+  background: #133d4f;
+  color: var(--cyan);
+  box-shadow: inset 3px 0 var(--cyan);
+}
+#album .hanging {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  display: grid;
+  gap: 9px;
+  margin-top: auto;
+}
+#album .hanging .inspect-print {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 5px;
+  color: var(--cyan);
+}
+#album .hanging .inspect-print:is([aria-pressed='true'], :hover, :focus-visible) {
+  color: #d6fbff;
+  background: #153e54;
+  border-color: var(--cyan);
+}
+#album .hanging img {
+  height: min(15vh, 112px);
+  border: 2px solid #94785d;
+  max-width: 100%;
+  object-fit: contain;
+}
+#album .hanging button {
+  text-align: center;
+  padding: 7px;
+}
+#album .print {
+  min-width: 0;
+}
+#album .paper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  aspect-ratio: 16/9;
+  border: 1px solid #5c8a98;
+  position: relative;
+  background:
+    repeating-linear-gradient(35deg, #122f405e 0 1px, transparent 1px 7px),
+    radial-gradient(ellipse, #204553, #0c2031);
+  color: #94b9c6;
+}
+#album .paper span {
+  font-size: 30px;
+  font-weight: 300;
+}
+#album .paper img {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  object-fit: contain;
+}
+#album h2 {
+  font-size: 23px;
+  margin: 18px 0 9px;
+}
+#album p {
+  color: #cee4ed;
+  line-height: 1.6;
+  margin: 0 0 7px;
+}
+#album .commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 19px;
+}
+#album .commands button {
+  padding: 10px 13px;
+}
+#album [role='alert'] {
+  color: #ffc5a2;
+}
+#hud:has(#viewfinder:not([hidden])) > :not(#viewfinder):not(#pause) {
+  visibility: hidden;
+}
+#viewfinder {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+#viewfinder .focus {
+  position: relative;
+  aspect-ratio: 16/9;
+  width: min(100vw, 177.7778vh);
+  box-shadow: 0 0 0 100vmax #020913bf;
+  --mark: #f9fffdda;
+}
+#viewfinder .ready {
+  --mark: #7affd2;
+}
+#viewfinder .guides {
+  position: absolute;
+  inset: 14% 14% 16%;
+  display: grid;
+  place-items: center;
+  color: var(--mark);
+  background:
+    linear-gradient(#fff3 1px, transparent 1px) center/100% 33.33%,
+    linear-gradient(90deg, #fff3 1px, transparent 1px) center/33.33% 100%;
+  border: 1px solid #fff4;
+  text-shadow: 0 1px 3px #071e36;
+}
+#viewfinder .guides::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 3px solid var(--mark);
+  mask:
+    linear-gradient(black 0 0) top left,
+    linear-gradient(black 0 0) top right,
+    linear-gradient(black 0 0) bottom left,
+    linear-gradient(black 0 0) bottom right;
+  mask-size: 32px 24px;
+  mask-repeat: no-repeat;
+}
+#viewfinder .camera-note,
+#viewfinder b,
+#viewfinder small {
+  position: absolute;
+  padding: 7px 16px;
+  background: #07182bd9;
+  white-space: nowrap;
+  font-size: clamp(12px, 1.95vh, 17px);
+}
+#viewfinder .camera-note {
+  top: 5%;
+  left: 14%;
+  color: var(--mark);
+}
+#viewfinder b {
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--mark);
+}
+#viewfinder small {
+  bottom: 5%;
+  right: 14%;
+}
+@media (max-width: 720px) {
+  #album .folios {
+    display: block;
+  }
+  #album .hanging {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  #album .hanging img {
+    display: none;
+  }
+  #album aside {
+    margin-bottom: 1rem;
+  }
+  #album aside button {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  #album header strong {
+    font-size: 18px;
+  }
+}

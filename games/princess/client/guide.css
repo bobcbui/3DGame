@@ -1,0 +1,110 @@
+body:has(#bestiary) #hud {
+  visibility: hidden;
+}
+#overlay:has(#bestiary) {
+  backdrop-filter: none;
+  background: linear-gradient(90deg, #11264838, #263e660d 40%, #08182e 52%);
+}
+#bestiary {
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 41% 59%;
+  grid-template-rows: 68px 1fr;
+}
+#bestiary header {
+  height: 68px;
+  grid-column: 1/-1;
+}
+#bestiary header button {
+  margin-left: auto;
+}
+#bestiary .specimen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 0 5vh;
+  background: radial-gradient(ellipse, #5992b62b, transparent 69%);
+}
+#bestiary .turntable {
+  flex: 1;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  color: #94c4e1;
+}
+#bestiary .turntable:active {
+  cursor: grabbing;
+}
+#bestiary .playback {
+  display: flex;
+  gap: 6px;
+}
+#bestiary h2 {
+  margin: 18px 0 0;
+}
+#bestiary p {
+  margin: 8px 0 20px;
+  color: #b9d4ea;
+}
+#bestiary small {
+  font-size: 14px;
+  color: #8cbad9;
+  font-weight: 400;
+}
+#bestiary .directory {
+  border-left: 1px solid var(--line);
+  min-height: 0;
+  background: #08192b;
+  display: flex;
+  flex-direction: column;
+}
+#bestiary nav {
+  display: flex;
+}
+#bestiary nav button {
+  flex: 1;
+  padding: 12px 1px;
+  font-size: clamp(12px, 1.15vw, 18px);
+}
+#bestiary .entries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-y: auto;
+  align-content: start;
+  gap: 9px;
+  padding: 18px;
+}
+#bestiary .entries button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 8px;
+}
+#bestiary .entries b {
+  display: block;
+  margin-bottom: 5px;
+}
+#bestiary .entries i {
+  width: 36%;
+  aspect-ratio: 192/132;
+  background-repeat: no-repeat;
+  background-size: 600% 1400%;
+}
+#bestiary .on {
+  background: #15415a;
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+@media (max-width: 980px) {
+  #bestiary .entries {
+    grid-template-columns: 1fr;
+  }
+  #bestiary .entries i {
+    width: 98px;
+  }
+}

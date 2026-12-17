@@ -1,0 +1,193 @@
+[
+  {
+    "file": "quaternius-green-blob.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-green-blob.glb",
+    "license": "CC0-1.0",
+    "sha256": "fc68353469e3fe36586b7051a39bfdd0a466e48187f57fb39abf3932ca72447d"
+  },
+  {
+    "file": "quaternius-demon.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-demon.glb",
+    "license": "CC0-1.0",
+    "sha256": "fba1c35d92e8f2d44f6377c7f09c6373aae8e1e47b7ed7f55838a0d77f314ba5"
+  },
+  {
+    "file": "quaternius-yeti.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-yeti.glb",
+    "license": "CC0-1.0",
+    "sha256": "68b26d4793cd1567139a72a009845be1c1f3b09e871653fd254d891bcef69ad9"
+  },
+  {
+    "file": "quaternius-orc.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-orc.glb",
+    "license": "CC0-1.0",
+    "sha256": "b04239cc7727e975e3dc0c3c783a757ff7a1aa4f57bd87ba0b5c15be74c6d552"
+  },
+  {
+    "file": "quaternius-orc-skull.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-orc-skull.glb",
+    "license": "CC0-1.0",
+    "sha256": "f1a0fa6105b4b9f7d8aac3751aca73ee9f34b74cf90249b0121b9781cfd0316f"
+  },
+  {
+    "file": "quaternius-alien.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-alien.glb",
+    "license": "CC0-1.0",
+    "sha256": "e032f24296ab40779f00367362b62b665ee1e228b17abf36e9dd4144aef96412"
+  },
+  {
+    "file": "quaternius-mushroom-king.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-mushroom-king.glb",
+    "license": "CC0-1.0",
+    "sha256": "d13be9e9b50e8e7507911dda26fc3146c6b75997def98a4bf1fa6cce57c8c913"
+  },
+  {
+    "file": "quaternius-blue-demon.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/ultimatemonsters.html",
+    "download": "https://raw.githubusercontent.com/Hakhyun-Kim/constellation-defense/main/assets/models/quaternius-blue-demon.glb",
+    "license": "CC0-1.0",
+    "sha256": "eb19af07094c60c852c1869342c2a8c2a0956b10c70bfb39249b04c07bd6e74c"
+  },
+  {
+    "file": "kaykit-skeleton_mage.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+    "license": "CC0-1.0",
+    "sha256": "e05b0f5cfa395271c9f75fd07c0a0613c56f401ece4ab644e080001a79971075"
+  },
+  {
+    "file": "kaykit-skeleton_minion.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+    "license": "CC0-1.0",
+    "sha256": "6ffc003f895bed0b074791e0e490846210a2e2f8fc7da300aba53cc185f95968"
+  },
+  {
+    "file": "kaykit-skeleton_rogue.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+    "license": "CC0-1.0",
+    "sha256": "4003f2b77891bb56f7e0de7d555abcb497aebbcaee35b614211f16275f9ccae3"
+  },
+  {
+    "file": "kaykit-skeleton_warrior.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0",
+    "license": "CC0-1.0",
+    "sha256": "178b6fda810b814c250d8a2010c24dfd9b458b9006dd323353e620b7ff118bbe"
+  },
+  {
+    "file": "quaternius-bat.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/animatedmonster.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/animatedmonster__Bat/animatedmonster__Bat.glb",
+    "license": "CC0-1.0",
+    "sha256": "ea10f3a60a56d67d27e8c1e0320addbca6860c4a0b88777545bdb2001a6f80f4"
+  },
+  {
+    "file": "quaternius-dragon.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/animatedmonster.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/animatedmonster__Dragon/animatedmonster__Dragon.glb",
+    "license": "CC0-1.0",
+    "sha256": "98fae60d3999a8ef129ebbe730df9db93094d3679b6b359612811f88daf89526"
+  },
+  {
+    "file": "quaternius-slime.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/animatedmonster.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/animatedmonster__Slime/animatedmonster__Slime.glb",
+    "license": "CC0-1.0",
+    "sha256": "3ab6a6bac8e59fe4e58d8dd8a486014bece0c34f14f81f8353cd1ddc6be30deb"
+  },
+  {
+    "file": "quaternius-frog.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/easyenemy.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/easyenemy__Frog/easyenemy__Frog.glb",
+    "license": "CC0-1.0",
+    "sha256": "bc03de34b8b9f7eb1a6c253b6a43f09e3d94d4048936704fb44d7babe72c7b05"
+  },
+  {
+    "file": "quaternius-rat.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/easyenemy.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/easyenemy__Rat/easyenemy__Rat.glb",
+    "license": "CC0-1.0",
+    "sha256": "3e24bc3655b8d303e6a93b738979f5269b991fd5f764853b3fc8587b00c6df73"
+  },
+  {
+    "file": "quaternius-snake.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/easyenemy.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/easyenemy__Snake/easyenemy__Snake.glb",
+    "license": "CC0-1.0",
+    "sha256": "5129b5047745e41b869b335fcfa4bfec11b973c39b16a2b90137950ad7f9418b"
+  },
+  {
+    "file": "quaternius-spider.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/easyenemy.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/easyenemy__Spider/easyenemy__Spider.glb",
+    "license": "CC0-1.0",
+    "sha256": "57c1a5db50e67c84637ce20b822cb475a21b303d20bf4a1a85a79a08db309ff4"
+  },
+  {
+    "file": "quaternius-wasp.glb",
+    "creator": "Quaternius",
+    "source": "https://quaternius.com/packs/easyenemy.html",
+    "download": "https://huggingface.co/datasets/codepawl/quaternius-glb/resolve/main/engine/easyenemy__Wasp/easyenemy__Wasp.glb",
+    "license": "CC0-1.0",
+    "sha256": "818b34ffd5edc8bd1c28c92f4a0dc508f2105eaaed88b3d33d7b7504cd015d6f"
+  },
+  {
+    "file": "kaykit-barbarian.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "license": "CC0-1.0",
+    "sha256": "cefc311a0e10c7858b6141f5ada7e33268727564fb8ac1347aab97d000669cc6"
+  },
+  {
+    "file": "kaykit-knight.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "license": "CC0-1.0",
+    "sha256": "60428e3abc09ba83e595d256e3af8c5c976b46cdae599f0802fc82b4a3445168"
+  },
+  {
+    "file": "kaykit-mage.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "license": "CC0-1.0",
+    "sha256": "cf898585da33fab50c724d31605fb931eb2912e6d2280092141e98ca81ad507d"
+  },
+  {
+    "file": "kaykit-rogue.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "license": "CC0-1.0",
+    "sha256": "e825437cd4d2ee9c1960b517a74a69101e33eb409ae7fa8cedc7134a998fbb7d"
+  },
+  {
+    "file": "kaykit-rogue-hooded.glb",
+    "creator": "Kay Lousberg",
+    "source": "https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0",
+    "license": "CC0-1.0",
+    "sha256": "93e6e25213009952276d9cf34f5d96a243767334c66f280db0433ddfabb91545"
+  }
+]

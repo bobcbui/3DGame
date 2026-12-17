@@ -165,7 +165,7 @@ def arch_core(marks):
 
 
 def bridge_shell():
-    plan=Path(__file__).resolve().parents[2]/"games/princess/assets/estate_harbor_plan.json"
+    plan=Path(__file__).resolve().parents[2]/"content/tables/source/estate_harbor_plan.json"
     rows=json.loads(plan.read_text(encoding="utf-8"))["moon_street"]["bridge"]
     start, end=rows[0][0], rows[-1][0]
     crest=rows[len(rows)//2][2]

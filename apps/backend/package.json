@@ -1,0 +1,16 @@
+{
+  "name": "@niumaverse/backend",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@niumaverse/shared": "*",
+    "ws": "8.23.0",
+    "@niumaverse/engine": "*",
+    "@niumaverse/games": "*"
+  }
+}

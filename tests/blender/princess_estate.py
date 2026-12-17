@@ -8,7 +8,7 @@ import bmesh
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-out = Path(__file__).resolve().parents[2] / "games/princess/assets"
+out = Path(__file__).resolve().parents[2] / "content/models"
 rng = random.Random(3541)
 
 def point(x, y, z):

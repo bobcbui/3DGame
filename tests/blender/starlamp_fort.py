@@ -7,7 +7,16 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from illustrated_scenery import Sculpture, lantern, star
-from race_course_props import plate
+def plate(s, outline, y, depth, color):
+    """Extruded front elevation, facing the approaching player (Blender -Y)."""
+    p = list(outline)
+    if sum(a[0]*b[1] - b[0]*a[1] for a, b in zip(p, p[1:]+p[:1])) < 0:
+        p.reverse()
+    n = len(p)
+    vertices = [(x, y+offset, z) for offset in (-depth/2, depth/2) for x, z in p]
+    faces = [tuple(range(n)), tuple(reversed(range(n, 2*n)))]
+    faces.extend(((i+1)%n, i, i+n, (i+1)%n+n) for i in range(n))
+    s.surface(vertices, faces, color)
 
 ROOT = Path(__file__).resolve().parents[2]
 STONE, SHADOW = "687889", "364855"

@@ -14,7 +14,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rosewatch_tailoring import tailor
 
-ROOT = Path(__file__).resolve().parents[2] / "assets" / "characters"
+ROOT = Path(__file__).resolve().parents[2] / "content/models/source/characters"
 SOURCE = ROOT / "Sendagaya_Shino.glb"
 OUTPUT = ROOT / "Rosewatch_Adventurer.glb"
 

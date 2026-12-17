@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import sculpt_beasts as sculpt
 from sculpt_beasts import blender, branch, loft, part, rgb, smooth
 
-DEST = Path(__file__).resolve().parents[2] / "games/princess/assets/fauna"
+DEST = Path(__file__).resolve().parents[2] / "content/models/fauna"
 
 
 def fit(skull, at, direction):

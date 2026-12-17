@@ -2,16 +2,46 @@ import json
 import re
 from pathlib import Path
 
-manifest_path = Path("games/princess/assets/estate_scene_reference_manifest.json")
-gallery_path = Path("artifacts/estate-map-reference-review/index.html")
+root = Path(__file__).resolve().parents[1]
+manifest_path = root / "content/tables/source/estate_scene_reference_manifest.json"
+world_map = root / "content/references/world-map"
+gallery_path = root / "content/references/estate-map-reference-review/index.html"
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+locations = (world_map / "locations.js").read_text(encoding="utf-8-sig")
+atlas = json.JSONDecoder().raw_decode(locations.split("window.WORLD_MAP =", 1)[1].lstrip())[0]
+places = {point["id"]: point for point in atlas["points"]}
+
+
+def asset(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    return path.relative_to(root).as_posix()
+
+
+for record in manifest["records"]:
+    if record["type"] == "top_down_world_overview":
+        record["comparison_game_image"] = asset(root / "content/maps/source/estate_atlas_chart.png")
+        record["comparison_source_image"] = asset(world_map / "island-art.png")
+    elif record["type"] == "grounded_scene_view":
+        place = places[record["id"]]
+        if place["name"] != record["name"]:
+            raise ValueError(f"Map point mismatch at {record['id']}")
+        record["comparison_game_image"] = asset(world_map / place["gameSrc"])
+        record["comparison_source_thumbnail"] = asset(world_map / place["src"])
+
+manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
+rows = [record for record in manifest["records"] if record.get("type") == "grounded_scene_view"]
+print(f"Linked {len(rows)} comparison pairs and the overview to the offline map.")
+
+# The separate review report is optional. The interactive map needs no template.
+if not gallery_path.is_file():
+    raise SystemExit(0)
 html = gallery_path.read_text(encoding="utf-8")
 
 marker = "const rows="
 start = html.index(marker) + len(marker)
 end_marker = ";\nconst regionNames="
 end = html.index(end_marker, start)
-rows = [record for record in manifest["records"] if record.get("type") == "grounded_scene_view"]
 html = html[:start] + json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + html[end:]
 
 header_start = html.index('<header class="hero">')

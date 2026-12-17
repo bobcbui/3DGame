@@ -8,7 +8,7 @@ from PIL import Image
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "assets" / "characters"
+OUT = ROOT / "content/models/source/characters"
 OUT.mkdir(parents=True, exist_ok=True)
 
 def prepare(name):

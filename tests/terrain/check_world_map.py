@@ -5,8 +5,8 @@ import math
 from pathlib import Path
 
 
-GAME = Path(__file__).resolve().parents[2] / "games" / "princess"
-GALLERY = GAME / "world-map"
+CONTENT = Path(__file__).resolve().parents[2] / "content"
+GALLERY = CONTENT / "references/world-map"
 
 
 def read_assignment(filename, variable):
@@ -16,7 +16,7 @@ def read_assignment(filename, variable):
 
 
 def check_gallery():
-    atlas = json.loads((GAME / "assets/estate_atlas.json").read_text(encoding="utf-8-sig"))
+    atlas = json.loads((CONTENT / "tables/source/estate_atlas.json").read_text(encoding="utf-8-sig"))
     gallery = read_assignment("locations.js", "WORLD_MAP")
     cameras = read_assignment("cameras.js", "WORLD_CAMERAS")
     live = {point["id"]: point for point in atlas["points"]}
@@ -26,7 +26,7 @@ def check_gallery():
     assert {p["id"] for p in gallery["points"]} == live.keys()
     assert len(ids) == len(places) == len(cameras) and ids == views.keys()
     assert (GALLERY / "island-art.png").is_file()
-    assert (GAME / "assets/estate_atlas_chart.png").is_file()
+    assert (CONTENT / "maps/source/estate_atlas_chart.png").is_file()
 
     for point in places:
         key = point["id"]

@@ -1,0 +1,101 @@
+#overlay #commissions {
+  width: min(810px, 92vw);
+  max-width: 94vw;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(125deg, #102443, #091429 75%);
+}
+#commissions header,
+#commissions footer,
+#commissions nav {
+  display: flex;
+  padding: 14px 24px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+}
+#commissions header div {
+  margin-right: auto;
+}
+#commissions h2 {
+  margin: 4px 0 0;
+  font-size: 24px;
+}
+#commissions em {
+  margin-left: 12px;
+}
+#commissions em,
+#commissions small,
+#commissions b {
+  color: var(--cyan);
+  font: inherit;
+  font-size: 14px;
+}
+#commissions button {
+  margin: 0;
+  min-width: 98px;
+}
+#commissions nav {
+  background: #122746;
+}
+#commissions nav [aria-pressed='true'] {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  background: #1f4159;
+}
+#commissions section {
+  display: block;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 22px;
+  width: 100%;
+}
+#commissions section > div {
+  display: grid;
+  grid-template-columns: 1fr 66px 100px;
+  gap: 15px;
+  align-items: center;
+  padding: 15px 10px;
+  border-bottom: 1px solid var(--line);
+}
+#commissions section .paid {
+  opacity: 0.72;
+}
+#commissions section .tracked {
+  background: #173956;
+  box-shadow: inset 3px 0 var(--cyan);
+}
+#commissions strong {
+  font-size: 18px;
+  letter-spacing: 1px;
+  margin-right: 20px;
+}
+#commissions section span,
+#commissions footer {
+  color: #bed4ed;
+  font-size: 14px;
+}
+#commissions section small {
+  display: block;
+  margin-top: 6px;
+  color: #ffda92;
+}
+#commissions footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 620px) {
+  #commissions section > div {
+    grid-template-columns: 1fr 46px 86px;
+    gap: 4px;
+  }
+  #commissions button {
+    min-width: 0;
+    padding: 8px;
+  }
+  #commissions section span {
+    display: block;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@niumaverse/gameplay",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "exports": {
+    "./*": "./*"
+  },
+  "dependencies": {
+    "@niumaverse/engine": "*",
+    "three": "0.187.0"
+  }
+}

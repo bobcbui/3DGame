@@ -1,4 +1,4 @@
-"""Architectural details for the atlas. Dimensions use Godot's metre and Y-up basis."""
+"""Architectural details for the atlas. Dimensions use metres and a Y-up basis."""
 
 import math
 import random

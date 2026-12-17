@@ -97,7 +97,7 @@ def window_ridge(x):
 
 
 def rock_windows():
-    plan_path = Path(__file__).resolve().parents[2]/"games/princess/assets/estate_harbor_plan.json"
+    plan_path = Path(__file__).resolve().parents[2]/"content/tables/source/estate_harbor_plan.json"
     openings = json.loads(plan_path.read_text(encoding="utf-8"))["moon_street"]["window_openings"]
     outline = [(-14.6,-6.45),(-12.85,-8.11),(-11.37,-8.45),(-9.14,-7.91)]
     outline.extend(window_outline(*openings[0]))

@@ -157,6 +157,6 @@ def process(path):
 
 if __name__ == "__main__":
     root = Path(sys.argv[sys.argv.index("--")+1])
-    for path in sorted([*root.glob("assets/characters/*.glb"), *root.glob("games/*/assets/models/*.glb")]):
+    for path in sorted([*root.glob("content/models/source/characters/*.glb"), *root.glob("content/models/source/props/*.glb")]):
         process(path)
 

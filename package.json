@@ -1,0 +1,53 @@
+{
+  "name": "niumaverse",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:wasm": "node tools/wasm.mjs",
+    "typecheck": "tsc --noEmit",
+    "build:frontend": "npm run typecheck && npm run build:wasm && node tools/build.mjs",
+    "build:web": "npm run build:frontend",
+    "build:desktop": "npm run build:all",
+    "start": "npm run build:web && node tools/server.mjs && electron apps/desktop/src/main.cjs",
+    "serve": "node build/server/server.cjs --web",
+    "test": "npm run build:wasm && node tools/server.mjs && node --test tests/*.test.mjs",
+    "test:web": "npm run build:web && node tools/server.mjs && node tools/smoke.mjs --gl --figures",
+    "test:lan": "node tools/smoke-lan.mjs",
+    "test:desktop": "node tools/smoke.mjs --desktop --fresh",
+    "format": "prettier --write apps games packages \"tools/*.mjs\" \"tests/*.test.mjs\"",
+    "build:server": "npm run typecheck && npm run build:wasm && node tools/server.mjs",
+    "build:all": "npm run build:web && node tools/server.mjs && node tools/windows.mjs",
+    "start:server": "node build/server/server.cjs",
+    "dev:web": "npm run build:web && node tools/server.mjs && npm run serve",
+    "dev:desktop": "npm start",
+    "dev:server": "npm run build:server && npm run start:server",
+    "dev": "npm run dev:web",
+    "test:static": "node tools/smoke.mjs --gl --static defense princess",
+    "test:client": "npm run test:web",
+    "test:server": "npm run build:server && node --test tests/server.test.mjs tests/lan.test.mjs",
+    "test:online": "node tools/smoke-lan.mjs --online --bells",
+    "test:performance": "npm run build:wasm && node tools/benchmark.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electron": "44.13.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.57.0",
+    "prettier": "3.6.2",
+    "typescript": "7.0.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "games",
+    "packages/*"
+  ]
+}

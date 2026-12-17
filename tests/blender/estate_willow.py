@@ -7,7 +7,7 @@ import bpy
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "games/cultivation/assets/models"
+ASSETS = ROOT / "content/models/source/nature"
 OUT = ASSETS / "lakeside_willow"
 OUT.mkdir(parents=True, exist_ok=True)
 

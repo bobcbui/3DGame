@@ -11,7 +11,7 @@ from math import sin, cos, pi
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sculpt_beasts import rgb, material, pivot, blender, smooth
 
-DEST = Path(__file__).resolve().parents[2] / "games/princess/assets/fauna"
+DEST = Path(__file__).resolve().parents[2] / "content/models/fauna"
 DEST.mkdir(parents=True, exist_ok=True)
 SNOW, INK, GOLD, MILK = "fff7df", "252238", "ffb643", "ffdfac"
 AXES = [Vector((1,0,0)), Vector((0,1,0)), Vector((0,0,1))]

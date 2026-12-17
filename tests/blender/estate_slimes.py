@@ -1,7 +1,7 @@
-"""Island slimes. Blender 4.5, metre scale, faces +Z with Y up in Godot.
+"""Island slimes. Blender 4.5, metre scale, faces +Z with Y up.
 
 The flexible skirt is part of the closed bell. Only the top ornament pivots
-separately. Marks and eyes use the bell's rest space in slime.gdshader.
+separately. Marks and eyes use the bell's rest space.
 """
 import sys
 from math import pi, sin, cos

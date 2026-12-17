@@ -1,0 +1,66 @@
+#overlay #outings {
+  width: min(780px, 94vw);
+  max-width: 94vw;
+  min-width: 0;
+  padding: clamp(16px, 3vw, 30px);
+}
+#outings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+#outings button {
+  margin: 0;
+}
+#outings .outings-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+#outings .outings-list button {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  text-align: left;
+  align-items: center;
+  gap: 5px 14px;
+  padding: 18px;
+  background: linear-gradient(108deg, #163858, #102545);
+  border: 1px solid #305673;
+  color: #edf8ff;
+}
+#outings .outings-list button:is(:hover, :focus-visible) {
+  background: #1a4662;
+  border-color: var(--cyan);
+}
+#outings .outings-list button:first-child:nth-last-child(odd) {
+  grid-column: 1/-1;
+}
+#outings svg {
+  grid-row: 1/3;
+  color: var(--cyan);
+}
+#outings .outings-list b {
+  font-size: 17px;
+}
+#outings .outings-list span {
+  font-size: 14px;
+  color: #bfd4eb;
+}
+#outings .outings-list small {
+  grid-column: 2;
+  margin-top: 5px;
+  color: var(--cyan);
+}
+.estate-placard {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  color: #fff3cb;
+  background: #0a2134d9;
+  border-bottom: 2px solid #e0be81;
+  padding: 5px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}

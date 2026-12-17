@@ -1,0 +1,7 @@
+{
+  "name": "estate-threejs-models",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node castle.mjs" },
+  "dependencies": { "three": "0.187.0" }
+}

@@ -18,7 +18,7 @@ def read_data(path):
 
 
 def main():
-    directory = Path(sys.argv[sys.argv.index("--") + 1]) / "assets/characters"
+    directory = Path(sys.argv[sys.argv.index("--") + 1]) / "content/models/source/characters"
     inputs = []
     for role in ("nml", "spe"):
         maps = list(directory.glob(f"*_F00_000_Hair_00_{role}.png"))

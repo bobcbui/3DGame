@@ -1,0 +1,17 @@
+{
+  "name": "@niumaverse/games",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "exports": {
+    "./*": "./*"
+  },
+  "dependencies": {
+    "@niumaverse/character": "*",
+    "@niumaverse/engine": "*",
+    "@niumaverse/gameplay": "*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  }
+}

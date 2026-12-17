@@ -1,0 +1,93 @@
+.fitting {
+  position: absolute;
+  left: 2%;
+  width: 96%;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  align-items: stretch;
+  pointer-events: auto;
+}
+.fitting.bar {
+  top: 2.6%;
+}
+.fitting.views {
+  bottom: 3%;
+}
+.fitting i {
+  width: 1px;
+  background: var(--line);
+  margin: 4px;
+}
+.fitting button,
+.fitting select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #d2eaff;
+  padding: 0 clamp(4px, 0.67vw, 14px);
+  min-height: 34px;
+  font: inherit;
+  font-size: clamp(12px, 1vw, 15px);
+  background: #0d1c36ed;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: none;
+}
+.fitting select {
+  width: clamp(90px, 8.4vw, 138px);
+  height: auto;
+  color: var(--cyan);
+  border-color: #70f4ff77;
+}
+.fitting .portrait {
+  aspect-ratio: 1;
+  padding: 0;
+}
+.fitting button:hover,
+.fitting button[aria-pressed='true'],
+.fitting button.on {
+  color: #081e2e;
+  background: var(--cyan);
+}
+.fitting-status {
+  position: absolute;
+  top: 12%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+}
+@media (max-width: 1040px) {
+  .fitting {
+    gap: 2px;
+  }
+  .fitting button,
+  .fitting select {
+    padding: 0 5px;
+    min-height: 30px;
+  }
+  .studio footer.tools {
+    gap: 5px;
+  }
+  .studio footer.tools button {
+    padding: 7px 6px;
+    font-size: 12px;
+  }
+  .studio footer.tools small {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+}
+@media (max-height: 650px) {
+  .fitting.bar {
+    top: 1.5%;
+  }
+  .fitting.views {
+    bottom: 1.5%;
+  }
+  .fitting button,
+  .fitting select {
+    min-height: 27px;
+  }
+}

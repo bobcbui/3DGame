@@ -8,7 +8,9 @@ import zlib
 import numpy as np
 
 
-ASSETS = Path(__file__).resolve().parents[2] / "games/princess/assets"
+CONTENT = Path(__file__).resolve().parents[2] / "content"
+TABLES = CONTENT / "tables/source"
+MAPS = CONTENT / "maps/source"
 WIDTH, DEPTH, SCALE = 1536, 1024, 3.75
 MAP_SCALE = 37.5
 ORIGIN = np.array([-128., 194.]) - np.array([1018., 566.]) * MAP_SCALE
@@ -336,7 +338,7 @@ def height_at(grid,points):
 
 
 def floor_at(grid,points):
-    # Interpolate the same 4 m triangles that Godot uses for ground and collision.
+    # Interpolate the same 4 m triangles used for ground and collision.
     absolute=points*MAP_SCALE+ORIGIN
     corner=np.floor(absolute/4.)*4.
     x,y=((absolute-corner)/4.).T
@@ -1195,35 +1197,35 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--references",type=Path,help="Folder containing the supplied locations.js")
     args=parser.parse_args()
-    path=ASSETS/"estate_atlas.json"
+    path=TABLES/"estate_atlas.json"
     if args.references:
         data=source_atlas(args.references/"locations.js")
     else:
         data=json.loads(path.read_text(encoding="utf-8"))
     data["metresPerPixel"] = MAP_SCALE
     data["origin"] = ORIGIN.tolist()
-    port=json.loads((ASSETS/"estate_harbor_plan.json").read_text(encoding="utf-8"))
+    port=json.loads((TABLES/"estate_harbor_plan.json").read_text(encoding="utf-8"))
     bridge=port["moon_street"]
     bridge_pin=next(point for point in data["points"] if point["id"]==50)
     bridge_pin["x"],bridge_pin["y"]=bridge["pixels"]
-    highland=json.loads((ASSETS/"estate_highland_plan.json").read_text(encoding="utf-8"))
-    ruins=json.loads((ASSETS/"estate_ruins_plan.json").read_text(encoding="utf-8"))
-    river=json.loads((ASSETS/"estate_river_plan.json").read_text(encoding="utf-8"))
-    woodland=json.loads((ASSETS/"estate_woodland_plan.json").read_text(encoding="utf-8"))
-    country=json.loads((ASSETS/"estate_country_plan.json").read_text(encoding="utf-8"))
-    wetlands=json.loads((ASSETS/"estate_wetlands_plan.json").read_text(encoding="utf-8"))
-    coastal=json.loads((ASSETS/"estate_coast_plan.json").read_text(encoding="utf-8"))
-    winter=json.loads((ASSETS/"estate_winter_plan.json").read_text(encoding="utf-8"))
-    frontier=json.loads((ASSETS/"estate_frontier_plan.json").read_text(encoding="utf-8"))
+    highland=json.loads((TABLES/"estate_highland_plan.json").read_text(encoding="utf-8"))
+    ruins=json.loads((TABLES/"estate_ruins_plan.json").read_text(encoding="utf-8"))
+    river=json.loads((TABLES/"estate_river_plan.json").read_text(encoding="utf-8"))
+    woodland=json.loads((TABLES/"estate_woodland_plan.json").read_text(encoding="utf-8"))
+    country=json.loads((TABLES/"estate_country_plan.json").read_text(encoding="utf-8"))
+    wetlands=json.loads((TABLES/"estate_wetlands_plan.json").read_text(encoding="utf-8"))
+    coastal=json.loads((TABLES/"estate_coast_plan.json").read_text(encoding="utf-8"))
+    winter=json.loads((TABLES/"estate_winter_plan.json").read_text(encoding="utf-8"))
+    frontier=json.loads((TABLES/"estate_frontier_plan.json").read_text(encoding="utf-8"))
     data["topography"]={"mainRiver":RIVER_HEAD+river["upper"]+RIVER_MOUTH,"deltaChannels":DELTA}
     terrain,water,routes=fields(data,port,highland,ruins,river,woodland,country,wetlands,coastal,winter,frontier)
     crest=bridge["bridge"][len(bridge["bridge"])//2]
     bridge_pin["x"],bridge_pin["y"]=(np.array(bridge["pixels"])+np.array(crest[:2])/SCALE).tolist()
     path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    png(ASSETS/"estate_atlas_ground.png",terrain)
-    png(ASSETS/"estate_atlas_water.png",water)
-    png(ASSETS/"estate_atlas_chart.png",shaded_chart(terrain,water))
-    (ASSETS/"estate_atlas_routes.json").write_text(json.dumps(routes,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+    png(MAPS/"estate_atlas_ground.png",terrain)
+    png(MAPS/"estate_atlas_water.png",water)
+    png(MAPS/"estate_atlas_chart.png",shaded_chart(terrain,water))
+    (TABLES/"estate_atlas_routes.json").write_text(json.dumps(routes,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     print(f"ATLAS_BAKED {len(data['regions'])} regions, {len(data['points'])} places, {len(data['connections'])} links")
 
 

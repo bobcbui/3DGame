@@ -1,7 +1,7 @@
 """Estate variants of sculpt_beasts.golem, Y-up, looking towards +Z.
 
 Run Blender 4.5 blender-launcher.exe --background --factory-startup
---python tests/blender/estate_golems.py -- games/princess/assets/fauna
+--python tests/blender/estate_golems.py -- content/models/fauna
 """
 import sys
 from pathlib import Path

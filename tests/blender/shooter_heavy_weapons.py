@@ -4,7 +4,7 @@ from pathlib import Path
 
 import bpy
 
-OUT = Path(__file__).resolve().parents[2] / "games/shooter/assets/models"
+OUT = Path(__file__).resolve().parents[2] / "content/models/source/props"
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete()
 

@@ -728,7 +728,7 @@ elif "gallery" in sys.argv:
 else:
     landscaping()
     core()
-    castle()
+    # The playable castle is generated separately by tools/estate_threejs/castle.mjs.
     courtyard(ashlar,trim,cedar,castle_oak)
     gallery()
     furniture()

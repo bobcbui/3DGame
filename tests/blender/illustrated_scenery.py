@@ -115,7 +115,7 @@ class Sculpture:
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
-        directory = directory or project / "games" / game / "assets" / "models"
+        directory = directory or project / "content/models"
         target = directory / (name + ".glb")
         target.parent.mkdir(parents=True, exist_ok=True)
         bpy.ops.export_scene.gltf(filepath=str(target),use_selection=True,export_yup=True,
@@ -412,74 +412,6 @@ def maple(s):
     s.colors=[autumn.get(c,c) for c in s.colors]
 
 
-def seaside_lamp(s):
-    s.drum(0,0,[(0,.28),(.09,.32),(.17,.24),(.37,.20),(.54,.145),(.68,.12),(3.82,.079),
-                (3.92,.14),(4.03,.09)],"31635d",24)
-    for z,r in [(.26,.23),(.54,.16),(3.55,.12),(3.91,.15)]:
-        s.drum(0,0,[(z,r),(z+.043,r)],GOLD,20,finish="metal")
-    s.curve([(0,0,3.66),(0,.14,4),(0,.46,4.22),(0,.85,4.26),(0,1.15,4.07),(0,1.22,3.89)],.066,"386d65",10)
-    s.curve([(0,.12,3.81),(0,.36,3.77),(0,.51,3.85),(0,.52,3.97),(0,.44,4.01)],.036,GOLD)
-    s.drum(0,1.22,[(3.68,.31),(3.72,.32),(3.83,.20),(3.91,.066)],"547f67",24)
-    s.bulb(0,1.22,3.69,.22,.22,.115,"ffe6ac",16)
-    for i in range(9):
-        y=.17+i*.077
-        z=3.92+math.sin(i*.45)*.17
-        s.bulb(.03*(i%2),y,z,.069,.105,.06,LEAF[i%4],7)
-
-
-def flower(s,x,y,z,r,color):
-    for i in range(5):
-        a=i*TAU/5
-        s.bulb(x+math.cos(a)*r*.5,y+math.sin(a)*r*.50,z+.01,r*.52,r*.48,r*.29,color,6)
-    s.bulb(x,y,z+.03,r*.32,r*.32,r*.32,GOLD,6)
-
-
-def promenade(s):
-    s.box(0,0,.08,3.45,.56,.16,CREAM)
-    for x in [-1.56,1.56]:
-        s.box(x,0,.52,.51,.51,.98,"dacbaa")
-        s.box(x,0,1.04,.64,.61,.13,CREAM)
-    for i in range(6):
-        x=(i-2.5)*.42
-        s.drum(x,0,[(.15,.15),(.23,.166),(.31,.10),(.47,.079),(.64,.134),(.75,.14),(.83,.11)],
-               "e1d6be",12)
-    s.box(0,0,.92,2.78,.35,.18,CREAM)
-    s.drum(-1.56,0,[(1.12,.14),(1.18,.22),(1.45,.31),(1.49,.32)],"b9a47e",16)
-    for i in range(11):
-        a=i*2.399
-        x=-1.56+math.cos(a)*.25
-        y=math.sin(a)*.24
-        z=1.49+(i%4)*.054
-        s.bulb(x,y,z,.12,.12,.1,LEAF[i%4],7)
-        if i%2==0:
-            flower(s,x,y,z+.08,.095,"e4c4df" if i%3 else "fff0ca")
-
-
-def sailboat(s):
-    # The hull narrows towards both the bow and stern, unlike an extruded ellipse.
-    sections=[(-2.9,.07,.34),(-2.35,.65,.43),(-.72,.94,.49),(1.07,.85,.48),(2.4,.49,.51),(3.05,.04,.63)]
-    rows=[]
-    for y,r,z in sections:
-        rows.append([(x*r,y,h) for x,h in [(-1,z),(-.93,.12),(-.41,-.30),(.41,-.30),(.93,.12),(1,z)]])
-    s.rings(rows,"506e79")
-    for side in [-1,1]:
-        s.curve([(side*r,y,z+.03) for y,r,z in sections],.055,CREAM)
-    s.box(0,-.36,.48,1.38,2.48,.17,TIMBER)
-    s.rod((0,.23,.50),(0,.23,5.55),.061,CREAM,.028)
-    s.rod((0,.23,1.06),(0,-2.43,1.06),.043,TIMBER)
-    for i in range(8):
-        low=i/8
-        high=(i+1)/8
-        def reef(t,v):
-            return (math.sin(v*math.pi)*.32*(1-t),.15-v*2.55*(1-t),1.13+4.12*t)
-        for j in range(5):
-            s.surface([reef(low,j/5),reef(low,(j+1)/5),reef(high,(j+1)/5),reef(high,j/5)],
-                      [(0,1,2,3)],"da815f" if i in [2,3] else "fff0cd")
-    s.surface([(0,.33,1.07),(0,2.72,.81),(.21,1.33,2.0),(0,.33,5.19)],[(0,1,2),(0,2,3),(2,1,3)],"f3d1a2")
-    for y in [-2.62,2.81]:
-        s.rod((0,y,.49),(0,.23,5.32),.015,"8b8170")
-
-
 def market_awning(s, stripe):
     # Width is six metres; individual shop instances stretch along X only.
     rows=15
@@ -641,18 +573,13 @@ def relay_setting(s):
 def build(project):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = [
-        ("cultivation","qinglan_gate",mountain_gate), ("cultivation","meadow_elm",shade_tree),
-        ("cultivation","path_daisies",meadow_flowers),
-        ("shooter","deck_lattice_crane",cargo_crane), ("harbor","promenade_lamp",seaside_lamp),
-        ("harbor","flower_balustrade",promenade), ("harbor","lateen_boat",sailboat),
-        ("runner","ruined_columns",ruined_columns), ("runner","hanging_arcade",sky_ruin), ("runner","processional_arch",lambda s: arcade(s, 3.86)),
-        ("defense","relay_setting",relay_setting), ("defense","relay_jewel",relay_jewel), ("racing","beacon_headland",coastal_headland),
-        ("racing","villages_cliff",lambda s: coast(s, False)),
+        ("shooter","deck_lattice_crane",cargo_crane),
+        ("defense","relay_setting",relay_setting), ("defense","relay_jewel",relay_jewel),
         ("defense","maple",maple), ("defense","astral_bastion",bastion), ("defense","glazed_watchtower",watchtower),
-        ("courier","awning_coral",lambda s: market_awning(s,"c75743")),
-        ("courier","awning_mint",lambda s: market_awning(s,"529889")),
-        ("courier","market_crates",market_display), ("courier","market_citrus",lambda s: shade_tree(s, True)),
     ]
+    crates = Sculpture()
+    market_display(crates)
+    crates.export(project, None, "market_crates", project / "content/models")
     for game,name,make in models:
         s=Sculpture()
         make(s)

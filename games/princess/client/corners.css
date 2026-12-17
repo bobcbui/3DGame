@@ -1,0 +1,309 @@
+[data-scene='princess'] #game,
+[data-scene='princess'] #hud,
+[data-scene='princess'] #hud button:enabled {
+  cursor:
+    url('../../../content/icons/sword-cursor.svg') 2 2,
+    default;
+}
+[data-scene='princess'] #game.orbit-drag {
+  cursor: none;
+}
+#estate-controls {
+  width: min(635px, 94vw);
+}
+.estate-bindings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.estate-bindings button {
+  margin: 0;
+  padding: 10px 5px;
+}
+.estate-bindings button:is(:hover, :focus-visible) {
+  background: #213f60;
+  color: #9bf2e7;
+  border-color: #77f2d4;
+}
+#supplies select {
+  background: #132e4a;
+  color: #e5f6ff;
+  padding: 4px;
+  border: 1px solid var(--line);
+}
+#combat .quick-food {
+  font-size: 12px;
+  padding: 2px 4px;
+  color: #c6f6ff;
+  background: #142d49;
+}
+#combat .quick-food:hover {
+  border-color: #74efdc;
+}
+@media (max-width: 530px) {
+  #combat .quick-food {
+    display: none;
+  }
+}
+#overlay #estate-equipment {
+  width: min(752px, 95vw);
+  padding: 0;
+  border: 1px solid #bdcfff4d;
+  background: #10182ff9;
+}
+#estate-equipment header {
+  padding: 0 20px;
+}
+#estate-equipment header button {
+  margin-left: auto;
+}
+.dress-layout {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  gap: 12px;
+  padding: 18px;
+}
+.dress-layout nav {
+  position: static;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 8px;
+}
+.dress-layout button {
+  margin: 0;
+  font-size: 14px;
+  padding: 10px 5px;
+  overflow-wrap: anywhere;
+}
+.dress-layout button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: #233b56;
+  color: #9bf2e7;
+  border-color: #77f2d4;
+}
+.dress-layout nav span {
+  display: block;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.dress-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  gap: 8px;
+  max-height: 51vh;
+  overflow: auto;
+  align-content: start;
+}
+.dress-options button[aria-pressed='true'] {
+  box-shadow: inset 0 -3px #77f2d4;
+}
+.dress-options i {
+  display: grid;
+  place-items: center;
+  width: min(86px, 100%);
+  aspect-ratio: 1;
+  margin: 0 auto 6px;
+  background-size: cover;
+  background-position: center;
+}
+#estate-equipment footer {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+  color: #9bf2e7;
+  font-size: 14px;
+}
+#estate-hud {
+  --inset: 27px;
+  --bottom: 38px;
+  --side: 280px;
+  --side-height: 124px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #f5f8ff;
+  background: linear-gradient(to top, #0610265c, transparent min(226px, 30vh));
+}
+#GameplayTips,
+#QuickMenu {
+  position: absolute;
+  width: var(--side);
+  height: var(--side-height);
+  bottom: calc(var(--bottom) + var(--raise, 0px));
+}
+#GameplayTips {
+  left: var(--inset);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 14px;
+  border: 1px solid #bdcfff4d;
+  border-radius: 15px;
+  background: #101a34e8;
+  font-size: 12px;
+  line-height: 1.65;
+  box-shadow: 0 3px 6px #0610265c;
+  text-shadow: 0 1px 2px #060c20;
+}
+#GameplayTips h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 3px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #9bf2e7;
+}
+#estate-hud svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+#QuickMenu {
+  right: var(--inset);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(3, 1fr);
+  gap: 6px;
+}
+#QuickMenu button {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  padding: 3px 8px;
+  gap: 5px;
+  font: inherit;
+  font-size: 14px;
+  color: #f5f8ff;
+  border: 1px solid #bdcfff4d;
+  border-radius: 10px;
+  background: #182543ed;
+  box-shadow: 0 2px 5px #06102644;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+#QuickMenu button:nth-last-child(-n + 2) {
+  grid-column: span 3;
+}
+#QuickMenu button svg {
+  color: #b8c0ff;
+}
+#QuickMenu button kbd {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: 13px;
+}
+#QuickMenu button[data-active='true'] span {
+  color: #77f2d4;
+}
+#QuickMenu button:is(:hover, :focus-visible):enabled {
+  background: #354461;
+  border-color: #77f2d4;
+  outline: none;
+}
+#QuickMenu button:active:enabled {
+  background: #121b32;
+}
+#QuickMenu button:disabled {
+  opacity: 0.63;
+  cursor: default;
+}
+#hud:has(#estate-hud) :is(.controls, #pause, #room-badge) {
+  display: none;
+}
+#hud:has(#estate-hud) #radar:not(.expanded) {
+  top: 3%;
+}
+/* Keep the standard health display when riding, fishing or otherwise out of combat mode. */
+#hud:has(#combat:not([hidden]) .skill-row) :is(#health-summary, #health-bar) {
+  display: none;
+}
+#hud .title .stats {
+  position: static;
+  background: none;
+  border: 0;
+  padding: 5px 0 0;
+  width: 100%;
+  max-width: 240px;
+}
+#hud .title .stats progress {
+  display: block;
+  height: 6px;
+  margin-top: 2px;
+  accent-color: #ff8997;
+}
+#hud:has(#estate-hud) :is(#combat, #gather) {
+  bottom: 38px;
+  z-index: 1;
+}
+#hud:has(#estate-hud) #combat {
+  width: min(604px, calc(100vw - 638px));
+}
+#hud:has(#estate-hud) #gather {
+  width: min(760px, calc(100vw - 638px));
+}
+@media (max-height: 799px) {
+  #estate-hud {
+    --bottom: 24px;
+  }
+  #hud:has(#estate-hud) :is(#combat, #gather) {
+    bottom: 24px;
+  }
+}
+@media (max-width: 1199px) {
+  #estate-hud {
+    --inset: 16px;
+  }
+}
+@media (max-width: 1179px) {
+  #hud:has(#estate-hud) #combat {
+    width: min(604px, 94vw);
+  }
+  #hud:has(#estate-hud) #gather {
+    width: min(760px, 94vw);
+  }
+  #hud:has(#combat:not([hidden]), #gather:not([hidden])) #estate-hud {
+    --raise: 146px;
+  }
+  #hud:has(#estate-hud) #hint {
+    display: none;
+  }
+}
+@media (max-width: 610px) {
+  #estate-hud {
+    --inset: 8px;
+    --side: calc(50vw - 12px);
+    --bottom: 12px;
+  }
+  #QuickMenu {
+    gap: 3px;
+  }
+  #QuickMenu button {
+    font-size: 12px;
+    padding: 3px 4px;
+    gap: 2px;
+    justify-content: center;
+  }
+  #QuickMenu button kbd {
+    display: none;
+  }
+  #estate-hud svg {
+    width: 14px;
+    height: 14px;
+  }
+  #GameplayTips {
+    font-size: 11px;
+    padding: 6px;
+    line-height: 1.3;
+  }
+  #GameplayTips h3 {
+    font-size: 14px;
+  }
+}
+@media (max-width: 460px) {
+  #QuickMenu button:not([data-page='pets'], [data-page='help']) svg {
+    display: none;
+  }
+}

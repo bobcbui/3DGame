@@ -1,0 +1,57 @@
+.course-times {
+  margin: 16px 0 4px;
+  padding: 0;
+  border-top: 1px solid #396379;
+  background: #0a172e;
+  font-size: 14px;
+}
+.course-times header,
+.course-times li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+}
+.course-times strong {
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+.course-times header {
+  height: auto;
+  color: var(--cyan);
+  background: linear-gradient(100deg, #123751, #0e233d);
+}
+.course-times header span {
+  margin-left: auto;
+  color: #b7d0de;
+  padding-left: 0;
+  border: 0;
+  font-size: 12px;
+}
+.course-times ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(218px, 100%), 1fr));
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.course-times li {
+  border-bottom: 1px solid var(--line);
+}
+.course-times li span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.course-times li b {
+  color: #8ba9be;
+}
+.course-times li time {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--cyan);
+}
+.course-times li:first-child :is(time, b) {
+  color: #ffd78e;
+}

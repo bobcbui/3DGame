@@ -1,0 +1,440 @@
+{
+  "base": {
+    "damage_pct": 0,
+    "dodge_cost": 50.0,
+    "healing_pct": 0,
+    "reduction_pct": 0,
+    "regen": 10.0
+  },
+  "finishes": {
+    "dusk": ["暮紫守望", "weapon_skin_ruins", "#9873db"],
+    "gold": ["远行琥珀", "weapon_skin_runner", "#deb454"],
+    "lake": ["湖青", "", "#39b9a8"],
+    "original": ["原装", "", "#ffffff"],
+    "rally": ["赛道夕照", "weapon_skin_rally", "#fa754d"]
+  },
+  "fire": [11, 3, 12],
+  "ids": ["sword", "staff", "bow"],
+  "items": {
+    "dawn_ring": {
+      "bonus": {
+        "damage_pct": 6
+      },
+      "slot": "ring",
+      "tip": "狩猎与副本直接伤害 +6%",
+      "title": "晨芒戒"
+    },
+    "light_pants": {
+      "bonus": {
+        "dodge_cost": -5.0
+      },
+      "slot": "pants",
+      "tip": "闪避消耗的耐力 −5",
+      "title": "轻步长裤"
+    },
+    "spring_ring": {
+      "bonus": {
+        "healing_pct": 20
+      },
+      "slot": "ring",
+      "tip": "技能治疗 +20%",
+      "title": "春泉戒"
+    },
+    "stone_top": {
+      "bonus": {
+        "reduction_pct": 10
+      },
+      "slot": "top",
+      "tip": "受到的伤害 −10%",
+      "title": "岩纹护衣"
+    },
+    "tide_top": {
+      "bonus": {
+        "healing_pct": 10,
+        "reduction_pct": 5
+      },
+      "slot": "top",
+      "tip": "受到的伤害 −5% · 技能治疗 +10%",
+      "title": "潮纹外衣"
+    },
+    "wind_pants": {
+      "bonus": {
+        "regen": 3.0
+      },
+      "slot": "pants",
+      "tip": "每秒恢复的耐力 +3",
+      "title": "逐风长裤"
+    }
+  },
+  "labels": {
+    "pants": "裤子",
+    "ring": "戒指",
+    "top": "上衣"
+  },
+  "options": {
+    "pants": ["light_pants", "wind_pants"],
+    "ring": ["dawn_ring", "spring_ring"],
+    "top": ["stone_top", "tide_top"]
+  },
+  "order": [0, 11, 12, 1, 2, 3, 4, 10],
+  "skills": [
+    [
+      {
+        "base": 34,
+        "icon": "sword_0.svg",
+        "name": "迎锋",
+        "reach": 2.8,
+        "shape": "single",
+        "time": 0.55,
+        "width": 0
+      },
+      {
+        "base": 52,
+        "icon": "sword_1.svg",
+        "name": "追影",
+        "reach": 5.0,
+        "shape": "single",
+        "time": 4.0,
+        "width": 0
+      },
+      {
+        "base": 54,
+        "icon": "sword_2.svg",
+        "name": "裂风",
+        "reach": 4.0,
+        "shape": "fan",
+        "time": 7.0,
+        "width": 0.72
+      },
+      {
+        "base": 40,
+        "icon": "sword_3.svg",
+        "name": "守心",
+        "reach": 3.0,
+        "shape": "single",
+        "time": 12.0,
+        "width": 0
+      },
+      {
+        "base": 95,
+        "icon": "sword_4.svg",
+        "name": "落霞",
+        "reach": 5.0,
+        "shape": "fan",
+        "time": 18.0,
+        "width": 0.82
+      },
+      {
+        "base": 0,
+        "icon": "support_5.svg",
+        "name": "愈合",
+        "reach": 0,
+        "shape": "single",
+        "time": 18.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_6.svg",
+        "name": "疾行",
+        "reach": 0,
+        "shape": "single",
+        "time": 16.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_7.svg",
+        "name": "星盾",
+        "reach": 0,
+        "shape": "single",
+        "time": 22.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_8.svg",
+        "name": "振奋",
+        "reach": 0,
+        "shape": "single",
+        "time": 25.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_9.svg",
+        "name": "共鸣",
+        "reach": 0,
+        "shape": "single",
+        "time": 45.0,
+        "width": 0
+      },
+      {
+        "base": 54,
+        "icon": "sword_10.svg",
+        "name": "破空",
+        "reach": 16.0,
+        "shape": "line",
+        "time": 5.0,
+        "width": 1.5
+      },
+      {
+        "base": 72,
+        "icon": "sword_11.svg",
+        "name": "焰斩",
+        "reach": 5.0,
+        "shape": "fan",
+        "time": 12.0,
+        "width": 0.63
+      },
+      {
+        "base": 62,
+        "icon": "sword_12.svg",
+        "name": "掠影",
+        "reach": 6.0,
+        "shape": "line",
+        "time": 9.0,
+        "width": 1.1
+      }
+    ],
+    [
+      {
+        "base": 39,
+        "icon": "staff_0.svg",
+        "name": "星芒",
+        "reach": 26.0,
+        "shape": "single",
+        "time": 0.85,
+        "width": 0
+      },
+      {
+        "base": 48,
+        "icon": "staff_1.svg",
+        "name": "霜环",
+        "reach": 24.0,
+        "shape": "ground",
+        "time": 5.0,
+        "width": 2.7
+      },
+      {
+        "base": 45,
+        "icon": "staff_2.svg",
+        "name": "春潮",
+        "reach": 22.0,
+        "shape": "single",
+        "time": 9.0,
+        "width": 0
+      },
+      {
+        "base": 65,
+        "icon": "staff_3.svg",
+        "name": "流火",
+        "reach": 25.0,
+        "shape": "ground",
+        "time": 12.0,
+        "width": 2.7
+      },
+      {
+        "base": 100,
+        "icon": "staff_4.svg",
+        "name": "星陨",
+        "reach": 26.0,
+        "shape": "ground",
+        "time": 20.0,
+        "width": 4.5
+      },
+      {
+        "base": 0,
+        "icon": "support_5.svg",
+        "name": "愈合",
+        "reach": 0,
+        "shape": "single",
+        "time": 18.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_6.svg",
+        "name": "疾行",
+        "reach": 0,
+        "shape": "single",
+        "time": 16.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_7.svg",
+        "name": "星盾",
+        "reach": 0,
+        "shape": "single",
+        "time": 22.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_8.svg",
+        "name": "振奋",
+        "reach": 0,
+        "shape": "single",
+        "time": 25.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_9.svg",
+        "name": "共鸣",
+        "reach": 0,
+        "shape": "single",
+        "time": 45.0,
+        "width": 0
+      },
+      {
+        "base": 62,
+        "icon": "staff_10.svg",
+        "name": "连雷",
+        "reach": 25.0,
+        "shape": "ground",
+        "time": 7.0,
+        "width": 4.0
+      },
+      {
+        "base": 44,
+        "icon": "staff_11.svg",
+        "name": "花潮",
+        "reach": 6.0,
+        "shape": "self",
+        "time": 15.0,
+        "width": 6.0
+      },
+      {
+        "base": 83,
+        "icon": "staff_12.svg",
+        "name": "冰绽",
+        "reach": 26.0,
+        "shape": "ground",
+        "time": 13.0,
+        "width": 5.0
+      }
+    ],
+    [
+      {
+        "base": 30,
+        "icon": "bow_0.svg",
+        "name": "光矢",
+        "reach": 37.0,
+        "shape": "single",
+        "time": 0.65,
+        "width": 0
+      },
+      {
+        "base": 57,
+        "icon": "bow_1.svg",
+        "name": "双星",
+        "reach": 32.0,
+        "shape": "single",
+        "time": 4.0,
+        "width": 0
+      },
+      {
+        "base": 38,
+        "icon": "bow_2.svg",
+        "name": "跃风",
+        "reach": 30.0,
+        "shape": "single",
+        "time": 8.0,
+        "width": 0
+      },
+      {
+        "base": 55,
+        "icon": "bow_3.svg",
+        "name": "散华",
+        "reach": 28.0,
+        "shape": "ground",
+        "time": 12.0,
+        "width": 2.7
+      },
+      {
+        "base": 85,
+        "icon": "bow_4.svg",
+        "name": "流星雨",
+        "reach": 34.0,
+        "shape": "ground",
+        "time": 18.0,
+        "width": 4.5
+      },
+      {
+        "base": 0,
+        "icon": "support_5.svg",
+        "name": "愈合",
+        "reach": 0,
+        "shape": "single",
+        "time": 18.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_6.svg",
+        "name": "疾行",
+        "reach": 0,
+        "shape": "single",
+        "time": 16.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_7.svg",
+        "name": "星盾",
+        "reach": 0,
+        "shape": "single",
+        "time": 22.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_8.svg",
+        "name": "振奋",
+        "reach": 0,
+        "shape": "single",
+        "time": 25.0,
+        "width": 0
+      },
+      {
+        "base": 0,
+        "icon": "support_9.svg",
+        "name": "共鸣",
+        "reach": 0,
+        "shape": "single",
+        "time": 45.0,
+        "width": 0
+      },
+      {
+        "base": 50,
+        "icon": "bow_10.svg",
+        "name": "扇射",
+        "reach": 24.0,
+        "shape": "fan",
+        "time": 6.0,
+        "width": 0.34
+      },
+      {
+        "base": 72,
+        "icon": "bow_11.svg",
+        "name": "贯星",
+        "reach": 38.0,
+        "shape": "line",
+        "time": 9.0,
+        "width": 0.85
+      },
+      {
+        "base": 84,
+        "icon": "bow_12.svg",
+        "name": "爆矢",
+        "reach": 33.0,
+        "shape": "ground",
+        "time": 12.0,
+        "width": 3.5
+      }
+    ]
+  ],
+  "titles": ["玫瑰长剑", "流萤法杖", "湖光长弓"]
+}

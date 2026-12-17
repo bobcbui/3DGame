@@ -1,0 +1,100 @@
+#assign button:hover:not(:disabled),
+#assign button:focus-visible {
+  color: white;
+  background: #205772;
+  border-color: var(--cyan);
+}
+#assign button:disabled:hover {
+  color: inherit;
+  background: #132034;
+}
+#assign {
+  padding: 8px 0;
+}
+#hud:has(#gather:not([hidden])) :is(.controls, #hint) {
+  display: none;
+}
+#hud:has(#gather:not([hidden])) .stats {
+  bottom: 146px;
+}
+#gather {
+  position: absolute;
+  bottom: 3%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(94vw, 760px);
+  text-align: center;
+  color: #d9f6ff;
+  pointer-events: none;
+}
+.gather-keys {
+  display: inline-block;
+  background: #07172cdb;
+  border-top: 1px solid #78edff99;
+  padding: 7px 14px;
+  font-size: clamp(10px, 1vw, 14px);
+  margin-bottom: 6px;
+}
+.tool-slots {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 4px;
+}
+.tool-slots > div,
+.tool-slots button {
+  padding: 7px 2px;
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  background: linear-gradient(155deg, #153755ed, #071528f5);
+  border: 1px solid #a6e4ff5e;
+  margin: 0;
+  font-size: clamp(11px, 1.15vw, 15px);
+}
+.tool-slots [data-empty='true'] {
+  color: #a0aabb;
+  background: #08132dcc;
+}
+.tool-slots :is([data-selected='true'], [aria-pressed='true']) {
+  background: linear-gradient(145deg, #1b797c, #0c3647);
+  border-color: var(--cyan);
+  box-shadow: inset 0 -3px var(--cyan);
+  color: #fff;
+}
+.tool-slots small {
+  color: #a7e8ff;
+  font: 12px monospace;
+}
+.tool-slots span {
+  font-size: 12px;
+}
+#assign .tool-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+  gap: 6px;
+}
+#assign .tool-choices button {
+  margin: 0;
+  text-align: left;
+}
+#assign .tool-choices small {
+  color: var(--cyan);
+  float: right;
+}
+#assign button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 690px) {
+  #assign .tool-slots {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .tool-slots {
+    gap: 1px;
+  }
+  .tool-slots b {
+    font-size: 10px;
+  }
+  .gather-keys {
+    padding-inline: 3px;
+  }
+}

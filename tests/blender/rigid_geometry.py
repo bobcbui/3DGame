@@ -23,7 +23,7 @@ def chamfer_template(stage):
     bmesh.ops.triangulate(bm, faces=list(bm.faces))
     with (stage / "chamfer.bin").open("wb") as out:
         for face in bm.faces:
-            for vertex in reversed(list(face.verts)):  # Godot front faces are clockwise.
+            for vertex in reversed(list(face.verts)):  # Source front faces are clockwise.
                 out.write(struct.pack("<3f", *vertex.co))
     bm.free()
 

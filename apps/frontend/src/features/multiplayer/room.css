@@ -1,0 +1,77 @@
+#room-badge {
+  position: absolute;
+  right: calc(2% + 123px);
+  top: 3%;
+  height: 60px;
+  background: #061227da;
+  border-left: 3px solid var(--cyan);
+  color: #e5ffff;
+  pointer-events: auto;
+}
+#room-badge:hover {
+  background: #163854;
+}
+.peer-label {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 5px 10px;
+  background: #071931da;
+  border-bottom: 2px solid var(--cyan);
+  font-size: 14px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#room header,
+#room li,
+#room .invite,
+#room footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#room header {
+  margin: 12px 0;
+}
+#room small,
+#room b {
+  color: var(--cyan);
+}
+#room select {
+  max-width: 100%;
+}
+#room .invite {
+  margin: 10px 0;
+}
+#room input {
+  flex: 1;
+  min-width: 0;
+  user-select: text;
+  font:
+    15px Consolas,
+    monospace;
+}
+#room button {
+  margin: 0;
+  white-space: nowrap;
+}
+#room ul {
+  padding: 0;
+  list-style: none;
+}
+#room li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+#room li span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#room li b {
+  flex-shrink: 0;
+}
+#room footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}

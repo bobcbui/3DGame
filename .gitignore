@@ -1,12 +1,31 @@
-.godot/
+# 根项目和独立建模工具的依赖
+node_modules/
+*.tsbuildinfo
+
+# 网页、桌面包、测试输出和 Zig 编译产物
+/build/
+/coverage/
+.zig-cache/
+zig-out/
+
+# Python 离线工具
+.venv/
+__pycache__/
+*.py[co]
+
+# 本机模型原件，其他 source 目录仍纳入版本管理
+/content/models/source/local/
+
+# 本地环境配置，保留可共享的示例
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+
+# 日志、临时文件和系统生成的目录信息
 *.log
 *.tmp
-build/
-__pycache__/
-*.pyc
-*.pyo
-/artifacts/**/*.import
-/artifacts/studio-preview.png
-/artifacts/fringe-review.png
-/artifacts/layered-review.png
-/artifacts/meadow-preview.png
+Thumbs.db
+Desktop.ini
+.DS_Store
